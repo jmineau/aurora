@@ -14,6 +14,11 @@ Tables:
                  place and time?  Linked to the nearest AlertLog snapshot so it
                  inherits that check's factor vector.  See docs/roadmap.md and
                  AGENTS.md (Calibration).
+  ReachSite    – a candidate viewing site on the coarse "worth the drive" grid
+                 (reach.py), shared by every subscription whose drive radius
+                 covers it, with its static factors cached like a
+                 Subscription's.  A reach alert's snapshot is an AlertLog row
+                 with ``site_id`` set.
   InReachConversation – one Garmin conversation (device ↔ aurora mailbox):
                  the stable ids scraped from Garmin's reply page plus the
                  newest per-message token/guid.  inReach subscriptions point
@@ -90,6 +95,10 @@ class Subscription(Base):
     horizon_deg = Column(Float, nullable=True)
     bortle = Column(Float, nullable=True)
 
+    # Reach ("worth the drive"): lat/lon is the home point; when set, sites
+    # within this many minutes' drive are scored too (reach.py).  NULL = off.
+    max_drive_minutes = Column(Integer, nullable=True)
+
     alerts = relationship("AlertLog", back_populates="subscription")
     observations = relationship("Observation", back_populates="subscription")
 
@@ -125,9 +134,35 @@ class AlertLog(Base):
     # True for snapshots reconstructed from reanalysis by the backfill importer
     # (space-weather factors ovation_prob/kp_index are NULL on these).
     backfilled = Column(Boolean, default=False)
+    # Reach alerts: the factors above are those at this site, not at the
+    # subscription's home point (which has its own snapshot in the same cycle).
+    # NULL = home snapshot.
+    site_id = Column(Integer, ForeignKey("reach_sites.id"), nullable=True)
 
     subscription = relationship("Subscription", back_populates="alerts")
     observations = relationship("Observation", back_populates="alert_log")
+    site = relationship("ReachSite")
+
+
+class ReachSite(Base):
+    """A candidate viewing site: one node of the global reach grid.
+
+    ``grid_key`` is ``"<spacing km>:<row>:<col>"`` (see ``reach.grid_points``),
+    so subscriptions with overlapping radii share rows.  Elevation, poleward
+    horizon and Bortle never change and are fetched once; ``name`` is a
+    reverse-geocoded place name, looked up the first time the site is alerted.
+    """
+
+    __tablename__ = "reach_sites"
+
+    id = Column(Integer, primary_key=True)
+    grid_key = Column(String, nullable=False, unique=True, index=True)
+    lat = Column(Float, nullable=False)
+    lon = Column(Float, nullable=False)
+    elevation_m = Column(Float, nullable=True)
+    horizon_deg = Column(Float, nullable=True)
+    bortle = Column(Float, nullable=True)
+    name = Column(String, nullable=True)
 
 
 class Observation(Base):
@@ -267,9 +302,28 @@ def _migrate_observation_recipient(bind: Engine) -> None:
     log.info("Migrated observations: added recipient.")
 
 
+def _migrate_reach(bind: Engine) -> None:
+    """Add the reach columns: subscriptions.max_drive_minutes and
+    alert_log.site_id (NULL for existing rows)."""
+    added = []
+    for table, column, ddl in (
+        ("subscriptions", "max_drive_minutes", "INTEGER"),
+        ("alert_log", "site_id", "INTEGER REFERENCES reach_sites (id)"),
+    ):
+        cols = _columns(bind, table)
+        if cols is None or column in cols:
+            continue
+        with bind.begin() as conn:
+            conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        added.append(f"{table}.{column}")
+    if added:
+        log.info("Migrated for reach alerts: added %s.", ", ".join(added))
+
+
 def _migrate(bind: Engine) -> None:
     _migrate_subscription_channel(bind)
     _migrate_observation_recipient(bind)
+    _migrate_reach(bind)
 
 
 def init_db(bind: Engine | None = None) -> None:

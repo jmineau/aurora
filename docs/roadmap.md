@@ -58,10 +58,14 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
     could also move from centred dipole to AACGM.
 
   _Open follow-ups from this chunk:_ enable `TWILIO_VALIDATE_SIGNATURE=true` in
-  production (public webhook writes to the DB); a Y/N reply currently attributes
-  to the most recent *alerted* snapshot for the recipient (phone or inReach conversation)
-  — ambiguous when it has several locations alerted in the same window (refine
-  later).
+  production (public webhook writes to the DB).
+  - [x] **Y/N reply attribution.** A reply used to attach to the most recent
+    alerted snapshot, ambiguous when several of a recipient's locations alerted
+    in one cycle. With the per-recipient cap only the best-scoring location is
+    alerted and flagged `alerted`, so the reply links to the snapshot of the
+    alert that was sent (`feedback._replied_alert_snapshot`).
+    Still open: a reply sent after a *later* alert at another location is
+    attributed to the later one (replies carry no reference to an alert).
 
 - [x] **Viewing geometry — biggest accuracy win.** OVATION was sampled overhead;
   now projected from the *poleward* oval onto the observer's sky (`geometry.py`).
@@ -93,30 +97,47 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
     extinguished less than the green line assumed here; AACGM instead of the
     centred dipole.
 
-- [ ] **Reach: "worth the drive" alerts** (design only, nothing built). Many
-  people will drive for aurora, but a subscription is one point. Cloud varies
-  most across a ~3 h drive; OVATION probability and the poleward horizon vary
-  with latitude (about 2.5° north in 3 h); Bortle and elevation are static;
+- [~] **Reach: "worth the drive" alerts.** First version built (`reach.py`,
+  branch `claude/sad-hamilton-c965df`); not yet run against live Open-Meteo.
+  Many people will drive for aurora, but a subscription is one point. Cloud
+  varies most across a ~3 h drive; OVATION probability and the poleward horizon
+  vary with latitude (about 2.5° north in 3 h); Bortle and elevation are static;
   Kp and the moon are the same everywhere. So reach is mostly a loop over
-  candidate points. Plan, in order:
-  1. A subscription gets a home point plus `max_drive_minutes`. Each cycle the
-     server scores candidate sites inside that radius and alerts on the best.
-     Drive time starts as straight-line distance × ~1.4; real drive times (a
-     free OSRM table lookup) come later.
-  2. Candidate sites: a coarse grid (~25 km) or a curated list. Compute Bortle,
-     elevation and horizon once and cache them (like the per-subscription static
-     factors). Only cloud and AOD are fetched each cycle, batched (Open-Meteo
-     accepts many coordinates per request). Scoring stays in `score.py`.
-  3. Distance penalty: a farther site must score higher, e.g. the threshold
-     rises by some points per hour of driving. This is the "worth the drive"
-     decision; `threshold` keeps meaning percent chance at the site.
-  4. Alert text stays one 160-char line naming the best site, drive time and
-     the home score, e.g. `Aurora: Logan UT (1h20) 62%. SLC 15%. Kp 6.3,
-     01:10-01:40 MST. Saw it? Reply Y or N`. A Y/N reply labels the site
-     visited, which also widens the calibration data beyond one point.
-  Open questions: how to attribute a reply to a site when several were
-  suggested (link to the best-scoring snapshot of the latest alert); the
-  per-recipient send cap (see Extensibility) matters more with many sites.
+  candidate points.
+  - [x] A subscription is a home point plus `max_drive_minutes` (`/subscribe`;
+    column added by `db._migrate_reach`). Each cycle the sites inside that
+    radius are scored and the best one is alerted. Drive time = straight-line
+    distance × 1.4 at 80 km/h (constants in `reach.py`).
+  - [x] Candidate sites: a global ~25 km lattice (`reach.grid_points`), rows in
+    `reach_sites` shared between subscriptions, with Bortle, elevation and
+    poleward horizon cached. Only cloud and AOD are fetched per cycle, batched
+    and cached for the clock hour. Scoring stays in `score.py`, reached through
+    `AuroraChecker.assemble`.
+  - [x] Distance penalty: worth = score − `REACH_PENALTY_PER_HOUR` (10) × hours.
+    A site alerts when its worth meets `threshold` and beats the home score.
+  - [x] One 160-char line naming the site, its coordinates, drive time and the
+    home score (`messages.format_reach_alert`). A Y/N reply links to the site's
+    snapshot (`AlertLog.site_id`) and the observation takes the site's lat/lon.
+  - [x] The per-recipient send cap covers reach alerts (ranked by worth).
+  - [ ] **Live check.** Confirm Open-Meteo accepts 100 coordinates per request
+    on the forecast, air-quality and elevation endpoints and how such requests
+    count against the free quota (10,000/day); tune `WEATHER_SITES` and
+    `_STATIC_SITES_PER_REQUEST` in `reach.py` to match. First cycle of a new 3 h
+    subscription fetches elevation for ~150 sites (8 requests).
+  - [ ] **Sites are blind grid nodes**: no roads, water, private land or
+    closures; a node can sit in a lake or on a roadless ridge. Options: a
+    curated site list, snapping to the nearest road, or a land/water mask.
+  - [ ] Real drive times (a free OSRM table lookup) instead of distance × 1.4.
+  - [ ] Only the alerted site's snapshot is logged, so there is no record of
+    "a site would have alerted" on nights nothing was sent, and unsolicited
+    `/report`s never link to a site. Log the best site each cycle if the
+    calibration needs it.
+  - [ ] The clear-sky pre-screen is a strict upper bound only for the weighted
+    product; with a fitted calibration whose cloud/AOD coefficients were
+    negative it could skip a site. Revisit when a calibration is live.
+  - [ ] Reverse-geocoded names (Nominatim, zoom 10) are the containing town or
+    county, which may be some km from the node; the coordinates are the truth.
+  - [ ] Not handled: the antimeridian and latitudes beyond 85°.
   Later: the same machinery with a denser grid renders a higher-resolution
   "where to go tonight" map (static layers plus live cloud and OVATION layers).
 
@@ -204,9 +225,13 @@ robust to these without building them yet:
   `EmailNotifier` in `email_channel.py`, free with any mailbox (Gmail app
   password). Y/N replies from subscribers become observations
   (`source="email_reply"`). Not yet exercised against a real mailbox.
-- [ ] **Per-recipient send cap.** The cooldown is per *subscription*: an inReach
-  subscribed at several locations can get one alert per location in the same
-  night, each billed. Add a per-recipient minimum gap if that happens.
+- [x] **Per-recipient send cap.** The cooldown is per *subscription*: an inReach
+  subscribed at several locations could get one alert per location in the same
+  night, each billed. Now `RECIPIENT_ALERT_GAP_HOURS` (default 6) is a
+  minimum gap per (channel, recipient) across all its subscriptions; of several
+  qualifying locations only the best-scoring is alerted (`main._select_alerts`).
+  The gap is read from the subscriptions' `last_alerted_at`, so no schema
+  change. Branch `claude/sad-hamilton-c965df`.
 - [ ] **Front-end contract.** The FastAPI JSON API is already the GUI/app seam; keep
   endpoints Pydantic-typed. Trigger: when a web GUI or mobile app is started.
 

@@ -96,6 +96,40 @@ class TestLinking:
         assert obs.subscription_id == sub.id
         assert obs.saw_aurora is True
 
+    def test_reply_links_to_the_alert_sent_not_another_location(self, db):
+        """Two locations, one recipient: the cap alerted only the second one."""
+        home = _sub(db)
+        cabin = _sub(db)
+        now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+        cycle = now - dt.timedelta(minutes=30)
+        sent = _snapshot(db, cabin, checked_at=cycle, alerted=True, score=80.0)
+        # Held back by the cap, and logged a moment later in the same cycle.
+        _snapshot(db, home, checked_at=cycle + dt.timedelta(seconds=2), alerted=False, score=60.0)
+        # A later cycle with no alert at either location.
+        _snapshot(db, home, checked_at=now - dt.timedelta(minutes=15), alerted=False, score=65.0)
+
+        obs = record_observation(db, saw_aurora=True, phone=home.phone, link="reply")
+        assert obs.alert_log_id == sent.id
+        assert obs.subscription_id == cabin.id
+
+    def test_reply_prefers_a_newer_alert_over_a_better_older_one(self, db):
+        a, b = _sub(db), _sub(db)
+        now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+        _snapshot(db, a, checked_at=now - dt.timedelta(hours=8), alerted=True, score=90.0)
+        newer = _snapshot(db, b, checked_at=now - dt.timedelta(hours=1), alerted=True, score=40.0)
+
+        obs = record_observation(db, saw_aurora=True, phone=a.phone, link="reply")
+        assert obs.alert_log_id == newer.id
+
+    def test_reply_ignores_another_recipients_alert(self, db):
+        mine = _sub(db)
+        theirs = _sub(db, phone="+15557654321")
+        now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+        _snapshot(db, theirs, checked_at=now - dt.timedelta(minutes=5), alerted=True, score=90.0)
+
+        obs = record_observation(db, saw_aurora=True, phone=mine.phone, link="reply")
+        assert obs.alert_log_id is None
+
     def test_nearest_links_to_closest_in_time(self, db):
         sub = _sub(db)
         base = dt.datetime(2026, 1, 15, 6, 0)

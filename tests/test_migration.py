@@ -127,3 +127,120 @@ def test_fresh_database(tmp_path):
     init_db(engine)
     cols = {c["name"] for c in inspect(engine).get_columns("subscriptions")}
     assert {"channel", "recipient"} <= cols and "phone" not in cols
+
+
+# ── Reach columns (subscriptions.max_drive_minutes, alert_log.site_id) ──
+
+PRE_REACH_SCHEMA = """
+CREATE TABLE subscriptions (
+    id INTEGER NOT NULL PRIMARY KEY,
+    channel VARCHAR DEFAULT 'sms' NOT NULL,
+    recipient VARCHAR NOT NULL,
+    address VARCHAR NOT NULL,
+    lat FLOAT NOT NULL,
+    lon FLOAT NOT NULL,
+    threshold FLOAT,
+    active BOOLEAN,
+    created_at DATETIME,
+    last_alerted_at DATETIME,
+    elevation_m FLOAT,
+    horizon_deg FLOAT,
+    bortle FLOAT
+);
+CREATE INDEX ix_subscriptions_recipient ON subscriptions (recipient);
+CREATE TABLE alert_log (
+    id INTEGER NOT NULL PRIMARY KEY,
+    subscription_id INTEGER REFERENCES subscriptions (id),
+    checked_at DATETIME,
+    ovation_prob FLOAT, kp_index FLOAT, cloud_cover FLOAT, aod FLOAT,
+    elevation_m FLOAT, horizon_deg FLOAT, bortle FLOAT, moon_illumination FLOAT,
+    pwv_mm FLOAT, visibility_score FLOAT, alerted BOOLEAN, backfilled BOOLEAN
+);
+CREATE TABLE observations (
+    id INTEGER NOT NULL PRIMARY KEY,
+    created_at DATETIME,
+    observed_at DATETIME NOT NULL,
+    saw_aurora BOOLEAN NOT NULL,
+    intensity INTEGER,
+    source VARCHAR NOT NULL,
+    note VARCHAR,
+    phone VARCHAR,
+    recipient VARCHAR,
+    lat FLOAT,
+    lon FLOAT,
+    subscription_id INTEGER REFERENCES subscriptions (id),
+    alert_log_id INTEGER REFERENCES alert_log (id)
+);
+INSERT INTO subscriptions (id, channel, recipient, address, lat, lon, threshold, active,
+                           last_alerted_at, elevation_m, horizon_deg, bortle)
+VALUES (3, 'sms', '+15551234567', 'N-Utah', 41.7, -111.8, 30.0, 1,
+        '2026-12-01 06:00:00.000000', 1400.0, 2.0, 4.0),
+       (4, 'email', 'friend@example.com', 'Fairbanks', 64.8, -147.7, 50.0, 1, NULL, NULL, NULL, NULL);
+INSERT INTO alert_log (id, subscription_id, checked_at, cloud_cover, visibility_score, alerted, backfilled)
+VALUES (10, 3, '2026-12-01 06:00:00.000000', 12.0, 61.0, 1, 0);
+INSERT INTO observations (id, observed_at, saw_aurora, source, phone, recipient, subscription_id, alert_log_id)
+VALUES (20, '2026-12-01 06:30:00.000000', 1, 'sms_reply', '+15551234567', '+15551234567', 3, 10);
+"""
+
+
+def _pre_reach_db(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'pre_reach.db'}")
+    with engine.begin() as conn:
+        for stmt in PRE_REACH_SCHEMA.split(";"):
+            if stmt.strip():
+                conn.exec_driver_sql(stmt)
+    return engine
+
+
+def test_reach_columns_are_added_in_place(tmp_path):
+    engine = _pre_reach_db(tmp_path)
+    init_db(engine)
+    init_db(engine)  # idempotent
+
+    insp = inspect(engine)
+    assert "max_drive_minutes" in {c["name"] for c in insp.get_columns("subscriptions")}
+    assert "site_id" in {c["name"] for c in insp.get_columns("alert_log")}
+    assert {"grid_key", "elevation_m", "horizon_deg", "bortle", "name"} <= {
+        c["name"] for c in insp.get_columns("reach_sites")}
+
+    with engine.connect() as conn:
+        # Existing rows are untouched and have reach off.
+        assert conn.execute(text(
+            "SELECT id, channel, recipient, threshold, bortle, max_drive_minutes "
+            "FROM subscriptions ORDER BY id"
+        )).all() == [(3, "sms", "+15551234567", 30.0, 4.0, None),
+                     (4, "email", "friend@example.com", 50.0, None, None)]
+        assert conn.execute(text(
+            "SELECT id, subscription_id, cloud_cover, visibility_score, alerted, site_id "
+            "FROM alert_log"
+        )).all() == [(10, 3, 12.0, 61.0, 1, None)]
+        assert conn.execute(text("SELECT alert_log_id FROM observations")).scalar_one() == 10
+
+
+def test_reach_rows_work_through_the_orm_after_migration(tmp_path):
+    from sqlalchemy.orm import sessionmaker
+
+    from aurora.db import AlertLog, ReachSite, Subscription
+
+    engine = _pre_reach_db(tmp_path)
+    init_db(engine)
+    db = sessionmaker(bind=engine)()
+    sub = db.get(Subscription, 3)
+    assert sub.max_drive_minutes is None and db.get(AlertLog, 10).site is None
+    sub.max_drive_minutes = 120
+    site = ReachSite(grid_key="25:189:-380", lat=42.49, lon=-111.9, elevation_m=1500.0,
+                     horizon_deg=1.0, bortle=3.0)
+    db.add(AlertLog(subscription_id=3, visibility_score=62.0, alerted=True, site=site))
+    db.commit()
+    row = db.query(AlertLog).filter(AlertLog.site_id.is_not(None)).one()
+    assert row.site.grid_key == "25:189:-380"
+    assert db.get(Subscription, 3).max_drive_minutes == 120
+    db.close()
+
+
+def test_phone_era_database_also_gets_reach_columns(tmp_path):
+    engine = _old_db(tmp_path)
+    init_db(engine)
+    insp = inspect(engine)
+    assert "max_drive_minutes" in {c["name"] for c in insp.get_columns("subscriptions")}
+    assert "site_id" in {c["name"] for c in insp.get_columns("alert_log")}

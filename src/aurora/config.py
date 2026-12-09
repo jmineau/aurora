@@ -62,6 +62,16 @@ class Settings(BaseSettings):
     check_interval_minutes: int = 30
     # Minimum gap between SMS alerts for the same subscription (anti-spam).
     alert_cooldown_hours: int = 6
+    # Per-recipient send cap: minimum gap between alerts to the same recipient
+    # across all of its subscriptions (each inReach message and SMS is billed).
+    # When several locations qualify in one cycle only the best-scoring one is
+    # alerted.
+    recipient_alert_gap_hours: float = 6.0
+
+    # ── Reach ("worth the drive", reach.py) ───────────────────────────────────
+    # A site must beat the subscription's threshold, and the home score, by
+    # this many points per hour of driving.
+    reach_penalty_per_hour: float = 10.0
 
     # Validate the X-Twilio-Signature on the inbound-SMS webhook.  The endpoint
     # writes to the DB from a public URL, so this MUST be True in production;

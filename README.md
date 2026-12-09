@@ -150,6 +150,9 @@ mid-latitudes.  Once a calibration has been fitted (see below) the score becomes
 a calibrated **percent chance of seeing the aurora**, so the threshold reads
 directly as "don't text me unless I'm at least this % likely to see it".
 
+Add `"max_drive_minutes": 120` to also consider places within that drive of each
+location; see [Worth-the-drive alerts](#worth-the-drive-alerts).
+
 ### Unsubscribe
 
 ```http
@@ -195,6 +198,31 @@ Reports the scheduler, calibration, and which channels really send:
 for that channel are logged, not sent), plus `mailbox_enabled` and
 `ntfy_enabled`.
 
+## Worth-the-drive alerts
+
+A subscription is one point, but cloud often breaks an hour up the road.
+Subscribe with `max_drive_minutes` (up to 240) and each
+location becomes a home point: every cycle the server also scores sites on a
+~25 km grid within that drive and, when one is worth it, alerts on that site
+instead of home:
+
+```
+Aurora: Logan UT 41.92,-111.81 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. Saw it? Reply Y or N
+```
+
+That is the site (nearest town, or e.g. `85km NNE` if it has no name), its
+coordinates, the estimated drive, the chance there, then the chance at home.
+A Y/N reply is recorded for the site.
+
+- Drive time is an estimate: straight-line distance × 1.4 at 80 km/h. The grid
+  knows nothing about roads, water or land access; check the coordinates.
+- A farther site must score higher: the threshold rises by
+  `REACH_PENALTY_PER_HOUR` points (default 10) per hour of driving, and the
+  site must beat the home score by the same margin.
+- Still one alert per recipient per `RECIPIENT_ALERT_GAP_HOURS`.
+- Cloud and aerosol for the sites come from Open-Meteo in batched requests,
+  only at night and only when the aurora forecast could make a site qualify.
+
 ## Email alerts
 
 A free alternative to SMS while that is being sorted out.  Alerts go out over
@@ -238,8 +266,9 @@ device refreshes the conversation's newest token, and alerts reply to the most
 recent message.
 
 Each message an inReach receives counts against its Garmin plan, so aurora sends
-at most one alert per subscription per `ALERT_COOLDOWN_HOURS` and never sends
-confirmations back.  Reply **Y** or **N** from the device after an alert to log
+at most one alert per subscription per `ALERT_COOLDOWN_HOURS`, at most one per
+recipient per `RECIPIENT_ALERT_GAP_HOURS` (the best-scoring location when
+several qualify), and never sends confirmations back.  Reply **Y** or **N** from the device after an alert to log
 whether you saw it.  Garmin's reply page is undocumented and scraped, and may
 change: a failed send is logged with Garmin's response, and if `NTFY_URL` is set
 a one-line notice is posted there.  Send a test alert with the real device
@@ -272,6 +301,8 @@ before each trip.
 | `PORT` | `8000` | Server port |
 | `CHECK_INTERVAL_MINUTES` | `30` | How often the scheduler runs |
 | `ALERT_COOLDOWN_HOURS` | `6` | Minimum gap between alerts per subscription |
+| `RECIPIENT_ALERT_GAP_HOURS` | `6` | Minimum gap between alerts to one recipient across all its subscriptions; when several locations qualify, only the best-scoring one is sent |
+| `REACH_PENALTY_PER_HOUR` | `10` | Worth-the-drive alerts: score points a site must gain per hour of driving |
 | `DATABASE_URL` | `sqlite:///aurora.db` | SQLAlchemy database URL |
 | `OPENTOPOGRAPHY_API_KEY` | _(optional)_ | Reserved for future SRTM horizon refinement |
 | `WEIGHT_OVATION` | `1.0` | Factor weight exponent – OVATION probability |

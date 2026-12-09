@@ -1,6 +1,7 @@
 """Geocoding helper with on-disk pickle cache.
 
 Accepts plain addresses, "lat,lon" strings, or (lat, lon) tuples.
+``reverse_place`` names a coordinate (for reach alerts; cached by the caller).
 Nominatim results are cached to disk so repeated lookups across restarts
 don't hit the API.
 """
@@ -56,3 +57,24 @@ def geocode(address: str) -> tuple[float, float]:
     _cache[address] = coords
     _save_cache()
     return coords
+
+
+_PLACE_KEYS = ("city", "town", "village", "hamlet", "municipality", "county")
+
+
+def reverse_place(lat: float, lon: float) -> str | None:
+    """A short place name for a coordinate, e.g. "Logan UT"; None if unknown.
+
+    The town-level place containing the point (Nominatim zoom 10) plus the
+    region code where OpenStreetMap has one ("US-UT" -> "UT").  One network
+    call; not cached here (reach.py stores it on the ReachSite row).
+    """
+    location = _geolocator.reverse((lat, lon), zoom=10, language="en", addressdetails=True)
+    if location is None:
+        return None
+    address = location.raw.get("address", {})
+    place = next((address[k] for k in _PLACE_KEYS if address.get(k)), None)
+    if not place:
+        return None
+    region = (address.get("ISO3166-2-lvl4") or "").rpartition("-")[2]
+    return f"{place} {region}".strip()
