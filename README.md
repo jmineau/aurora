@@ -16,6 +16,11 @@ Aurora alert, N Utah: 72% chance. Kp 6.3, cloud 30%, moon 42% down. 01:10-01:40 
 
 Y/N replies on any channel are stored as ground truth to calibrate the model.
 
+The server also serves a **public dashboard** at `/` (a map of where the aurora
+can be seen right now) and an optional **admin page** at `/admin`. See
+[Dashboard and admin page](#dashboard-and-admin-page). The plan for running it
+as a public service is in [docs/service-design.md](docs/service-design.md).
+
 ## How the scoring model works
 
 The visibility score (0–100) is a **weighted product** of nine independent
@@ -223,6 +228,61 @@ A Y/N reply is recorded for the site.
 - Cloud and aerosol for the sites come from Open-Meteo in batched requests,
   only at night and only when the aurora forecast could make a site qualify.
 
+## Dashboard and admin page
+
+Open `http://<host>:<port>/` for the dashboard. It needs no configuration:
+
+- a map of the **visibility score** on a coarse grid, with the **auroral oval**
+  (NOAA OVATION) drawn over it, and switchable layers for the aurora in view,
+  cloud and darkness;
+- current **Kp**, how far toward the equator the oval reaches, and whether the
+  model is calibrated;
+- **click the map**, search for a place, or use your location for a full check
+  at that point, with a bar per factor showing what limits the score;
+- the best cells on the map right now, and a chart of Kp over the last three
+  days with NOAA's three-day forecast;
+- light and dark themes; works on a phone.
+
+It is plain HTML, CSS and JavaScript in `src/aurora/static/` (Leaflet from a
+CDN, no build step) and reads only these endpoints, which never touch the
+database and so cannot return subscriber data:
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/public/conditions` | Kp, OVATION summary, calibration status |
+| `GET /api/public/grid` | The visibility grid (score, aurora in view, cloud, darkness per cell) |
+| `GET /api/public/oval` | The OVATION oval thinned to 2° cells |
+| `GET /api/public/point?lat=&lon=` | A full check at one point, rounded to 0.1° |
+| `GET /api/public/kp-outlook` | Observed and predicted 3-hourly Kp |
+| `GET /api/public/locate?q=` | Coordinates of a place name |
+
+The grid is built on demand and cached for 15 minutes; with nobody
+looking at the map the server does no grid work. Its cloud and aerosol forecast
+is fetched from Open-Meteo in batches, paced to stay inside the free tier's
+per-minute limit, and reused for six hours. **The first
+request after a restart answers "the map is being prepared" for about a
+minute** while that happens (the page retries by itself). Point checks and
+place searches are cached and have a per-minute and per-day budget for the
+whole server (constants in `public_api.py`).
+
+The **admin page** is off unless `ADMIN_PASSWORD` is set (every admin URL then
+answers 404). With it set, `/admin` asks for the user name `admin` and that
+password (HTTP Basic auth, so use it only over HTTPS or your tailnet) and shows
+service health, channel status, subscriptions with recipients masked, pending
+inReach pairings and recent alerts. It is read-only for now.
+
+```bash
+# .env: at least 12 characters; generate one with
+python3 -c "import secrets; print(secrets.token_urlsafe(24))"
+ADMIN_PASSWORD=...
+```
+
+The dashboard is safe to show to anyone, but **the rest of the API is not yet
+safe to expose to the internet** (`/subscribe`, `/subscriptions/…` and
+`/pairings` have no authentication). Read
+[docs/service-design.md](docs/service-design.md) before putting a public
+address in front of the server.
+
 ## Email alerts
 
 A free alternative to SMS while that is being sorted out.  Alerts go out over
@@ -297,6 +357,9 @@ before each trip.
 | `IMAP_FOLDER` | `INBOX` | Folder to read Garmin mail and email-subscriber replies from |
 | `IMAP_POLL_SECONDS` | `120` | How often the mailbox is checked |
 | `NTFY_URL` | _(blank)_ | ntfy topic URL; a failed alert posts a one-line notice here |
+| `ADMIN_PASSWORD` | _(blank)_ | Turns on the admin page at `/admin` (HTTP Basic auth). At least 12 characters. Blank = admin URLs answer 404 |
+| `GRID_LAT_MIN` / `GRID_LAT_MAX` / `GRID_LAT_STEP` | `27.5` / `70` / `2.5` | Latitude range and cell height of the map grid |
+| `GRID_LON_MIN` / `GRID_LON_MAX` / `GRID_LON_STEP` | `-167.5` / `-52.5` / `5` | Longitude range and cell width. The grid is capped at 1,000 cells; each cell costs Open-Meteo calls |
 | `HOST` | `0.0.0.0` | Server bind address |
 | `PORT` | `8000` | Server port |
 | `CHECK_INTERVAL_MINUTES` | `30` | How often the scheduler runs |

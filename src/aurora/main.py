@@ -10,6 +10,8 @@ POST   /report                     – ground-truth sighting
 POST   /sms/inbound                – Twilio webhook for SMS Y/N replies
 GET    /pairings                   – inReach conversations waiting for /subscribe
 GET    /health                     – scheduler, channel and calibration status
+GET    /                           – public dashboard (public_api.py; JSON under /api/public/)
+GET    /admin                      – admin page (admin.py; off unless ADMIN_PASSWORD is set)
 
 The APScheduler background job fires every CHECK_INTERVAL_MINUTES and loops
 over every active Subscription.  If the composite visibility score meets the
@@ -40,7 +42,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from aurora import inbox, messages, notify, reach
+from aurora import admin, inbox, messages, notify, public_api, reach
 from aurora.aurora import AuroraChecker, CheckResult
 from aurora.config import settings
 from aurora.db import AlertLog, InReachConversation, Subscription, get_db, init_db, utcnow
@@ -350,6 +352,15 @@ app = FastAPI(
     ),
     lifespan=lifespan,
 )
+
+# Web front end: the public dashboard (/, /api/public/*) and the admin page
+# (/admin, /api/admin/*; 404 unless ADMIN_PASSWORD is set).  They reach the
+# checker and scheduler through app.state rather than importing this module.
+app.state.checker = checker
+app.state.scheduler = scheduler
+app.include_router(public_api.router)
+app.include_router(admin.router)
+public_api.mount_static(app)
 
 
 # ── Request / response schemas ────────────────────────────────────────────────

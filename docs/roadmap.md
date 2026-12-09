@@ -232,8 +232,61 @@ robust to these without building them yet:
   qualifying locations only the best-scoring is alerted (`main._select_alerts`).
   The gap is read from the subscriptions' `last_alerted_at`, so no schema
   change. Branch `claude/sad-hamilton-c965df`.
-- [ ] **Front-end contract.** The FastAPI JSON API is already the GUI/app seam; keep
-  endpoints Pydantic-typed. Trigger: when a web GUI or mobile app is started.
+- [x] **Front-end contract.** The FastAPI JSON API is the GUI/app seam; the first
+  front end (below) is built on typed `/api/public/*` and `/api/admin/*` endpoints.
+
+## Web service (aurora.mineau.net)
+
+Design, recommendations and the owner's open decisions:
+[service-design.md](service-design.md). Phases as numbered there.
+
+- [x] **Phase 0: public dashboard + admin skeleton** (branch
+  `claude/frosty-williams-2cb76e`). Dashboard at `/`: Leaflet map of the
+  visibility grid and the OVATION oval with switchable layers, Kp and its 3-day
+  history/forecast, best cells, click/search/my-location point check, shareable
+  links, light/dark, phone layout. Typed read-only JSON under `/api/public/`
+  (`public_api.py`, `grid.py`; no database access). Admin page at `/admin`
+  (`admin.py`): HTTP Basic auth, 404 unless `ADMIN_PASSWORD` is set, read-only,
+  recipients masked. Not exposed publicly.
+- [ ] **Not yet seen in a browser.** The page was checked from the Pi with curl
+  (pages, assets and every endpoint against live NOAA/Open-Meteo data) and its
+  scripts pass a syntax check, but nobody has looked at the rendered map, the
+  layout on a phone or the dark theme. Do that first; expect small CSS fixes.
+- [ ] **Phase 1 blocker: lock the legacy endpoints before any public exposure.**
+  `POST /subscribe`, `DELETE /unsubscribe/{recipient}`,
+  `GET /subscriptions/{recipient}`, `GET /pairings` (returns inReach tokens),
+  `GET /check` (uncached upstream calls), `POST /report`, `/docs` and
+  `/openapi.json` have no authentication. Put them behind `admin.require_admin`
+  when the server is public, and route only `/`, `/static/`, `/api/public/` and
+  `/sms/inbound` through the tunnel.
+- [ ] **Phase 1: go public read-only** — Cloudflare Tunnel with a path allowlist,
+  edge cache rule for `/api/public/*`, `--proxy-headers`, a Content-Security-Policy
+  (needs a browser to verify), SQLite WAL, `TWILIO_VALIDATE_SIGNATURE=true`.
+  Needs the owner (DNS, sudo).
+- [ ] **Phase 2: admin actions** (create/deactivate subscriptions, finish inReach
+  pairing by row id, test send, reload calibration) with a CSRF header check and
+  an audit log; `AlertLog` gets `delivery_status`/`delivery_error` so the admin
+  page can show failed sends (today only "decided to alert" is stored).
+- [ ] **Phase 3: public email sign-up** — `Recipient` table, double opt-in,
+  hashed manage/unsubscribe tokens, caps, privacy page. Needs a sending domain
+  with SPF/DKIM.
+- [ ] **Phase 4: scale the checker.** A subscription costs ~3 Open-Meteo calls
+  per cycle (≈290/day at 15 min), so the free tier (10,000/day, 600/min, every
+  coordinate counted) carries only ~30 subscriptions. Cache each location's
+  hourly forecast for a few hours and batch coordinates, as `grid.py` does.
+- [ ] **Phase 5: self-hosting kit** — Dockerfile/compose, "run your own" guide,
+  licence.
+- [ ] **Map approximations** (`grid.py` docstring): flat poleward horizon,
+  cell-centre cloud for both lines of sight, median-of-five Bortle, default PWV.
+  Fine at 2.5° × 5°; revisit if the grid gets finer ("where to go tonight").
+- [ ] **Map tiles**: the prototype uses OpenStreetMap's public tile servers
+  (light use only) and darkens them with a CSS filter in the dark theme. Pick a
+  provider with fitting terms before the site is public.
+- [ ] **Place search writes to `geocode_cache.pkl`** on every new name (bounded
+  by the 500/day budget, but it is a pickle rewritten whole each time). Move the
+  geocode cache to SQLite before public sign-up.
+- [ ] **Dashboard colour ramps were chosen by hand** (one hue per layer, light
+  and dark variants); not run through a colour-vision check.
 
 ## Risks
 

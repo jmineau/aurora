@@ -84,6 +84,23 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8000
 
+    # ── Web dashboard / admin (optional) ──────────────────────────────────────
+    # The public dashboard at / is read-only and always on.  The admin page at
+    # /admin (and /api/admin/*) answers 404 unless ADMIN_PASSWORD is set; it then
+    # asks for HTTP Basic credentials (user "admin").  Use a long random password
+    # (>= 12 chars): see docs/service-design.md.
+    admin_password: str = ""
+
+    # Map grid: cell centres over this box.  Each cell costs Open-Meteo calls
+    # (cloud + AOD) every few hours, so keep it coarse.  The default (North
+    # America, 2.5 x 5 deg) is 391 cells; the cap is 1000.
+    grid_lat_min: float = 27.5
+    grid_lat_max: float = 70.0
+    grid_lat_step: float = 2.5
+    grid_lon_min: float = -167.5
+    grid_lon_max: float = -52.5
+    grid_lon_step: float = 5.0
+
     # ── Persistence ───────────────────────────────────────────────────────────
     database_url: str = "sqlite:///aurora.db"
 
@@ -143,6 +160,32 @@ class Settings(BaseSettings):
             raise ValueError(
                 "Set SMTP_HOST, SMTP_USER and SMTP_PASSWORD together, or none to run email collect-only."
             )
+        return self
+
+    @property
+    def admin_enabled(self) -> bool:
+        """True when the admin page is switched on (ADMIN_PASSWORD set)."""
+        return bool(self.admin_password)
+
+    @model_validator(mode="after")
+    def _admin_password_strength(self) -> "Settings":
+        if self.admin_password and len(self.admin_password) < 12:
+            raise ValueError("ADMIN_PASSWORD must be at least 12 characters (or blank to disable /admin).")
+        return self
+
+    @model_validator(mode="after")
+    def _grid_sane(self) -> "Settings":
+        if self.grid_lat_step <= 0 or self.grid_lon_step <= 0:
+            raise ValueError("GRID_LAT_STEP and GRID_LON_STEP must be positive.")
+        if not (-90 <= self.grid_lat_min < self.grid_lat_max <= 90):
+            raise ValueError("Need -90 <= GRID_LAT_MIN < GRID_LAT_MAX <= 90.")
+        if not (-180 <= self.grid_lon_min < self.grid_lon_max <= 180):
+            raise ValueError("Need -180 <= GRID_LON_MIN < GRID_LON_MAX <= 180.")
+        n = ((self.grid_lat_max - self.grid_lat_min) / self.grid_lat_step) * (
+            (self.grid_lon_max - self.grid_lon_min) / self.grid_lon_step
+        )
+        if n > 1000:
+            raise ValueError("The map grid is capped at 1000 cells; use a coarser step or a smaller box.")
         return self
 
     @property
