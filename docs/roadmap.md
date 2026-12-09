@@ -57,10 +57,15 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
     could also move from centred dipole to AACGM.
 
   _Open follow-ups from this chunk:_ enable `TWILIO_VALIDATE_SIGNATURE=true` in
-  production (public webhook writes to the DB); a Y/N reply currently attributes
-  to the most recent *alerted* snapshot for the recipient (phone or inReach conversation)
-  — ambiguous when it has several locations alerted in the same window (refine
-  later).
+  production (public webhook writes to the DB).
+  - [x] **Y/N reply attribution.** A reply used to attach to the most recent
+    alerted snapshot, ambiguous when several of a recipient's locations alerted
+    in one cycle. With the per-recipient cap only the best-scoring location is
+    alerted and flagged `alerted`, so the reply links to the snapshot of the
+    alert that was sent (`feedback._replied_alert_snapshot`); with the cap off
+    it links to the best-scoring alerted snapshot of the newest cycle.
+    Still open: a reply sent after a *later* alert at another location is
+    attributed to the later one (replies carry no reference to an alert).
 
 - [~] **Viewing geometry — biggest accuracy win.** OVATION was sampled overhead;
   now projected from the *poleward* oval onto the observer's sky (`geometry.py`).

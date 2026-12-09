@@ -9,9 +9,14 @@ subscription regardless of whether an alert fired.
 
 Two linking strategies:
 
-* **reply** – a "Y/N" reply (SMS, or an inReach message via the mailbox)
-  answers a specific alert, so we link to the most recent *alerted* snapshot
-  for that recipient (phone number or inReach token).
+* **reply** – a "Y/N" reply (SMS, email, or an inReach message via the
+  mailbox) answers a specific alert, so we link to the snapshot of the alert
+  that was sent to that recipient.  ``AlertLog.alerted`` marks exactly that
+  snapshot: the per-recipient send cap (``main._select_alerts``) sends one
+  alert per recipient per cycle, for its best-scoring location, and only that
+  location's snapshot is flagged.  So the reply goes to the newest alerted
+  snapshot across all the recipient's subscriptions; if the cap is off and
+  several locations alerted in the same cycle, to the best-scoring of them.
 * **nearest** – an unsolicited report at some ``observed_at`` links to the
   closest snapshot in time (alerted or not) within a tolerance window.
 
@@ -30,6 +35,9 @@ from aurora.db import AlertLog, Observation, Subscription, utcnow
 _LINK_WINDOW = dt.timedelta(hours=3)
 # How far back an SMS reply may reach to find the alert it is answering.
 _REPLY_WINDOW = dt.timedelta(hours=24)
+# Alerted snapshots this close to the newest one belong to the same check cycle
+# (a cycle's snapshots are written seconds apart; cycles are >= minutes apart).
+_SAME_CYCLE = dt.timedelta(minutes=5)
 
 _YES = {"y", "yes", "yeah", "yep", "yup", "saw", "seen", "visible", "1"}
 _NO = {"n", "no", "nope", "nada", "nothing", "clouds", "cloudy", "0"}
@@ -93,24 +101,34 @@ def _nearest_snapshot(
     return best
 
 
-def _latest_alerted_snapshot(db: Session, sub_ids: list[int]) -> AlertLog | None:
-    """Most recent snapshot that actually fired an alert, within _REPLY_WINDOW.
+def _replied_alert_snapshot(db: Session, sub_ids: list[int]) -> AlertLog | None:
+    """The snapshot of the alert a Y/N reply answers, within _REPLY_WINDOW.
 
-    This is the alert an SMS reply is answering.
+    That is the newest alerted snapshot over all of the recipient's
+    subscriptions.  With the per-recipient cap there is one per cycle.  Without
+    it (``RECIPIENT_ALERT_GAP_HOURS=0``) several locations can alert together;
+    the reply is then attributed to the best-scoring one, the place the
+    recipient most likely went.
     """
     if not sub_ids:
         return None
     cutoff = utcnow() - _REPLY_WINDOW
-    return (
+    alerted = (
         db.query(AlertLog)
         .filter(
             AlertLog.subscription_id.in_(sub_ids),
             AlertLog.alerted.is_(True),
             AlertLog.checked_at >= cutoff,
         )
-        .order_by(AlertLog.checked_at.desc())
-        .first()
+        .order_by(AlertLog.checked_at.desc(), AlertLog.id.desc())
+        .all()
     )
+    if not alerted:
+        return None
+    newest = alerted[0].checked_at
+    same_cycle = [r for r in alerted if newest - r.checked_at <= _SAME_CYCLE]
+    # max() keeps the first of equal scores: the newest row.
+    return max(same_cycle, key=lambda r: r.visibility_score or 0.0)
 
 
 def record_observation(
@@ -134,8 +152,8 @@ def record_observation(
     token); *phone* is accepted as a synonym for SMS callers and is also stored
     in the ``phone`` column.
 
-    *link* selects the strategy: ``"reply"`` links to the most recent alerted
-    snapshot for the recipient (for Y/N answers); ``"nearest"`` links to the
+    *link* selects the strategy: ``"reply"`` links to the snapshot of the alert
+    last sent to the recipient (for Y/N answers); ``"nearest"`` links to the
     closest snapshot in time to *observed_at* (for unsolicited reports).
     """
     observed_at = _naive_utc(observed_at)
@@ -143,7 +161,7 @@ def record_observation(
     sub_ids = _subscription_ids(db, subscription_id=subscription_id, recipient=recipient)
 
     if link == "reply":
-        snapshot = _latest_alerted_snapshot(db, sub_ids)
+        snapshot = _replied_alert_snapshot(db, sub_ids)
     else:
         snapshot = _nearest_snapshot(db, sub_ids, observed_at)
 

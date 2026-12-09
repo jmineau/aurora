@@ -168,3 +168,17 @@ async def test_one_failing_subscription_does_not_stop_the_cycle(cycle):
     del cycle.scores[40.0]  # the fake checker raises KeyError for this site
     await cycle.run()
     assert cycle.sent == [ok.id]
+
+
+async def test_reply_links_to_the_snapshot_of_the_alert_sent(cycle):
+    """Three locations qualify; the cap sends one; the Y reply labels that one."""
+    from aurora.feedback import record_observation
+
+    cycle.add(40.0, 45.0)
+    best = cycle.add(41.0, 80.0)
+    cycle.add(42.0, 60.0)
+    await cycle.run()
+
+    obs = record_observation(cycle.db, saw_aurora=True, recipient=PHONE, source="sms_reply", link="reply")
+    assert obs.subscription_id == best.id
+    assert obs.alert_log.alerted is True and obs.alert_log.visibility_score == 80.0

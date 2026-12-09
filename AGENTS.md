@@ -302,7 +302,11 @@ store. What is missing is **labels** and a **fit step**:
   `inbox.py`, `source="inreach_reply"`), email **Y/N** reply
   (`source="email_reply"`), and `POST /report` for unsolicited
   sightings. Every alert prompts for the reply. Replies link by
-  `Observation.recipient` (phone or inReach conversation key). Confusion-matrix class (TP/FP/FN/TN) is derived at fit time from
+  `Observation.recipient` (phone, email address or inReach conversation key) to
+  the snapshot of the alert that was sent: the newest `alerted` snapshot over
+  all the recipient's subscriptions within 24 h, which the per-recipient cap
+  makes unique per cycle (with the cap off, the best-scoring alerted snapshot
+  of the newest cycle; `feedback._replied_alert_snapshot`). Confusion-matrix class (TP/FP/FN/TN) is derived at fit time from
   (`alert_log.alerted`, `saw_aurora`), not stored.
 - **Model** *(built)*: `calibration.py` fits **MAP logistic regression on the
   log-transmittances** `x_i = log(f_i)` → `P(saw)`, with a Gaussian prior centred
