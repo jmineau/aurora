@@ -129,3 +129,58 @@ class TestReconstructFactors:
         assert f["kp_index"] == 7.3
         assert f["ovation_prob"] > 50.0
         assert f["cloud_cover"] == 0.0
+
+
+class TestLiveAndBackfillAgree:
+    """Same raw inputs → same factor values from the live checker and the importer."""
+
+    def test_same_cloud_ovation_and_pwv(self, monkeypatch):
+        import asyncio
+
+        import aurora.aurora as live
+        from aurora import geometry, space_weather as sw
+        from aurora.factors.aod import AODResult
+        from aurora.factors.kp import KpResult
+        from aurora.factors.ovation import OVATIONResult
+        from aurora.factors.terrain import TerrainResult
+        from aurora.factors.weather import WeatherResult
+        from aurora.score import f_cloud, f_ovation, f_pwv
+
+        kp, horizon = 6.0, 4.0
+        # Cirrus overhead, low stratus toward the pole, a real PWV value.
+        weather = WeatherResult(70, 0, 10, 65, 9.0, 55, 40, 0, 30)
+        back = _reconstruct(weather, monkeypatch, kp=kp, horizon=horizon)
+
+        profile = sw.modeled_poleward_profile(*UTAH, kp, geometry.sample_distances())
+        now = dt.datetime.now(dt.timezone.utc)
+
+        async def _ovation(client, lat, lon):
+            return OVATIONResult(profile[0][1], now, now, poleward_profile=profile)
+
+        async def _kp(client):
+            return KpResult(kp)
+
+        async def _weather(client, lat, lon):
+            return weather
+
+        async def _aod(client, lat, lon):
+            return AODResult(0.1)
+
+        async def _terrain(client, lat, lon):
+            return TerrainResult(elevation_m=1300.0, horizon_deg=horizon)
+
+        monkeypatch.setattr(live, "fetch_ovation", _ovation)
+        monkeypatch.setattr(live, "fetch_kp", _kp)
+        monkeypatch.setattr(live, "fetch_weather", _weather)
+        monkeypatch.setattr(live, "fetch_aod", _aod)
+        monkeypatch.setattr(live, "fetch_terrain", _terrain)
+        monkeypatch.setattr(live.Calibration, "load", classmethod(lambda cls, *a, **k: None))
+
+        result = asyncio.run(live.AuroraChecker().check(*UTAH))
+
+        assert result.ovation.visible_probability == pytest.approx(back["ovation_prob"])
+        assert result.score.f_ovation == pytest.approx(f_ovation(back["ovation_prob"]))
+        assert result.score.f_cloud == pytest.approx(f_cloud(back["cloud_cover"]))
+        assert result.score.f_pwv == pytest.approx(f_pwv(back["pwv_mm"]))
+        # The mixed cirrus/stratus sky is neither clear nor counted in full.
+        assert 0.0 < back["cloud_cover"] < 70.0

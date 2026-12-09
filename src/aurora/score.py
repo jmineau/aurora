@@ -44,7 +44,9 @@ f_lp       = clip((10 - bortle) / 9, 0.05, 1.0)
                → 1.0 at Bortle 1 (darkest), 0.11 at Bortle 9 (city centre)
 f_pwv      = exp(-pwv_mm / 40)   40 mm PWV ~ very humid tropical atmosphere
 f_horiz    = clip(1 - horizon_deg / 20, 0, 1)
-               → 1.0 flat terrain, 0.0 at ≥20° mean horizon elevation
+               → 1.0 flat terrain, 0.0 at ≥20° poleward horizon.  Default weight
+               0: the poleward horizon already reduces f_ovation through
+               geometry.visible_aurora, so it is reported but not multiplied in.
 """
 
 import datetime as dt

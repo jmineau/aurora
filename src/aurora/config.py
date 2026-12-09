@@ -103,8 +103,11 @@ class Settings(BaseSettings):
     weight_lp: float = 0.5
     # Precipitable water vapour (humidity proxy for haze / thin cloud)
     weight_pwv: float = 0.3
-    # Local horizon elevation angle (topographic obstruction)
-    weight_horiz: float = 0.5
+    # Poleward horizon (topographic obstruction).  0 by default: the horizon is
+    # already applied in geometry.visible_aurora (terrain_clearance), so a
+    # non-zero exponent here charges the same ridge twice.  f_horiz is still
+    # computed and logged, so the calibration fit can give it a weight.
+    weight_horiz: float = 0.0
 
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 

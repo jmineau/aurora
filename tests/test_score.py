@@ -338,3 +338,34 @@ class TestConditionalStructure:
         for name in ("visibility_score", "f_dark", "probability", "is_calibrated",
                      "heuristic_score", *(f"f_{n}" for n in FACTOR_NAMES)):
             assert hasattr(r, name)
+
+
+# ── Poleward horizon is charged once (in the geometry), not twice ─────────────
+
+class TestHorizonNotDoubleCounted:
+    def test_default_horizon_weight_is_zero(self):
+        assert Settings(_env_file=None).weight_horiz == 0.0
+
+    def test_horizon_factor_reported_but_not_multiplied(self):
+        s = Settings(_env_file=None)
+        flat = compute_score(_bundle(horizon_deg=0.0), s)
+        ridge = compute_score(_bundle(horizon_deg=8.0), s)
+        assert ridge.f_horiz < flat.f_horiz == 1.0
+        assert ridge.visibility_score == flat.visibility_score
+
+    def test_ridge_still_lowers_the_score_through_geometry(self):
+        """Same oval, flat vs 6° poleward ridge: the loss comes via f_ovation."""
+        from aurora import geometry
+
+        s = Settings(_env_file=None)
+        profile = [(d, 90.0 if d > 500e3 else 5.0) for d in geometry.sample_distances()]
+        scores = []
+        for h in (0.0, 6.0):
+            prob, _ = geometry.visible_aurora(profile, horizon_deg=h)
+            scores.append(compute_score(_bundle(ovation_prob=prob, horizon_deg=h), s).visibility_score)
+        assert scores[1] < scores[0]
+
+    def test_weight_can_be_restored(self):
+        s = _default_settings(weight_horiz=0.5)
+        assert (compute_score(_bundle(horizon_deg=8.0), s).visibility_score
+                < compute_score(_bundle(horizon_deg=0.0), s).visibility_score)

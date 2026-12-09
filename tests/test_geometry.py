@@ -134,9 +134,11 @@ class TestVisibleAurora:
         assert low_elev < 10.0
         prob, _ = geometry.visible_aurora(profile, horizon_deg=10.0)
         assert prob == 0.0
-        # With a flat horizon the same aurora is visible.
+        # With a flat horizon the same aurora is visible, dimmed only by the
+        # clear-air extinction of its low sight line.
         prob_flat, _ = geometry.visible_aurora(profile, horizon_deg=0.0)
-        assert prob_flat == 90.0
+        assert prob_flat == pytest.approx(90.0 * geometry.low_elevation_attenuation(low_elev))
+        assert 60.0 < prob_flat < 90.0
 
 
 class TestLineOfSightCloud:
@@ -158,6 +160,63 @@ class TestLineOfSightCloud:
         vals = [geometry.line_of_sight_cloud(100.0, 0.0, e) for e in (0, 15, 45, 90)]
         assert all(b >= a for a, b in zip(vals, vals[1:]))
         assert vals[0] == pytest.approx(0.0) and vals[-1] == pytest.approx(100.0)
+
+
+class TestLowElevationAttenuation:
+    def test_airmass_reference_values(self):
+        assert geometry.airmass(90.0) == pytest.approx(1.0, abs=1e-3)
+        assert geometry.airmass(30.0) == pytest.approx(2.0, abs=0.01)
+        assert geometry.airmass(10.0) == pytest.approx(5.6, abs=0.05)
+        assert geometry.airmass(0.0) == pytest.approx(38.0, abs=0.5)
+
+    def test_no_loss_at_or_above_reference(self):
+        for elev in (10.0, 20.0, 45.0, 90.0):
+            assert geometry.low_elevation_attenuation(elev) == 1.0
+
+    def test_monotonic_below_reference(self):
+        vals = [geometry.low_elevation_attenuation(e) for e in (0.5, 1, 2, 3, 5, 8, 10)]
+        assert all(b > a for a, b in zip(vals, vals[1:]))
+        assert 0.0 < vals[0] < 0.1
+        assert geometry.low_elevation_attenuation(5.0) == pytest.approx(0.57, abs=0.02)
+
+    def test_prefers_a_higher_arc_over_a_slightly_stronger_horizon_arc(self):
+        """A 95 % band 2° up loses to an 85 % band 12° up (it used to win)."""
+        near = next(d for d in range(100_000, 1_200_000, 10_000)
+                    if geometry.elevation_angle(d) < 12.0)
+        far = next(d for d in range(100_000, 1_200_000, 10_000)
+                   if geometry.elevation_angle(d) < 2.0)
+        prob, elev = geometry.visible_aurora([(near, 85.0), (far, 95.0)])
+        assert prob == pytest.approx(85.0)
+        assert elev == pytest.approx(geometry.elevation_angle(near))
+
+    def test_distant_arc_alone_is_heavily_discounted(self):
+        far = next(d for d in range(100_000, 1_200_000, 10_000)
+                   if geometry.elevation_angle(d) < 2.0)
+        prob, elev = geometry.visible_aurora([(far, 95.0)])
+        assert 0.0 < prob < 25.0
+        assert elev < 2.0
+
+
+class TestTerrainClearance:
+    def test_blocked_at_or_below_horizon(self):
+        assert geometry.terrain_clearance(5.0, 5.0) == 0.0
+        assert geometry.terrain_clearance(3.0, 5.0) == 0.0
+
+    def test_full_once_margin_is_cleared(self):
+        assert geometry.terrain_clearance(5.0 + geometry.TERRAIN_MARGIN_DEG, 5.0) == 1.0
+        assert geometry.terrain_clearance(40.0, 5.0) == 1.0
+
+    def test_partial_inside_margin(self):
+        assert geometry.terrain_clearance(6.0, 5.0) == pytest.approx(0.5)
+
+    def test_negative_horizon_is_treated_as_flat(self):
+        assert geometry.terrain_clearance(1.0, -3.0) == pytest.approx(0.5)
+
+    def test_higher_ridge_never_helps(self):
+        profile = [(d, 80.0) for d in geometry.sample_distances()]
+        probs = [geometry.visible_aurora(profile, horizon_deg=h)[0] for h in (0, 2, 5, 10, 20)]
+        assert all(b <= a for a, b in zip(probs, probs[1:]))
+        assert probs[0] == pytest.approx(80.0)   # overhead aurora ignores the ridge
 
 
 class TestPolewardSampling:

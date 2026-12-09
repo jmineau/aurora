@@ -49,7 +49,8 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
     **geomagnetic-latitude auroral-oval model**, projected through the same
     `geometry.visible_aurora` pipeline as live. Backfilled rows now carry real
     `ovation_prob` + `kp_index` (no NULLs), so negatives are conditioned. Validated
-    on the July 3 storm: Kp 7.3 → 99% modelled visibility at Utah vs 5% quiet.
+    on the July 3 storm: Kp 7.3 → 99% modelled visibility at Utah vs 5% quiet
+    (93% vs 1% since the low-elevation attenuation landed).
     **Caveats:** a proxy (no local-time/substructure detail; approximate boundary
     constants), and different in *source* from the live SWPC OVATION feature, so a
     live+backfill mix has some model skew. Removing skew entirely means one model
@@ -62,7 +63,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
   — ambiguous when it has several locations alerted in the same window (refine
   later).
 
-- [~] **Viewing geometry — biggest accuracy win.** OVATION was sampled overhead;
+- [x] **Viewing geometry — biggest accuracy win.** OVATION was sampled overhead;
   now projected from the *poleward* oval onto the observer's sky (`geometry.py`).
   - [x] Sample OVATION *poleward* of the observer (`ovation.sample_poleward_profile`).
   - [x] Elevation angle of the ~110 km emission layer above the horizon; gate on it
@@ -73,9 +74,24 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
     toward the geomagnetic pole, not geographic north (`geometry.geomagnetic_pole_bearing`,
     centred-dipole). ~9° E of N from Utah, ~12° from Seattle, W of N from Europe.
     Could upgrade the centred dipole to AACGM later.
-  - [ ] Refinements: attenuate very low-elevation aurora (distant faint arcs);
-    reconcile the `f_horiz` factor with the geometry gate (both penalise the
-    poleward horizon — mild double-count).
+  - [x] **Low-elevation attenuation.** `visible_aurora` scales each poleward
+    point by clear-air extinction relative to a 10° sight line
+    (`geometry.low_elevation_attenuation`: Kasten-Young airmass, tau 0.12; 1.0 at
+    ≥10°, 0.57 at 5°, 0.31 at 3°, 0.09 at 1°) and picks the best *scaled* point,
+    so a slightly stronger arc on the very horizon no longer beats a higher one.
+    Modelled Utah visibility (2° horizon): Kp 7.3 → 93% at 10° (was 99% at 3°),
+    Kp 5 → 45% at 8° (was 83% at 3°), Kp 1 → 1% (was 5%).
+  - [x] **`f_horiz` reconciled with the geometry gate.** The poleward horizon now
+    acts only in the geometry, as a soft edge (`geometry.terrain_clearance`: 0 at
+    the ridge line, 1 once the 110 km layer clears it by 2°). `WEIGHT_HORIZ`
+    defaults to **0**, so `f_horiz` is still computed, logged and available to
+    the calibration fit (prior 0) but no longer multiplies the score. **An
+    existing `.env` that sets `WEIGHT_HORIZ=0.5` keeps the old double-count — set
+    it to 0 or remove the line.**
+  - [ ] Still open: van Rhijn limb brightening (partly offsets extinction for a
+    thin layer); 630 nm red aurora at 200–400 km is visible farther and
+    extinguished less than the green line assumed here; AACGM instead of the
+    centred dipole.
 
 - [ ] **Reach: "worth the drive" alerts** (design only, nothing built). Many
   people will drive for aurora, but a subscription is one point. Cloud varies

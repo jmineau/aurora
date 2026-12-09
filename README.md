@@ -282,7 +282,7 @@ before each trip.
 | `WEIGHT_MOON` | `0.5` | Factor weight exponent – lunar illumination |
 | `WEIGHT_LP` | `0.5` | Factor weight exponent – light pollution |
 | `WEIGHT_PWV` | `0.3` | Factor weight exponent – precipitable water |
-| `WEIGHT_HORIZ` | `0.5` | Factor weight exponent – horizon elevation |
+| `WEIGHT_HORIZ` | `0.0` | Factor weight exponent – poleward horizon. 0 because the horizon is already applied in the viewing geometry |
 
 ## Getting credentials
 
