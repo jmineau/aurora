@@ -10,7 +10,11 @@ a single inReach satellite message (each one counts against the plan).
 
 When too long, the place name is shortened first, then lower-priority details
 are dropped; the Y/N prompt is always kept because the reply is a calibration
-label.  The detailed factors (AOD, PWV, Bortle, horizon, poleward cloud) are not
+label.  A reach ("worth the drive") alert names the site to drive to, its
+coordinates, the drive time and the home score, in the same single line:
+
+    Aurora: Logan UT 41.92,-111.81 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. Saw it? Reply Y or N
+  The detailed factors (AOD, PWV, Bortle, horizon, poleward cloud) are not
 sent; they are logged in every ``AlertLog`` snapshot.
 """
 
@@ -132,6 +136,70 @@ def format_alert(address: str, d: dict, tz_name: str | None = None) -> str:
         place = place[:room].rstrip(" ,.")
     text = f"{head}, {place}{tail}" if place else f"{head}{tail}"
     return to_compact_text(text)
+
+
+def format_drive(minutes: float) -> str:
+    """'45min' or '1h20': an estimate, so rounded to 5 minutes."""
+    total = max(5, int(round(minutes / 5.0)) * 5)
+    hours, mins = divmod(total, 60)
+    return f"{hours}h{mins:02d}" if hours else f"{mins}min"
+
+
+def _short_chance(d: dict) -> str:
+    """'62%' when calibrated (a percent chance), else '62/100' (a score)."""
+    return f"{d['visibility_score']:.0f}" + ("%" if d.get("calibrated") else "/100")
+
+
+def format_reach_alert(
+    site: str,
+    d: dict,
+    home: str,
+    home_d: dict,
+    drive_minutes: float,
+    tz_name: str | None = None,
+    coords: tuple[float, float] | None = None,
+) -> str:
+    """The compact "worth the drive" alert (<= 160 chars, ASCII and GSM-7 only).
+
+    *site*/*d* are the suggested site and its check payload, *home*/*home_d* the
+    subscription's own place and payload.  Always kept: a site name or its
+    coordinates, the drive time, both chances and the Y/N prompt.  When too
+    long, in order: drop the time window, drop Kp, shorten the home name to 12
+    characters, shorten the site name to 20, drop the coordinates (if there is
+    a name), then call home "Home" and cut the site name to fit.
+    """
+    site, home = to_compact_text(site), to_compact_text(home)
+    where = f"{coords[0]:.2f},{coords[1]:.2f}" if coords else ""
+    kp = f"Kp {d['kp_index']:.1f}" if d.get("kp_index") is not None else ""
+    parts = {"site": site, "where": where, "home": home or "Home", "kp": kp,
+             "window": _time_window(d, tz_name)}
+    middle = f" ({format_drive(drive_minutes)}) {_short_chance(d)}. "
+
+    def build() -> str:
+        name = " ".join(x for x in (parts["site"], parts["where"]) if x) or "site"
+        text = f"Aurora: {name}{middle}{parts['home']} {_short_chance(home_d)}."
+        extra = ", ".join(x for x in (parts["kp"], parts["window"]) if x)
+        if extra:
+            text += f" {extra}."
+        return f"{text} {REPLY_PROMPT}"
+
+    def cut(key: str, limit: int) -> None:
+        parts[key] = parts[key][:limit].rstrip(" ,.")
+
+    steps = (
+        lambda: parts.update(window=""),
+        lambda: parts.update(kp=""),
+        lambda: cut("home", 12),
+        lambda: cut("site", 20),
+        lambda: parts.update(where="") if parts["site"] else None,
+        lambda: parts.update(home="Home"),
+        lambda: cut("site", max(0, len(parts["site"]) - (len(build()) - MAX_CHARS))),
+    )
+    for step in steps:
+        if len(build()) <= MAX_CHARS:
+            break
+        step()
+    return to_compact_text(build())
 
 
 _tf = None

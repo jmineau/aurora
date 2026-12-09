@@ -184,11 +184,38 @@ class AuroraChecker:
                 horizon_deg=horizon_deg,  # type: ignore[arg-type]
             )
 
+        lp: LightPollutionResult | None = (
+            None if need_lp else LightPollutionResult(bortle=bortle)  # type: ignore[arg-type]
+        )
+        return self.assemble(lat, lon, when, ovation, kp, weather, aod, terrain, lp)
+
+    def assemble(
+        self,
+        lat: float,
+        lon: float,
+        when: dt.datetime,
+        ovation: OVATIONResult,
+        kp: KpResult,
+        weather: WeatherResult,
+        aod: AODResult,
+        terrain: TerrainResult,
+        lp: LightPollutionResult | None = None,
+    ) -> CheckResult:
+        """Score already-fetched factors at (lat, lon): no network I/O.
+
+        The second half of :meth:`check`, split out so callers that fetch in
+        bulk (the reach grid, ``reach.py``) score through exactly the same
+        geometry, ``compute_score`` and calibration path.  *lp* None reads the
+        Bortle raster.  Sets the geometry fields on *ovation* in place.
+        """
+        need_lp = lp is None
+        bortle = None if lp is None else lp.bortle
+
         # Moon is a local calculation – no I/O.  Altitude-gated by (lat, lon).
         moon: MoonResult = fetch_moon(when, lat, lon)
 
         # Bortle raster lookup is a fast in-process read.
-        lp: LightPollutionResult = (
+        lp = (
             fetch_light_pollution(lat, lon) if need_lp
             else LightPollutionResult(bortle=bortle)  # type: ignore[arg-type]
         )

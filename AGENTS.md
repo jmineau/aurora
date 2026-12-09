@@ -67,18 +67,21 @@ Key domain facts that the code must respect:
 ```
 src/aurora/
   main.py          FastAPI app: endpoints + APScheduler check loop
-  aurora.py        AuroraChecker – orchestrates all factor fetches, returns CheckResult
+  aurora.py        AuroraChecker – check() fetches all factors, assemble() scores
+                   already-fetched ones (no I/O); both return CheckResult
+  reach.py         "worth the drive": site grid, batched cloud/AOD, best_site()
   score.py         compute_score() + per-factor f_* conversions and transmittances()
   geometry.py      viewing geometry: poleward projection, elevation angle, visible_aurora()
   calibration.py   fit P(saw|conditions) from Observations; metrics; aurora-calibrate CLI
   backfill.py      reconstruct past conditions for logged sightings; aurora-import CLI
   space_weather.py archived-Kp auroral-oval model (historical OVATION proxy) for backfill
   config.py        pydantic-settings Settings (env-driven; factor weights live here)
-  db.py            SQLAlchemy models: Subscription, AlertLog, Observation, InReachConversation;
+  db.py            SQLAlchemy models: Subscription, AlertLog, Observation, ReachSite,
+                   InReachConversation;
                    idempotent SQLite migrations in init_db (no Alembic)
   feedback.py      Record/link ground-truth Observations; parse Y/N replies
-  geocoding.py     Nominatim geocoder with on-disk pickle cache
-  messages.py      pure: the compact alert text (<=160 chars, ASCII ∩ GSM-7)
+  geocoding.py     Nominatim geocoder with on-disk pickle cache; reverse_place()
+  messages.py      pure: the compact alert texts, home and reach (<=160 chars, ASCII ∩ GSM-7)
   notify_base.py   the Notifier protocol + NotifierError
   notify.py        channel registry, TwilioSmsNotifier, deliver() (ERROR log + ntfy notice)
   email_channel.py EmailNotifier: SMTP send, collect-only without SMTP_HOST
@@ -106,7 +109,9 @@ tests/
   garmin_fake.py   synthetic Garmin reply pages + MockTransport handler for tests
   test_messages.py compact alert: 160 cap, GSM-7/ASCII, trimming priority
   test_inbox.py    Garmin mail → conversation (fake resolver) + IMAP polling (stub server)
-  test_migration.py  old phone schema → channel/recipient
+  test_migration.py  old phone schema → channel/recipient; reach columns added in place
+  test_reach.py    grid, drive rule, batched fetches (MockTransport), site choice,
+                   reach alert text, cycle wiring, reply labels the site
   test_api_channels.py  /subscribe validation, /pairings, /health, SMS keywords
   conftest.py      stubs Twilio env vars before import; pins INREACH_BASE_URL to a
                    dead local port; memory_db + api fixtures
@@ -157,10 +162,14 @@ turning the hand-tuned weights into fitted coefficients (logistic regression on
   (`settings.inreach_enabled`); the IMAP mailbox needs host/user/password
   together (`settings.imap_enabled`). `/health` reports `channels`. Tests set
   stub Twilio env vars in `conftest.py` and never enable a real inReach send.
+- Reach sites follow the same static/dynamic split: `ReachSite` rows cache
+  elevation, horizon and Bortle; cloud and AOD are fetched in batches and kept
+  for the clock hour (`reach._conditions_cache`). See **Reach** below.
 - **Schema changes**: there is no Alembic. `create_all` only creates missing
   tables, so a change to an existing table needs a step in `db._migrate`
   (idempotent; check the columns first). SQLite can't drop NOT NULL or columns
-  in place: rebuild the table as `_migrate_subscription_channel` does. Test it
+  in place: rebuild the table as `_migrate_subscription_channel` does; a new
+  nullable column is a plain `ALTER TABLE ... ADD COLUMN` (`_migrate_reach`). Test it
   from a raw old-schema DDL (`tests/test_migration.py`).
 - **Never send to Garmin from development or tests.** Each delivered inReach
   message costs the owner money. Use `InReachNotifier(transport=httpx.MockTransport(...))`.
@@ -254,8 +263,50 @@ All in `config.Settings` (env / `.env`; full table in README, commented in
 `SMTP_PORT`, `SMTP_FROM`; `IMAP_HOST`/`IMAP_USER`/`IMAP_PASSWORD` (together),
 `IMAP_PORT`, `IMAP_FOLDER`, `IMAP_POLL_SECONDS`; `NTFY_URL`;
 `CHECK_INTERVAL_MINUTES`, `ALERT_COOLDOWN_HOURS`, `RECIPIENT_ALERT_GAP_HOURS`; `HOST`, `PORT`,
-`DATABASE_URL`; `AURORA_EMISSION_KM`; `WEIGHT_*`. With none of the optional
+`DATABASE_URL`; `AURORA_EMISSION_KM`; `WEIGHT_*`; `REACH_GRID_KM`,
+`REACH_DRIVE_FACTOR`, `REACH_SPEED_KMH`, `REACH_PENALTY_PER_HOUR`,
+`REACH_MAX_DRIVE_MINUTES`, `REACH_WEATHER_SITES`. With none of the optional
 groups set the server runs collect-only.
+
+## Reach ("worth the drive") — `reach.py`
+
+A subscription's `lat`/`lon` is its home point; with `max_drive_minutes` set
+(`/subscribe`, NULL = off) the cycle also scores candidate sites and may alert
+on one instead of home. How it fits together:
+
+- **Sites** are nodes of a global lattice (`grid_points`, `REACH_GRID_KM` = 25),
+  anchored at (0, 0) so overlapping subscriptions share `ReachSite` rows
+  (`grid_key` = `"<spacing>:<row>:<col>"`). Static factors are fetched once:
+  Bortle from the raster, elevation + poleward horizon from Open-Meteo in
+  batches of 20 sites (`fill_static`, same samples as `terrain.fetch_terrain`).
+- **Drive time** = straight-line km × `REACH_DRIVE_FACTOR` (1.4) at
+  `REACH_SPEED_KMH` (80). No road network yet.
+- **Decision.** A site's *worth* = its score − `REACH_PENALTY_PER_HOUR` (10) ×
+  hours of driving. A site is picked when its worth ≥ the subscription
+  `threshold` (i.e. the threshold rises per hour of driving) **and** > the home
+  score; the best worth wins. Sites closer than half a grid step count as home.
+  No pick → the ordinary home alert rule.
+- **Scoring is not duplicated**: each site goes through
+  `AuroraChecker.assemble` (geometry → `compute_score` → calibration), with the
+  cycle's Kp, its own OVATION poleward profile (cached grid, no HTTP), moon and
+  darkness. `score.py` is untouched.
+- **Open-Meteo budget.** Sites are pre-screened with clear skies (cloud 0, AOD
+  0: an upper bound for the weighted product; an approximation under a fitted
+  calibration). Cloud/AOD are fetched only for sites that could still win, at
+  most `REACH_WEATHER_SITES` (50) per subscription, batched (50 sites = 100
+  coordinates per forecast request, overhead + poleward) and cached for the
+  clock hour. Nothing is fetched in daylight, on cooldown, inside the recipient
+  gap, or on a quiet night.
+- **Cycle wiring** (`main.py`): `_reach_pick` → `_Scored.pick`; the
+  per-recipient cap ranks by worth; a reach alert logs the home snapshot
+  (`alerted=False`) plus the site's (`site_id`, `drive_minutes`,
+  `alerted=True`), so a Y/N reply links to the site's factors and the
+  `Observation` takes the site's lat/lon. `/report` "nearest" linking ignores
+  site snapshots. A reach failure is logged and the home check carries on.
+- **Text**: `messages.format_reach_alert`, e.g. `Aurora: Logan UT 41.92,-111.81
+  (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. Saw it? Reply Y or N`. The site
+  name is reverse-geocoded once (`geocoding.reverse_place`, cached in
+  `ReachSite.name`), falling back to e.g. `85km NNE`.
 
 ## Commands
 

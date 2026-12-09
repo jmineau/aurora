@@ -16,7 +16,9 @@ over every active Subscription.  If the composite visibility score meets the
 user's threshold AND the cooldown period has elapsed, an alert goes out through
 the subscription's channel (``notify.deliver``: Twilio SMS, email or Garmin inReach).
 A recipient with several subscriptions gets at most one alert per
-RECIPIENT_ALERT_GAP_HOURS, for the best-scoring location.
+RECIPIENT_ALERT_GAP_HOURS, for the best-scoring location.  A subscription with
+``max_drive_minutes`` also scores nearby sites and alerts on one that is worth
+the drive (``reach.py``).
 With IMAP configured a second job polls the aurora mailbox (``inbox.py``).
 
 Static factors (elevation, horizon elevation, Bortle class) are fetched once
@@ -28,6 +30,7 @@ import asyncio
 import datetime as dt
 import logging
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from xml.sax.saxutils import escape as xml_escape
 
 import uvicorn
@@ -37,8 +40,8 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from aurora import inbox, messages, notify
-from aurora.aurora import AuroraChecker
+from aurora import inbox, messages, notify, reach
+from aurora.aurora import AuroraChecker, CheckResult
 from aurora.config import settings
 from aurora.db import AlertLog, InReachConversation, Subscription, get_db, init_db, utcnow
 from aurora.feedback import parse_reply, record_observation
@@ -58,17 +61,40 @@ scheduler = AsyncIOScheduler()
 
 # ── Scheduled job ─────────────────────────────────────────────────────────────
 
+@dataclass
+class _Scored:
+    """One subscription's result for the cycle; *pick* is a reach site that is
+    worth the drive (reach.py), in which case the alert is about that site."""
+
+    sub: Subscription
+    result: CheckResult
+    pick: reach.ReachPick | None = None
+
+    @property
+    def qualifies(self) -> bool:
+        # A pick already meets the threshold after its drive penalty.
+        return self.pick is not None or self.result.score.visibility_score >= self.sub.threshold
+
+    @property
+    def worth(self) -> float:
+        """What ranks a recipient's candidates: the score, less any drive penalty."""
+        return self.pick.worth if self.pick is not None else self.result.score.visibility_score
+
+
 async def check_all_subscriptions() -> None:
     """Check aurora conditions for every active subscription.
 
     Called by APScheduler every CHECK_INTERVAL_MINUTES, in three passes:
 
     1. Score every subscription (cached static factors are passed in, so only
-       OVATION, Kp, weather and AOD are re-fetched).
+       OVATION, Kp, weather and AOD are re-fetched).  A subscription with
+       ``max_drive_minutes`` that could alert now also gets its reach sites
+       scored (``reach.best_site``).
     2. Decide who is alerted (``_select_alerts``): per-subscription threshold
        and cooldown, then the per-recipient cap, which keeps only the
        best-scoring subscription of each recipient.
-    3. Log one ``AlertLog`` snapshot per subscription and send the alerts.
+    3. Log one ``AlertLog`` snapshot per subscription (plus the site's snapshot
+       for a reach alert) and send the alerts.
     """
     log.info("Starting aurora check cycle.")
     db = next(get_db())
@@ -76,7 +102,7 @@ async def check_all_subscriptions() -> None:
         subs = db.query(Subscription).filter(Subscription.active.is_(True)).all()
         log.info("Checking %d active subscription(s).", len(subs))
 
-        scored: list[tuple[Subscription, object]] = []
+        scored: list[_Scored] = []
         for sub in subs:
             try:
                 result = await checker.check(
@@ -95,48 +121,40 @@ async def check_all_subscriptions() -> None:
                     if sub.bortle is None:
                         sub.bortle = result.light_pollution.bortle
                     db.commit()
-                scored.append((sub, result))
+                scored.append(_Scored(sub, result, await _reach_pick(db, sub, result)))
             except Exception:
                 log.exception("Error processing subscription id=%d (%s)", sub.id, sub.address)
                 db.rollback()
 
         winners = _select_alerts(db, scored, utcnow())
 
-        for sub, result in scored:
+        for entry in scored:
+            sub, result, pick = entry.sub, entry.result, entry.pick
             try:
                 should_alert = sub.id in winners
                 log.info(
-                    "sub=%d  %s  score=%.1f  threshold=%.1f  alert=%s",
+                    "sub=%d  %s  score=%.1f  threshold=%.1f  alert=%s%s",
                     sub.id,
                     sub.address,
                     result.score.visibility_score,
                     sub.threshold,
                     should_alert,
+                    f"  reach site={pick.site.grid_key} score={pick.result.score.visibility_score:.1f}"
+                    f" drive={pick.drive_minutes:.0f}min" if pick else "",
                 )
 
-                db.add(AlertLog(
-                    subscription_id=sub.id,
-                    # Log the geometry-aware probability — the feature the score
-                    # uses and the calibration fit trains on.
-                    ovation_prob=(
-                        result.ovation.visible_probability
-                        if result.ovation.visible_probability is not None
-                        else result.ovation.probability
-                    ),
-                    kp_index=result.kp.kp_index,
-                    cloud_cover=result.weather.cloud_cover,
-                    aod=result.aod.aod,
-                    elevation_m=result.terrain.elevation_m,
-                    horizon_deg=result.terrain.horizon_deg,
-                    bortle=result.light_pollution.bortle,
-                    moon_illumination=result.moon.illumination,
-                    pwv_mm=result.weather.pwv_mm,
-                    visibility_score=result.score.visibility_score,
-                    alerted=should_alert,
-                ))
+                # The home snapshot is logged every cycle.  ``alerted`` marks the
+                # snapshot the alert was about (a Y/N reply links to it): the
+                # site's for a reach alert, else this one.
+                db.add(_snapshot(sub, result, alerted=should_alert and pick is None))
+                if should_alert and pick is not None:
+                    db.add(_snapshot(sub, pick.result, alerted=True, pick=pick))
 
                 if should_alert:
-                    await _send_alert(sub, result.to_dict())
+                    if pick is not None:
+                        await _send_alert(sub, result.to_dict(), pick)
+                    else:
+                        await _send_alert(sub, result.to_dict())
                     # Cooldown starts on every attempt, failed or not: a failure
                     # is reported (log + ntfy), never retried each cycle, since an
                     # ambiguous inReach failure may still have been delivered.
@@ -154,57 +172,139 @@ async def check_all_subscriptions() -> None:
     log.info("Check cycle complete.")
 
 
-def _select_alerts(db: Session, scored: list, now: dt.datetime) -> set[int]:
+def _snapshot(
+    sub: Subscription, result: CheckResult, *, alerted: bool, pick: reach.ReachPick | None = None
+) -> AlertLog:
+    """The AlertLog row for a scored point (the home point, or a reach site)."""
+    return AlertLog(
+        subscription_id=sub.id,
+        # Log the geometry-aware probability — the feature the score
+        # uses and the calibration fit trains on.
+        ovation_prob=(
+            result.ovation.visible_probability
+            if result.ovation.visible_probability is not None
+            else result.ovation.probability
+        ),
+        kp_index=result.kp.kp_index,
+        cloud_cover=result.weather.cloud_cover,
+        aod=result.aod.aod,
+        elevation_m=result.terrain.elevation_m,
+        horizon_deg=result.terrain.horizon_deg,
+        bortle=result.light_pollution.bortle,
+        moon_illumination=result.moon.illumination,
+        pwv_mm=result.weather.pwv_mm,
+        visibility_score=result.score.visibility_score,
+        alerted=alerted,
+        site=pick.site if pick else None,
+        drive_minutes=pick.drive_minutes if pick else None,
+    )
+
+
+def _recipient_last_sent(db: Session, channel: str, recipient: str) -> dt.datetime | None:
+    """When this recipient was last alerted, over all its subscriptions (active or not)."""
+    return (
+        db.query(func.max(Subscription.last_alerted_at))
+        .filter(Subscription.channel == channel, Subscription.recipient == recipient)
+        .scalar()
+    )
+
+
+def _on_cooldown(sub: Subscription, now: dt.datetime) -> bool:
+    cooldown = dt.timedelta(hours=settings.alert_cooldown_hours)
+    return sub.last_alerted_at is not None and now - sub.last_alerted_at < cooldown
+
+
+def _recipient_capped(db: Session, sub: Subscription, now: dt.datetime) -> dt.datetime | None:
+    """The recipient's last alert time if the per-recipient gap has not passed, else None."""
+    gap = dt.timedelta(hours=settings.recipient_alert_gap_hours)
+    if gap <= dt.timedelta(0):
+        return None
+    last_sent = _recipient_last_sent(db, sub.channel, sub.recipient)
+    return last_sent if last_sent is not None and now - last_sent < gap else None
+
+
+async def _reach_pick(db: Session, sub: Subscription, result: CheckResult) -> reach.ReachPick | None:
+    """The reach site worth driving to for *sub*, if any.
+
+    Skipped when no alert could go out anyway (cooldown, recipient cap), so a
+    blocked subscription costs no site scoring or weather requests.  A reach
+    failure never costs the home alert: it is logged and the cycle carries on.
+    """
+    if not sub.max_drive_minutes:
+        return None
+    now = utcnow()
+    if _on_cooldown(sub, now) or _recipient_capped(db, sub, now) is not None:
+        return None
+    try:
+        return await reach.best_site(db, checker, sub, result)
+    except Exception:
+        log.exception("Reach scoring failed for subscription id=%d (%s)", sub.id, sub.address)
+        db.rollback()
+        return None
+
+
+def _select_alerts(db: Session, scored: list[_Scored], now: dt.datetime) -> set[int]:
     """Ids of the subscriptions to alert this cycle.
 
-    A subscription is a candidate when its score meets its threshold and its
-    own cooldown (``ALERT_COOLDOWN_HOURS``) has elapsed.  The per-recipient cap
+    A subscription is a candidate when its score meets its threshold (or it has
+    a reach site worth the drive) and its own cooldown
+    (``ALERT_COOLDOWN_HOURS``) has elapsed.  The per-recipient cap
     (``RECIPIENT_ALERT_GAP_HOURS``) then applies across all of a recipient's
     subscriptions, active or not: nothing is sent within the gap of that
     recipient's last alert, and of several candidates in one cycle only the
     best-scoring one is alerted (ties: the older subscription).  The others stay
     off cooldown, so they can alert once the gap has passed.  A gap of 0
-    disables the cap.
+    disables the cap.  "Best-scoring" is by worth: the score, less the drive
+    penalty for a reach site.
     """
-    cooldown = dt.timedelta(hours=settings.alert_cooldown_hours)
-    gap = dt.timedelta(hours=settings.recipient_alert_gap_hours)
-
-    candidates: dict[tuple[str, str], list[tuple[float, Subscription]]] = {}
-    for sub, result in scored:
-        on_cooldown = sub.last_alerted_at is not None and now - sub.last_alerted_at < cooldown
-        score = result.score.visibility_score
-        if score >= sub.threshold and not on_cooldown:
-            candidates.setdefault((sub.channel, sub.recipient), []).append((score, sub))
+    candidates: dict[tuple[str, str], list[_Scored]] = {}
+    for entry in scored:
+        if entry.qualifies and not _on_cooldown(entry.sub, now):
+            candidates.setdefault((entry.sub.channel, entry.sub.recipient), []).append(entry)
 
     winners: set[int] = set()
-    for (channel, recipient), cands in candidates.items():
-        if gap <= dt.timedelta(0):
-            winners.update(sub.id for _, sub in cands)
+    capped = settings.recipient_alert_gap_hours > 0
+    for (channel, _), cands in candidates.items():
+        ids = [c.sub.id for c in cands]
+        if not capped:
+            winners.update(ids)
             continue
-        last_sent = (
-            db.query(func.max(Subscription.last_alerted_at))
-            .filter(Subscription.channel == channel, Subscription.recipient == recipient)
-            .scalar()
-        )
-        if last_sent is not None and now - last_sent < gap:
+        last_sent = _recipient_capped(db, cands[0].sub, now)
+        if last_sent is not None:
             log.info(
                 "Recipient cap: %d %s subscription(s) held back (sub ids %s); last alert %s UTC.",
-                len(cands), channel, [sub.id for _, sub in cands], last_sent.strftime("%H:%M"),
+                len(cands), channel, ids, last_sent.strftime("%H:%M"),
             )
             continue
-        _, best = max(cands, key=lambda c: (c[0], -c[1].id))
+        best = max(cands, key=lambda c: (c.worth, -c.sub.id)).sub
         winners.add(best.id)
         if len(cands) > 1:
             log.info(
                 "Recipient cap: alerting sub=%d only; held back sub ids %s.",
-                best.id, [sub.id for _, sub in cands if sub.id != best.id],
+                best.id, [i for i in ids if i != best.id],
             )
     return winners
 
 
-async def _send_alert(sub: Subscription, d: dict) -> notify.Delivery:
-    """The one delivery call site: the compact alert, sent via the channel's Notifier."""
-    body = _format_alert(sub.address, d, messages.site_timezone(sub.lat, sub.lon))
+async def _send_alert(
+    sub: Subscription, d: dict, pick: reach.ReachPick | None = None
+) -> notify.Delivery:
+    """The one delivery call site: the compact alert, sent via the channel's Notifier.
+
+    *d* is the home point's check payload.  With a reach *pick* the alert is
+    about the site instead: its name, coordinates, drive time and chance, then
+    the home chance.
+    """
+    if pick is None:
+        body = _format_alert(sub.address, d, messages.site_timezone(sub.lat, sub.lon))
+    else:
+        site = pick.site
+        # Naming the site may call the geocoder (once per site): off the loop.
+        label = await asyncio.to_thread(reach.site_label, pick)
+        body = messages.format_reach_alert(
+            label, pick.result.to_dict(), sub.address, d, pick.drive_minutes,
+            messages.site_timezone(site.lat, site.lon), (site.lat, site.lon),
+        )
     # Sends are blocking HTTP calls; keep them off the event loop.
     return await asyncio.to_thread(
         notify.deliver, sub.channel, sub.recipient, messages.ALERT_SUBJECT, body
@@ -292,6 +392,21 @@ class SubscribeRequest(BaseModel):
     threshold: float = 30.0
     """Visibility score (0–100) that must be met to trigger an alert."""
 
+    max_drive_minutes: int | None = None
+    """Reach: also consider sites within this many minutes' drive of each
+    location (the home point) and alert on the best one.  Omit or 0 for none."""
+
+    @field_validator("max_drive_minutes")
+    @classmethod
+    def validate_max_drive_minutes(cls, v: int | None) -> int | None:
+        if v is None or v == 0:
+            return None
+        if not 0 < v <= settings.reach_max_drive_minutes:
+            raise ValueError(
+                f"max_drive_minutes must be between 0 and {settings.reach_max_drive_minutes}."
+            )
+        return v
+
     @field_validator("channel")
     @classmethod
     def validate_channel(cls, v: str) -> str:
@@ -336,6 +451,8 @@ class SubscriptionOut(BaseModel):
     elevation_m: float | None
     horizon_deg: float | None
     bortle: float | None
+    max_drive_minutes: int | None = None
+    """Reach radius in minutes of driving; null when reach is off."""
 
     model_config = {"from_attributes": True}
 
@@ -436,6 +553,7 @@ def subscribe(req: SubscribeRequest, db: Session = Depends(get_db)):
             lat=lat,
             lon=lon,
             threshold=req.threshold,
+            max_drive_minutes=req.max_drive_minutes,
         )
         db.add(sub)
         created.append(sub)

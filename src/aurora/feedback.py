@@ -17,6 +17,8 @@ Two linking strategies:
   location's snapshot is flagged.  So the reply goes to the newest alerted
   snapshot across all the recipient's subscriptions; if the cap is off and
   several locations alerted in the same cycle, to the best-scoring of them.
+  For a reach alert the alerted snapshot is the suggested site's (``site_id``
+  set), so the reply labels the site, and the observation takes its lat/lon.
 * **nearest** – an unsolicited report at some ``observed_at`` links to the
   closest snapshot in time (alerted or not) within a tolerance window.
 
@@ -89,7 +91,13 @@ def _nearest_snapshot(
     """Closest AlertLog (any outcome) to *observed_at* within _LINK_WINDOW."""
     if not sub_ids:
         return None
-    rows = db.query(AlertLog).filter(AlertLog.subscription_id.in_(sub_ids)).all()
+    # Home snapshots only: a reach-site snapshot (site_id set) describes a place
+    # tens of km away and exists only for cycles that alerted on it.
+    rows = (
+        db.query(AlertLog)
+        .filter(AlertLog.subscription_id.in_(sub_ids), AlertLog.site_id.is_(None))
+        .all()
+    )
     best: AlertLog | None = None
     best_delta = _LINK_WINDOW.total_seconds()
     for row in rows:
@@ -164,6 +172,11 @@ def record_observation(
         snapshot = _replied_alert_snapshot(db, sub_ids)
     else:
         snapshot = _nearest_snapshot(db, sub_ids, observed_at)
+
+    # A reply to a reach alert labels the site that was suggested: the linked
+    # snapshot carries that site's factors, and the observation its position.
+    if link == "reply" and snapshot is not None and snapshot.site is not None and lat is None and lon is None:
+        lat, lon = snapshot.site.lat, snapshot.site.lon
 
     obs = Observation(
         observed_at=observed_at,
