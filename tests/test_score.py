@@ -17,6 +17,9 @@ from aurora.config import Settings
 from aurora.score import (
     CLOUD_LAYER_TAU,
     CLOUD_MAX_AIRMASS,
+    FACTOR_NAMES,
+    PRESENCE_FACTORS,
+    VISIBILITY_FACTORS,
     FactorBundle,
     ScoreBreakdown,
     _darkness,
@@ -24,6 +27,7 @@ from aurora.score import (
     compute_score,
     effective_cloud_cover,
     sightline_cloud_cover,
+    transmittances,
 )
 
 
@@ -276,3 +280,61 @@ class TestCloudTransmission:
         s = _settings()
         assert (compute_score(_bundle(cloud_cover=cirrus), s).visibility_score
                 > compute_score(_bundle(cloud_cover=stratus), s).visibility_score)
+
+
+# ── Conditional structure: P(see) = P(present) × P(visible | present) ─────────
+
+class TestConditionalStructure:
+    def _mixed(self, **kw):
+        base = dict(ovation_prob=60.0, kp_index=4.0, cloud_cover=30.0, aod=0.2,
+                    elevation_m=1300.0, moon_illumination=0.4, bortle=4.0,
+                    pwv_mm=15.0, horizon_deg=3.0)
+        base.update(kw)
+        return _bundle(**base)
+
+    def test_groups_partition_the_factors(self):
+        assert PRESENCE_FACTORS[0] == "ovation"
+        assert set(PRESENCE_FACTORS) | set(VISIBILITY_FACTORS) == set(FACTOR_NAMES)
+        assert not set(PRESENCE_FACTORS) & set(VISIBILITY_FACTORS)
+
+    def test_score_is_product_of_the_two_terms(self):
+        r = compute_score(self._mixed(), _settings())
+        assert 0.0 < r.p_present < 1.0 and 0.0 < r.p_visible < 1.0
+        assert r.visibility_score == pytest.approx(100 * r.p_present * r.p_visible)
+
+    def test_equals_the_flat_weighted_product(self):
+        """Grouping must not change the number: same nine-factor product as before."""
+        s = _settings()
+        b = self._mixed()
+        r = compute_score(b, s)
+        t = transmittances(b)
+        flat = r.f_dark
+        for name in FACTOR_NAMES:
+            flat *= t[name] ** getattr(s, f"weight_{name}")
+        assert r.visibility_score == pytest.approx(100 * flat, rel=1e-12)
+
+    def test_presence_ignores_the_sky(self):
+        s = _settings()
+        clear = compute_score(self._mixed(cloud_cover=0.0), s)
+        cloudy = compute_score(self._mixed(cloud_cover=90.0), s)
+        assert clear.p_present == cloudy.p_present
+        assert cloudy.p_visible < clear.p_visible
+
+    def test_visibility_ignores_the_aurora(self):
+        s = _settings()
+        quiet = compute_score(self._mixed(ovation_prob=5.0, kp_index=1.0), s)
+        storm = compute_score(self._mixed(ovation_prob=95.0, kp_index=8.0), s)
+        assert quiet.p_visible == storm.p_visible
+        assert quiet.p_present < storm.p_present
+
+    def test_daylight_zeroes_visibility_not_presence(self):
+        noon = dt.datetime(2025, 6, 21, 12, 0, tzinfo=dt.timezone.utc)
+        r = compute_score(self._mixed(lat=40.0, when=noon), _settings())
+        assert r.p_visible == 0.0 and r.visibility_score == 0.0
+        assert r.p_present > 0.0
+
+    def test_public_fields_unchanged(self):
+        r = compute_score(self._mixed(), _settings())
+        for name in ("visibility_score", "f_dark", "probability", "is_calibrated",
+                     "heuristic_score", *(f"f_{n}" for n in FACTOR_NAMES)):
+            assert hasattr(r, name)

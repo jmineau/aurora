@@ -108,9 +108,14 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Model / physics corrections
 
-- [ ] **`f_ovation` is a different kind of factor.** It is `P(aurora present)`;
-  the rest are `P(visible | present)`. Make the conditional structure explicit:
-  `P(see) = P(present) × P(visible | present)`.
+- [x] **`f_ovation` is a different kind of factor.** It is `P(aurora present)`;
+  the rest are `P(visible | present)`. Now explicit in `score.py`:
+  `score = 100 × P(present) × P(visible | present)`, with
+  `PRESENCE_FACTORS = (ovation, kp)` and `VISIBILITY_FACTORS` (the other seven,
+  times the darkness gate), exposed as `ScoreBreakdown.p_present` / `p_visible`.
+  Same number as before (the grouping only brackets the product), so the
+  log-linear form and the calibration fit are untouched. Not yet in
+  `CheckResult.to_dict()` / the API (add when a front end wants it).
 - [ ] **Kp double-counts OVATION** (same solar-wind driver). Flag it; let the
   calibrated fit down-weight or drop it. Acceptable as a heuristic until then.
 - [x] **Moon factor ignores lunar altitude.** Fixed: `fetch_moon(when, lat, lon)`

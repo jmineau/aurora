@@ -1,19 +1,24 @@
-"""Weighted-product aurora visibility scoring model.
+"""Aurora visibility scoring model: P(see) = P(present) × P(visible | present).
 
-The final score is the product of nine independent factor terms, each raised
-to a configurable weight exponent, multiplied by 100 to give a 0–100 scale:
+Seeing the aurora takes two things: the aurora has to be there, and the sky has
+to let you see it.  The score keeps those apart:
 
-    score = f_dark
-          × f_ovation^w_ovation
-          × f_kp^w_kp
-          × f_cloud^w_cloud
-          × f_aod^w_aod
-          × f_elev^w_elev
-          × f_moon^w_moon
-          × f_lp^w_lp
-          × f_pwv^w_pwv
-          × f_horiz^w_horiz
-          × 100
+    P(aurora present)     = f_ovation^w_ovation × f_kp^w_kp
+    P(visible | present)  = f_dark × f_cloud^w_cloud × f_aod^w_aod × f_elev^w_elev
+                            × f_moon^w_moon × f_lp^w_lp × f_pwv^w_pwv
+                            × f_horiz^w_horiz
+    score                 = 100 × P(aurora present) × P(visible | present)
+
+f_ovation leads the first term: OVATION's "aurora probability" *is* the
+probability that aurora is present (above the observer's poleward horizon, after
+geometry.visible_aurora).  Every factor in the second term is a transmittance-
+like quantity in [0, 1] conditional on the aurora being there.  The split is
+exposed as ``ScoreBreakdown.p_present`` / ``p_visible`` and the factor groups as
+PRESENCE_FACTORS / VISIBILITY_FACTORS.
+
+Numerically this is still one weighted product of nine factors (the grouping
+only brackets it), so log(score/100) stays linear in the log-factors and the
+calibration fit (aurora.calibration) is unchanged.
 
 f_dark is a hard gate (0 in daylight, 0–1 through twilight, 1 at night) and
 is never raised to an exponent – if the sun is above the horizon the score is
@@ -89,6 +94,11 @@ class ScoreBreakdown:
     f_lp: float
     f_pwv: float
     f_horiz: float
+
+    # The two terms of P(see) = P(present) × P(visible | present); their product
+    # × 100 is the weighted-product score.  p_visible includes the darkness gate.
+    p_present: float = 0.0
+    p_visible: float = 0.0
 
     # Calibration (populated by the checker when a fitted model is loaded).
     probability: float | None = None    # calibrated P(saw aurora), 0–1, before dark gate
@@ -265,23 +275,50 @@ def transmittances(bundle: FactorBundle) -> dict[str, float]:
     }
 
 
-def compute_score(bundle: FactorBundle, settings: Settings) -> ScoreBreakdown:
-    """Compute the weighted-product aurora visibility score.
+# P(see) = P(aurora present) × P(visible | present).  The first group says whether
+# there is aurora above the observer's horizon; the second whether a person can
+# see it through the atmosphere and sky background.  Together they are exactly
+# FACTOR_NAMES.  (kp sits with ovation because both measure the geomagnetic
+# driver — see the double-count note in aurora.calibration.)
+PRESENCE_FACTORS: tuple[str, ...] = ("ovation", "kp")
+VISIBILITY_FACTORS: tuple[str, ...] = tuple(
+    n for n in FACTOR_NAMES if n not in PRESENCE_FACTORS
+)
 
-    Returns a ScoreBreakdown with both the final score and all intermediate
-    factor values so callers can explain what drove the result.  ``f_dark`` is a
-    hard gate: if the sun is up the score is 0 regardless of the other factors.
+
+def _weighted_product(t: dict[str, float], names: tuple[str, ...], settings: Settings) -> float:
+    product = 1.0
+    for name in names:
+        product *= t[name] ** getattr(settings, f"weight_{name}")
+    return float(product)
+
+
+def p_present(t: dict[str, float], settings: Settings) -> float:
+    """P(aurora present above the observer's horizon), from the transmittances *t*."""
+    return _weighted_product(t, PRESENCE_FACTORS, settings)
+
+
+def p_visible_given_present(t: dict[str, float], settings: Settings, f_dark: float = 1.0) -> float:
+    """P(a person sees it | aurora present): darkness gate × the sky/site factors."""
+    if f_dark == 0.0:
+        return 0.0
+    return f_dark * _weighted_product(t, VISIBILITY_FACTORS, settings)
+
+
+def compute_score(bundle: FactorBundle, settings: Settings) -> ScoreBreakdown:
+    """Compute the visibility score, 100 × P(present) × P(visible | present).
+
+    Returns a ScoreBreakdown with the final score, the two conditional terms and
+    all intermediate factor values so callers can explain what drove the result.
+    ``f_dark`` is a hard gate: if the sun is up the score is 0 regardless of the
+    other factors.
     """
     f_dark = _darkness(bundle.lat, bundle.lon, bundle.when)
     t = transmittances(bundle)
 
-    if f_dark == 0.0:
-        score = 0.0
-    else:
-        product = f_dark
-        for name in FACTOR_NAMES:
-            product *= t[name] ** getattr(settings, f"weight_{name}")
-        score = float(np.clip(product * 100.0, 0.0, 100.0))
+    present = p_present(t, settings)
+    visible = p_visible_given_present(t, settings, f_dark)
+    score = float(np.clip(present * visible * 100.0, 0.0, 100.0))
 
     return ScoreBreakdown(
         visibility_score=score,
@@ -295,4 +332,6 @@ def compute_score(bundle: FactorBundle, settings: Settings) -> ScoreBreakdown:
         f_lp=t["lp"],
         f_pwv=t["pwv"],
         f_horiz=t["horiz"],
+        p_present=present,
+        p_visible=visible,
     )
