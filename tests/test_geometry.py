@@ -197,21 +197,7 @@ class TestLowElevationAttenuation:
         assert elev < 2.0
 
 
-class TestTerrainClearance:
-    def test_blocked_at_or_below_horizon(self):
-        assert geometry.terrain_clearance(5.0, 5.0) == 0.0
-        assert geometry.terrain_clearance(3.0, 5.0) == 0.0
-
-    def test_full_once_margin_is_cleared(self):
-        assert geometry.terrain_clearance(5.0 + geometry.TERRAIN_MARGIN_DEG, 5.0) == 1.0
-        assert geometry.terrain_clearance(40.0, 5.0) == 1.0
-
-    def test_partial_inside_margin(self):
-        assert geometry.terrain_clearance(6.0, 5.0) == pytest.approx(0.5)
-
-    def test_negative_horizon_is_treated_as_flat(self):
-        assert geometry.terrain_clearance(1.0, -3.0) == pytest.approx(0.5)
-
+class TestTerrainGate:
     def test_higher_ridge_never_helps(self):
         profile = [(d, 80.0) for d in geometry.sample_distances()]
         probs = [geometry.visible_aurora(profile, horizon_deg=h)[0] for h in (0, 2, 5, 10, 20)]

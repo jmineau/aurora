@@ -38,9 +38,6 @@ twice.  The fit handles that in three ways:
   kp`` fixes the coefficient at 0 and fits the rest.  Compare the cross-validated
   Brier score with and without to decide.
 
-The report prints the correlation between the two features and says when the fit
-has effectively dropped Kp.
-
 This module is pure/offline: assembly reads the DB, everything else is numpy +
 scipy.  Run ``aurora-calibrate`` to fit and inspect a report; the checker loads
 the result (``apply_calibration``).
@@ -83,9 +80,6 @@ _DEFAULT_L2 = 1.0
 # Prior strength multiplier for factors that repeat another (Kp vs OVATION): a
 # 4x weaker pull to the hand weight, i.e. a prior standard deviation 2x wider.
 _REDUNDANT_L2_SCALE = 0.25
-# A redundant factor whose fitted coefficient falls below this fraction of its
-# hand weight is reported as effectively dropped.
-_DROPPED_FRACTION = 0.25
 _CALIBRATION_PATH = Path(__file__).parent.parent.parent / "data" / "calibration.json"
 
 
@@ -101,7 +95,6 @@ class Calibration:
     n_positive: int
     metrics: dict = field(default_factory=dict)
     trained_at: str | None = None
-    dropped: list[str] = field(default_factory=list)  # factors fixed at β = 0
 
     def to_json(self, path: Path | str = _CALIBRATION_PATH) -> Path:
         path = Path(path)
@@ -265,23 +258,6 @@ def fit(
     return float(res.x[0]), res.x[1:]
 
 
-def redundancy_report(X: np.ndarray) -> dict[str, float]:
-    """Correlation between each redundant factor's feature and the one it repeats.
-
-    Keys look like ``"kp~ovation"``.  NaN when either feature is constant (or
-    there are fewer than three rows) — nothing can be said then.
-    """
-    out: dict[str, float] = {}
-    for name, other in REDUNDANT_FACTORS.items():
-        a = X[:, FACTOR_NAMES.index(name)] if len(X) else np.empty(0)
-        b = X[:, FACTOR_NAMES.index(other)] if len(X) else np.empty(0)
-        if len(a) < 3 or np.std(a) == 0 or np.std(b) == 0:
-            out[f"{name}~{other}"] = float("nan")
-        else:
-            out[f"{name}~{other}"] = float(np.corrcoef(a, b)[0, 1])
-    return out
-
-
 def predict_proba(X: np.ndarray, intercept: float, coefficients: np.ndarray) -> np.ndarray:
     """P(saw aurora) for each row of log-transmittance features X."""
     X = np.atleast_2d(X)
@@ -338,8 +314,6 @@ def calibrate(
     metrics = evaluate(y, predict_proba(X, intercept, coef)) if len(y) else {}
     if len(y) >= 10:
         metrics["cv"] = cross_val_metrics(X, y, prior=prior, l2=lam, bounds=bounds)
-    if len(y):
-        metrics["feature_correlation"] = redundancy_report(X)
 
     return Calibration(
         intercept=intercept,
@@ -349,7 +323,6 @@ def calibrate(
         n_samples=int(len(y)),
         n_positive=int(y.sum()),
         metrics=metrics,
-        dropped=sorted(drop),
     )
 
 
@@ -449,27 +422,9 @@ def _format_report(cal: Calibration) -> str:
     for name in FACTOR_NAMES:
         w = cal.prior[name]
         b = cal.coefficients[name]
-        note = ""
-        if name in cal.dropped:
-            note = "  dropped"
-        elif name in REDUNDANT_FACTORS:
-            note = f"  repeats {REDUNDANT_FACTORS[name]} (loose prior, >= 0)"
+        note = f"  repeats {REDUNDANT_FACTORS[name]} (loose prior, >= 0)" if name in REDUNDANT_FACTORS else ""
         lines.append(f"{name:<9}{w:>10.3f}{b:>10.3f}{b - w:>9.3f}{note}")
     lines.append(f"{'intercept':<9}{'':>10}{cal.intercept:>10.3f}")
-
-    for pair, r in (cal.metrics.get("feature_correlation") or {}).items():
-        name, other = pair.split("~")
-        if r == r:  # not NaN
-            lines += ["", f"double-count check: corr(log f_{name}, log f_{other}) = {r:+.2f}"]
-        w, b = cal.prior[name], cal.coefficients[name]
-        if name in cal.dropped:
-            lines.append(f"  {name} was dropped from the model (--drop).")
-        elif w > 0 and b < _DROPPED_FRACTION * w:
-            lines.append(f"  the fit has effectively dropped {name} "
-                         f"({b:.3f} vs hand weight {w:.3f}): {other} carries the signal.")
-        elif cal.n_samples >= 10:
-            lines.append(f"  {name} kept at {b:.3f}. To test dropping it, re-run with "
-                         f"--drop {name} and compare the CV Brier score.")
 
     m = cal.metrics
     if m:

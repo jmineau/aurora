@@ -49,7 +49,7 @@ Key domain facts that the code must respect:
   (`geometry.py`): OVATION is sampled along a poleward profile and `f_ovation` uses
   the probability that clears the observer's (poleward) horizon, not the overhead
   value. Each poleward point is scaled by clear-air extinction on a low sight
-  line (relative to 10°) and by a soft terrain edge before the best one is
+  line (relative to 10°) before the best one above the terrain horizon is
   picked. Approximations remain (centred dipole, no limb brightening, green
   line only) — see docs/roadmap.md.
 - **OVATION "aurora probability"** is the probability that auroral flux exceeds a
@@ -80,7 +80,7 @@ src/aurora/
   score.py         compute_score() = P(present) × P(visible|present); f_* conversions,
                    transmittances(), cloud layer transmission (effective_cloud_cover)
   geometry.py      viewing geometry: poleward projection, elevation angle, visible_aurora()
-                   with low-elevation attenuation and terrain clearance
+                   with low-elevation attenuation
   calibration.py   fit P(saw|conditions) from Observations; metrics; aurora-calibrate CLI
   backfill.py      reconstruct past conditions for logged sightings; aurora-import CLI
   space_weather.py archived-Kp auroral-oval model (historical OVATION proxy) for backfill
@@ -110,7 +110,7 @@ data/
 tests/
   test_score.py    scoring-model properties (boundaries, monotonicity, weights), cloud
                    layer model, conditional structure, horizon not double-counted
-  test_geometry.py projection, visible_aurora, low-elevation attenuation, terrain clearance
+  test_geometry.py projection, visible_aurora, low-elevation attenuation
   test_calibration.py  fit, metrics, Kp double-count handling (loose prior, >=0, --drop)
   test_backfill.py CSV parsing, reconstruct_factors (stubbed fetches), live = backfill factors
   test_factors.py  pure/local factor math (moon, terrain geometry, darkness); weather
@@ -154,8 +154,8 @@ factor's derivation. Things that are easy to get wrong:
   overhead/poleward blend by `sin(elevation)`. `f_cloud = 1 − cover/100` is then
   the mean cloud transmission. The alert text still shows overhead *total* cloud.
 - **`ovation_prob` is the visible probability**, after
-  `geometry.visible_aurora` applied low-elevation extinction and terrain
-  clearance. The poleward horizon acts only there; `WEIGHT_HORIZ` defaults to 0
+  `geometry.visible_aurora` applied the terrain gate and low-elevation
+  extinction. The poleward horizon acts only there; `WEIGHT_HORIZ` defaults to 0
   so `f_horiz` is reported and fittable but not multiplied in.
 - **Live and backfill must build the same inputs.** `AuroraChecker.check` and
   `backfill.reconstruct_factors` both call `visible_aurora` and
@@ -312,7 +312,7 @@ The two headline efforts, at a glance:
   (capture → fit → load → calibrated score); needs real labels to beat the prior.
   See below.
 - **Viewing geometry** (poleward projection): built in `geometry.py`, including
-  the geomagnetic bearing, low-elevation attenuation and terrain clearance;
+  the geomagnetic bearing and low-elevation attenuation;
   remaining refinements are tracked in the roadmap.
 
 ## Calibration (the headline feature — design in progress)
@@ -344,8 +344,7 @@ store. What is missing is **labels** and a **fit step**:
 - **Kp double-count** *(built)*: factors in `score.REDUNDANT_FACTORS` (Kp) get a
   prior centred on the hand weight but 4× looser (`prior_strength`), a
   coefficient bounded at ≥ 0 (`coefficient_bounds`), and can be fixed at 0 with
-  `aurora-calibrate --drop kp` / `calibrate(db, drop=("kp",))`. The report prints
-  corr(log f_kp, log f_ovation). **Invariant: with zero labels and nothing
+  `aurora-calibrate --drop kp` / `calibrate(db, drop=("kp",))`. **Invariant: with zero labels and nothing
   dropped, the fit returns the hand weights exactly** — any new prior or bound
   must keep that (tested).
 - **Metrics** *(built)*: `evaluate()` reports Brier, rank-based ROC-AUC,

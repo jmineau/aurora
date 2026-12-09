@@ -194,10 +194,12 @@ class TestWeatherLayers:
         w = _combine(_loc(60, 60, 0, 0), self.WHEN)
         assert w.poleward_layers == w.overhead_layers
 
-    def test_poleward_without_layer_series_is_none(self):
-        pole = {"hourly": {"time": ["2026-07-04T06:00"], "cloud_cover": [40]}}
-        w = _combine([_loc(10, 10, 0, 0), pole], self.WHEN)
-        assert w.poleward_layers == (None, None, None, 40.0)
+    def test_missing_poleward_layers_fall_back_to_total(self):
+        from aurora.factors.weather import WeatherResult
+        from aurora.score import sightline_cloud_cover
+
+        w = WeatherResult(0, 0, 0, 0, 10.0, cloud_cover_poleward=40.0)
+        assert sightline_cloud_cover(w.overhead_layers, w.poleward_layers, 0.0) == 40.0
 
 
 # ── Weather: real PWV from forecast and archive (mock transport, no network) ──

@@ -24,7 +24,6 @@ from aurora.calibration import (
     hand_weight_prior,
     predict_proba,
     prior_strength,
-    redundancy_report,
     roc_auc,
 )
 from aurora.calibration import apply_calibration, probability_from_bundle
@@ -351,12 +350,6 @@ class TestKpDoubleCount:
         with pytest.raises(ValueError):
             coefficient_bounds(("nope",))
 
-    def test_redundancy_report(self):
-        X, _ = self._collinear()
-        r = redundancy_report(X)["kp~ovation"]
-        assert r > 0.9
-        assert np.isnan(redundancy_report(np.zeros((5, len(FACTOR_NAMES))))["kp~ovation"])
-
     def test_calibrate_drop_kp_end_to_end(self, db, tmp_path):
         for cloud, saw in [(0.0, True)] * 6 + [(100.0, False)] * 6:
             sub = Subscription(recipient="+15550001", address="x", lat=64.0, lon=-21.0)
@@ -374,11 +367,8 @@ class TestKpDoubleCount:
 
         kept = calibrate(db)
         dropped = calibrate(db, drop=("kp",))
-        assert kept.dropped == [] and kept.coefficients["kp"] > 0
-        assert dropped.dropped == ["kp"] and dropped.coefficients["kp"] == 0.0
-        assert "kp~ovation" in dropped.metrics["feature_correlation"]
-        # Round-trips, and old files without the field still load.
-        loaded = Calibration.load(dropped.to_json(tmp_path / "c.json"))
-        assert loaded.dropped == ["kp"]
+        assert kept.coefficients["kp"] > 0
+        assert dropped.coefficients["kp"] == 0.0
+        assert Calibration.load(dropped.to_json(tmp_path / "c.json")).coefficients["kp"] == 0.0
         from aurora.calibration import _format_report
-        assert "dropped" in _format_report(dropped)
+        assert "repeats ovation" in _format_report(dropped)

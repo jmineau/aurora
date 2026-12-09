@@ -13,11 +13,11 @@ This module supplies the pure geometry to do it right:
 2. At each step, the aurora emitting at height ``h`` over that ground point appears
    at some elevation angle above the observer's horizon (`elevation_angle`).
 3. The aurora the observer can actually see is the OVATION probability at the
-   poleward point that is best once two losses are applied (`visible_aurora`):
-   atmospheric extinction on a very low sight line (`low_elevation_attenuation`)
-   and the poleward terrain cutting into the display (`terrain_clearance`).
-   The poleward horizon acts *only* here; the separate `f_horiz` score factor has
-   weight 0 by default so the same ridge is not charged twice.
+   poleward point above the terrain horizon that is best after atmospheric
+   extinction on a very low sight line (`visible_aurora`,
+   `low_elevation_attenuation`).  The poleward horizon acts *only* here, as a
+   gate; the separate `f_horiz` score factor has weight 0 by default so the same
+   ridge is not charged twice.
 
 Everything here is pure math (no I/O, no numpy) so it is fully unit-tested.  The
 OVATION sampler and the scorer consume it.
@@ -186,10 +186,6 @@ CLEAR_AIR_TAU = 0.12
 # hand weights were tuned on mid-latitude displays seen ~10° up, so extinction is
 # counted relative to that, not relative to the zenith.
 ATTENUATION_REFERENCE_DEG = 10.0
-# How far (degrees) the 110 km emission height must clear the terrain for the
-# display to be seen in full.  The bright part of a curtain spans roughly
-# 100–130 km in height, about 2° of sky at the 600–900 km ranges that matter.
-TERRAIN_MARGIN_DEG = 2.0
 
 
 def airmass(elevation_deg: float) -> float:
@@ -213,17 +209,6 @@ def low_elevation_attenuation(elevation_deg: float) -> float:
     return min(1.0, math.exp(-CLEAR_AIR_TAU * extra))
 
 
-def terrain_clearance(elevation_deg: float, horizon_deg: float) -> float:
-    """Fraction of the display left above the poleward terrain, 0–1.
-
-    0 when the emission height is at or below the terrain horizon, rising
-    linearly to 1 once it clears the horizon by TERRAIN_MARGIN_DEG.  This is the
-    whole effect of the poleward horizon on the score.
-    """
-    gate = max(horizon_deg, 0.0)
-    return max(0.0, min(1.0, (elevation_deg - gate) / TERRAIN_MARGIN_DEG))
-
-
 def visible_aurora(
     profile: list[tuple[float, float]],
     horizon_deg: float = 0.0,
@@ -234,19 +219,20 @@ def visible_aurora(
 
     *profile* is a list of ``(ground_distance_m, ovation_probability)`` sampled
     poleward from the observer.  *horizon_deg* is the local obstruction toward the
-    pole (terrain).  Each point's probability is scaled by the two sight-line
-    losses — ``low_elevation_attenuation`` and ``terrain_clearance`` — and the
-    best point wins.  Returns ``(visible_probability, elevation_deg)``: that
-    scaled probability and the elevation angle at which the aurora appears.
-    ``(0.0, None)`` if nothing clears the horizon.
+    pole (terrain).  Points at or below the horizon are skipped; the rest are
+    scaled by ``low_elevation_attenuation`` and the best one wins.  Returns
+    ``(visible_probability, elevation_deg)``: that scaled probability and the
+    elevation angle at which the aurora appears.  ``(0.0, None)`` if nothing
+    clears the horizon.
     """
+    gate = max(horizon_deg, 0.0)
     best_prob = 0.0
     best_elev: float | None = None
     for distance_m, prob in profile:
         elev = elevation_angle(distance_m, height_m, radius_m)
-        if elev <= 0.0:
+        if elev <= 0.0 or elev < gate:
             continue
-        seen = prob * low_elevation_attenuation(elev) * terrain_clearance(elev, horizon_deg)
+        seen = prob * low_elevation_attenuation(elev)
         if seen > best_prob:
             best_prob = seen
             best_elev = elev

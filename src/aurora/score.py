@@ -50,6 +50,7 @@ f_horiz    = clip(1 - horizon_deg / 20, 0, 1)
 """
 
 import datetime as dt
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -159,21 +160,6 @@ CLOUD_LAYER_TAU: dict[str, float] = {"low": 10.0, "mid": 4.0, "high": 0.4}
 # only ~60 km away (a 3 deg sight line crosses cirrus height much farther out).
 CLOUD_MAX_AIRMASS = 4.0
 
-# (low, mid, high, total) cloud cover in percent at one point; any may be None.
-CloudLayers = tuple[float | None, float | None, float | None, float | None]
-
-
-def cloud_airmass(elevation_deg: float | None) -> float:
-    """Relative slant path through a cloud layer for a sight line at *elevation_deg*.
-
-    1 at the zenith, 1/sin(elevation) below it, capped at CLOUD_MAX_AIRMASS.  An
-    unknown elevation uses the low default the cloud blend uses.
-    """
-    theta = geometry.DEFAULT_AURORA_ELEVATION_DEG if elevation_deg is None else elevation_deg
-    sin_el = np.sin(np.radians(np.clip(theta, 0.0, 90.0)))
-    return float(min(CLOUD_MAX_AIRMASS, 1.0 / max(sin_el, 1.0 / CLOUD_MAX_AIRMASS)))
-
-
 def effective_cloud_cover(
     low: float | None,
     mid: float | None,
@@ -200,7 +186,8 @@ def effective_cloud_cover(
     """
     if low is None and mid is None and high is None:
         return float(np.clip(total or 0.0, 0.0, 100.0))
-    m = cloud_airmass(elevation_deg)
+    theta = geometry.DEFAULT_AURORA_ELEVATION_DEG if elevation_deg is None else elevation_deg
+    m = min(CLOUD_MAX_AIRMASS, geometry.airmass(theta))
     transmission = 1.0
     for name, cover in (("low", low), ("mid", mid), ("high", high)):
         c = float(np.clip((cover or 0.0) / 100.0, 0.0, 1.0))
@@ -212,10 +199,11 @@ def effective_cloud_cover(
 
 
 def sightline_cloud_cover(
-    overhead: CloudLayers, poleward: CloudLayers, elevation_deg: float | None = None
+    overhead: tuple, poleward: tuple, elevation_deg: float | None = None
 ) -> float:
     """Effective opaque cloud cover along the line of sight to the aurora.
 
+    *overhead* and *poleward* are (low, mid, high, total) covers in percent.
     The layer transmission model is applied at the overhead point and at the
     poleward point, and the two are blended by the aurora's elevation exactly as
     before (geometry.line_of_sight_cloud).  This is the ``cloud_cover`` scoring
@@ -298,25 +286,6 @@ VISIBILITY_FACTORS: tuple[str, ...] = tuple(
 )
 
 
-def _weighted_product(t: dict[str, float], names: tuple[str, ...], settings: Settings) -> float:
-    product = 1.0
-    for name in names:
-        product *= t[name] ** getattr(settings, f"weight_{name}")
-    return float(product)
-
-
-def p_present(t: dict[str, float], settings: Settings) -> float:
-    """P(aurora present above the observer's horizon), from the transmittances *t*."""
-    return _weighted_product(t, PRESENCE_FACTORS, settings)
-
-
-def p_visible_given_present(t: dict[str, float], settings: Settings, f_dark: float = 1.0) -> float:
-    """P(a person sees it | aurora present): darkness gate × the sky/site factors."""
-    if f_dark == 0.0:
-        return 0.0
-    return f_dark * _weighted_product(t, VISIBILITY_FACTORS, settings)
-
-
 def compute_score(bundle: FactorBundle, settings: Settings) -> ScoreBreakdown:
     """Compute the visibility score, 100 × P(present) × P(visible | present).
 
@@ -328,8 +297,11 @@ def compute_score(bundle: FactorBundle, settings: Settings) -> ScoreBreakdown:
     f_dark = _darkness(bundle.lat, bundle.lon, bundle.when)
     t = transmittances(bundle)
 
-    present = p_present(t, settings)
-    visible = p_visible_given_present(t, settings, f_dark)
+    def weighted(names: tuple[str, ...]) -> float:
+        return math.prod(t[n] ** getattr(settings, f"weight_{n}") for n in names)
+
+    present = weighted(PRESENCE_FACTORS)
+    visible = f_dark * weighted(VISIBILITY_FACTORS)
     score = float(np.clip(present * visible * 100.0, 0.0, 100.0))
 
     return ScoreBreakdown(

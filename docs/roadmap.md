@@ -82,8 +82,8 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
     Modelled Utah visibility (2° horizon): Kp 7.3 → 93% at 10° (was 99% at 3°),
     Kp 5 → 45% at 8° (was 83% at 3°), Kp 1 → 1% (was 5%).
   - [x] **`f_horiz` reconciled with the geometry gate.** The poleward horizon now
-    acts only in the geometry, as a soft edge (`geometry.terrain_clearance`: 0 at
-    the ridge line, 1 once the 110 km layer clears it by 2°). `WEIGHT_HORIZ`
+    acts only in the geometry, as the existing gate in `visible_aurora` (points
+    at or below the terrain horizon are skipped). `WEIGHT_HORIZ`
     defaults to **0**, so `f_horiz` is still computed, logged and available to
     the calibration fit (prior 0) but no longer multiplies the score. **An
     existing `.env` that sets `WEIGHT_HORIZ=0.5` keeps the old double-count — set
@@ -138,9 +138,8 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
   still centred on the hand weight (zero labels → hand model exactly) but 4×
   looser, so Kp gives way first when OVATION explains the sightings; β_kp is
   bounded at ≥ 0; `aurora-calibrate --drop kp` (or `calibrate(db, drop=("kp",))`)
-  fixes it at 0. The report prints corr(log f_kp, log f_ovation) and says when
-  Kp has effectively been dropped. Decide with real labels: compare CV Brier
-  with and without `--drop kp`.
+  fixes it at 0. Decide with real labels: compare CV Brier with and without
+  `--drop kp`.
 - [x] **Moon factor ignores lunar altitude.** Fixed: `fetch_moon(when, lat, lon)`
   computes the moon's altitude (astral) and the scoring input is now
   `illumination × max(0, sin(altitude))` — 0 when the moon is below the horizon.
@@ -154,7 +153,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
     **effective opaque cover** on the sight line (`score.effective_cloud_cover` /
     `sightline_cloud_cover`): each of the low/mid/high layers transmits
     `exp(-tau * airmass)` through its cloudy fraction (tau 10 / 4 / 0.4, airmass
-    `1/sin(elev)` capped at 4, random overlap, never more than total cover), at
+    `geometry.airmass(elev)` capped at 4, random overlap, never more than total cover), at
     both the overhead and the poleward point, then the same elevation blend.
     `f_cloud = 1 - cover` is unchanged, so it is now the mean cloud transmission.
     Used by live scoring and the backfill importer alike. The layer optical
