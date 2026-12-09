@@ -77,34 +77,19 @@ class Settings(BaseSettings):
     # ── Web dashboard / admin (optional) ──────────────────────────────────────
     # The public dashboard at / is read-only and always on.  The admin page at
     # /admin (and /api/admin/*) answers 404 unless ADMIN_PASSWORD is set; it then
-    # asks for HTTP Basic credentials (ADMIN_USER / ADMIN_PASSWORD).  Use a long
-    # random password (>= 12 chars): see docs/service-design.md.
-    admin_user: str = "admin"
+    # asks for HTTP Basic credentials (user "admin").  Use a long random password
+    # (>= 12 chars): see docs/service-design.md.
     admin_password: str = ""
-    # Shown in the page header, e.g. "Aurora - Northern Utah".
-    instance_name: str = "Aurora"
 
     # Map grid: cell centres over this box.  Each cell costs Open-Meteo calls
-    # (cloud + AOD) every GRID_WEATHER_REFRESH_HOURS, so keep it coarse.  The
-    # default (North America, 2.5 x 5 deg) is 391 cells.
+    # (cloud + AOD) every few hours, so keep it coarse.  The default (North
+    # America, 2.5 x 5 deg) is 391 cells; the cap is 1000.
     grid_lat_min: float = 27.5
     grid_lat_max: float = 70.0
     grid_lat_step: float = 2.5
     grid_lon_min: float = -167.5
     grid_lon_max: float = -52.5
     grid_lon_step: float = 5.0
-    # How long a computed grid is served before it is rebuilt (on request).
-    grid_ttl_minutes: int = 15
-    # How long the hourly cloud/AOD forecast for the grid is reused.
-    grid_weather_refresh_hours: float = 6.0
-    # Upstream budget for the public click-for-score endpoint, for the whole
-    # server (not per visitor).  A point check is ~3 Open-Meteo calls, and the
-    # free tier allows about 10,000 a day shared with the alert checks.
-    public_point_checks_per_minute: int = 10
-    public_point_checks_per_day: int = 1500
-    # Same idea for the place-name search (Nominatim: 1 request/s at most).
-    public_geocodes_per_minute: int = 10
-    public_geocodes_per_day: int = 500
 
     # ── Persistence ───────────────────────────────────────────────────────────
     database_url: str = "sqlite:///aurora.db"

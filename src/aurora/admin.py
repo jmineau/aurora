@@ -5,7 +5,7 @@
 
 **Off by default.**  With ``ADMIN_PASSWORD`` unset every route here answers 404,
 so an instance that never configured it exposes nothing.  With it set, both
-routes need HTTP Basic credentials (``ADMIN_USER`` / ``ADMIN_PASSWORD``); the
+routes need HTTP Basic credentials (user ``admin``, that password); the
 browser asks once and then sends them with the page's own fetches.  Why Basic
 auth, and what must be added before this page gets buttons that change
 anything, is in docs/service-design.md.
@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 from aurora import notify
 from aurora.config import settings
 from aurora.db import AlertLog, InReachConversation, Observation, Subscription, get_db
-from aurora.public_api import STATIC_DIR, CalibrationOut
+from aurora.public_api import STATIC_DIR, CalibrationOut, calibration_out
 
 _basic = HTTPBasic(auto_error=False, realm="aurora admin")
 _NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY"}
@@ -42,7 +42,7 @@ def require_admin(credentials: HTTPBasicCredentials | None = Depends(_basic)) ->
     ok = (
         credentials is not None
         # Compare both, always, in constant time: no early exit on the username.
-        and secrets.compare_digest(credentials.username.encode(), settings.admin_user.encode())
+        and secrets.compare_digest(credentials.username.encode(), b"admin")
         & secrets.compare_digest(credentials.password.encode(), settings.admin_password.encode())
     )
     if not ok:
@@ -120,7 +120,6 @@ class AdminAlertOut(BaseModel):
 
 class AdminOverviewOut(BaseModel):
     generated_at: dt.datetime
-    instance_name: str
     health: HealthOut
     channels: list[ChannelOut]
     counts: CountsOut
@@ -128,8 +127,6 @@ class AdminOverviewOut(BaseModel):
     pairings: list[AdminPairingOut]
     recent_alerts: list[AdminAlertOut]
     """Snapshots that alerted (or would have, collect-only), newest first."""
-    recent_checks: list[AdminAlertOut]
-    """The newest snapshots of any outcome."""
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
@@ -145,22 +142,11 @@ def _mask_sender(sender: str | None) -> str | None:
     return notify.mask_recipient(sender) if "@" in sender else sender[:40]
 
 
-def _alert_out(row: AlertLog) -> AdminAlertOut:
-    return AdminAlertOut(
-        id=row.id, checked_at=row.checked_at, subscription_id=row.subscription_id,
-        address=row.subscription.address if row.subscription is not None else None,
-        visibility_score=row.visibility_score, kp_index=row.kp_index,
-        ovation_prob=row.ovation_prob, cloud_cover=row.cloud_cover, alerted=bool(row.alerted),
-    )
-
-
 @router.get("/api/admin/overview", response_model=AdminOverviewOut, tags=["admin"],
             summary="Everything the admin page shows, recipients masked.")
 def overview(request: Request, response: Response, db: Session = Depends(get_db)):
     response.headers.update(_NO_STORE)
-    checker = request.app.state.checker
     scheduler = request.app.state.scheduler
-    cal = checker.calibration
 
     subs = db.query(Subscription).order_by(Subscription.active.desc(), Subscription.id).all()
     live = db.query(AlertLog).filter(AlertLog.backfilled.isnot(True))
@@ -175,7 +161,6 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
 
     return AdminOverviewOut(
         generated_at=dt.datetime.now(dt.timezone.utc),
-        instance_name=settings.instance_name,
         health=HealthOut(
             scheduler_running=bool(scheduler.running),
             check_interval_minutes=settings.check_interval_minutes,
@@ -183,11 +168,7 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
             mailbox_enabled=settings.imap_enabled,
             ntfy_enabled=bool(settings.ntfy_url),
             twilio_signature_validated=settings.twilio_validate_signature,
-            calibration=(
-                CalibrationOut(active=True, n_samples=cal.n_samples, n_positive=cal.n_positive,
-                               trained_at=cal.trained_at)
-                if cal is not None else CalibrationOut(active=False)
-            ),
+            calibration=calibration_out(request),
         ),
         channels=[
             ChannelOut(channel=ch, sending=on,
@@ -219,8 +200,12 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
             for c in pairings
         ],
         recent_alerts=[
-            _alert_out(r) for r in
-            live.filter(AlertLog.alerted.is_(True)).order_by(AlertLog.checked_at.desc()).limit(50)
+            AdminAlertOut(
+                id=r.id, checked_at=r.checked_at, subscription_id=r.subscription_id,
+                address=r.subscription.address if r.subscription is not None else None,
+                visibility_score=r.visibility_score, kp_index=r.kp_index,
+                ovation_prob=r.ovation_prob, cloud_cover=r.cloud_cover, alerted=True,
+            )
+            for r in live.filter(AlertLog.alerted.is_(True)).order_by(AlertLog.checked_at.desc()).limit(50)
         ],
-        recent_checks=[_alert_out(r) for r in live.order_by(AlertLog.checked_at.desc()).limit(20)],
     )

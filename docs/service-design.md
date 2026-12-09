@@ -65,7 +65,7 @@ Rules that keep the split honest:
 ## Admin authentication
 
 **Recommendation: HTTP Basic auth against one password in `.env`
-(`ADMIN_USER`, `ADMIN_PASSWORD`), disabled when the password is unset.** This
+(`ADMIN_PASSWORD`, user name `admin`), disabled when the password is unset.** This
 is what is built.
 
 Why this and not something richer:

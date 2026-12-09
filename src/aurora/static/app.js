@@ -179,8 +179,6 @@
 
   // ── Header ─────────────────────────────────────────────────────────────────
   function showConditions(c) {
-    $("title").textContent = c.instance_name;
-    document.title = c.instance_name + " – aurora visibility";
     $("kp").textContent = c.kp.value.toFixed(1);
     $("kp-level").textContent = c.kp.level;
     var edge = c.ovation.north_edge_lat;
@@ -333,7 +331,7 @@
     return Promise.all([
       getJSON("/api/public/conditions").then(showConditions).catch(note("Conditions")),
       getJSON("/api/public/grid").then(function (g) {
-        state.grid = g; drawLegend(); drawGrid(); showUpdated(); showSpots(); $("notes").textContent = g.notes;
+        state.grid = g; drawLegend(); drawGrid(); showUpdated(); showSpots();
       }).catch(note("Map")),
       getJSON("/api/public/oval").then(function (o) { state.oval = o; drawOval(); }).catch(note("Oval")),
       getJSON("/api/public/kp-outlook").then(drawKp).catch(function (e) {
@@ -452,6 +450,13 @@
     e.preventDefault();
     var q = $("q").value.trim();
     if (q.length < 2) return;
+    var ll = /^(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)$/.exec(q);   // "lat, lon": no lookup needed
+    if (ll) {
+      if (Math.abs(+ll[1]) > 90 || Math.abs(+ll[2]) > 180) { searchMsg("Latitude is ±90, longitude ±180."); return; }
+      searchMsg("");
+      selectPoint(+ll[1], +ll[2], true);
+      return;
+    }
     searchMsg("Searching…");
     getJSON("/api/public/locate?q=" + encodeURIComponent(q)).then(function (r) {
       searchMsg("");

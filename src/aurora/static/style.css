@@ -191,7 +191,7 @@ dialog p { margin: 0 0 10px; }
   .map-wrap { flex: none; height: 62vh; min-height: 320px; }
   .panel { width: auto; overflow: visible; border-left: 0; border-top: 1px solid var(--border); }
   .legend { max-width: 190px; }
-  .layers { left: 10px; right: 10px; top: auto; bottom: auto; top: 10px; margin-left: 44px; }
+  .layers { left: 54px; right: 10px; }
   .seg { flex: 1; padding: 7px 4px; }
   .banner { bottom: auto; top: 54px; max-width: 90%; }
 }

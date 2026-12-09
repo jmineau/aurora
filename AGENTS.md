@@ -278,10 +278,10 @@ All in `config.Settings` (env / `.env`; full table in README, commented in
 `SMTP_PORT`, `SMTP_FROM`; `IMAP_HOST`/`IMAP_USER`/`IMAP_PASSWORD` (together),
 `IMAP_PORT`, `IMAP_FOLDER`, `IMAP_POLL_SECONDS`; `NTFY_URL`;
 `CHECK_INTERVAL_MINUTES`, `ALERT_COOLDOWN_HOURS`; `HOST`, `PORT`,
-`DATABASE_URL`; `AURORA_EMISSION_KM`; `WEIGHT_*`; `ADMIN_USER`/`ADMIN_PASSWORD`
-(admin page, off when blank; ≥ 12 chars), `INSTANCE_NAME`, `GRID_*` (map box,
-steps, TTL, weather refresh; ≤ 1000 cells), `PUBLIC_POINT_CHECKS_PER_*` and
-`PUBLIC_GEOCODES_PER_*` (whole-server budgets). With none of the optional
+`DATABASE_URL`; `AURORA_EMISSION_KM`; `WEIGHT_*`; `ADMIN_PASSWORD`
+(admin page, off when blank; ≥ 12 chars), `GRID_LAT_*`/`GRID_LON_*` (map box and
+steps; ≤ 1000 cells). Grid TTLs and the public budgets are module constants in
+`grid.py` / `public_api.py`, not settings: promote one when a host needs to change it. With none of the optional
 groups set the server runs collect-only.
 
 ## Commands

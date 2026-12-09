@@ -49,18 +49,16 @@
     target.appendChild(t);
   }
 
-  var checkColumns = [
+  var alertColumns = [
     { label: "Checked", get: function (r) { return when(r.checked_at); } },
     { label: "Location", get: function (r) { return r.address || "–"; } },
     { label: "Score", cls: "num", get: function (r) { return num(r.visibility_score, 1); } },
     { label: "Kp", cls: "num", get: function (r) { return num(r.kp_index, 1); } },
     { label: "Aurora %", cls: "num", get: function (r) { return num(r.ovation_prob); } },
-    { label: "Cloud %", cls: "num", get: function (r) { return num(r.cloud_cover); } },
-    { label: "Alert", get: function (r) { return r.alerted ? pill("alerted", "good") : pill("no", "off"); } }
+    { label: "Cloud %", cls: "num", get: function (r) { return num(r.cloud_cover); } }
   ];
 
   function render(d) {
-    $("title").textContent = d.instance_name + " admin";
     $("updated").textContent = "As of " + when(d.generated_at);
     var h = d.health, health = $("health");
     health.textContent = "";
@@ -101,8 +99,7 @@
       { label: "Last seen", get: function (r) { return when(r.last_seen_at); } }
     ], d.pairings, "No inReach is waiting to be paired.");
 
-    table($("alerts"), checkColumns, d.recent_alerts, "No alerts yet.");
-    table($("checks"), checkColumns, d.recent_checks, "No checks logged yet.");
+    table($("alerts"), alertColumns, d.recent_alerts, "No alerts yet.");
   }
 
   function load() {

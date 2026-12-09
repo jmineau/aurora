@@ -28,25 +28,14 @@ class KpStep:
 
 
 def _parse_outlook(data: list) -> list[KpStep]:
-    """Parse the product, in either shape SWPC has served it.
-
-    Today each entry is a dict ``{"time_tag", "kp", "observed", "noaa_scale"}``;
-    it used to be a list of lists with a header row.  Unreadable rows are skipped.
-    """
+    """Entries are ``{"time_tag", "kp", "observed", "noaa_scale"}``; gaps are skipped."""
     steps: list[KpStep] = []
     for entry in data:
-        if isinstance(entry, dict):
-            tag, kp, kind = entry.get("time_tag"), entry.get("kp"), entry.get("observed")
-        elif isinstance(entry, (list, tuple)) and len(entry) >= 3:
-            tag, kp, kind = entry[0], entry[1], entry[2]
-        else:
-            continue
         try:
-            when = dt.datetime.fromisoformat(str(tag).replace(" ", "T")).replace(tzinfo=dt.timezone.utc)
-            value = float(kp)
-        except (TypeError, ValueError):
-            continue  # header row, or a gap
-        steps.append(KpStep(time=when, kp=value, kind=str(kind or "observed")))
+            when = dt.datetime.fromisoformat(entry["time_tag"]).replace(tzinfo=dt.timezone.utc)
+            steps.append(KpStep(time=when, kp=float(entry["kp"]), kind=entry["observed"]))
+        except (KeyError, TypeError, ValueError):
+            continue
     return sorted(steps, key=lambda s: s.time)
 
 

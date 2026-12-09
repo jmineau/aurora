@@ -165,12 +165,10 @@ class TestComputeGrid:
 
 class TestOvalSummary:
     def test_summary(self):
-        s = grid.ovation_summary(make_interp(prob=70.0, from_lat=60))
-        assert s.north_max_pct == 70.0 and s.north_edge_lat == 60.0
-        assert s.south_max_pct == 0.0 and s.south_edge_lat is None
+        assert grid.ovation_summary(make_interp(prob=70.0, from_lat=60)) == (70.0, 60.0)
 
     def test_quiet_oval_has_no_edge(self):
-        assert grid.ovation_summary(make_interp(prob=4.0)).north_edge_lat is None
+        assert grid.ovation_summary(make_interp(prob=4.0)) == (4.0, None)
 
     def test_cells_are_thinned_and_wrapped(self):
         cells = grid.oval_cells(make_interp(prob=70.0, from_lat=60))
@@ -263,18 +261,12 @@ class TestConditions:
         assert d["kp"] == {"value": 6.33, "level": "G2 moderate storm"}
         assert d["ovation"]["north_edge_lat"] == 55.0 and d["ovation"]["north_max_pct"] == 80.0
         assert d["calibration"] == {"active": False, "n_samples": None, "n_positive": None, "trained_at": None}
-        assert d["stale"] is False and "max-age" in r.headers["cache-control"]
+        assert "max-age" in r.headers["cache-control"]
 
-    def test_upstream_down_without_history_is_503(self, web):
+    def test_upstream_down_is_503(self, web):
         web.calls["fail"] = True
         r = web.get("/api/public/conditions")
         assert r.status_code == 503 and "NOAA is down" not in r.text
-
-    def test_upstream_down_serves_last_good_as_stale(self, web):
-        assert web.get("/api/public/conditions").json()["stale"] is False
-        web.calls["fail"] = True
-        r = web.get("/api/public/conditions")
-        assert r.status_code == 200 and r.json()["stale"] is True and r.json()["kp"]["value"] == 6.33
 
     @pytest.mark.parametrize("kp,level", [(0.3, "quiet"), (3.0, "unsettled"), (4.7, "active"),
                                            (5.0, "G1 minor storm"), (7.3, "G3 strong storm"), (9.0, "G5 extreme storm")])
@@ -291,7 +283,7 @@ class TestGridEndpoint:
         assert d["lat_step"] == 5.0 and d["lon_step"] == 10.0
         for key in ("score", "aurora", "cloud", "dark"):
             assert len(d[key]) == 2 and all(len(row) == 2 for row in d[key])
-        assert d["kp"] == 6.33 and d["stale"] is False and d["notes"]
+        assert d["stale"] is False
 
         again = web.get("/api/public/grid").json()
         assert again["computed_at"] == d["computed_at"]
@@ -299,7 +291,7 @@ class TestGridEndpoint:
 
     def test_rebuild_reuses_weather_and_static_inputs(self, web, monkeypatch):
         web.get("/api/public/grid")
-        monkeypatch.setattr(settings, "grid_ttl_minutes", 0)   # every request rebuilds the grid
+        monkeypatch.setattr(grid, "GRID_TTL_S", 0)   # every request rebuilds the grid
         web.get("/api/public/grid")
         assert web.calls["sw"] == 2
         assert web.calls["weather"] == 1 and web.calls["elevation"] == 1
@@ -314,7 +306,7 @@ class TestGridEndpoint:
 
     def test_upstream_down_serves_the_old_grid_as_stale(self, web, monkeypatch):
         first = web.get("/api/public/grid").json()
-        monkeypatch.setattr(settings, "grid_ttl_minutes", 0)
+        monkeypatch.setattr(grid, "GRID_TTL_S", 0)
         web.calls["fail"] = True
         r = web.get("/api/public/grid")
         assert r.status_code == 200
@@ -412,7 +404,7 @@ class TestPoint:
         assert point_checker == []
 
     def test_budget_is_enforced_for_the_whole_server(self, web, point_checker, monkeypatch):
-        monkeypatch.setattr(settings, "public_point_checks_per_minute", 2)
+        monkeypatch.setattr(public_api._point_budget, "per_minute", 2)
         codes = [web.get("/api/public/point", params={"lat": 40 + i, "lon": -100}).status_code for i in range(3)]
         assert codes == [200, 200, 429]
         r = web.get("/api/public/point", params={"lat": 60, "lon": -100})
@@ -434,7 +426,7 @@ class TestPoint:
 
 class TestBudget:
     def test_minute_and_day_caps(self):
-        b = public_api.Budget(lambda: 2, lambda: 3)
+        b = public_api.Budget(per_minute=2, per_day=3)
         assert b.take(0.0) is None and b.take(1.0) is None
         assert b.take(2.0) == 59              # minute cap: wait until the first call ages out
         assert b.take(61.0) is None           # third of the day
@@ -443,7 +435,7 @@ class TestBudget:
 
 
 class TestKpOutlook:
-    def test_parse_dicts_and_legacy_rows(self):
+    def test_parse_sorts_and_skips_gaps(self):
         dicts = [
             {"time_tag": "2026-12-09T03:00:00", "kp": 2.0, "observed": "observed", "noaa_scale": None},
             {"time_tag": "2026-12-09T00:00:00", "kp": 0.67, "observed": "observed", "noaa_scale": None},
@@ -452,10 +444,7 @@ class TestKpOutlook:
         ]
         steps = kp_outlook._parse_outlook(dicts)
         assert [s.kp for s in steps] == [0.67, 2.0, 5.67]
-        assert steps[-1].kind == "predicted" and steps[0].time.tzinfo is not None
-        rows = [["time_tag", "kp", "observed", "noaa_scale"], ["2026-12-09 00:00:00", "1.33", "observed", None]]
-        (only,) = kp_outlook._parse_outlook(rows)
-        assert only.kp == 1.33 and only.time == dt.datetime(2026, 12, 9, tzinfo=dt.timezone.utc)
+        assert steps[-1].kind == "predicted" and steps[0].time == dt.datetime(2026, 12, 9, tzinfo=dt.timezone.utc)
 
     async def test_fetch_is_cached(self, monkeypatch):
         monkeypatch.setattr(kp_outlook, "_cache", None)
@@ -505,12 +494,6 @@ class TestLocate:
         monkeypatch.setattr(public_api, "geocode", fake)
         return asked
 
-    def test_coordinates_need_no_geocoder(self, web, geocoder):
-        assert web.get("/api/public/locate", params={"q": " 41.7, -111.8 "}).json() == {
-            "query": "41.7, -111.8", "lat": 41.7, "lon": -111.8}
-        assert web.get("/api/public/locate", params={"q": "95, 0"}).status_code == 422
-        assert geocoder == []
-
     def test_place_name_is_normalised_and_cached(self, web, geocoder):
         r = web.get("/api/public/locate", params={"q": "  Fairbanks,   AK "})
         assert r.status_code == 200 and (r.json()["lat"], r.json()["lon"]) == (64.84, -147.72)
@@ -525,7 +508,7 @@ class TestLocate:
         assert web.get("/api/public/locate", params={"q": "x" * 81}).status_code == 422
 
     def test_budget(self, web, geocoder, monkeypatch):
-        monkeypatch.setattr(settings, "public_geocodes_per_minute", 1)
+        monkeypatch.setattr(public_api._locate_budget, "per_minute", 1)
         assert web.get("/api/public/locate", params={"q": "tromso"}).status_code == 200
         assert web.get("/api/public/locate", params={"q": "yellowknife"}).status_code == 429
         assert geocoder == ["tromso"]
@@ -564,8 +547,7 @@ def _keys(obj):
 class TestPublicLeaksNothing:
     PATHS = ["/", "/static/app.js", "/static/style.css", "/static/admin.js",
              "/api/public/conditions", "/api/public/grid", "/api/public/oval",
-             "/api/public/kp-outlook", "/api/public/point?lat=41.7&lon=-111.8",
-             "/api/public/locate?q=41.7,-111.8"]
+             "/api/public/kp-outlook", "/api/public/point?lat=41.7&lon=-111.8"]
 
     def test_no_recipient_token_or_address_in_any_public_response(self, web, seeded, point_checker, monkeypatch):
         async def outlook(client):
@@ -645,11 +627,6 @@ class TestAdminAuth:
         assert r.status_code == 200 and "/static/admin.js" in r.text
         assert r.headers["cache-control"] == "no-store"
 
-    def test_custom_admin_user(self, web, monkeypatch):
-        monkeypatch.setattr(settings, "admin_user", "james")
-        assert web.get("/admin", auth=("admin", ADMIN_PW)).status_code == 401
-        assert web.get("/admin", auth=("james", ADMIN_PW)).status_code == 200
-
     def test_overview_masks_recipients_and_tokens(self, web, seeded):
         r = web.get("/api/admin/overview", auth=("admin", ADMIN_PW))
         assert r.status_code == 200, r.text
@@ -674,7 +651,6 @@ class TestAdminAuth:
         assert pairing["last_message"].startswith("<script>")   # returned as data; the page uses textContent
         (alert,) = d["recent_alerts"]
         assert alert["address"] == "Logan, UT" and alert["alerted"] is True and alert["visibility_score"] == 44.0
-        assert len(d["recent_checks"]) == 2
         assert d["health"]["scheduler_running"] is False and d["health"]["last_check_at"]
         assert d["health"]["calibration"]["active"] is False
 

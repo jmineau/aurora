@@ -24,7 +24,6 @@ import asyncio
 import collections
 import datetime as dt
 import logging
-import re
 import time
 from pathlib import Path
 
@@ -60,10 +59,8 @@ class OvationOut(BaseModel):
     observation_time: dt.datetime
     forecast_time: dt.datetime
     north_max_pct: float
-    south_max_pct: float
     north_edge_lat: float | None
     """Most equatorward latitude where the probability reaches 10 % (north)."""
-    south_edge_lat: float | None
 
 
 class CalibrationOut(BaseModel):
@@ -75,10 +72,7 @@ class CalibrationOut(BaseModel):
 
 
 class ConditionsOut(BaseModel):
-    instance_name: str
     updated_at: dt.datetime
-    stale: bool
-    """True when NOAA could not be reached and these are the last good values."""
     kp: KpOut
     ovation: OvationOut
     calibration: CalibrationOut
@@ -90,7 +84,6 @@ class GridOut(BaseModel):
     forecast_time: dt.datetime
     stale: bool
     calibrated: bool
-    kp: float
     lat_step: float
     lon_step: float
     lats: list[float]
@@ -104,13 +97,11 @@ class GridOut(BaseModel):
     cloud: list[list[int]]
     dark: list[list[float]]
     """Darkness gate: 0 in daylight, 1 at night."""
-    notes: str
 
 
 class OvalOut(BaseModel):
     forecast_time: dt.datetime
     step_deg: int
-    min_probability: float
     cells: list[tuple[float, float, int]]
     """(lat, lon, probability %): the south-west OVATION node of each step×step block.
     The block spans lat−0.5 … lat+step−0.5 (same in lon); the value is its maximum."""
@@ -152,7 +143,6 @@ class KpOutlookOut(BaseModel):
 
 
 class LocateOut(BaseModel):
-    query: str
     lat: float
     lon: float
 
@@ -178,13 +168,11 @@ def kp_level(kp: float) -> str:
     return "quiet"
 
 
-def _calibration_out(request: Request) -> CalibrationOut:
+def calibration_out(request: Request) -> CalibrationOut:
     cal = request.app.state.checker.calibration
     if cal is None:
         return CalibrationOut(active=False)
-    return CalibrationOut(
-        active=True, n_samples=cal.n_samples, n_positive=cal.n_positive, trained_at=cal.trained_at,
-    )
+    return CalibrationOut(active=True, n_samples=cal.n_samples, n_positive=cal.n_positive, trained_at=cal.trained_at)
 
 
 def limiting_factor(factors: dict[str, float]) -> str:
@@ -204,39 +192,24 @@ def _cache(response: Response, seconds: int) -> None:
 
 # ── Conditions ────────────────────────────────────────────────────────────────
 
-_last_conditions: ConditionsOut | None = None
-
-
 @api.get("/conditions", response_model=ConditionsOut, summary="Current space weather and model status.")
 async def conditions(request: Request, response: Response):
-    global _last_conditions
     try:
         async with httpx.AsyncClient() as client:
             sw = await grid_module.space_weather(client)  # NOAA, behind 15 min / 5 min caches
     except Exception as exc:
-        if _last_conditions is None:
-            raise HTTPException(status_code=503, detail="Space-weather data is unavailable right now.") from exc
-        log.warning("Conditions refresh failed (%s); serving the last good values.", exc)
-        return _last_conditions.model_copy(update={"stale": True})
-    summary = grid_module.ovation_summary(sw.interp)
-    out = ConditionsOut(
-        instance_name=settings.instance_name,
+        raise HTTPException(status_code=503, detail="Space-weather data is unavailable right now.") from exc
+    north_max, north_edge = grid_module.ovation_summary(sw.interp)
+    _cache(response, 60)
+    return ConditionsOut(
         updated_at=dt.datetime.now(dt.timezone.utc),
-        stale=False,
         kp=KpOut(value=round(sw.kp, 2), level=kp_level(sw.kp)),
         ovation=OvationOut(
-            observation_time=sw.observation_time,
-            forecast_time=sw.forecast_time,
-            north_max_pct=round(summary.north_max_pct, 1),
-            south_max_pct=round(summary.south_max_pct, 1),
-            north_edge_lat=summary.north_edge_lat,
-            south_edge_lat=summary.south_edge_lat,
+            observation_time=sw.observation_time, forecast_time=sw.forecast_time,
+            north_max_pct=round(north_max, 1), north_edge_lat=north_edge,
         ),
-        calibration=_calibration_out(request),
+        calibration=calibration_out(request),
     )
-    _last_conditions = out
-    _cache(response, 60)
-    return out
 
 
 # ── Grid and oval ─────────────────────────────────────────────────────────────
@@ -258,9 +231,9 @@ async def visibility_grid(request: Request, response: Response):
     _cache(response, 60)
     return GridOut(
         computed_at=g.computed_at, weather_at=g.weather_at, forecast_time=g.forecast_time,
-        stale=g.stale, calibrated=g.calibrated, kp=round(g.kp, 2),
+        stale=g.stale, calibrated=g.calibrated,
         lat_step=g.spec.lat_step, lon_step=g.spec.lon_step, lats=g.lats, lons=g.lons,
-        score=g.score, aurora=g.aurora, cloud=g.cloud, dark=g.dark, notes=g.notes,
+        score=g.score, aurora=g.aurora, cloud=g.cloud, dark=g.dark,
     )
 
 
@@ -275,7 +248,6 @@ async def oval(response: Response):
     return OvalOut(
         forecast_time=sw.forecast_time,
         step_deg=grid_module._OVAL_STEP_DEG,
-        min_probability=grid_module._OVAL_MIN_PROB,
         cells=grid_module.oval_cells(sw.interp),
     )
 
@@ -289,16 +261,16 @@ _POINT_CACHE_MAX = 500
 _point_cache: collections.OrderedDict[tuple[float, float], tuple[float, PointOut]] = collections.OrderedDict()
 
 class Budget:
-    """A server-wide cap on upstream work: at most N per minute and M per day.
+    """A whole-server cap on upstream work: at most N a minute and M a day.
 
-    Shared by every visitor on purpose.  The thing being protected is this
-    server's allowance with the upstream APIs, which a per-visitor limit would
-    not bound (visitors are cheap to fake).  Per-visitor limits belong at the
-    edge proxy.
+    Shared by every visitor on purpose: it protects this server's allowance with
+    the upstream APIs, which a per-visitor limit would not (visitors are cheap
+    to fake).  Per-visitor limits belong at the edge proxy.
+    shortcut: in memory, so it resets on restart and assumes one process; fine for one uvicorn worker.
     """
 
-    def __init__(self, per_minute, per_day) -> None:
-        self._per_minute, self._per_day = per_minute, per_day  # callables: settings may change
+    def __init__(self, per_minute: int, per_day: int) -> None:
+        self.per_minute, self.per_day = per_minute, per_day
         self._calls: collections.deque[float] = collections.deque()
 
     def take(self, now: float | None = None) -> int | None:
@@ -306,32 +278,27 @@ class Budget:
         now = time.monotonic() if now is None else now
         while self._calls and now - self._calls[0] > 86_400:
             self._calls.popleft()
-        if len(self._calls) >= self._per_day():
+        if len(self._calls) >= self.per_day:
             return int(86_400 - (now - self._calls[0])) + 1
         recent = [t for t in self._calls if now - t < 60.0]
-        if len(recent) >= self._per_minute():
+        if len(recent) >= self.per_minute:
             return int(60.0 - (now - recent[0])) + 1
         self._calls.append(now)
         return None
 
-    def clear(self) -> None:
-        self._calls.clear()
 
-
-_point_budget = Budget(lambda: settings.public_point_checks_per_minute,
-                       lambda: settings.public_point_checks_per_day)
-_locate_budget = Budget(lambda: settings.public_geocodes_per_minute,
-                        lambda: settings.public_geocodes_per_day)
+# A point check is ~3 Open-Meteo calls; the free tier allows about 10,000 a day,
+# shared with the alert checks.  Nominatim allows one request a second.
+_point_budget = Budget(per_minute=10, per_day=1500)
+_locate_budget = Budget(per_minute=10, per_day=500)
 
 
 def reset_caches() -> None:
     """Forget cached responses and the budgets (tests)."""
-    global _last_conditions
-    _last_conditions = None
     _point_cache.clear()
     _locate_cache.clear()
-    _point_budget.clear()
-    _locate_budget.clear()
+    _point_budget._calls.clear()
+    _locate_budget._calls.clear()
 
 
 def _too_many(wait: int, what: str) -> HTTPException:
@@ -406,22 +373,15 @@ async def kp_outlook(response: Response):
 
 # ── Place search ──────────────────────────────────────────────────────────────
 # Nominatim allows one request a second and no autocomplete, so the page only
-# calls this on submit, answers are cached, and lookups have their own budget.
+# calls this on submit ("lat, lon" input never reaches the server), answers are
+# remembered, and lookups have their own budget.
 
-_LOCATE_CACHE_MAX = 500
-_locate_cache: collections.OrderedDict[str, LocateOut] = collections.OrderedDict()
-_LATLON = re.compile(r"\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*")
+_locate_cache: dict[str, LocateOut] = {}   # grows by at most the daily budget, like geocode's own cache
 
 
-@api.get("/locate", response_model=LocateOut, summary="Coordinates of a place name or a \"lat, lon\" string.")
+@api.get("/locate", response_model=LocateOut, summary="Coordinates of a place name.")
 async def locate(response: Response, q: str = Query(min_length=2, max_length=80)):
     query = " ".join(q.split()).lower()
-    m = _LATLON.fullmatch(query)
-    if m:
-        lat, lon = float(m.group(1)), float(m.group(2))
-        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-            raise HTTPException(status_code=422, detail="Latitude must be within ±90 and longitude within ±180.")
-        return LocateOut(query=query, lat=lat, lon=lon)
     hit = _locate_cache.get(query)
     if hit is None:
         wait = _locate_budget.take()
@@ -434,10 +394,7 @@ async def locate(response: Response, q: str = Query(min_length=2, max_length=80)
         except Exception as exc:
             log.warning("Public geocode failed: %s", exc)
             raise HTTPException(status_code=502, detail="The place search is unavailable right now.") from exc
-        hit = LocateOut(query=query, lat=lat, lon=lon)
-        _locate_cache[query] = hit
-        while len(_locate_cache) > _LOCATE_CACHE_MAX:
-            _locate_cache.popitem(last=False)
+        hit = _locate_cache[query] = LocateOut(lat=lat, lon=lon)
     _cache(response, 3600)
     return hit
 

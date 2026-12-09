@@ -10,7 +10,7 @@ What differs is where the inputs come from:
 
 * OVATION and Kp: the shared NOAA caches (one download serves every cell).
 * Cloud and AOD: one batched Open-Meteo request per 100 cells, holding two days
-  of hourly values, reused for ``GRID_WEATHER_REFRESH_HOURS``.  Each build just
+  of hourly values, reused for six hours (``WEATHER_REFRESH_S``).  Each build just
   indexes the current hour.  Requests are paced to stay well inside Open-Meteo's
   per-minute limit, which the alert checks share.
 * Elevation: fetched once ever and kept in ``data/grid_elevation.json``.
@@ -40,7 +40,7 @@ import json
 import logging
 import statistics
 import time
-from dataclasses import astuple, dataclass, field
+from dataclasses import astuple, dataclass
 from pathlib import Path
 
 import httpx
@@ -66,15 +66,9 @@ _CHUNK = 100                # coordinates per Open-Meteo request
 _DEFAULT_PWV_MM = 20.0      # same fallback as factors/weather.py
 _DEFAULT_AOD = 0.1          # same fallback as factors/aod.py
 _OVAL_STEP_DEG = 2
-_OVAL_MIN_PROB = 10.0
-_EDGE_PROB = 10.0           # "the oval reaches down to" threshold, percent
-
-GRID_NOTES = (
-    "Coarse cells scored with the same model as alerts, assuming a flat poleward "
-    "horizon, cell-centre cloud and the median light pollution of the cell. "
-    "Click the map for a full check at one point."
-)
-
+_OVAL_MIN_PROB = 10.0       # percent; also the "oval reaches down to" threshold
+GRID_TTL_S = 15 * 60                # how long a computed grid is served before a rebuild
+WEATHER_REFRESH_S = 6 * 3600        # how long the hourly cloud/AOD forecast is reused
 
 class GridUnavailable(RuntimeError):
     """No grid can be served: an upstream fetch failed and nothing is cached."""
@@ -123,35 +117,21 @@ async def space_weather(client: httpx.AsyncClient) -> SpaceWeather:
     """Current OVATION grid and Kp, through the factor modules' TTL caches."""
     # fetch_ovation refreshes the module cache when it is older than 15 min; the
     # fitted interpolator is then read from that cache rather than re-downloaded.
+    # shortcut: reads ovation's private cache; give ovation.py a public accessor when it is next touched.
     await ovation_module.fetch_ovation(client, 0.0, 0.0)
     interp, obs_time, fcast_time, _ = ovation_module._cache  # type: ignore[misc]
     kp = await fetch_kp(client)
     return SpaceWeather(interp=interp, observation_time=obs_time, forecast_time=fcast_time, kp=kp.kp_index)
 
 
-@dataclass
-class OvationSummary:
-    north_max_pct: float
-    south_max_pct: float
-    # Lowest (most equatorward) latitude where the probability reaches 10 %.
-    north_edge_lat: float | None
-    south_edge_lat: float | None
+def ovation_summary(interp) -> tuple[float, float | None]:
+    """(peak probability %, most equatorward latitude reaching 10 %) in the north (pure).
 
-
-def ovation_summary(interp) -> OvationSummary:
-    """Headline numbers from the OVATION grid (pure)."""
-    values = np.asarray(interp.values)          # (360 lon, 181 lat), lat index 0 = −90
-    lats = np.arange(-90, 91)
-    north, south = values[:, lats > 0], values[:, lats < 0]
-    lit = np.where((values >= _EDGE_PROB).any(axis=0))[0]
-    north_lit = [int(lats[i]) for i in lit if lats[i] > 0]
-    south_lit = [int(lats[i]) for i in lit if lats[i] < 0]
-    return OvationSummary(
-        north_max_pct=float(north.max()) if north.size else 0.0,
-        south_max_pct=float(south.max()) if south.size else 0.0,
-        north_edge_lat=float(min(north_lit)) if north_lit else None,
-        south_edge_lat=float(max(south_lit)) if south_lit else None,
-    )
+    shortcut: northern hemisphere only, like the default map box; add the south when someone hosts there.
+    """
+    north = np.asarray(interp.values)[:, 91:]   # (360 lon, lat 1…90)
+    lit = np.where((north >= _OVAL_MIN_PROB).any(axis=0))[0]
+    return float(north.max()), (float(lit[0] + 1) if lit.size else None)
 
 
 def oval_cells(interp, step: int = _OVAL_STEP_DEG, min_prob: float = _OVAL_MIN_PROB) -> list[tuple[float, float, int]]:
@@ -204,6 +184,7 @@ def _at_hour(times: list[str], series: list[float | None], when: dt.datetime, de
 # coordinate in a request as one call (its X-RateLimit-* headers say so).  The
 # alert checks run from the same IP, so the grid keeps to 400 a minute per host
 # and waits rather than bursting: a 429 here would also fail a subscriber's check.
+# shortcut: counts only the grid's own calls; share one limiter with the checker in phase 4.
 _COST_PER_MINUTE = 400
 _spent: dict[str, list[tuple[float, int]]] = {}   # host -> [(monotonic time, cost)]
 
@@ -304,10 +285,8 @@ class GridSnapshot:
     computed_at: dt.datetime
     weather_at: dt.datetime
     forecast_time: dt.datetime
-    kp: float
     calibrated: bool
     stale: bool = False
-    notes: str = field(default=GRID_NOTES)
 
 
 def compute_grid(
@@ -361,13 +340,13 @@ def compute_grid(
     return GridSnapshot(
         spec=spec, lats=lats, lons=lons, score=score, aurora=aurora, cloud=cloud, dark=dark,
         computed_at=when, weather_at=weather.fetched_at, forecast_time=sw.forecast_time,
-        kp=sw.kp, calibrated=calibration is not None,
+        calibrated=calibration is not None,
     )
 
 
 # ── Cached build ──────────────────────────────────────────────────────────────
 # Nothing runs on a timer: with nobody looking at the map the Pi does no grid
-# work.  A request that finds the grid older than GRID_TTL_MINUTES starts one
+# work.  A request that finds the grid older than GRID_TTL_S starts one
 # background build and waits a moment for it.  If the build is slow (a cold
 # start has to pace ~800 Open-Meteo calls, about a minute) the request gets the
 # previous grid, or GridUnavailable ("warming up") when there is none yet.
@@ -407,21 +386,9 @@ def _age_s(then: dt.datetime, now: dt.datetime) -> float:
 async def _cell_weather(client: httpx.AsyncClient, spec: GridSpec, now: dt.datetime) -> CellWeather:
     global _weather_cache
     cached = _weather_cache[1] if _weather_cache and _weather_cache[0] == spec else None
-    fresh = (
-        cached is not None
-        and _age_s(cached.fetched_at, now) < settings.grid_weather_refresh_hours * 3600
-        and cached.covers(now)
-    )
-    if fresh:
-        return cached  # type: ignore[return-value]
-    try:
-        weather = await fetch_cell_weather(client, spec.points())
-    except Exception:
-        # An older forecast that still covers this hour beats no map.
-        if cached is not None and cached.covers(now):
-            log.warning("Grid weather refresh failed; reusing the forecast from %s.", cached.fetched_at, exc_info=True)
-            return cached
-        raise
+    if cached is not None and _age_s(cached.fetched_at, now) < WEATHER_REFRESH_S and cached.covers(now):
+        return cached
+    weather = await fetch_cell_weather(client, spec.points())
     _weather_cache = (spec, weather)
     return weather
 
@@ -436,15 +403,6 @@ def _load_elevation(spec: GridSpec) -> list[float] | None:
     return None
 
 
-def _save_elevation(spec: GridSpec, elevation: list[float]) -> None:
-    try:
-        tmp = _ELEVATION_CACHE.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"spec": list(astuple(spec)), "elevation": elevation}))
-        tmp.replace(_ELEVATION_CACHE)
-    except OSError:
-        log.warning("Could not save %s; elevations will be fetched again after a restart.", _ELEVATION_CACHE)
-
-
 async def _cell_static(client: httpx.AsyncClient, spec: GridSpec) -> tuple[list[float], list[float]]:
     global _static_cache
     if _static_cache and _static_cache[0] == spec:
@@ -452,14 +410,11 @@ async def _cell_static(client: httpx.AsyncClient, spec: GridSpec) -> tuple[list[
     bortle = cell_bortle(spec)
     elevation = _load_elevation(spec)
     if elevation is None:
-        try:
-            elevation = await fetch_cell_elevation(client, spec.points())
-        except Exception:
-            # Elevation is a weak factor (weight 0.3): score at sea level this
-            # time and try again on the next build rather than failing the map.
-            log.warning("Grid elevation fetch failed; assuming sea level for this build.", exc_info=True)
-            return [0.0] * len(bortle), bortle
-        _save_elevation(spec, elevation)
+        elevation = await fetch_cell_elevation(client, spec.points())
+        try:  # a half-written file fails to load and is simply fetched again
+            _ELEVATION_CACHE.write_text(json.dumps({"spec": list(astuple(spec)), "elevation": elevation}))
+        except OSError:
+            log.warning("Could not save %s; elevations will be fetched again after a restart.", _ELEVATION_CACHE)
     _static_cache = (spec, elevation, bortle)
     return elevation, bortle
 
@@ -485,7 +440,7 @@ async def _build(spec: GridSpec, calibration: Calibration | None) -> None:
 
 
 async def get_grid(calibration: Calibration | None = None) -> GridSnapshot:
-    """The current grid, at most GRID_TTL_MINUTES old when upstream is healthy.
+    """The current grid, at most GRID_TTL_S old when upstream is healthy.
 
     Starts a background build when the cached grid has expired and waits briefly
     for it.  An older grid is returned in the meantime, marked ``stale`` if the
@@ -494,14 +449,13 @@ async def get_grid(calibration: Calibration | None = None) -> GridSnapshot:
     """
     global _build_task
     spec = GridSpec.from_settings()
-    ttl = settings.grid_ttl_minutes * 60
     now = dt.datetime.now(dt.timezone.utc)
 
     def current() -> GridSnapshot | None:
         return _grid_cache if _grid_cache is not None and _grid_cache.spec == spec else None
 
     g = current()
-    if g is not None and _last_failure is None and _age_s(g.computed_at, now) < ttl:
+    if g is not None and _last_failure is None and _age_s(g.computed_at, now) < GRID_TTL_S:
         return g
 
     building = _build_task is not None and not _build_task.done()

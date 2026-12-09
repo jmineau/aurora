@@ -226,16 +226,16 @@ database and so cannot return subscriber data:
 | `GET /api/public/oval` | The OVATION oval thinned to 2° cells |
 | `GET /api/public/point?lat=&lon=` | A full check at one point, rounded to 0.1° |
 | `GET /api/public/kp-outlook` | Observed and predicted 3-hourly Kp |
-| `GET /api/public/locate?q=` | Coordinates of a place name or `lat, lon` |
+| `GET /api/public/locate?q=` | Coordinates of a place name |
 
-The grid is built on demand and cached (`GRID_TTL_MINUTES`); with nobody
+The grid is built on demand and cached for 15 minutes; with nobody
 looking at the map the server does no grid work. Its cloud and aerosol forecast
 is fetched from Open-Meteo in batches, paced to stay inside the free tier's
-per-minute limit, and reused for `GRID_WEATHER_REFRESH_HOURS`. **The first
+per-minute limit, and reused for six hours. **The first
 request after a restart answers "the map is being prepared" for about a
 minute** while that happens (the page retries by itself). Point checks and
 place searches are cached and have a per-minute and per-day budget for the
-whole server.
+whole server (constants in `public_api.py`).
 
 The **admin page** is off unless `ADMIN_PASSWORD` is set (every admin URL then
 answers 404). With it set, `/admin` asks for the user name `admin` and that
@@ -329,14 +329,8 @@ before each trip.
 | `IMAP_POLL_SECONDS` | `120` | How often the mailbox is checked |
 | `NTFY_URL` | _(blank)_ | ntfy topic URL; a failed alert posts a one-line notice here |
 | `ADMIN_PASSWORD` | _(blank)_ | Turns on the admin page at `/admin` (HTTP Basic auth). At least 12 characters. Blank = admin URLs answer 404 |
-| `ADMIN_USER` | `admin` | User name for the admin page |
-| `INSTANCE_NAME` | `Aurora` | Name shown in the dashboard header |
 | `GRID_LAT_MIN` / `GRID_LAT_MAX` / `GRID_LAT_STEP` | `27.5` / `70` / `2.5` | Latitude range and cell height of the map grid |
 | `GRID_LON_MIN` / `GRID_LON_MAX` / `GRID_LON_STEP` | `-167.5` / `-52.5` / `5` | Longitude range and cell width. The grid is capped at 1,000 cells; each cell costs Open-Meteo calls |
-| `GRID_TTL_MINUTES` | `15` | How long a computed grid is served before it is rebuilt |
-| `GRID_WEATHER_REFRESH_HOURS` | `6` | How long the grid's hourly cloud and aerosol forecast is reused |
-| `PUBLIC_POINT_CHECKS_PER_MINUTE` / `_PER_DAY` | `10` / `1500` | Budget for uncached dashboard point checks, for the whole server |
-| `PUBLIC_GEOCODES_PER_MINUTE` / `_PER_DAY` | `10` / `500` | Budget for uncached dashboard place searches |
 | `HOST` | `0.0.0.0` | Server bind address |
 | `PORT` | `8000` | Server port |
 | `CHECK_INTERVAL_MINUTES` | `30` | How often the scheduler runs |
