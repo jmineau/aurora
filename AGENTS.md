@@ -100,6 +100,7 @@ tests/
   test_factors.py  pure/local factor math (moon, terrain geometry, darkness)
   test_sms.py      optional-Twilio config + collect-only send_sms
   test_notify.py   registry dispatch, SMS recipient validation, deliver(), call site
+  test_check_cycle.py  alert decision: threshold, cooldown, per-recipient send cap
   test_email_channel.py  address validation, SMTP send (stub), collect-only, Y/N replies
   test_inreach.py  tokens, reply-page parsing, InReachNotifier send/retry rules (fake Garmin)
   garmin_fake.py   synthetic Garmin reply pages + MockTransport handler for tests
@@ -211,6 +212,15 @@ Keep the layers separated as they are today:
   `deliver()` never raises: it logs at ERROR and posts a one-line notice to
   `NTFY_URL` (recipient masked to the last 4 chars). The cooldown starts on
   every attempt, failed or not, so a broken channel is not retried every cycle.
+  **Who is alerted** is decided once per cycle in `main._select_alerts`, after
+  every subscription is scored: threshold and per-subscription cooldown first,
+  then the **per-recipient cap** (`RECIPIENT_ALERT_GAP_HOURS`, default 6, 0 =
+  off). The cap is keyed by (channel, recipient) and reads the newest
+  `last_alerted_at` over all of that recipient's subscriptions (inactive ones
+  too): inside the gap nothing is sent; otherwise only the best-scoring
+  candidate is alerted and the rest stay off cooldown. `AlertLog.alerted` is
+  True only for the snapshot whose alert was sent (or would have been, in
+  collect-only mode).
   **To add a channel** (e.g. plain SMTP email, replies via the existing IMAP
   poller): write one class, add it to `_REGISTRY`, accept its replies; the call
   site, model, `/subscribe` and `/health` need no change. Don't put Twilio,
@@ -243,7 +253,7 @@ All in `config.Settings` (env / `.env`; full table in README, commented in
 `INREACH_TIMEOUT_SECONDS`; `SMTP_HOST`/`SMTP_USER`/`SMTP_PASSWORD` (together),
 `SMTP_PORT`, `SMTP_FROM`; `IMAP_HOST`/`IMAP_USER`/`IMAP_PASSWORD` (together),
 `IMAP_PORT`, `IMAP_FOLDER`, `IMAP_POLL_SECONDS`; `NTFY_URL`;
-`CHECK_INTERVAL_MINUTES`, `ALERT_COOLDOWN_HOURS`; `HOST`, `PORT`,
+`CHECK_INTERVAL_MINUTES`, `ALERT_COOLDOWN_HOURS`, `RECIPIENT_ALERT_GAP_HOURS`; `HOST`, `PORT`,
 `DATABASE_URL`; `AURORA_EMISSION_KM`; `WEIGHT_*`. With none of the optional
 groups set the server runs collect-only.
 

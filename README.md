@@ -238,8 +238,9 @@ device refreshes the conversation's newest token, and alerts reply to the most
 recent message.
 
 Each message an inReach receives counts against its Garmin plan, so aurora sends
-at most one alert per subscription per `ALERT_COOLDOWN_HOURS` and never sends
-confirmations back.  Reply **Y** or **N** from the device after an alert to log
+at most one alert per subscription per `ALERT_COOLDOWN_HOURS`, at most one per
+recipient per `RECIPIENT_ALERT_GAP_HOURS` (the best-scoring location when
+several qualify), and never sends confirmations back.  Reply **Y** or **N** from the device after an alert to log
 whether you saw it.  Garmin's reply page is undocumented and scraped, and may
 change: a failed send is logged with Garmin's response, and if `NTFY_URL` is set
 a one-line notice is posted there.  Send a test alert with the real device
@@ -272,6 +273,7 @@ before each trip.
 | `PORT` | `8000` | Server port |
 | `CHECK_INTERVAL_MINUTES` | `30` | How often the scheduler runs |
 | `ALERT_COOLDOWN_HOURS` | `6` | Minimum gap between alerts per subscription |
+| `RECIPIENT_ALERT_GAP_HOURS` | `6` | Minimum gap between alerts to one recipient across all its subscriptions; when several locations qualify, only the best-scoring one is sent. `0` = no cap |
 | `DATABASE_URL` | `sqlite:///aurora.db` | SQLAlchemy database URL |
 | `OPENTOPOGRAPHY_API_KEY` | _(optional)_ | Reserved for future SRTM horizon refinement |
 | `WEIGHT_OVATION` | `1.0` | Factor weight exponent – OVATION probability |

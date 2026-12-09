@@ -159,9 +159,13 @@ robust to these without building them yet:
   `EmailNotifier` in `email_channel.py`, free with any mailbox (Gmail app
   password). Y/N replies from subscribers become observations
   (`source="email_reply"`). Not yet exercised against a real mailbox.
-- [ ] **Per-recipient send cap.** The cooldown is per *subscription*: an inReach
-  subscribed at several locations can get one alert per location in the same
-  night, each billed. Add a per-recipient minimum gap if that happens.
+- [x] **Per-recipient send cap.** The cooldown is per *subscription*: an inReach
+  subscribed at several locations could get one alert per location in the same
+  night, each billed. Now `RECIPIENT_ALERT_GAP_HOURS` (default 6, 0 = off) is a
+  minimum gap per (channel, recipient) across all its subscriptions; of several
+  qualifying locations only the best-scoring is alerted (`main._select_alerts`).
+  The gap is read from the subscriptions' `last_alerted_at`, so no schema
+  change. Branch `claude/sad-hamilton-c965df`.
 - [ ] **Front-end contract.** The FastAPI JSON API is already the GUI/app seam; keep
   endpoints Pydantic-typed. Trigger: when a web GUI or mobile app is started.
 

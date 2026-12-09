@@ -15,6 +15,8 @@ The APScheduler background job fires every CHECK_INTERVAL_MINUTES and loops
 over every active Subscription.  If the composite visibility score meets the
 user's threshold AND the cooldown period has elapsed, an alert goes out through
 the subscription's channel (``notify.deliver``: Twilio SMS, email or Garmin inReach).
+A recipient with several subscriptions gets at most one alert per
+RECIPIENT_ALERT_GAP_HOURS, for the best-scoring location.
 With IMAP configured a second job polls the aurora mailbox (``inbox.py``).
 
 Static factors (elevation, horizon elevation, Bortle class) are fetched once
@@ -32,6 +34,7 @@ import uvicorn
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field, field_validator, model_validator
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from aurora import inbox, messages, notify
@@ -58,9 +61,14 @@ scheduler = AsyncIOScheduler()
 async def check_all_subscriptions() -> None:
     """Check aurora conditions for every active subscription.
 
-    Called by APScheduler every CHECK_INTERVAL_MINUTES.  For each
-    subscription the checker is invoked with any cached static factors so
-    only dynamic data (OVATION, Kp, weather, AOD) is re-fetched.
+    Called by APScheduler every CHECK_INTERVAL_MINUTES, in three passes:
+
+    1. Score every subscription (cached static factors are passed in, so only
+       OVATION, Kp, weather and AOD are re-fetched).
+    2. Decide who is alerted (``_select_alerts``): per-subscription threshold
+       and cooldown, then the per-recipient cap, which keeps only the
+       best-scoring subscription of each recipient.
+    3. Log one ``AlertLog`` snapshot per subscription and send the alerts.
     """
     log.info("Starting aurora check cycle.")
     db = next(get_db())
@@ -68,6 +76,7 @@ async def check_all_subscriptions() -> None:
         subs = db.query(Subscription).filter(Subscription.active.is_(True)).all()
         log.info("Checking %d active subscription(s).", len(subs))
 
+        scored: list[tuple[Subscription, object]] = []
         for sub in subs:
             try:
                 result = await checker.check(
@@ -79,22 +88,23 @@ async def check_all_subscriptions() -> None:
                 )
 
                 # Persist static factors on the first check.
-                if sub.elevation_m is None:
-                    sub.elevation_m = result.terrain.elevation_m
-                    sub.horizon_deg = result.terrain.horizon_deg
-                if sub.bortle is None:
-                    sub.bortle = result.light_pollution.bortle
+                if sub.elevation_m is None or sub.bortle is None:
+                    if sub.elevation_m is None:
+                        sub.elevation_m = result.terrain.elevation_m
+                        sub.horizon_deg = result.terrain.horizon_deg
+                    if sub.bortle is None:
+                        sub.bortle = result.light_pollution.bortle
+                    db.commit()
+                scored.append((sub, result))
+            except Exception:
+                log.exception("Error processing subscription id=%d (%s)", sub.id, sub.address)
+                db.rollback()
 
-                cooldown = dt.timedelta(hours=settings.alert_cooldown_hours)
-                on_cooldown = (
-                    sub.last_alerted_at is not None
-                    and utcnow() - sub.last_alerted_at < cooldown
-                )
-                should_alert = (
-                    result.score.visibility_score >= sub.threshold
-                    and not on_cooldown
-                )
+        winners = _select_alerts(db, scored, utcnow())
 
+        for sub, result in scored:
+            try:
+                should_alert = sub.id in winners
                 log.info(
                     "sub=%d  %s  score=%.1f  threshold=%.1f  alert=%s",
                     sub.id,
@@ -142,6 +152,54 @@ async def check_all_subscriptions() -> None:
         db.close()
 
     log.info("Check cycle complete.")
+
+
+def _select_alerts(db: Session, scored: list, now: dt.datetime) -> set[int]:
+    """Ids of the subscriptions to alert this cycle.
+
+    A subscription is a candidate when its score meets its threshold and its
+    own cooldown (``ALERT_COOLDOWN_HOURS``) has elapsed.  The per-recipient cap
+    (``RECIPIENT_ALERT_GAP_HOURS``) then applies across all of a recipient's
+    subscriptions, active or not: nothing is sent within the gap of that
+    recipient's last alert, and of several candidates in one cycle only the
+    best-scoring one is alerted (ties: the older subscription).  The others stay
+    off cooldown, so they can alert once the gap has passed.  A gap of 0
+    disables the cap.
+    """
+    cooldown = dt.timedelta(hours=settings.alert_cooldown_hours)
+    gap = dt.timedelta(hours=settings.recipient_alert_gap_hours)
+
+    candidates: dict[tuple[str, str], list[tuple[float, Subscription]]] = {}
+    for sub, result in scored:
+        on_cooldown = sub.last_alerted_at is not None and now - sub.last_alerted_at < cooldown
+        score = result.score.visibility_score
+        if score >= sub.threshold and not on_cooldown:
+            candidates.setdefault((sub.channel, sub.recipient), []).append((score, sub))
+
+    winners: set[int] = set()
+    for (channel, recipient), cands in candidates.items():
+        if gap <= dt.timedelta(0):
+            winners.update(sub.id for _, sub in cands)
+            continue
+        last_sent = (
+            db.query(func.max(Subscription.last_alerted_at))
+            .filter(Subscription.channel == channel, Subscription.recipient == recipient)
+            .scalar()
+        )
+        if last_sent is not None and now - last_sent < gap:
+            log.info(
+                "Recipient cap: %d %s subscription(s) held back (sub ids %s); last alert %s UTC.",
+                len(cands), channel, [sub.id for _, sub in cands], last_sent.strftime("%H:%M"),
+            )
+            continue
+        _, best = max(cands, key=lambda c: (c[0], -c[1].id))
+        winners.add(best.id)
+        if len(cands) > 1:
+            log.info(
+                "Recipient cap: alerting sub=%d only; held back sub ids %s.",
+                best.id, [sub.id for _, sub in cands if sub.id != best.id],
+            )
+    return winners
 
 
 async def _send_alert(sub: Subscription, d: dict) -> notify.Delivery:
