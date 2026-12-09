@@ -51,6 +51,31 @@ def raster_elevation(lat: float, lon: float) -> float | None:
     return float(raster[row, col])
 
 
+# Optional poleward-horizon raster (data/download_horizon.py): tenths of a degree,
+# -1 outside the map box it was built for.  Same layout; dashboard map only.
+_HORIZON_PATH = _RASTER_PATH.with_name("horizon.npy")
+_horizon: np.ndarray | None = None
+
+
+def load_horizon_raster() -> np.ndarray | None:
+    """The horizon raster in degrees (negative = no data), or None if not built."""
+    global _horizon
+    if _horizon is None and _HORIZON_PATH.exists():
+        _horizon = np.load(_HORIZON_PATH).astype(np.float32) / 10.0
+    return _horizon
+
+
+def raster_horizon(lat: float, lon: float) -> float | None:
+    """Typical poleward horizon (degrees) of the ~10 km cell at (lat, lon); None without data."""
+    raster = load_horizon_raster()
+    if raster is None:
+        return None
+    row = max(0, min(int(round((90.0 - lat) / 0.1)), raster.shape[0] - 1))
+    col = max(0, min(int(round((lon + 180.0) / 0.1)), raster.shape[1] - 1))
+    value = float(raster[row, col])
+    return value if value >= 0.0 else None
+
+
 @dataclass
 class TerrainResult:
     elevation_m: float    # site elevation above MSL, metres

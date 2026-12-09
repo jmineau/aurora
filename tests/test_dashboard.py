@@ -710,6 +710,8 @@ def near(web, monkeypatch):
     # No elevation raster unless a test installs one: elevation comes from the (fake) API.
     monkeypatch.setattr(terrain, "_raster", None)
     monkeypatch.setattr(terrain, "_RASTER_PATH", terrain._RASTER_PATH.with_name("missing.npy"))
+    monkeypatch.setattr(terrain, "_horizon", None)
+    monkeypatch.setattr(terrain, "_HORIZON_PATH", terrain._HORIZON_PATH.with_name("missing.npy"))
     web.near_calls = {"weather": 0, "aod": 0}
 
     async def fake_weather(client, points, now):
@@ -858,3 +860,60 @@ class TestElevationRaster:
         assert out[490, 690] == 1000.0            # 41N, 111W
         assert out[490, 2500] == 0.0 and out[1300, 690] == 0.0
         assert out[10, 690] == 0.0                # beyond Web Mercator
+
+
+class TestHorizonRaster:
+    def _load_script(self):
+        import importlib.util
+        from pathlib import Path
+
+        spec = importlib.util.spec_from_file_location(
+            "download_horizon", Path(__file__).parent.parent / "data" / "download_horizon.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_a_wall_to_the_north_raises_the_horizon_south_of_it(self):
+        import numpy as np
+
+        mod = self._load_script()
+        world = 256 * 2 ** 7
+        # A mosaic covering 40..43N, 113..110W: flat at 1000 m, a 3000 m plateau north of 41.6N.
+        (x0, x1), _ = mod._mercator_xy(0.0, np.array([-113.0, -110.0]), world)
+        _, (y0, y1) = mod._mercator_xy(np.array([43.0, 40.0]), 0.0, world)
+        x0, y0 = int(x0), int(y0)
+        dem = np.full((int(y1) - y0, int(x1) - x0), 1000.0, dtype=np.float32)
+        _, wall = mod._mercator_xy(41.6, 0.0, world)
+        dem[:int(wall) - y0, :] = 3000.0
+        out = mod.horizon_grid(dem, x0, y0, world, 40.5, 42.5, -112.5, -110.5)
+
+        def at(lat, lon):
+            return out[round((90 - lat) / 0.1), round((lon + 180) / 0.1)] / 10
+
+        assert at(41.5, -111.5) > 5.0           # 2000 m of wall within 20 km to the north
+        assert at(41.0, -111.5) == 0.0          # the wall is beyond the farthest sample
+        assert at(42.0, -111.5) == 0.0          # on the plateau: nothing higher to the north
+        assert at(45.0, -111.5) == -0.1 and at(41.0, -100.0) == -0.1   # outside the box: no data
+
+    def test_lookup_overlay_and_nearby_scores_use_it(self, near, monkeypatch):
+        import numpy as np
+
+        from aurora.factors import terrain
+
+        raster = np.full((1800, 3600), -0.1, dtype=np.float32)
+        raster[300:700, 500:900] = 30.0         # a 30 degree horizon across the area
+        monkeypatch.setattr(terrain, "_horizon", raster)
+        assert terrain.raster_horizon(41.7, -111.8) == 30.0 and terrain.raster_horizon(10.0, 10.0) is None
+        public_api._raster_png.cache_clear()
+        r = near.get("/api/public/horizon.png")
+        public_api._raster_png.cache_clear()
+        assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+
+        blocked = near.get("/api/public/nearby", params={"lat": 50.0, "lon": -111.8}).json()["sites"]
+        assert all(s["horizon"] == 30.0 for s in blocked)
+        monkeypatch.setattr(terrain, "_horizon", None)
+        public_api.reset_caches()
+        flat = near.get("/api/public/nearby", params={"lat": 50.0, "lon": -111.8}).json()["sites"]
+        assert all(s["horizon"] == 0.0 for s in flat)
+        # The oval (55N and up) sits low in the north from 50N: a 30 degree ridge hides it.
+        assert max(s["aurora"] for s in flat) > 0 and max(s["aurora"] for s in blocked) == 0

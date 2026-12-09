@@ -120,6 +120,9 @@ data/
   download_bortle.py  one-time script to build data/bortle.npy from NASA NEO
   download_elevation.py  one-time script to build data/elevation.npy (0.1°, same layout)
                       from the Mapzen/AWS terrain tiles; optional, dashboard map only
+  download_horizon.py  one-time script to build data/horizon.npy: typical poleward
+                      horizon per 0.1° cell of the map box, from zoom-7 terrain tiles;
+                      optional; used by the Terrain layer and nearby.py scores
 tests/
   test_score.py    scoring-model properties (boundaries, monotonicity, weights), cloud
                    layer model, conditional structure, horizon not double-counted
@@ -395,6 +398,7 @@ uv run aurora-calibrate             # fit the model from logged observations, pr
 uv run aurora-calibrate --drop kp   # same, with Kp left out (it repeats OVATION)
 uv run python data/download_bortle.py   # one-time: build the Bortle raster
 uv run python data/download_elevation.py  # one-time, optional: elevation raster for the map
+uv run python data/download_horizon.py    # one-time, optional: poleward-horizon raster (map box)
 ```
 
 To look at the dashboard from a worktree without touching the live service, run

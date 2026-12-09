@@ -16,7 +16,8 @@ Open-Meteo cost, the reason for the approximations (every coordinate is one
 * AOD: one coordinate, the centre (CAMS is ~40 km and smooth over the area).
 * Elevation: read from the elevation raster when it is built; else one
   coordinate per site, once per process.  The poleward terrain
-  horizon is taken as flat, as on the coarse map (a full point check has it).
+  horizon is the cell's typical value from the horizon raster when it is built
+  (data/download_horizon.py), else flat (a full point check has the real one).
 * Cloud and AOD are kept for the clock hour, per site, so overlapping lookups
   mostly reuse them.
 """
@@ -69,6 +70,7 @@ class Site:
     moon: int          # percent
     aod: float
     elevation: int     # metres
+    horizon: float     # degrees, toward the geomagnetic pole
     distance_km: int
     drive_minutes: int
     bearing: str       # compass direction from the centre
@@ -157,9 +159,10 @@ async def sites_near(
             probability=0.0, observation_time=sw.observation_time, forecast_time=sw.forecast_time,
             poleward_profile=ovation_module.sample_poleward_profile(sw.interp, p.lat, p.lon, distances),
         )
+        horizon = terrain_module.raster_horizon(p.lat, p.lon) or 0.0
         r = checker.assemble(
             p.lat, p.lon, now, ovation, KpResult(kp_index=sw.kp), w, aod,
-            TerrainResult(elevation_m=_elevation[p.key], horizon_deg=0.0),
+            TerrainResult(elevation_m=_elevation[p.key], horizon_deg=horizon),
             LightPollutionResult(bortle=fetch_light_pollution(p.lat, p.lon).bortle),
         )
         km = reach.haversine_km(lat, lon, p.lat, p.lon)
@@ -173,6 +176,7 @@ async def sites_near(
             moon=int(round(r.moon.effective_illumination * 100)),
             aod=round(aod.aod, 2),
             elevation=int(round(_elevation[p.key])),
+            horizon=round(horizon, 1),
             distance_km=int(round(km)),
             drive_minutes=int(round(reach.drive_minutes(km))),
             bearing=reach.compass(geometry.initial_bearing(lat, lon, p.lat, p.lon)),

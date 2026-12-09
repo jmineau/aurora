@@ -290,10 +290,15 @@ Design, recommendations and the owner's open decisions:
   0.1° raster from the Mapzen/AWS terrain tiles; the map draws it
   (`/api/public/elevation.png`) and nearby searches read site elevations from it
   instead of the API. Alert checks still use the Open-Meteo point value.
-- [ ] **Poleward horizon from the raster.** The map and nearby sites assume a flat
-  horizon. At ~10 km per cell the raster is too coarse for nearby ridges (the
-  point check samples 2–20 km); a finer DEM (zoom 7–8 tiles for a region) would
-  give real horizons without per-site API calls.
+- [x] **Poleward horizon raster** (2026-12-09). `data/download_horizon.py` computes
+  each 0.1° cell's typical poleward horizon (median over an 8 × 8 lattice, the
+  point check's 2–20 km samples) from zoom-7 terrain tiles, for the map box. The
+  Terrain layer draws it (`/api/public/horizon.png`) and nearby sites are scored
+  with it instead of a flat horizon. The coarse grid still assumes flat.
+- [ ] **Horizon raster limits.** ~1 km tile pixels smooth narrow ridges (angles
+  read low) and a cell median hides the valley-floor/summit difference; the
+  recommended spot is a 25 km lattice node, not a chosen viewpoint. Next step if
+  it matters: pick the best-horizon point inside each cell, or a finer DEM.
 - [ ] **Map approximations** (`grid.py` docstring): flat poleward horizon,
   cell-centre cloud for both lines of sight, median-of-five Bortle, default PWV.
   Fine at 2.5° × 5°; revisit if the grid gets finer ("where to go tonight").

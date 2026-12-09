@@ -25,3 +25,4 @@ data/observations.csv
 # Map-grid cell elevations (fetched once from Open-Meteo, see grid.py)
 data/grid_elevation.json
 data/elevation.npy
+data/horizon.npy

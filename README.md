@@ -96,6 +96,13 @@ Optional, for the dashboard's fine elevation layer (about 250 small downloads,
 uv run python data/download_elevation.py
 ```
 
+And for the Terrain layer and terrain-aware "best spots" (about 1100 downloads for
+the default map box, a few minutes; rerun it if you change `GRID_LAT_*`/`GRID_LON_*`):
+
+```bash
+uv run python data/download_horizon.py
+```
+
 Elevation data: Mapzen terrain tiles on the AWS Open Data registry (SRTM,
 GMTED2010, ETOPO1 and others; see <https://github.com/tilezen/joerd/blob/master/docs/attribution.md>).
 
@@ -252,7 +259,7 @@ Open `http://<host>:<port>/` for the dashboard. It needs no configuration:
 - **"Best spots within 3 h"** on a checked point: a fine grid (about 25 km) of the
   area within a three-hour drive, coloured by any layer, with the best sites
   listed by score and estimated drive time;
-- the light-pollution and elevation layers drawn from rasters (about 10 km per pixel);
+- the light-pollution, elevation and terrain-horizon layers drawn from rasters (about 10 km per pixel);
 - the best cells on the map right now, and a chart of Kp over the last three
   days with NOAA's three-day forecast;
 - light and dark themes; works on a phone.
@@ -270,6 +277,7 @@ database and so cannot return subscriber data:
 | `GET /api/public/nearby?lat=&lon=` | Sites on a ~25 km grid within a 3 h drive of a point, scored with local cloud (about 150 Open-Meteo calls when nothing is cached; 40 searches a day) |
 | `GET /api/public/lightpollution.png?theme=` | The Bortle raster (~10 km) as a map overlay |
 | `GET /api/public/elevation.png?theme=` | The elevation raster (~10 km) as a map overlay, if built |
+| `GET /api/public/horizon.png?theme=` | Terrain height toward the pole (~10 km cells, map box only), if built |
 | `GET /api/public/kp-outlook` | Observed and predicted 3-hourly Kp |
 | `GET /api/public/locate?q=` | Coordinates of a place name |
 

@@ -8,6 +8,7 @@
     GET /api/public/nearby        ~25 km grid within a 3 h drive of a point
     GET /api/public/lightpollution.png   the Bortle raster as a map overlay
     GET /api/public/elevation.png        the elevation raster as a map overlay
+    GET /api/public/horizon.png          the poleward-horizon raster as a map overlay
     GET /api/public/kp-outlook    observed + predicted 3-hourly Kp (chart)
     GET /api/public/locate        place name → coordinates (search box)
 
@@ -157,6 +158,8 @@ class NearbySiteOut(BaseModel):
     moon: int
     aod: float
     elevation: int
+    horizon: float
+    """Typical terrain horizon toward the geomagnetic pole, degrees (0 without the raster)."""
     distance_km: int
     drive_minutes: int
     """Estimate: straight-line distance × 1.4 at 80 km/h."""
@@ -460,6 +463,10 @@ _RASTERS = {
         "light": ("#d9f0ea", "#a8dccf", "#6cc0ae", "#2f9384", "#0b5f55"),
         "dark": ("#0c3d37", "#14605a", "#23877c", "#55b8aa", "#a8e6da"),
     }),
+    "horizon": (terrain.load_horizon_raster, (0.5, 1, 2, 4, 7), {
+        "light": ("#f3d9e6", "#e5b3cf", "#d184b2", "#b0508f", "#7a2a63"),
+        "dark": ("#4a1a3c", "#6e2a5a", "#96447e", "#c275a8", "#e8b5d6"),
+    }),
 }
 
 
@@ -499,6 +506,12 @@ async def _raster_response(name: str, theme: str) -> Response:
          response_class=Response, responses={200: {"content": {"image/png": {}}}})
 async def light_pollution_png(theme: str = Query("light", pattern="^(light|dark)$")):
     return await _raster_response("bortle", theme)
+
+
+@api.get("/horizon.png", summary="The poleward-horizon raster as a Web Mercator overlay (map box only).",
+         response_class=Response, responses={200: {"content": {"image/png": {}}}})
+async def horizon_png(theme: str = Query("light", pattern="^(light|dark)$")):
+    return await _raster_response("horizon", theme)
 
 
 @api.get("/elevation.png", summary="The elevation raster as a Web Mercator overlay (±75° latitude).",

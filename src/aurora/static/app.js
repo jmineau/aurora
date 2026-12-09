@@ -73,6 +73,14 @@
       value: function (g, i, j) { return g.elevation[i][j]; },
       light: ["#d9f0ea", "#a8dccf", "#6cc0ae", "#2f9384", "#0b5f55"],
       dark: ["#0c3d37", "#14605a", "#23877c", "#55b8aa", "#a8e6da"]
+    },
+    horizon: {
+      title: function () { return "Terrain blocking the view toward the pole (°)"; },
+      bins: [0.5, 1, 2, 4, 7], labels: ["0.5+", "1+", "2+", "4+", "7+"],
+      note: "No colour: open horizon. Typical height of the terrain 2–20 km toward the pole, about 10 km per pixel; one valley or summit can differ a lot.",
+      value: function (g, i, j) { return 0; },   // the coarse grid assumes a flat horizon
+      light: ["#f3d9e6", "#e5b3cf", "#d184b2", "#b0508f", "#7a2a63"],
+      dark: ["#4a1a3c", "#6e2a5a", "#96447e", "#c275a8", "#e8b5d6"]
     }
   };
   var FACTOR_LABELS = {
@@ -122,7 +130,7 @@
   var lpOverlay = null;      // a raster image, shown instead of cells on the layers that have one
   var state = { grid: null, oval: null, layer: "score", fitted: false, point: null, near: null, noRaster: {} };
   var LP_BOUNDS = [[-75, -180], [75, 180]];
-  var RASTERS = { bortle: "lightpollution.png", elevation: "elevation.png" };
+  var RASTERS = { bortle: "lightpollution.png", elevation: "elevation.png", horizon: "horizon.png" };
   var KM_PER_DEG = 111.195;
 
   // True when the current layer is drawn from a raster image.
@@ -136,7 +144,9 @@
       { opacity: 0.75, interactive: false, className: "raster" });
     lpOverlay.on("error", function () {      // no raster on this server: fall back to the cells
       state.noRaster[name] = true;
-      LAYERS[name].note = LAYERS[name].note.split(". ")[0] + ". Typical value for each map cell.";
+      LAYERS[name].note = LAYERS[name].note.split(". ")[0] + (name === "horizon"
+        ? ". This server has no terrain data for the map; a point check still measures it."
+        : ". Typical value for each map cell.");
       drawAll();
     });
     lpOverlay.addTo(map);
@@ -172,7 +182,8 @@
         head.appendChild(document.createTextNode((n.calibrated ? "% chance" : " / 100") + " · " +
           driveText(s.drive_minutes) + " " + s.bearing));
         box.appendChild(head);
-        box.appendChild(el("div", null, "Cloud " + s.cloud + "% · Bortle " + s.bortle.toFixed(1) + " · " + s.elevation + " m"));
+        box.appendChild(el("div", null, "Cloud " + s.cloud + "% · Bortle " + s.bortle.toFixed(1) + " · " + s.elevation +
+          " m · horizon " + s.horizon.toFixed(1) + "°"));
         box.appendChild(el("div", null, "Click for a full check"));
         return box;
       }, { sticky: true, className: "cell-tip", direction: "top" });
