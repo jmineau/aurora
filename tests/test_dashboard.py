@@ -705,6 +705,11 @@ def near(web, monkeypatch):
     from aurora.factors.aod import AODResult
     from aurora.factors.weather import WeatherResult
 
+    from aurora.factors import terrain
+
+    # No elevation raster unless a test installs one: elevation comes from the (fake) API.
+    monkeypatch.setattr(terrain, "_raster", None)
+    monkeypatch.setattr(terrain, "_RASTER_PATH", terrain._RASTER_PATH.with_name("missing.npy"))
     web.near_calls = {"weather": 0, "aod": 0}
 
     async def fake_weather(client, points, now):
@@ -785,9 +790,9 @@ class TestLightPollutionOverlay:
         raster = np.full((1800, 3600), 1.0, dtype=np.float32)
         raster[480:500, 680:700] = 8.0            # a city near 41N, 111W
         monkeypatch.setattr(light_pollution, "_grid", raster)
-        public_api._light_pollution_png.cache_clear()
+        public_api._raster_png.cache_clear()
         r = web.get("/api/public/lightpollution.png", params={"theme": "dark"})
-        public_api._light_pollution_png.cache_clear()
+        public_api._raster_png.cache_clear()
         assert r.status_code == 200 and r.headers["content-type"] == "image/png"
         img = Image.open(io.BytesIO(r.content))
         assert img.size[0] == 3600 and img.mode == "P" and img.info["transparency"] == 0
@@ -805,7 +810,51 @@ class TestLightPollutionOverlay:
 
         monkeypatch.setattr(light_pollution, "_grid", None)
         monkeypatch.setattr(light_pollution, "_RASTER_PATH", light_pollution._RASTER_PATH.with_name("missing.npy"))
-        public_api._light_pollution_png.cache_clear()
+        public_api._raster_png.cache_clear()
         assert web.get("/api/public/lightpollution.png").status_code == 404
-        public_api._light_pollution_png.cache_clear()
+        public_api._raster_png.cache_clear()
         assert web.get("/api/public/lightpollution.png", params={"theme": "x"}).status_code == 422
+
+
+class TestElevationRaster:
+    def test_overlay_and_lookup(self, web, monkeypatch):
+        import numpy as np
+
+        from aurora.factors import terrain
+
+        raster = np.zeros((1800, 3600), dtype=np.int16)
+        raster[480:500, 680:700] = 3000
+        monkeypatch.setattr(terrain, "_raster", raster)
+        assert terrain.raster_elevation(41.0, -111.0) == 3000.0 and terrain.raster_elevation(0.0, 0.0) == 0.0
+        public_api._raster_png.cache_clear()
+        r = web.get("/api/public/elevation.png")
+        public_api._raster_png.cache_clear()
+        assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+
+    def test_nearby_reads_elevation_from_the_raster(self, near, monkeypatch):
+        import numpy as np
+
+        from aurora.factors import terrain
+
+        monkeypatch.setattr(terrain, "_raster", np.full((1800, 3600), 2100, dtype=np.int16))
+        d = near.get("/api/public/nearby", params={"lat": 41.7, "lon": -111.8}).json()
+        assert all(s["elevation"] == 2100 for s in d["sites"])
+        assert near.calls["elevation"] == 0
+
+    def test_mercator_resample_of_the_tile_mosaic(self):
+        import importlib.util
+        from pathlib import Path
+
+        import numpy as np
+
+        spec = importlib.util.spec_from_file_location(
+            "download_elevation", Path(__file__).parent.parent / "data" / "download_elevation.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mosaic = np.zeros((4096, 4096), dtype=np.float32)
+        mosaic[:2048, :2048] = 1000.0             # north-west quarter of the world
+        out = mod.mercator_to_grid(mosaic)
+        assert out.shape == (1800, 3600)
+        assert out[490, 690] == 1000.0            # 41N, 111W
+        assert out[490, 2500] == 0.0 and out[1300, 690] == 0.0
+        assert out[10, 690] == 0.0                # beyond Web Mercator

@@ -14,7 +14,8 @@ Open-Meteo cost, the reason for the approximations (every coordinate is one
 * Cloud: one coordinate per site.  The poleward cloud sample (60 km toward the
   geomagnetic pole) is read from the nearest lattice site instead of fetched.
 * AOD: one coordinate, the centre (CAMS is ~40 km and smooth over the area).
-* Elevation: one coordinate per site, once per process.  The poleward terrain
+* Elevation: read from the elevation raster when it is built; else one
+  coordinate per site, once per process.  The poleward terrain
   horizon is taken as flat, as on the coarse map (a full point check has it).
 * Cloud and AOD are kept for the clock hour, per site, so overlapping lookups
   mostly reuse them.
@@ -32,6 +33,7 @@ from aurora import geometry, grid, reach
 from aurora.aurora import AuroraChecker
 from aurora.factors import aod as aod_module
 from aurora.factors import ovation as ovation_module
+from aurora.factors import terrain as terrain_module
 from aurora.factors import weather as weather_module
 from aurora.factors.aod import AODResult
 from aurora.factors.kp import KpResult
@@ -128,7 +130,9 @@ async def sites_near(
     sw = await grid.space_weather(client)
 
     missing = [p for p in points if p.key not in _elevation]
-    if missing:
+    if missing and terrain_module.load_raster() is not None:      # local raster: no API calls
+        _elevation.update((p.key, terrain_module.raster_elevation(p.lat, p.lon)) for p in missing)
+    elif missing:
         metres = await grid.fetch_cell_elevation(client, [(p.lat, p.lon) for p in missing])
         _elevation.update((p.key, m) for p, m in zip(missing, metres))
 

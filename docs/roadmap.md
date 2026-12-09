@@ -286,9 +286,14 @@ Design, recommendations and the owner's open decisions:
 - [ ] **Nearby search budget.** ~150 Open-Meteo calls per uncached search, capped
   at 40 searches a day for the whole server. Fine for a tailnet; a public site
   needs a paid Open-Meteo plan, a coarser lattice, or a shared tile cache.
-- [ ] **No fine elevation layer.** There is no elevation raster on disk, so
-  elevation is fine only inside a nearby search. A DEM-derived raster would also
-  give real poleward horizons without per-site API calls.
+- [x] **Fine elevation layer** (2026-12-09). `data/download_elevation.py` builds a
+  0.1° raster from the Mapzen/AWS terrain tiles; the map draws it
+  (`/api/public/elevation.png`) and nearby searches read site elevations from it
+  instead of the API. Alert checks still use the Open-Meteo point value.
+- [ ] **Poleward horizon from the raster.** The map and nearby sites assume a flat
+  horizon. At ~10 km per cell the raster is too coarse for nearby ridges (the
+  point check samples 2–20 km); a finer DEM (zoom 7–8 tiles for a region) would
+  give real horizons without per-site API calls.
 - [ ] **Map approximations** (`grid.py` docstring): flat poleward horizon,
   cell-centre cloud for both lines of sight, median-of-five Bortle, default PWV.
   Fine at 2.5° × 5°; revisit if the grid gets finer ("where to go tonight").

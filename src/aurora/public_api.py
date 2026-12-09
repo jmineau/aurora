@@ -7,6 +7,7 @@
     GET /api/public/point         full score at one point (click readout)
     GET /api/public/nearby        ~25 km grid within a 3 h drive of a point
     GET /api/public/lightpollution.png   the Bortle raster as a map overlay
+    GET /api/public/elevation.png        the elevation raster as a map overlay
     GET /api/public/kp-outlook    observed + predicted 3-hourly Kp (chart)
     GET /api/public/locate        place name → coordinates (search box)
 
@@ -42,7 +43,7 @@ from aurora import grid as grid_module
 from aurora import nearby as nearby_module
 from aurora import reach
 from aurora.config import settings
-from aurora.factors import light_pollution
+from aurora.factors import light_pollution, terrain
 from aurora.factors.kp_outlook import fetch_kp_outlook
 from aurora.geocoding import geocode
 from aurora.score import FACTOR_NAMES
@@ -444,35 +445,42 @@ async def nearby(
     return out
 
 
-# ── Light pollution overlay ───────────────────────────────────────────────────
-# The Bortle raster itself (0.1°, ~10 km), drawn in Web Mercator rows so Leaflet
-# can stretch it over the map as one image.  No upstream calls.
+# ── Raster overlays (light pollution, elevation) ──────────────────────────────
+# The 0.1° (~10 km) rasters themselves, drawn in Web Mercator rows so Leaflet
+# can stretch each over the map as one image.  No upstream calls.
 
-_LP_MAX_LAT = 75.0
-_LP_BINS = (3, 4, 5, 6, 7)   # the page's "bortle" layer: keep in step with LAYERS.bortle in app.js
-_LP_RAMPS = {
-    "light": ("#fee6ce", "#fdd0a2", "#fdae6b", "#e6550d", "#a63603"),
-    "dark": ("#5a2a08", "#84400f", "#b35c18", "#e08a3c", "#fbc98f"),
+_RASTER_MAX_LAT = 75.0
+# Bins and colours of the page's layers: keep in step with LAYERS in app.js.
+_RASTERS = {
+    "bortle": (light_pollution._load_grid, (3, 4, 5, 6, 7), {
+        "light": ("#fee6ce", "#fdd0a2", "#fdae6b", "#e6550d", "#a63603"),
+        "dark": ("#5a2a08", "#84400f", "#b35c18", "#e08a3c", "#fbc98f"),
+    }),
+    "elevation": (terrain.load_raster, (250, 500, 1000, 1500, 2500), {
+        "light": ("#d9f0ea", "#a8dccf", "#6cc0ae", "#2f9384", "#0b5f55"),
+        "dark": ("#0c3d37", "#14605a", "#23877c", "#55b8aa", "#a8e6da"),
+    }),
 }
 
 
-@functools.lru_cache(maxsize=2)
-def _light_pollution_png(theme: str) -> bytes | None:
+@functools.lru_cache(maxsize=4)
+def _raster_png(name: str, theme: str) -> bytes | None:
     from PIL import Image
 
-    raster = light_pollution._load_grid()
+    load, bins, ramps = _RASTERS[name]
+    raster = load()
     if raster is None:
         return None
     height, width = raster.shape
-    y_max = float(np.arcsinh(np.tan(np.radians(_LP_MAX_LAT))))            # Mercator y of the top edge
+    y_max = float(np.arcsinh(np.tan(np.radians(_RASTER_MAX_LAT))))        # Mercator y of the top edge
     rows = int(round(width * y_max / np.pi))                             # square Mercator pixels
     y = np.linspace(y_max, -y_max, rows)
     lat = np.degrees(np.arctan(np.sinh(y)))
     idx = np.clip(np.round((90.0 - lat) / 180.0 * height).astype(int), 0, height - 1)
-    steps = np.digitize(raster[idx, :], _LP_BINS).astype(np.uint8)       # 0 = under the first bin
+    steps = np.digitize(raster[idx, :], bins).astype(np.uint8)           # 0 = under the first bin
     img = Image.fromarray(steps, mode="P")
     palette = [0, 0, 0]
-    for colour in _LP_RAMPS[theme]:
+    for colour in ramps[theme]:
         palette += [int(colour[i:i + 2], 16) for i in (1, 3, 5)]
     img.putpalette(palette)
     buf = io.BytesIO()
@@ -480,13 +488,23 @@ def _light_pollution_png(theme: str) -> bytes | None:
     return buf.getvalue()
 
 
+async def _raster_response(name: str, theme: str) -> Response:
+    png = await asyncio.to_thread(_raster_png, name, theme)
+    if png is None:
+        raise HTTPException(status_code=404, detail="This server has no such raster.")
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
 @api.get("/lightpollution.png", summary="The Bortle raster as a Web Mercator overlay (±75° latitude).",
          response_class=Response, responses={200: {"content": {"image/png": {}}}})
 async def light_pollution_png(theme: str = Query("light", pattern="^(light|dark)$")):
-    png = await asyncio.to_thread(_light_pollution_png, theme)
-    if png is None:
-        raise HTTPException(status_code=404, detail="This server has no light-pollution raster.")
-    return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+    return await _raster_response("bortle", theme)
+
+
+@api.get("/elevation.png", summary="The elevation raster as a Web Mercator overlay (±75° latitude).",
+         response_class=Response, responses={200: {"content": {"image/png": {}}}})
+async def elevation_png(theme: str = Query("light", pattern="^(light|dark)$")):
+    return await _raster_response("elevation", theme)
 
 
 # ── Kp history and forecast ───────────────────────────────────────────────────

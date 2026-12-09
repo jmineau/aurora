@@ -69,7 +69,7 @@
     elevation: {
       title: function () { return "Ground elevation (m)"; },
       bins: [250, 500, 1000, 1500, 2500], labels: ["250+", "500+", "1000+", "1500+", "2500+"],
-      note: "No colour: under 250 m. Higher ground has less air to look through.",
+      note: "No colour: under 250 m. Higher ground has less air to look through. About 10 km per pixel.",
       value: function (g, i, j) { return g.elevation[i][j]; },
       light: ["#d9f0ea", "#a8dccf", "#6cc0ae", "#2f9384", "#0b5f55"],
       dark: ["#0c3d37", "#14605a", "#23877c", "#55b8aa", "#a8e6da"]
@@ -119,22 +119,24 @@
   var gridLayer = L.layerGroup().addTo(map);
   var nearLayer = L.layerGroup().addTo(map);
   var marker = null;
-  var lpOverlay = null;      // the light-pollution raster, shown instead of cells on that layer
-  var state = { grid: null, oval: null, layer: "score", fitted: false, point: null, near: null, noRaster: false };
+  var lpOverlay = null;      // a raster image, shown instead of cells on the layers that have one
+  var state = { grid: null, oval: null, layer: "score", fitted: false, point: null, near: null, noRaster: {} };
   var LP_BOUNDS = [[-75, -180], [75, 180]];
+  var RASTERS = { bortle: "lightpollution.png", elevation: "elevation.png" };
   var KM_PER_DEG = 111.195;
 
-  // True when the light-pollution layer is drawn from the raster image.
-  function rasterLayer() { return state.layer === "bortle" && !state.noRaster; }
+  // True when the current layer is drawn from a raster image.
+  function rasterLayer() { return !!RASTERS[state.layer] && !state.noRaster[state.layer]; }
 
   function drawRaster() {
     if (lpOverlay) { lpOverlay.remove(); lpOverlay = null; }
     if (!rasterLayer()) return;
-    lpOverlay = L.imageOverlay("/api/public/lightpollution.png?theme=" + theme(), LP_BOUNDS,
+    var name = state.layer;
+    lpOverlay = L.imageOverlay("/api/public/" + RASTERS[name] + "?theme=" + theme(), LP_BOUNDS,
       { opacity: 0.75, interactive: false, className: "raster" });
     lpOverlay.on("error", function () {      // no raster on this server: fall back to the cells
-      state.noRaster = true;
-      LAYERS.bortle.note = "No colour: dark sky (Bortle under 3). Typical value for each map cell.";
+      state.noRaster[name] = true;
+      LAYERS[name].note = LAYERS[name].note.split(". ")[0] + ". Typical value for each map cell.";
       drawAll();
     });
     lpOverlay.addTo(map);

@@ -89,6 +89,16 @@ cp .env.example .env
 uv run python data/download_bortle.py
 ```
 
+Optional, for the dashboard's fine elevation layer (about 250 small downloads,
+13 MB on disk; without it that layer shows coarse cells):
+
+```bash
+uv run python data/download_elevation.py
+```
+
+Elevation data: Mapzen terrain tiles on the AWS Open Data registry (SRTM,
+GMTED2010, ETOPO1 and others; see <https://github.com/tilezen/joerd/blob/master/docs/attribution.md>).
+
 This downloads a ~4 MB nighttime-lights PNG from NASA NEO and writes
 `data/bortle.npy` (~25 MB).  The server will start without this file but
 will log a warning and use a default Bortle 4 (rural/suburban) value.
@@ -242,7 +252,7 @@ Open `http://<host>:<port>/` for the dashboard. It needs no configuration:
 - **"Best spots within 3 h"** on a checked point: a fine grid (about 25 km) of the
   area within a three-hour drive, coloured by any layer, with the best sites
   listed by score and estimated drive time;
-- the light-pollution layer drawn from the raster itself (about 10 km per pixel);
+- the light-pollution and elevation layers drawn from rasters (about 10 km per pixel);
 - the best cells on the map right now, and a chart of Kp over the last three
   days with NOAA's three-day forecast;
 - light and dark themes; works on a phone.
@@ -259,6 +269,7 @@ database and so cannot return subscriber data:
 | `GET /api/public/point?lat=&lon=` | A full check at one point, rounded to 0.1° |
 | `GET /api/public/nearby?lat=&lon=` | Sites on a ~25 km grid within a 3 h drive of a point, scored with local cloud (about 150 Open-Meteo calls when nothing is cached; 40 searches a day) |
 | `GET /api/public/lightpollution.png?theme=` | The Bortle raster (~10 km) as a map overlay |
+| `GET /api/public/elevation.png?theme=` | The elevation raster (~10 km) as a map overlay, if built |
 | `GET /api/public/kp-outlook` | Observed and predicted 3-hourly Kp |
 | `GET /api/public/locate?q=` | Coordinates of a place name |
 
