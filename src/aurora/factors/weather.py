@@ -4,11 +4,19 @@ Both variables are fetched in a single request since they share the same
 endpoint.  Low/mid/high cloud layers are included so the alert SMS can
 identify which part of the atmosphere is the limiting factor.
 
-Precipitable water vapour (PWV) is the integrated water vapour column in mm.
-Higher PWV increases near-IR extinction but has a smaller effect on the
-visual aurora band compared with clouds or AOD.
+Precipitable water vapour (PWV) is the integrated water vapour column in mm
+(Open-Meteo ``total_column_integrated_water_vapour``, kg/m² = mm).  The field is
+served by both the forecast endpoint and the ERA5 archive endpoint (checked
+2026-12-09: forecast for today, archive for 2015, 2025 and last week), so live
+scoring and the backfill read the same quantity.
 
-Data source: https://api.open-meteo.com/v1/forecast (free, no key required)
+Water vapour itself barely absorbs at the auroral lines (557.7 / 630 nm); a moist
+column matters because it comes with haze (hygroscopic aerosol growth), thin
+unresolved cloud and a brighter, milkier sky.  f_pwv is therefore a humidity
+proxy with a small weight, and the calibration fit decides what it is worth.
+
+Data sources (free, no key): https://api.open-meteo.com/v1/forecast and
+https://archive-api.open-meteo.com/v1/archive
 """
 
 import datetime as dt
@@ -20,22 +28,24 @@ from aurora import geometry
 
 _URL = "https://api.open-meteo.com/v1/forecast"
 _ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
-_HOURLY_VARS = "cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,precipitation"
+_PWV_VAR = "total_column_integrated_water_vapour"
+_HOURLY_VARS = f"cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,precipitation,{_PWV_VAR}"
 # Distance poleward (toward the geomagnetic pole) to sample the "northern horizon"
 # cloud that obscures low aurora — roughly where a low sight line is at cloud height.
 _CLOUD_SAMPLE_M = 60_000.0
 
 
-_DEFAULT_PWV_MM = 20.0  # typical mid-latitude column when PWV is unavailable
+# Used only if the PWV series is missing or null for the hour (it was never
+# requested before 2026-12, so every older AlertLog row carries this constant).
+_DEFAULT_PWV_MM = 20.0  # typical mid-latitude column
 
 
 def _extract_pwv(hourly: dict, idx: int) -> float:
     """PWV (mm) at hour *idx*, or a mid-latitude default if unavailable.
 
-    The forecast endpoint doesn't reliably return integrated water vapour, so
-    guard against a missing/short series rather than indexing blindly.
+    Guards against a missing/short/null series rather than indexing blindly.
     """
-    series = hourly.get("total_column_integrated_water_vapour")
+    series = hourly.get(_PWV_VAR)
     if series and idx < len(series) and series[idx] is not None:
         return float(series[idx])
     return _DEFAULT_PWV_MM

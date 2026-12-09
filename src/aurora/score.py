@@ -247,6 +247,8 @@ def f_lp(bortle: float) -> float:
 
 
 def f_pwv(pwv_mm: float) -> float:
+    # Humidity proxy (haze, thin cloud), not line absorption: water vapour is
+    # nearly transparent at 557.7 nm.  1.0 for a dry column, 0.61 at 20 mm.
     return float(np.exp(-max(pwv_mm, 0.0) / 40.0))
 
 

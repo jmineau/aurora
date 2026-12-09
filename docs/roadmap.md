@@ -150,9 +150,14 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
     uses. Fix: log the `FactorBundle` values (two lines in
     `check_all_subscriptions`). Left alone here because the alert pipeline was
     being changed in parallel.
-- [ ] **PWV is a constant.** The forecast endpoint doesn't return integrated water
-  vapour, so `f_pwv` currently uses a fixed 20 mm fallback (`weather._extract_pwv`).
-  Source real PWV from a reanalysis/forecast, or drop the factor until then.
+- [x] **PWV is a constant.** It was a constant because the request never asked
+  for it. Open-Meteo serves `total_column_integrated_water_vapour` (kg/m² = mm)
+  on both the forecast and the ERA5 archive endpoint (checked 2026-12-09), so
+  `weather.py` now requests it for live checks and backfill; 20 mm remains only
+  as the fallback for a missing/null hour. Kept rather than dropped because the
+  data exists for both paths. Caveats: water vapour hardly absorbs at 557.7 nm,
+  so `f_pwv` is a humidity/haze proxy (weight 0.3) whose worth the fit should
+  decide; every `AlertLog` row before this change holds the constant 20.
 - [ ] **Nowcast, not forecast.** Alerts only fire during *current* darkness → little
   lead time. Decide whether "will it be good tonight?" is a target product.
 

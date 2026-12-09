@@ -38,7 +38,7 @@ score = f_dark
 | `f_kp` | NOAA SWPC Kp 1-min | Geomagnetic activity; higher Kp → brighter, more equatorward aurora |
 | `f_cloud` | Open-Meteo Forecast | Cloud transmittance; Beer-Lambert on total cover |
 | `f_aod` | CAMS via Open-Meteo Air Quality | Aerosol extinction at 550 nm; airmass ≈ 2 at 30° look angle |
-| `f_pwv` | Open-Meteo Forecast | Precipitable water vapour; near-IR extinction |
+| `f_pwv` | Open-Meteo Forecast (`total_column_integrated_water_vapour`) | Precipitable water vapour; humidity proxy for haze and thin cloud |
 | `f_elev` | Open-Meteo Elevation API | Elevation benefit; higher sites are above more of the aerosol/cloud deck |
 | `f_horiz` | Open-Meteo Elevation API | Topographic horizon obstruction (8-point sampling at 20 km) |
 | `f_moon` | `astral` (local) | Sky background brightness from lunar illumination |

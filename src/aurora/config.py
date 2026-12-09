@@ -101,7 +101,7 @@ class Settings(BaseSettings):
     weight_moon: float = 0.5
     # Light pollution (Bortle class)
     weight_lp: float = 0.5
-    # Precipitable water vapour (near-IR extinction)
+    # Precipitable water vapour (humidity proxy for haze / thin cloud)
     weight_pwv: float = 0.3
     # Local horizon elevation angle (topographic obstruction)
     weight_horiz: float = 0.5
