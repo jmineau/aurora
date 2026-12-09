@@ -281,6 +281,14 @@ def transmittances(bundle: FactorBundle) -> dict[str, float]:
 # FACTOR_NAMES.  (kp sits with ovation because both measure the geomagnetic
 # driver — see the double-count note in aurora.calibration.)
 PRESENCE_FACTORS: tuple[str, ...] = ("ovation", "kp")
+
+# Known double-count: factor -> the factor it largely repeats.  OVATION Prime is
+# driven by the same solar-wind input that sets Kp, so f_ovation × f_kp counts the
+# geomagnetic driver twice.  The hand weights keep Kp at a reduced exponent
+# (WEIGHT_KP = 0.5; set it to 0 to drop Kp from the heuristic).  The calibration
+# fit reads this map: it holds these coefficients to the prior more loosely, never
+# lets them go negative, and can drop them outright (aurora-calibrate --drop kp).
+REDUNDANT_FACTORS: dict[str, str] = {"kp": "ovation"}
 VISIBILITY_FACTORS: tuple[str, ...] = tuple(
     n for n in FACTOR_NAMES if n not in PRESENCE_FACTORS
 )

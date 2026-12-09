@@ -16,18 +16,21 @@ from aurora.calibration import (
     Calibration,
     assemble_dataset,
     calibrate,
+    coefficient_bounds,
     cross_val_metrics,
     evaluate,
     features_from_snapshot,
     fit,
     hand_weight_prior,
     predict_proba,
+    prior_strength,
+    redundancy_report,
     roc_auc,
 )
 from aurora.calibration import apply_calibration, probability_from_bundle
 from aurora.config import Settings
 from aurora.db import AlertLog, Base, Observation, Subscription
-from aurora.score import FACTOR_NAMES, FactorBundle, compute_score
+from aurora.score import FACTOR_NAMES, REDUNDANT_FACTORS, FactorBundle, compute_score
 
 
 @pytest.fixture()
@@ -278,3 +281,104 @@ class TestAssembleAndCalibrate:
         loaded = Calibration.load(path)
         assert loaded.coefficients == cal.coefficients
         assert loaded.intercept == pytest.approx(cal.intercept)
+
+
+# ── Kp / OVATION double-count ─────────────────────────────────────────────────
+
+class TestKpDoubleCount:
+    """The fit can down-weight or drop Kp, and never does so at zero labels."""
+
+    KP = FACTOR_NAMES.index("kp")
+    OV = FACTOR_NAMES.index("ovation")
+
+    def _collinear(self, n=600):
+        """Sightings driven by OVATION alone; the Kp feature just tracks OVATION."""
+        rng = _rng()
+        X = np.zeros((n, len(FACTOR_NAMES)))
+        X[:, self.OV] = rng.uniform(-4.0, 0.0, size=n)            # log f_ovation
+        X[:, self.KP] = 0.5 * X[:, self.OV] + rng.normal(0, 0.1, size=n)
+        logit = 2.0 + 1.0 * X[:, self.OV]                          # Kp adds nothing
+        y = (rng.uniform(size=n) < 1 / (1 + np.exp(-logit))).astype(float)
+        return X, y
+
+    def test_kp_is_flagged_as_repeating_ovation(self):
+        assert REDUNDANT_FACTORS == {"kp": "ovation"}
+
+    def test_zero_labels_still_return_the_hand_weights(self):
+        prior = hand_weight_prior(Settings(_env_file=None))
+        X = np.empty((0, len(prior)))
+        b0, b = fit(X, np.empty(0), prior=prior, l2=prior_strength(1.0),
+                    bounds=coefficient_bounds())
+        assert b0 == pytest.approx(0.0, abs=1e-6)
+        np.testing.assert_allclose(b, prior, atol=1e-6)
+
+    def test_kp_prior_is_looser_than_the_rest(self):
+        lam = prior_strength(2.0)
+        assert lam[self.KP] < lam[self.OV] == 2.0
+        assert all(lam[i] == 2.0 for i in range(len(lam)) if i != self.KP)
+
+    def test_redundant_kp_is_down_weighted(self):
+        X, y = self._collinear()
+        prior = hand_weight_prior(Settings(_env_file=None))
+        _, uniform = fit(X, y, prior=prior, l2=5.0)
+        _, loose = fit(X, y, prior=prior, l2=prior_strength(5.0), bounds=coefficient_bounds())
+        assert loose[self.KP] < prior[self.KP]            # moved off the hand weight
+        assert loose[self.KP] < uniform[self.KP]          # further than a uniform prior allows
+        assert loose[self.KP] >= 0.0
+
+    def test_kp_never_goes_negative(self):
+        """Labels that anti-correlate with Kp push β_kp to 0, not below."""
+        rng = _rng()
+        n = 300
+        X = np.zeros((n, len(FACTOR_NAMES)))
+        X[:, self.KP] = rng.uniform(-2.0, 0.0, size=n)
+        y = (X[:, self.KP] < -1.0).astype(float)          # low Kp -> "saw"
+        prior = hand_weight_prior(Settings(_env_file=None))
+        _, free = fit(X, y, prior=prior, l2=prior_strength(1.0))
+        _, boxed = fit(X, y, prior=prior, l2=prior_strength(1.0), bounds=coefficient_bounds())
+        assert free[self.KP] < 0.0
+        assert boxed[self.KP] == pytest.approx(0.0, abs=1e-9)
+
+    def test_drop_fixes_coefficient_at_zero(self):
+        X, y = self._collinear()
+        prior = hand_weight_prior(Settings(_env_file=None))
+        b0, b = fit(X, y, prior=prior, l2=prior_strength(1.0), bounds=coefficient_bounds(("kp",)))
+        assert b[self.KP] == 0.0
+        assert b[self.OV] > 0.5                           # ovation still carries the signal
+        assert roc_auc(y, predict_proba(X, b0, b)) > 0.75
+
+    def test_drop_unknown_factor_raises(self):
+        with pytest.raises(ValueError):
+            coefficient_bounds(("nope",))
+
+    def test_redundancy_report(self):
+        X, _ = self._collinear()
+        r = redundancy_report(X)["kp~ovation"]
+        assert r > 0.9
+        assert np.isnan(redundancy_report(np.zeros((5, len(FACTOR_NAMES))))["kp~ovation"])
+
+    def test_calibrate_drop_kp_end_to_end(self, db, tmp_path):
+        for cloud, saw in [(0.0, True)] * 6 + [(100.0, False)] * 6:
+            sub = Subscription(recipient="+15550001", address="x", lat=64.0, lon=-21.0)
+            db.add(sub)
+            db.flush()
+            alert = AlertLog(subscription_id=sub.id, ovation_prob=60.0, kp_index=4.0,
+                             cloud_cover=cloud, aod=0.1, elevation_m=500.0, horizon_deg=2.0,
+                             bortle=3.0, moon_illumination=0.2, pwv_mm=10.0,
+                             visibility_score=50.0, alerted=True)
+            db.add(alert)
+            db.flush()
+            db.add(Observation(observed_at=dt.datetime(2026, 1, 1), saw_aurora=saw,
+                               source="test", alert_log_id=alert.id))
+        db.commit()
+
+        kept = calibrate(db)
+        dropped = calibrate(db, drop=("kp",))
+        assert kept.dropped == [] and kept.coefficients["kp"] > 0
+        assert dropped.dropped == ["kp"] and dropped.coefficients["kp"] == 0.0
+        assert "kp~ovation" in dropped.metrics["feature_correlation"]
+        # Round-trips, and old files without the field still load.
+        loaded = Calibration.load(dropped.to_json(tmp_path / "c.json"))
+        assert loaded.dropped == ["kp"]
+        from aurora.calibration import _format_report
+        assert "dropped" in _format_report(dropped)

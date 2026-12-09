@@ -116,8 +116,15 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
   Same number as before (the grouping only brackets the product), so the
   log-linear form and the calibration fit are untouched. Not yet in
   `CheckResult.to_dict()` / the API (add when a front end wants it).
-- [ ] **Kp double-counts OVATION** (same solar-wind driver). Flag it; let the
-  calibrated fit down-weight or drop it. Acceptable as a heuristic until then.
+- [x] **Kp double-counts OVATION** (same solar-wind driver). Flagged in the
+  model as `score.REDUNDANT_FACTORS = {"kp": "ovation"}`. The hand model keeps Kp
+  at exponent 0.5 (`WEIGHT_KP=0` drops it). The calibration fit: Kp's prior is
+  still centred on the hand weight (zero labels → hand model exactly) but 4×
+  looser, so Kp gives way first when OVATION explains the sightings; β_kp is
+  bounded at ≥ 0; `aurora-calibrate --drop kp` (or `calibrate(db, drop=("kp",))`)
+  fixes it at 0. The report prints corr(log f_kp, log f_ovation) and says when
+  Kp has effectively been dropped. Decide with real labels: compare CV Brier
+  with and without `--drop kp`.
 - [x] **Moon factor ignores lunar altitude.** Fixed: `fetch_moon(when, lat, lon)`
   computes the moon's altitude (astral) and the scoring input is now
   `illumination × max(0, sin(altitude))` — 0 when the moon is below the horizon.

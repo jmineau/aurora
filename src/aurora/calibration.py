@@ -20,13 +20,35 @@ The confusion-matrix framing (TP/FP/FN/TN) is just the joint distribution of
 (did we alert, did they see it); here we model the more informative quantity —
 P(saw | conditions) — and let the alert threshold be chosen on that probability.
 
+Kp / OVATION double-count
+-------------------------
+Kp and OVATION measure the same geomagnetic driver (``score.REDUNDANT_FACTORS``),
+so their features are strongly correlated and the product counts the driver
+twice.  The fit handles that in three ways:
+
+* **Looser prior on Kp.**  Its Gaussian prior is still centred on the hand weight
+  (so zero labels still return the hand model exactly) but is
+  ``_REDUNDANT_L2_SCALE`` times weaker, so when the data say OVATION already
+  explains the sightings, Kp's coefficient is the one that gives way.
+* **Kp cannot go negative.**  With collinear features an unconstrained fit can
+  park a large positive weight on one and a negative weight on the other; "more
+  geomagnetic activity makes aurora less likely" is never physical, so β_kp is
+  bounded at 0 — where Kp is simply out of the model.
+* **Explicit drop.**  ``calibrate(db, drop=("kp",))`` / ``aurora-calibrate --drop
+  kp`` fixes the coefficient at 0 and fits the rest.  Compare the cross-validated
+  Brier score with and without to decide.
+
+The report prints the correlation between the two features and says when the fit
+has effectively dropped Kp.
+
 This module is pure/offline: assembly reads the DB, everything else is numpy +
-scipy.  Nothing here is wired into live scoring yet (that is the next step); run
-``aurora-calibrate`` to fit and inspect a report.
+scipy.  Run ``aurora-calibrate`` to fit and inspect a report; the checker loads
+the result (``apply_calibration``).
 """
 
 from __future__ import annotations
 
+import argparse
 import datetime as dt
 import json
 from dataclasses import asdict, dataclass, field
@@ -40,6 +62,7 @@ from aurora.config import Settings, settings
 from aurora.db import AlertLog, Observation
 from aurora.score import (
     FACTOR_NAMES,
+    REDUNDANT_FACTORS,
     f_aod,
     f_cloud,
     f_elev,
@@ -57,6 +80,12 @@ _FLOOR = 1e-3
 # Weak ridge on the intercept so it stays finite under separable data.
 _INTERCEPT_L2 = 1e-2
 _DEFAULT_L2 = 1.0
+# Prior strength multiplier for factors that repeat another (Kp vs OVATION): a
+# 4x weaker pull to the hand weight, i.e. a prior standard deviation 2x wider.
+_REDUNDANT_L2_SCALE = 0.25
+# A redundant factor whose fitted coefficient falls below this fraction of its
+# hand weight is reported as effectively dropped.
+_DROPPED_FRACTION = 0.25
 _CALIBRATION_PATH = Path(__file__).parent.parent.parent / "data" / "calibration.json"
 
 
@@ -72,6 +101,7 @@ class Calibration:
     n_positive: int
     metrics: dict = field(default_factory=dict)
     trained_at: str | None = None
+    dropped: list[str] = field(default_factory=list)  # factors fixed at β = 0
 
     def to_json(self, path: Path | str = _CALIBRATION_PATH) -> Path:
         path = Path(path)
@@ -156,19 +186,55 @@ def _sigmoid(z: np.ndarray) -> np.ndarray:
     return np.where(z >= 0, 1.0 / (1.0 + np.exp(-z)), np.exp(z) / (1.0 + np.exp(z)))
 
 
+def prior_strength(l2: float = _DEFAULT_L2) -> np.ndarray:
+    """Per-factor prior precision, ordered by FACTOR_NAMES.
+
+    ``l2`` for every factor except the redundant ones (Kp), which get
+    ``l2 * _REDUNDANT_L2_SCALE`` so the data can move them off the hand weight
+    more easily.  The prior *mean* is untouched, so zero labels still return the
+    hand weights.
+    """
+    return np.array(
+        [l2 * (_REDUNDANT_L2_SCALE if name in REDUNDANT_FACTORS else 1.0) for name in FACTOR_NAMES],
+        dtype=float,
+    )
+
+
+def coefficient_bounds(drop: tuple[str, ...] = ()) -> list[tuple[float | None, float | None]]:
+    """L-BFGS-B bounds per factor: dropped → fixed at 0; redundant → β ≥ 0."""
+    unknown = set(drop) - set(FACTOR_NAMES)
+    if unknown:
+        raise ValueError(f"cannot drop unknown factor(s): {sorted(unknown)}")
+    bounds: list[tuple[float | None, float | None]] = []
+    for name in FACTOR_NAMES:
+        if name in drop:
+            bounds.append((0.0, 0.0))
+        elif name in REDUNDANT_FACTORS:
+            bounds.append((0.0, None))
+        else:
+            bounds.append((None, None))
+    return bounds
+
+
 def fit(
     X: np.ndarray,
     y: np.ndarray,
     *,
     prior: np.ndarray,
-    l2: float = _DEFAULT_L2,
+    l2: float | np.ndarray = _DEFAULT_L2,
+    bounds: list[tuple[float | None, float | None]] | None = None,
 ) -> tuple[float, np.ndarray]:
     """MAP logistic regression with a Gaussian prior centred on *prior*.
 
-    Minimises  −loglik + (l2/2)·‖β − prior‖²  (+ a weak ridge on the intercept).
-    With no data the minimiser sits exactly at (0, prior).  Returns (β₀, β).
+    Minimises  −loglik + ½·Σ_i l2_i·(β_i − prior_i)²  (+ a weak ridge on the
+    intercept).  *l2* is one precision for all coefficients or one per
+    coefficient (see ``prior_strength``).  *bounds* optionally boxes each
+    coefficient (see ``coefficient_bounds``).  With no data the minimiser sits
+    exactly at (0, prior) — clipped into *bounds*, which only matters for a
+    factor that was explicitly dropped.  Returns (β₀, β).
     """
     n, p = X.shape
+    lam = np.broadcast_to(np.asarray(l2, dtype=float), (p,))
     b0_prior = float(np.log((y.mean() + 1e-6) / (1 - y.mean() + 1e-6))) if n else 0.0
 
     def objective(theta: np.ndarray) -> tuple[float, np.ndarray]:
@@ -179,17 +245,41 @@ def fit(
         eps = 1e-12
         nll = -np.sum(y * np.log(pr + eps) + (1 - y) * np.log(1 - pr + eps)) if n else 0.0
         # Gaussian priors: slopes toward `prior`, intercept toward base-rate logit.
-        reg = 0.5 * l2 * np.sum((b - prior) ** 2) + 0.5 * _INTERCEPT_L2 * (b0 - b0_prior) ** 2
+        reg = 0.5 * np.sum(lam * (b - prior) ** 2) + 0.5 * _INTERCEPT_L2 * (b0 - b0_prior) ** 2
         loss = nll + reg
 
         resid = (pr - y) if n else np.zeros(0)
         grad_b0 = (np.sum(resid) if n else 0.0) + _INTERCEPT_L2 * (b0 - b0_prior)
-        grad_b = (X.T @ resid if n else np.zeros(p)) + l2 * (b - prior)
+        grad_b = (X.T @ resid if n else np.zeros(p)) + lam * (b - prior)
         return loss, np.concatenate([[grad_b0], grad_b])
 
-    theta0 = np.concatenate([[b0_prior], prior])
-    res = minimize(objective, theta0, jac=True, method="L-BFGS-B")
+    start = np.asarray(prior, dtype=float)
+    theta_bounds = None
+    if bounds is not None:
+        lo = np.array([-np.inf if b[0] is None else b[0] for b in bounds])
+        hi = np.array([np.inf if b[1] is None else b[1] for b in bounds])
+        start = np.clip(start, lo, hi)
+        theta_bounds = [(None, None), *bounds]
+    theta0 = np.concatenate([[b0_prior], start])
+    res = minimize(objective, theta0, jac=True, method="L-BFGS-B", bounds=theta_bounds)
     return float(res.x[0]), res.x[1:]
+
+
+def redundancy_report(X: np.ndarray) -> dict[str, float]:
+    """Correlation between each redundant factor's feature and the one it repeats.
+
+    Keys look like ``"kp~ovation"``.  NaN when either feature is constant (or
+    there are fewer than three rows) — nothing can be said then.
+    """
+    out: dict[str, float] = {}
+    for name, other in REDUNDANT_FACTORS.items():
+        a = X[:, FACTOR_NAMES.index(name)] if len(X) else np.empty(0)
+        b = X[:, FACTOR_NAMES.index(other)] if len(X) else np.empty(0)
+        if len(a) < 3 or np.std(a) == 0 or np.std(b) == 0:
+            out[f"{name}~{other}"] = float("nan")
+        else:
+            out[f"{name}~{other}"] = float(np.corrcoef(a, b)[0, 1])
+    return out
 
 
 def predict_proba(X: np.ndarray, intercept: float, coefficients: np.ndarray) -> np.ndarray:
@@ -227,16 +317,29 @@ def apply_calibration(breakdown, bundle, cal: "Calibration"):
 
 
 def calibrate(
-    db: Session, *, cfg: Settings = settings, l2: float = _DEFAULT_L2
+    db: Session,
+    *,
+    cfg: Settings = settings,
+    l2: float = _DEFAULT_L2,
+    drop: tuple[str, ...] = (),
 ) -> Calibration:
-    """Assemble labels, fit, evaluate, and return a Calibration (unsaved)."""
+    """Assemble labels, fit, evaluate, and return a Calibration (unsaved).
+
+    *drop* names factors to leave out of the model (coefficient fixed at 0) —
+    meant for Kp, which repeats OVATION.  The default keeps every factor, with
+    the hand weights as the prior mean.
+    """
     X, y = assemble_dataset(db)
     prior = hand_weight_prior(cfg)
-    intercept, coef = fit(X, y, prior=prior, l2=l2)
+    lam = prior_strength(l2)
+    bounds = coefficient_bounds(tuple(drop))
+    intercept, coef = fit(X, y, prior=prior, l2=lam, bounds=bounds)
 
     metrics = evaluate(y, predict_proba(X, intercept, coef)) if len(y) else {}
     if len(y) >= 10:
-        metrics["cv"] = cross_val_metrics(X, y, prior=prior, l2=l2)
+        metrics["cv"] = cross_val_metrics(X, y, prior=prior, l2=lam, bounds=bounds)
+    if len(y):
+        metrics["feature_correlation"] = redundancy_report(X)
 
     return Calibration(
         intercept=intercept,
@@ -246,6 +349,7 @@ def calibrate(
         n_samples=int(len(y)),
         n_positive=int(y.sum()),
         metrics=metrics,
+        dropped=sorted(drop),
     )
 
 
@@ -304,7 +408,13 @@ def evaluate(y_true: np.ndarray, y_prob: np.ndarray, threshold: float = 0.5) -> 
 
 
 def cross_val_metrics(
-    X: np.ndarray, y: np.ndarray, *, prior: np.ndarray, l2: float, k: int = 5
+    X: np.ndarray,
+    y: np.ndarray,
+    *,
+    prior: np.ndarray,
+    l2: float | np.ndarray,
+    k: int = 5,
+    bounds: list[tuple[float | None, float | None]] | None = None,
 ) -> dict:
     """k-fold out-of-sample Brier and AUC — the honest generalisation estimate.
 
@@ -317,7 +427,7 @@ def cross_val_metrics(
         train_idx = np.setdiff1d(np.arange(n), test_idx)
         if len(train_idx) == 0:
             continue
-        b0, b = fit(X[train_idx], y[train_idx], prior=prior, l2=l2)
+        b0, b = fit(X[train_idx], y[train_idx], prior=prior, l2=l2, bounds=bounds)
         oof[test_idx] = predict_proba(X[test_idx], b0, b)
     return {
         "brier": float(np.mean((oof - y) ** 2)),
@@ -339,8 +449,27 @@ def _format_report(cal: Calibration) -> str:
     for name in FACTOR_NAMES:
         w = cal.prior[name]
         b = cal.coefficients[name]
-        lines.append(f"{name:<9}{w:>10.3f}{b:>10.3f}{b - w:>9.3f}")
+        note = ""
+        if name in cal.dropped:
+            note = "  dropped"
+        elif name in REDUNDANT_FACTORS:
+            note = f"  repeats {REDUNDANT_FACTORS[name]} (loose prior, >= 0)"
+        lines.append(f"{name:<9}{w:>10.3f}{b:>10.3f}{b - w:>9.3f}{note}")
     lines.append(f"{'intercept':<9}{'':>10}{cal.intercept:>10.3f}")
+
+    for pair, r in (cal.metrics.get("feature_correlation") or {}).items():
+        name, other = pair.split("~")
+        if r == r:  # not NaN
+            lines += ["", f"double-count check: corr(log f_{name}, log f_{other}) = {r:+.2f}"]
+        w, b = cal.prior[name], cal.coefficients[name]
+        if name in cal.dropped:
+            lines.append(f"  {name} was dropped from the model (--drop).")
+        elif w > 0 and b < _DROPPED_FRACTION * w:
+            lines.append(f"  the fit has effectively dropped {name} "
+                         f"({b:.3f} vs hand weight {w:.3f}): {other} carries the signal.")
+        elif cal.n_samples >= 10:
+            lines.append(f"  {name} kept at {b:.3f}. To test dropping it, re-run with "
+                         f"--drop {name} and compare the CV Brier score.")
 
     m = cal.metrics
     if m:
@@ -362,12 +491,20 @@ def _format_report(cal: Calibration) -> str:
 
 def main() -> None:
     """Console entry point (``aurora-calibrate``): fit from the DB and report."""
+    parser = argparse.ArgumentParser(description="Fit the visibility model to logged observations.")
+    parser.add_argument(
+        "--drop", action="append", default=[], choices=FACTOR_NAMES, metavar="FACTOR",
+        help="leave a factor out of the model (coefficient fixed at 0); e.g. "
+             "--drop kp, since Kp repeats OVATION. Repeatable.",
+    )
+    args = parser.parse_args()
+
     from aurora.db import SessionLocal, init_db
 
     init_db()
     db = SessionLocal()
     try:
-        cal = calibrate(db)
+        cal = calibrate(db, drop=tuple(args.drop))
     finally:
         db.close()
 
