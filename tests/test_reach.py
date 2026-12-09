@@ -170,7 +170,8 @@ class FakeOpenMeteo:
             locs = [{"hourly": {
                 "time": hours,
                 "cloud_cover": [self.cloud(a, o)] * 24,
-                "cloud_cover_low": [0.0] * 24, "cloud_cover_mid": [0.0] * 24,
+                # The deck is low stratus: the layer model reads the layers, not the total.
+                "cloud_cover_low": [self.cloud(a, o)] * 24, "cloud_cover_mid": [0.0] * 24,
                 "cloud_cover_high": [0.0] * 24, "precipitation": [0.0] * 24,
             }} for a, o in zip(lats, lons)]
         else:
@@ -211,7 +212,7 @@ def world(memory_db, monkeypatch):
         cloud = meteo.cloud(*HOME) if cloud is None else cloud
         return checker.assemble(
             *HOME, when, ov, KpResult(kp_index=6.0),
-            WeatherResult(cloud, 0.0, 0.0, 0.0, 20.0, cloud), AODResult(0.05),
+            WeatherResult(cloud, cloud, 0.0, 0.0, 20.0, cloud), AODResult(0.05),
             TerrainResult(elevation_m=1500.0, horizon_deg=0.0), LightPollutionResult(bortle=3.0),
         )
 
@@ -315,11 +316,11 @@ class TestBestSite:
         pick = await world.best(sub, home)
 
         assert pick is not None
-        # The aurora is low in the north, so what counts is a clear view toward
-        # the pole: the nearest site with one wins, though still under the deck.
-        assert HOME[0] < pick.site.lat < CLEAR_NORTH_OF
+        # A low stratus deck blocks the sight line even where the poleward sample
+        # is clear, so the winner is the nearest site out from under the deck.
+        assert pick.site.lat > CLEAR_NORTH_OF
+        assert pick.result.weather.cloud_cover == 0.0
         assert pick.result.weather.cloud_cover_poleward == 0.0
-        assert pick.drive_minutes < 60
         assert pick.result.score.visibility_score > home.score.visibility_score
         assert pick.drive_minutes == pytest.approx(pick.distance_km * 1.4 / 80 * 60)
         assert pick.drive_minutes <= sub.max_drive_minutes
@@ -327,7 +328,8 @@ class TestBestSite:
         assert pick.worth >= sub.threshold
         assert reach.compass(pick.bearing_deg) in {"N", "NNE", "NNW"}
         # Scored through the same path as a home point (geometry + compute_score).
-        assert pick.result.ovation.visible_probability == pytest.approx(70.0)
+        # The 70 % oval, dimmed for its low elevation (geometry.low_elevation_attenuation).
+        assert 50.0 < pick.result.ovation.visible_probability < 70.0
         assert pick.result.terrain.elevation_m == 1500.0 and pick.result.light_pollution.bortle == 3.0
         # Static factors are cached on the rows.
         assert world.db.query(ReachSite).filter(ReachSite.elevation_m.is_(None)).count() == 0
@@ -357,7 +359,7 @@ class TestBestSite:
 
     async def test_threshold_rises_with_the_drive(self, world, monkeypatch):
         home = await world.home_result()
-        # The best site scores ~37 after a ~40 min drive (~7 points of penalty).
+        # The best site scores ~42 after a ~1.5 h drive (~16 points of penalty).
         assert await world.best(world.add_sub(threshold=25.0), home) is not None
         assert await world.best(world.add_sub(threshold=35.0), home) is None
         # With no drive penalty the same site clears a threshold of 35.
@@ -487,13 +489,13 @@ class TestCycle:
         _one_line(body)
         # Site name, coordinates, drive time and score; then the home score.
         assert body.startswith("Aurora: Preston ID 42.")
-        assert "(40min) 37/100. N Utah 1/100. Kp 6.0" in body
+        assert "(1h35) 42/100. N Utah 1/100. Kp 6.0" in body
 
         home_row, site_row = cycle.db.query(AlertLog).order_by(AlertLog.id).all()
         assert (home_row.site_id, home_row.alerted, home_row.cloud_cover) == (None, False, 90.0)
         assert site_row.alerted is True and site_row.subscription_id == sub.id
         assert site_row.site.name == "Preston ID" and site_row.site.lat > HOME[0]
-        assert site_row.visibility_score == pytest.approx(37.4, abs=0.5)
+        assert site_row.visibility_score == pytest.approx(42.0, abs=0.5)
         assert site_row.visibility_score > home_row.visibility_score
         assert sub.last_alerted_at is not None
 
@@ -522,7 +524,7 @@ class TestCycle:
         cycle.add_sub()
         await cycle.run()
         (_, body), = cycle.sent
-        assert body.startswith("Aurora alert, N Utah: score 45/100.")
+        assert body.startswith("Aurora alert, N Utah: score 37/100.")
         row, = cycle.db.query(AlertLog).all()
         assert row.alerted is True and row.site_id is None
 
@@ -537,7 +539,7 @@ class TestCycle:
         reach_sub = cycle.add_sub()
         cycle.add_sub(max_drive_minutes=None, threshold=0.5)  # qualifies at home with a score of ~1
         await cycle.run()
-        # One message: the reach site (worth ~30) beats the cloudy home alert (~1).
+        # One message: the reach site (worth ~27) beats the cloudy home alert (~1).
         (_, body), = cycle.sent
         assert body.startswith("Aurora: Preston ID")
         alerted = [r for r in cycle.db.query(AlertLog) if r.alerted]

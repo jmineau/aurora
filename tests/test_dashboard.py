@@ -133,7 +133,8 @@ class TestComputeGrid:
     def test_dark_clear_storm_scores_and_poleward_cell_scores_more(self):
         g = self._grid()
         assert g.dark[1][0] == 1.0
-        assert g.aurora[1][0] == 80          # oval at 55N is above the horizon from 47.5N
+        # Oval at 55N is above the horizon from 47.5N, dimmed for its low elevation.
+        assert 0 < g.aurora[1][0] < 80
         assert g.score[1][0] > 10
         assert g.score[1][0] >= g.score[0][0]
 
@@ -153,10 +154,17 @@ class TestComputeGrid:
         from aurora.factors.moon import fetch_moon
         from aurora.score import FactorBundle, compute_score
 
+        from aurora import geometry
+        from aurora.factors import ovation
+
         g = self._grid()
         lat, lon = g.lats[1], g.lons[0]
+        height_m = settings.aurora_emission_km * 1000.0
+        profile = ovation.sample_poleward_profile(
+            make_sw().interp, lat, lon, geometry.sample_distances(height_m))
+        visible, _ = geometry.visible_aurora(profile, horizon_deg=0.0, height_m=height_m)
         bundle = FactorBundle(
-            ovation_prob=80.0, kp_index=6.33, cloud_cover=0.0, aod=0.05, elevation_m=1500.0,
+            ovation_prob=visible, kp_index=6.33, cloud_cover=0.0, aod=0.05, elevation_m=1500.0,
             moon_illumination=fetch_moon(NIGHT, lat, lon).effective_illumination, bortle=3.0,
             pwv_mm=20.0, horizon_deg=0.0, lat=lat, lon=lon, when=NIGHT,
         )
