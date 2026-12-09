@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>Aurora admin</title>
+<link rel="stylesheet" href="/static/style.css">
+<script>
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem("aurora-theme"); } catch (e) {}
+    if (t !== "light" && t !== "dark") {
+      t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+</head>
+<body style="display:block">
+<header class="bar">
+  <h1 id="title">Aurora admin</h1>
+  <div class="bar-end">
+    <span class="updated" id="updated">Loading…</span>
+    <a class="btn" href="/">Dashboard</a>
+    <button type="button" class="btn" id="reload">Reload</button>
+  </div>
+</header>
+<div class="admin">
+  <p class="fine">Read-only. Recipients, inReach conversations and tokens are masked. Times are local to this browser.</p>
+  <h2>Service health</h2>
+  <div class="cards" id="health"></div>
+  <h2>Channels</h2>
+  <div class="table-wrap" id="channels"></div>
+  <h2>Subscriptions</h2>
+  <div class="table-wrap" id="subscriptions"></div>
+  <h2>Pending inReach pairings</h2>
+  <div class="table-wrap" id="pairings"></div>
+  <h2>Recent alerts</h2>
+  <div class="table-wrap" id="alerts"></div>
+  <h2>Latest checks</h2>
+  <div class="table-wrap" id="checks"></div>
+</div>
+<script src="/static/admin.js"></script>
+</body>
+</html>

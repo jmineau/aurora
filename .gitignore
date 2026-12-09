@@ -21,3 +21,7 @@ data/observations.csv
 
 # Claude Code local worktrees / state
 .claude/worktrees/
+
+# Map-grid cell elevations (fetched once from Open-Meteo, see grid.py)
+data/grid_elevation.json
+data/grid_elevation.tmp

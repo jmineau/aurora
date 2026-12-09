@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Aurora visibility</title>
+<meta name="description" content="Where the aurora can be seen right now: NOAA OVATION combined with cloud, moonlight, light pollution and viewing geometry.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="/static/style.css">
+<script>
+  // Set the theme before first paint (saved choice, else the system setting).
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem("aurora-theme"); } catch (e) {}
+    if (t !== "light" && t !== "dark") {
+      t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+</head>
+<body>
+<header class="bar">
+  <h1 id="title">Aurora</h1>
+  <div class="stats" aria-live="polite">
+    <div class="stat" title="Planetary Kp index, NOAA SWPC estimate">
+      <span class="stat-label">Kp</span>
+      <span class="stat-value" id="kp">–</span>
+      <span class="stat-note" id="kp-level"></span>
+    </div>
+    <div class="stat" title="Most equatorward latitude where NOAA OVATION gives at least a 10% chance of aurora overhead">
+      <span class="stat-label">Oval reaches</span>
+      <span class="stat-value" id="edge">–</span>
+      <span class="stat-note" id="edge-note"></span>
+    </div>
+    <div class="stat" title="Whether scores are fitted to real sightings or still the hand-tuned model">
+      <span class="stat-label">Model</span>
+      <span class="stat-value small" id="model">–</span>
+      <span class="stat-note" id="model-note"></span>
+    </div>
+  </div>
+  <div class="bar-end">
+    <span class="updated" id="updated">Loading…</span>
+    <button type="button" id="about-open" class="btn">About</button>
+    <button type="button" id="theme" class="btn" aria-label="Switch between light and dark theme">Theme</button>
+  </div>
+</header>
+
+<main>
+  <div class="map-wrap">
+    <div id="map" role="application" aria-label="Map of aurora visibility. Click a point for its score."></div>
+
+    <div class="layers" role="radiogroup" aria-label="Map layer">
+      <button type="button" class="seg" role="radio" data-layer="score" aria-checked="true">Visibility</button>
+      <button type="button" class="seg" role="radio" data-layer="aurora" aria-checked="false">Aurora</button>
+      <button type="button" class="seg" role="radio" data-layer="cloud" aria-checked="false">Cloud</button>
+      <button type="button" class="seg" role="radio" data-layer="dark" aria-checked="false">Darkness</button>
+    </div>
+
+    <div class="legend" id="legend" aria-label="Legend">
+      <div class="legend-title" id="legend-title"></div>
+      <div class="legend-ramp" id="ramp"></div>
+      <label class="legend-row"><input type="checkbox" id="oval-toggle" checked>
+        <span class="swatch oval"></span>Auroral oval (NOAA OVATION)</label>
+      <div class="legend-note" id="legend-note"></div>
+    </div>
+
+    <div class="banner" id="banner" hidden role="status"></div>
+  </div>
+
+  <aside class="panel" aria-label="Details">
+    <section>
+      <form class="search" id="search" role="search">
+        <input id="q" type="search" autocomplete="off" maxlength="80"
+               placeholder="Place name or lat, lon" aria-label="Find a place">
+        <button class="btn" type="submit">Go</button>
+        <button class="btn" type="button" id="locate-me" title="Use this device's location">My location</button>
+      </form>
+      <div class="fine" id="search-msg" role="status"></div>
+    </section>
+
+    <section id="readout" aria-live="polite">
+      <h2 class="sec">This point</h2>
+      <div id="readout-body"><p class="hint">Click the map, search for a place or use your location to see the score there and what limits it.</p></div>
+    </section>
+
+    <section>
+      <h2 class="sec">Best spots on the map now</h2>
+      <ol class="spots" id="spots"><li class="hint">Loading…</li></ol>
+    </section>
+
+    <section>
+      <h2 class="sec">Kp: last 3 days and NOAA forecast</h2>
+      <div id="kp-chart" class="chart"></div>
+      <div class="chart-legend">
+        <span><span class="swatch obs"></span>Observed</span>
+        <span><span class="swatch pred"></span>Predicted</span>
+        <span class="fine">Dashed line: Kp 5, a G1 storm</span>
+      </div>
+    </section>
+
+    <section class="fine" id="notes"></section>
+  </aside>
+</main>
+
+<dialog id="about">
+  <h2>How to read this</h2>
+  <p>The number is the chance of <em>seeing</em> the aurora from the ground right now, not just whether it is
+  active. It starts from NOAA's OVATION aurora forecast, looks toward the pole to find the part of the oval that
+  clears your horizon (the aurora is 100+ km up, so it can be seen from hundreds of km away), then discounts for
+  cloud, haze, moonlight, light pollution and terrain. In daylight it is always zero.</p>
+  <p>The map is a coarse grid for the big picture. Click a point for a full check there with local cloud,
+  terrain and light pollution.</p>
+  <p id="about-model"></p>
+  <p>It is a nowcast: it describes the next half hour or so, not tonight as a whole. The Kp chart shows
+  NOAA's three-day outlook for planning.</p>
+  <p class="fine">Data: NOAA Space Weather Prediction Center (OVATION, Kp); Open-Meteo (cloud, aerosol and
+  elevation, CC BY 4.0); place search by OpenStreetMap Nominatim; map © OpenStreetMap contributors.</p>
+  <form method="dialog"><button class="btn">Close</button></form>
+</dialog>
+
+<footer class="foot">
+  <span>Data: <a href="https://www.swpc.noaa.gov/products/aurora-30-minute-forecast" rel="noopener">NOAA SWPC</a>,
+  <a href="https://open-meteo.com/" rel="noopener">Open-Meteo</a> (CC BY 4.0).</span>
+  <span>Scores are a nowcast and refresh every few minutes.</span>
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

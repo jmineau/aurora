@@ -85,9 +85,15 @@ src/aurora/
   inreach.py       InReachNotifier: reply-link tokens, Garmin reply-page scrape, JSON POST
   sms.py           Twilio wrapper, inbound-webhook signature validation, STOP/START keywords
   inbox.py         IMAP poller: token → conversation; Y/N replies → Observations; else pairing
+  grid.py          coarse visibility grid + oval summary for the map: batched, paced
+                   Open-Meteo fetches, cached background build; scored by compute_score
+  public_api.py    public read-only JSON (/api/public/*) + the dashboard page; NO db access
+  admin.py         /admin + /api/admin/overview behind HTTP Basic auth; 404 unless ADMIN_PASSWORD
+  static/          index.html, app.js, admin.html, admin.js, style.css (no build step)
   factors/         one module per factor, each exposing fetch_*() -> *Result dataclass
     ovation.py       NOAA SWPC OVATION Prime grid (cached, interpolated)
     kp.py            NOAA SWPC 1-min planetary Kp
+    kp_outlook.py    NOAA 3-hourly observed + predicted Kp (dashboard chart only)
     weather.py       Open-Meteo cloud cover (low/mid/high) + PWV
     aod.py           CAMS aerosol optical depth via Open-Meteo Air Quality
     terrain.py       Open-Meteo elevation + 8-point horizon estimate
@@ -107,6 +113,7 @@ tests/
   test_inbox.py    Garmin mail → conversation (fake resolver) + IMAP polling (stub server)
   test_migration.py  old phone schema → channel/recipient
   test_api_channels.py  /subscribe validation, /pairings, /health, SMS keywords
+  test_dashboard.py  grid maths, public endpoints, budgets, no-leak checks, admin auth + masking
   conftest.py      stubs Twilio env vars before import; pins INREACH_BASE_URL to a
                    dead local port; memory_db + api fixtures
 ```
@@ -220,10 +227,37 @@ Keep the layers separated as they are today:
   one SMS segment, one satellite message. Detailed factors stay in `AlertLog`.
 
 - **Presentation / API — the GUI seam.** The FastAPI app *is* the contract a web GUI
-  or mobile app would consume; there is no HTML/templating in the core. A front end
-  should talk to the same JSON endpoints (`/check`, `/subscribe`, `/report`, …). Keep
+  or mobile app would consume; there is no HTML templating anywhere. Keep
   request/response shapes as Pydantic models so the schema stays the single source of
-  truth and OpenAPI stays usable by client generators.
+  truth and OpenAPI stays usable by client generators. The first front end now
+  exists (design and next phases: [docs/service-design.md](docs/service-design.md)):
+  - **Public dashboard** (`public_api.py`, `static/index.html` + `app.js`): static
+    files that read only `/api/public/*`. **That module and `grid.py` must never
+    import `aurora.db`** — it is the guarantee that no recipient, token or log row
+    can reach a public response, and `tests/test_dashboard.py` enforces it. Public
+    endpoints are cached; the two that can cause upstream calls per request
+    (`/point`, `/locate`) share server-wide `Budget`s. New public data means a new
+    typed field added on purpose, never a pass-through of `to_dict()`.
+  - **The map grid** (`grid.py`) scores each cell with the same
+    `visible_aurora → FactorBundle → compute_score (→ apply_calibration)` path as a
+    subscription; only the inputs are gathered differently (batched cloud/AOD,
+    flat horizon, median Bortle — listed in the module docstring). Don't fork the
+    scoring. Open-Meteo counts every coordinate as a call (600/min per IP, shared
+    with the alert checks), so grid fetches go through `grid._pace` (400/min per
+    host) and the build runs as a background task: a cold start answers 503
+    "being prepared" for about a minute. Cell elevations persist in
+    `data/grid_elevation.json`.
+  - **Admin** (`admin.py`): every route hangs off one router whose dependency is
+    `require_admin` (404 when `ADMIN_PASSWORD` is unset, else HTTP Basic). It is
+    read-only. Recipients go through `notify.mask_recipient` and inReach tokens
+    are never returned. **Before adding an admin route that changes state**, add
+    the CSRF check described in the design doc (Basic credentials are sent on
+    cross-site requests).
+  - The pages build the DOM with `textContent` only (inReach messages and place
+    names are untrusted); a test rejects `innerHTML`.
+  - The legacy endpoints (`/subscribe`, `/subscriptions/{recipient}`, `/pairings`,
+    `/check`, …) are still unauthenticated and must not be exposed publicly as
+    they are — see the roadmap.
 
 - **Data sources / factors — the pattern to copy.** Each factor is a self-contained
   module exposing `async fetch_*(client, lat, lon) -> *Result`, with its [0,1]
@@ -244,7 +278,10 @@ All in `config.Settings` (env / `.env`; full table in README, commented in
 `SMTP_PORT`, `SMTP_FROM`; `IMAP_HOST`/`IMAP_USER`/`IMAP_PASSWORD` (together),
 `IMAP_PORT`, `IMAP_FOLDER`, `IMAP_POLL_SECONDS`; `NTFY_URL`;
 `CHECK_INTERVAL_MINUTES`, `ALERT_COOLDOWN_HOURS`; `HOST`, `PORT`,
-`DATABASE_URL`; `AURORA_EMISSION_KM`; `WEIGHT_*`. With none of the optional
+`DATABASE_URL`; `AURORA_EMISSION_KM`; `WEIGHT_*`; `ADMIN_USER`/`ADMIN_PASSWORD`
+(admin page, off when blank; ≥ 12 chars), `INSTANCE_NAME`, `GRID_*` (map box,
+steps, TTL, weather refresh; ≤ 1000 cells), `PUBLIC_POINT_CHECKS_PER_*` and
+`PUBLIC_GEOCODES_PER_*` (whole-server budgets). With none of the optional
 groups set the server runs collect-only.
 
 ## Commands
@@ -256,6 +293,17 @@ uv run aurora-server                # start the server (needs a real .env)
 uv run aurora-calibrate             # fit the model from logged observations, print a report
 uv run python data/download_bortle.py   # one-time: build the Bortle raster
 ```
+
+To look at the dashboard from a worktree without touching the live service, run
+a second copy on a spare local port with a throwaway database (it has no `.env`,
+so it is collect-only):
+
+```bash
+HOST=127.0.0.1 PORT=8765 DATABASE_URL=sqlite:////tmp/aurora-dev.db uv run aurora-server
+```
+
+Stop it by the PID you started (never `pkill` by name: the live service matches).
+Each cold start costs ~800 Open-Meteo calls from the Pi's IP for the map grid.
 
 Tests must stay **offline** — do not add tests that hit the live NOAA/Open-Meteo
 APIs. Mock or test the pure conversion functions instead.
