@@ -49,6 +49,25 @@ class WeatherResult:
     high_cloud: float            # high-level cloud cover, 0–100 %
     pwv_mm: float                # precipitable water vapour, mm
     cloud_cover_poleward: float = 0.0  # total cloud toward the poleward horizon, 0–100 %
+    # Layer covers at the poleward point (None = not fetched; total is used instead).
+    low_cloud_poleward: float | None = None
+    mid_cloud_poleward: float | None = None
+    high_cloud_poleward: float | None = None
+
+    @property
+    def overhead_layers(self) -> tuple:
+        """(low, mid, high, total) overhead, for score.sightline_cloud_cover."""
+        return (self.low_cloud, self.mid_cloud, self.high_cloud, self.cloud_cover)
+
+    @property
+    def poleward_layers(self) -> tuple:
+        """(low, mid, high, total) toward the poleward horizon."""
+        return (
+            self.low_cloud_poleward,
+            self.mid_cloud_poleward,
+            self.high_cloud_poleward,
+            self.cloud_cover_poleward,
+        )
 
 
 def _nearest_hour_index(times: list[str], target: dt.datetime) -> int:
@@ -69,10 +88,12 @@ def _parse_weather(loc: dict, target: dt.datetime) -> WeatherResult:
     )
 
 
-def _cloud_at(loc: dict, target: dt.datetime) -> float:
-    h = loc["hourly"]
-    idx = _nearest_hour_index(h["time"], target)
-    return float(h["cloud_cover"][idx] or 0.0)
+def _layer(h: dict, key: str, idx: int) -> float | None:
+    """Layer cover at hour *idx*, or None when the series is absent."""
+    series = h.get(key)
+    if not series or idx >= len(series):
+        return None
+    return float(series[idx] or 0.0)
 
 
 def _two_point_params(lat: float, lon: float) -> dict:
@@ -90,7 +111,18 @@ def _combine(data, target: dt.datetime) -> WeatherResult:
     """Overhead WeatherResult (data[0]) plus poleward cloud (data[1])."""
     locs = data if isinstance(data, list) else [data]
     result = _parse_weather(locs[0], target)
-    result.cloud_cover_poleward = _cloud_at(locs[1], target) if len(locs) > 1 else result.cloud_cover
+    if len(locs) > 1:
+        h = locs[1]["hourly"]
+        idx = _nearest_hour_index(h["time"], target)
+        result.cloud_cover_poleward = float(h["cloud_cover"][idx] or 0.0)
+        result.low_cloud_poleward = _layer(h, "cloud_cover_low", idx)
+        result.mid_cloud_poleward = _layer(h, "cloud_cover_mid", idx)
+        result.high_cloud_poleward = _layer(h, "cloud_cover_high", idx)
+    else:  # single-point response: the overhead column stands in for both
+        result.cloud_cover_poleward = result.cloud_cover
+        result.low_cloud_poleward = result.low_cloud
+        result.mid_cloud_poleward = result.mid_cloud
+        result.high_cloud_poleward = result.high_cloud
     return result
 
 

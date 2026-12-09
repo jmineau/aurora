@@ -25,6 +25,11 @@ f_ovation  = clip(ovation_prob / 100, 0, 1)
 f_kp       = clip(0.1 + 0.9 * kp / 5, 0, 1)
                → 0.1 at Kp=0 (quiet), 1.0 at Kp≥5 (minor storm)
 f_cloud    = 1 - clip(cloud_cover / 100, 0, 1)
+               where cloud_cover is the *effective opaque* cover along the line
+               of sight to the aurora (effective_cloud_cover / sightline_cloud_cover
+               below): each of the low/mid/high layers transmits
+               exp(-tau_layer * airmass) through its cloudy fraction, so f_cloud is
+               the mean Beer-Lambert cloud transmission, not 1 - total cover.
 f_aod      = exp(-aod * 2)       Beer-Lambert, airmass ≈ 2 at 30° elevation
 f_elev     = 0.5 + 0.5*(1 - exp(-elevation_m / 1500))
                → 0.5 at sea level, asymptotic toward 1.0 above ~3 km
@@ -44,6 +49,7 @@ import numpy as np
 from astral import Observer
 from astral.sun import elevation as solar_elevation
 
+from aurora import geometry
 from aurora.config import Settings
 
 
@@ -53,7 +59,7 @@ class FactorBundle:
 
     ovation_prob: float       # OVATION probability visible above the poleward horizon, 0–100
     kp_index: float           # NOAA Kp geomagnetic index, 0–9
-    cloud_cover: float        # Total cloud cover, 0–100 %
+    cloud_cover: float        # Effective opaque cloud cover on the sight line, 0–100 %
     aod: float                # Aerosol optical depth at 550 nm
     elevation_m: float        # Site elevation above MSL, metres
     moon_illumination: float  # Effective (altitude-gated) moonlight, 0–1 (0 if moon down)
@@ -123,7 +129,91 @@ def f_kp(kp_index: float) -> float:
 
 
 def f_cloud(cloud_cover: float) -> float:
+    # cloud_cover is the effective opaque cover (see effective_cloud_cover), so
+    # this is the mean cloud transmission along the line of sight.
     return float(1.0 - np.clip(cloud_cover / 100.0, 0.0, 1.0))
+
+
+# ── Cloud transmission (Beer-Lambert per layer) ───────────────────────────────
+# Visible optical depth of an *overcast* layer, looking straight up.  Low and mid
+# decks (stratus, stratocumulus, altostratus) are optically thick — tau of order
+# 5-20 — so they block the aurora wherever they are.  High cloud in an NWP
+# "cloud_cover_high" field is mostly cirrus, tau ~0.1-1: at the zenith an overcast
+# cirrus deck still passes most of the light.  These are climatological typical
+# values, not retrievals; they are the tunables of the cloud model.
+CLOUD_LAYER_TAU: dict[str, float] = {"low": 10.0, "mid": 4.0, "high": 0.4}
+# The slant path through a layer grows as 1/sin(elevation).  Capped, because the
+# plane-parallel picture fails near the horizon and the poleward cloud sample is
+# only ~60 km away (a 3 deg sight line crosses cirrus height much farther out).
+CLOUD_MAX_AIRMASS = 4.0
+
+# (low, mid, high, total) cloud cover in percent at one point; any may be None.
+CloudLayers = tuple[float | None, float | None, float | None, float | None]
+
+
+def cloud_airmass(elevation_deg: float | None) -> float:
+    """Relative slant path through a cloud layer for a sight line at *elevation_deg*.
+
+    1 at the zenith, 1/sin(elevation) below it, capped at CLOUD_MAX_AIRMASS.  An
+    unknown elevation uses the low default the cloud blend uses.
+    """
+    theta = geometry.DEFAULT_AURORA_ELEVATION_DEG if elevation_deg is None else elevation_deg
+    sin_el = np.sin(np.radians(np.clip(theta, 0.0, 90.0)))
+    return float(min(CLOUD_MAX_AIRMASS, 1.0 / max(sin_el, 1.0 / CLOUD_MAX_AIRMASS)))
+
+
+def effective_cloud_cover(
+    low: float | None,
+    mid: float | None,
+    high: float | None,
+    total: float | None = None,
+    elevation_deg: float | None = None,
+) -> float:
+    """Effective *opaque* cloud cover (0–100 %) at one point, from the layer covers.
+
+    Physics: within the cloudy fraction c_l of layer l the aurora is dimmed by
+    Beer-Lambert, exp(-tau_l * m) with m the slant airmass; the clear fraction
+    passes everything.  Layers are assumed to overlap randomly, so the mean
+    transmission of the column is
+
+        T = prod_l [ 1 - c_l * (1 - exp(-tau_l * m)) ]
+
+    and the effective cover is 100 * (1 - T): the cover of a fully opaque cloud
+    that would dim the aurora as much.  Low stratus counts almost in full; an
+    overcast cirrus deck counts ~33 % at the zenith and ~80 % near the horizon.
+
+    The result never exceeds *total* (the model's own overlap of the layers is
+    less than random overlap).  If the layer covers are missing, *total* is used
+    as before (every cloud opaque).
+    """
+    if low is None and mid is None and high is None:
+        return float(np.clip(total or 0.0, 0.0, 100.0))
+    m = cloud_airmass(elevation_deg)
+    transmission = 1.0
+    for name, cover in (("low", low), ("mid", mid), ("high", high)):
+        c = float(np.clip((cover or 0.0) / 100.0, 0.0, 1.0))
+        transmission *= 1.0 - c * (1.0 - float(np.exp(-CLOUD_LAYER_TAU[name] * m)))
+    effective = 100.0 * (1.0 - transmission)
+    if total is not None:
+        effective = min(effective, float(np.clip(total, 0.0, 100.0)))
+    return float(effective)
+
+
+def sightline_cloud_cover(
+    overhead: CloudLayers, poleward: CloudLayers, elevation_deg: float | None = None
+) -> float:
+    """Effective opaque cloud cover along the line of sight to the aurora.
+
+    The layer transmission model is applied at the overhead point and at the
+    poleward point, and the two are blended by the aurora's elevation exactly as
+    before (geometry.line_of_sight_cloud).  This is the ``cloud_cover`` scoring
+    input, for live checks and the backfill importer alike.
+    """
+    return geometry.line_of_sight_cloud(
+        effective_cloud_cover(*overhead, elevation_deg=elevation_deg),
+        effective_cloud_cover(*poleward, elevation_deg=elevation_deg),
+        elevation_deg,
+    )
 
 
 def f_aod(aod: float) -> float:

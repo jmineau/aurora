@@ -13,7 +13,7 @@ import pytest
 from aurora.factors.kp import _parse_latest_kp
 from aurora.factors.moon import fetch_moon
 from aurora.factors.terrain import _offset_point
-from aurora.factors.weather import _DEFAULT_PWV_MM, _extract_pwv
+from aurora.factors.weather import _DEFAULT_PWV_MM, _combine, _extract_pwv
 from aurora.score import _darkness
 
 
@@ -159,3 +159,33 @@ class TestDarknessExtended:
         when = dt.datetime(2025, 3, 21, 0, 0, tzinfo=dt.timezone.utc)
         d = _darkness(0.0, 0.0, when)
         assert d == 1.0
+
+
+# ── Weather: cloud layers at both sample points ───────────────────────────────
+
+def _loc(total, low, mid, high):
+    return {"hourly": {
+        "time": ["2026-07-04T05:00", "2026-07-04T06:00"],
+        "cloud_cover": [0, total],
+        "cloud_cover_low": [0, low],
+        "cloud_cover_mid": [0, mid],
+        "cloud_cover_high": [0, high],
+    }}
+
+
+class TestWeatherLayers:
+    WHEN = dt.datetime(2026, 7, 4, 6, 30, tzinfo=dt.timezone.utc)
+
+    def test_two_points_keep_their_own_layers(self):
+        w = _combine([_loc(80, 0, 0, 80), _loc(100, 100, 0, 20)], self.WHEN)
+        assert w.overhead_layers == (0.0, 0.0, 80.0, 80.0)
+        assert w.poleward_layers == (100.0, 0.0, 20.0, 100.0)
+
+    def test_single_point_reuses_overhead(self):
+        w = _combine(_loc(60, 60, 0, 0), self.WHEN)
+        assert w.poleward_layers == w.overhead_layers
+
+    def test_poleward_without_layer_series_is_none(self):
+        pole = {"hourly": {"time": ["2026-07-04T06:00"], "cloud_cover": [40]}}
+        w = _combine([_loc(10, 10, 0, 0), pole], self.WHEN)
+        assert w.poleward_layers == (None, None, None, 40.0)

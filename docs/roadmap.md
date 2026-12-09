@@ -117,14 +117,27 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
   computes the moon's altitude (astral) and the scoring input is now
   `illumination × max(0, sin(altitude))` — 0 when the moon is below the horizon.
   Caught from the July 3 Utah sighting (bright moon, but set until ~midnight).
-- [~] **Cloud modelling.**
+- [x] **Cloud modelling.**
   - [x] *Directional:* cloud is now sampled overhead **and** toward the poleward
     horizon and blended by the aurora's elevation (`geometry.line_of_sight_cloud`,
     `weather` two-point fetch) — so a clear north with cloudy overhead (or vice
     versa) scores correctly. Verified (e.g. Bergen: 48% overhead vs 100% poleward).
-  - [ ] *Remaining:* `f_cloud = 1 − cover` is linear, not Beer-Lambert on optical
-    depth; low/mid/high layers are fetched but unused (high cirrus vs low stratus
-    obscure very differently).
+  - [x] *Layer transmission:* the scoring input `cloud_cover` is now the
+    **effective opaque cover** on the sight line (`score.effective_cloud_cover` /
+    `sightline_cloud_cover`): each of the low/mid/high layers transmits
+    `exp(-tau * airmass)` through its cloudy fraction (tau 10 / 4 / 0.4, airmass
+    `1/sin(elev)` capped at 4, random overlap, never more than total cover), at
+    both the overhead and the poleward point, then the same elevation blend.
+    `f_cloud = 1 - cover` is unchanged, so it is now the mean cloud transmission.
+    Used by live scoring and the backfill importer alike. The layer optical
+    depths are climatological guesses: candidates for fitting once labels exist.
+  - [ ] *Known skew:* `main.py` logs the **overhead total** cloud (and the raw,
+    not altitude-gated, moon illumination) to `AlertLog`, while scoring and the
+    backfill use the effective sight-line cloud and effective moon. Live
+    snapshots therefore train the fit on different features than the score
+    uses. Fix: log the `FactorBundle` values (two lines in
+    `check_all_subscriptions`). Left alone here because the alert pipeline was
+    being changed in parallel.
 - [ ] **PWV is a constant.** The forecast endpoint doesn't return integrated water
   vapour, so `f_pwv` currently uses a fixed 20 mm fallback (`weather._extract_pwv`).
   Source real PWV from a reanalysis/forecast, or drop the factor until then.

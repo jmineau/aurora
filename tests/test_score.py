@@ -9,11 +9,22 @@ No HTTP calls are made; all tests are purely computational.
 """
 
 import datetime as dt
+import math
 
 import pytest
 
 from aurora.config import Settings
-from aurora.score import FactorBundle, ScoreBreakdown, compute_score, _darkness
+from aurora.score import (
+    CLOUD_LAYER_TAU,
+    CLOUD_MAX_AIRMASS,
+    FactorBundle,
+    ScoreBreakdown,
+    _darkness,
+    cloud_airmass,
+    compute_score,
+    effective_cloud_cover,
+    sightline_cloud_cover,
+)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -192,3 +203,76 @@ class TestBreakdown:
                       "f_elev", "f_moon", "f_lp", "f_pwv", "f_horiz"):
             val = getattr(result, field)
             assert 0.0 <= val <= 1.0, f"{field}={val} out of [0, 1]"
+
+
+# ── Cloud transmission model ──────────────────────────────────────────────────
+
+class TestCloudTransmission:
+    """Layered Beer-Lambert cloud model (effective opaque cover)."""
+
+    def test_clear_sky_is_zero(self):
+        assert effective_cloud_cover(0, 0, 0, 0, elevation_deg=90) == 0.0
+
+    def test_low_overcast_is_opaque(self):
+        assert effective_cloud_cover(100, 0, 0, 100, elevation_deg=90) == pytest.approx(100.0, abs=0.01)
+
+    def test_cirrus_obscures_far_less_than_stratus(self):
+        cirrus = effective_cloud_cover(0, 0, 100, 100, elevation_deg=90)
+        stratus = effective_cloud_cover(100, 0, 0, 100, elevation_deg=90)
+        # Overcast cirrus at the zenith: 1 - exp(-0.4) = 33 % effective.
+        assert cirrus == pytest.approx(100 * (1 - math.exp(-CLOUD_LAYER_TAU["high"])))
+        assert cirrus < 0.5 * stratus
+
+    def test_layer_order_low_mid_high(self):
+        covers = [
+            effective_cloud_cover(60, 0, 0, 60, elevation_deg=45),
+            effective_cloud_cover(0, 60, 0, 60, elevation_deg=45),
+            effective_cloud_cover(0, 0, 60, 60, elevation_deg=45),
+        ]
+        assert covers[0] >= covers[1] > covers[2]
+
+    def test_slant_path_thickens_cirrus(self):
+        zenith = effective_cloud_cover(0, 0, 100, 100, elevation_deg=90)
+        low = effective_cloud_cover(0, 0, 100, 100, elevation_deg=5)
+        assert low > zenith
+        # Airmass is capped, so even on the horizon cirrus is not fully opaque.
+        assert low == pytest.approx(100 * (1 - math.exp(-CLOUD_LAYER_TAU["high"] * CLOUD_MAX_AIRMASS)))
+        assert cloud_airmass(0.0) == CLOUD_MAX_AIRMASS
+        assert cloud_airmass(90.0) == pytest.approx(1.0)
+
+    def test_monotonic_in_each_layer(self):
+        for i in range(3):
+            prev = -1.0
+            for c in (0, 25, 50, 75, 100):
+                layers = [10, 10, 10]
+                layers[i] = c
+                eff = effective_cloud_cover(*layers, None, elevation_deg=30)
+                assert eff > prev
+                prev = eff
+
+    def test_never_exceeds_total_cover(self):
+        # Random overlap of 50 % low + 50 % mid is ~75 %, but the model says 50 % total.
+        assert effective_cloud_cover(50, 50, 0, 50, elevation_deg=90) == pytest.approx(50.0)
+
+    def test_missing_layers_fall_back_to_total(self):
+        assert effective_cloud_cover(None, None, None, 70) == 70.0
+
+    def test_bounded(self):
+        for args in [(100, 100, 100, 100), (0, 0, 0, 0), (150, -5, 30, None)]:
+            assert 0.0 <= effective_cloud_cover(*args, elevation_deg=10) <= 100.0
+
+    def test_sightline_blend_kept(self):
+        """Overhead at the zenith, poleward at the horizon — as before."""
+        overhead = (100, 0, 0, 100)
+        poleward = (0, 0, 0, 0)
+        assert sightline_cloud_cover(overhead, poleward, 90.0) == pytest.approx(100.0, abs=0.01)
+        assert sightline_cloud_cover(overhead, poleward, 0.0) == pytest.approx(0.0)
+        mid = sightline_cloud_cover(overhead, poleward, 30.0)
+        assert mid == pytest.approx(50.0, abs=0.01)   # sin(30 deg) = 0.5
+
+    def test_cirrus_night_scores_higher_than_stratus_night(self):
+        cirrus = sightline_cloud_cover((0, 0, 80, 80), (0, 0, 80, 80), 20.0)
+        stratus = sightline_cloud_cover((80, 0, 0, 80), (80, 0, 0, 80), 20.0)
+        s = _settings()
+        assert (compute_score(_bundle(cloud_cover=cirrus), s).visibility_score
+                > compute_score(_bundle(cloud_cover=stratus), s).visibility_score)

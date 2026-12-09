@@ -7,6 +7,8 @@ manual smoke run, not here.
 
 import datetime as dt
 
+import pytest
+
 from aurora.backfill import ObsRow, parse_csv, resolve_utc
 
 
@@ -69,3 +71,61 @@ class TestResolveUtc:
         # Same place in January -> MST (UTC-7).
         when = resolve_utc("2026-01-13 22:00", 41.680567, -112.707793)
         assert when == dt.datetime(2026, 1, 14, 5, 0)
+
+
+# ── reconstruct_factors (all fetches stubbed — no network) ────────────────────
+
+def _stub_fetches(monkeypatch, weather, *, kp=7.3, horizon=2.0):
+    import aurora.backfill as bf
+    from aurora.factors.aod import AODResult
+    from aurora.factors.terrain import TerrainResult
+
+    async def _weather(client, lat, lon, when):
+        return weather
+
+    async def _aod(client, lat, lon, when):
+        return AODResult(aod=0.1)
+
+    async def _terrain(client, lat, lon):
+        return TerrainResult(elevation_m=1300.0, horizon_deg=horizon)
+
+    async def _kp(client, when):
+        return kp
+
+    monkeypatch.setattr(bf, "fetch_weather_archive", _weather)
+    monkeypatch.setattr(bf, "fetch_aod_archive", _aod)
+    monkeypatch.setattr(bf, "fetch_terrain", _terrain)
+    monkeypatch.setattr(bf.sw, "fetch_kp_archive", _kp)
+
+
+UTAH = (41.680567, -112.707793)
+JULY3 = dt.datetime(2026, 7, 4, 6, 0)
+
+
+def _reconstruct(weather, monkeypatch, **kw):
+    import asyncio
+
+    from aurora.backfill import reconstruct_factors
+
+    _stub_fetches(monkeypatch, weather, **kw)
+    return asyncio.run(reconstruct_factors(None, *UTAH, JULY3))
+
+
+class TestReconstructFactors:
+    def test_cirrus_counts_less_than_stratus(self, monkeypatch):
+        from aurora.factors.weather import WeatherResult
+
+        cirrus = WeatherResult(80, 0, 0, 80, 12.0, 80, 0, 0, 80)
+        stratus = WeatherResult(80, 80, 0, 0, 12.0, 80, 80, 0, 0)
+        f_cirrus = _reconstruct(cirrus, monkeypatch)
+        f_stratus = _reconstruct(stratus, monkeypatch)
+        assert f_cirrus["cloud_cover"] < f_stratus["cloud_cover"]
+        assert f_stratus["cloud_cover"] == pytest.approx(80.0, abs=0.1)
+
+    def test_storm_is_visible_from_utah(self, monkeypatch):
+        from aurora.factors.weather import WeatherResult
+
+        f = _reconstruct(WeatherResult(0, 0, 0, 0, 12.0, 0, 0, 0, 0), monkeypatch)
+        assert f["kp_index"] == 7.3
+        assert f["ovation_prob"] > 50.0
+        assert f["cloud_cover"] == 0.0

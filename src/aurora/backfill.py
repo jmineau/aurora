@@ -45,6 +45,7 @@ from aurora.factors.moon import fetch_moon
 from aurora.factors.terrain import fetch_terrain
 from aurora.factors.weather import fetch_weather_archive
 from aurora.geocoding import geocode
+from aurora.score import sightline_cloud_cover
 
 _DEFAULT_CSV = Path("data/observations.csv")
 _YES = {"y", "yes", "true", "1"}
@@ -168,9 +169,10 @@ async def reconstruct_factors(
     else:
         ovation_prob, aurora_elev = None, None
 
-    # Cloud along the line of sight to the aurora (its reconstructed elevation).
-    effective_cloud = geometry.line_of_sight_cloud(
-        weather.cloud_cover, weather.cloud_cover_poleward, aurora_elev
+    # Effective opaque cloud along the line of sight to the aurora (its
+    # reconstructed elevation) — the same layer model live scoring uses.
+    effective_cloud = sightline_cloud_cover(
+        weather.overhead_layers, weather.poleward_layers, aurora_elev
     )
     return {
         "cloud_cover": effective_cloud,

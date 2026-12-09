@@ -30,7 +30,7 @@ from aurora.factors.moon import MoonResult, fetch_moon
 from aurora.factors.ovation import OVATIONResult, fetch_ovation
 from aurora.factors.terrain import TerrainResult, fetch_terrain
 from aurora.factors.weather import WeatherResult, fetch_weather
-from aurora.score import FactorBundle, ScoreBreakdown, compute_score
+from aurora.score import FactorBundle, ScoreBreakdown, compute_score, sightline_cloud_cover
 
 
 @dataclass
@@ -206,9 +206,11 @@ class AuroraChecker:
         ovation.visible_elevation_deg = visible_elev
 
         # Cloud that matters is along the line of sight to the aurora: overhead for
-        # a high display, toward the poleward horizon for a low one.
-        effective_cloud = geometry.line_of_sight_cloud(
-            weather.cloud_cover, weather.cloud_cover_poleward, visible_elev
+        # a high display, toward the poleward horizon for a low one.  Each point's
+        # low/mid/high layers go through the Beer-Lambert layer model first, so
+        # thin cirrus counts for less than low stratus (score.effective_cloud_cover).
+        effective_cloud = sightline_cloud_cover(
+            weather.overhead_layers, weather.poleward_layers, visible_elev
         )
 
         bundle = FactorBundle(
