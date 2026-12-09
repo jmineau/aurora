@@ -5,6 +5,8 @@
     GET /api/public/grid          coarse visibility grid for the map
     GET /api/public/oval          the OVATION auroral oval, thinned
     GET /api/public/point         full score at one point (click readout)
+    GET /api/public/nearby        ~25 km grid within a 3 h drive of a point
+    GET /api/public/lightpollution.png   the Bortle raster as a map overlay
     GET /api/public/kp-outlook    observed + predicted 3-hourly Kp (chart)
     GET /api/public/locate        place name → coordinates (search box)
 
@@ -23,18 +25,24 @@ from __future__ import annotations
 import asyncio
 import collections
 import datetime as dt
+import functools
+import io
 import logging
 import time
 from pathlib import Path
 
 import httpx
+import numpy as np
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from aurora import grid as grid_module
+from aurora import nearby as nearby_module
+from aurora import reach
 from aurora.config import settings
+from aurora.factors import light_pollution
 from aurora.factors.kp_outlook import fetch_kp_outlook
 from aurora.geocoding import geocode
 from aurora.score import FACTOR_NAMES
@@ -135,6 +143,34 @@ class PointOut(BaseModel):
     factors: dict[str, float]
     forecast_time: dt.datetime
     checked_at: dt.datetime
+
+
+class NearbySiteOut(BaseModel):
+    lat: float
+    lon: float
+    score: int
+    aurora: int
+    cloud: int
+    dark: float
+    bortle: float
+    moon: int
+    aod: float
+    elevation: int
+    distance_km: int
+    drive_minutes: int
+    """Estimate: straight-line distance × 1.4 at 80 km/h."""
+    bearing: str
+
+
+class NearbyOut(BaseModel):
+    lat: float
+    lon: float
+    computed_at: dt.datetime
+    calibrated: bool
+    spacing_km: float
+    drive_minutes: int
+    sites: list[NearbySiteOut]
+    """Sites on a ~spacing_km grid within drive_minutes of (lat, lon); same fields as the grid layers."""
 
 
 class KpStepOut(BaseModel):
@@ -299,14 +335,18 @@ class Budget:
 # shared with the alert checks.  Nominatim allows one request a second.
 _point_budget = Budget(per_minute=10, per_day=1500)
 _locate_budget = Budget(per_minute=10, per_day=500)
+# A nearby lookup is ~150 Open-Meteo calls when nothing is cached (one per site).
+_nearby_budget = Budget(per_minute=2, per_day=40)
 
 
 def reset_caches() -> None:
     """Forget cached responses and the budgets (tests)."""
     _point_cache.clear()
     _locate_cache.clear()
-    _point_budget._calls.clear()
-    _locate_budget._calls.clear()
+    _nearby_cache.clear()
+    nearby_module.reset_caches()
+    for budget in (_point_budget, _locate_budget, _nearby_budget):
+        budget._calls.clear()
 
 
 def _too_many(wait: int, what: str) -> HTTPException:
@@ -357,6 +397,96 @@ async def point(
         _point_cache.popitem(last=False)
     _cache(response, 300)
     return out
+
+
+# ── Nearby: fine grid within a 3 h drive ──────────────────────────────────────
+
+_NEARBY_TTL_S = 600.0
+_NEARBY_CACHE_MAX = 50
+_nearby_cache: collections.OrderedDict[tuple[float, float], tuple[float, NearbyOut]] = collections.OrderedDict()
+
+
+@api.get("/nearby", response_model=NearbyOut, summary="A ~25 km grid within a 3 h drive of a point (rounded to 0.1°).")
+async def nearby(
+    request: Request,
+    response: Response,
+    lat: float = Query(ge=-85, le=85),
+    lon: float = Query(ge=-180, le=180),
+):
+    key = (round(lat, 1), round(lon, 1))
+    now = time.monotonic()
+    hit = _nearby_cache.get(key)
+    if hit is not None and now - hit[0] < _NEARBY_TTL_S:
+        _cache(response, 300)
+        return hit[1]
+
+    wait = _nearby_budget.take(now)
+    if wait is not None:
+        raise _too_many(wait, "nearby searches")
+    checker = request.app.state.checker
+    try:
+        async with httpx.AsyncClient() as client:
+            sites = await nearby_module.sites_near(client, checker, *key)
+    except Exception as exc:
+        log.warning("Public nearby search failed at %s: %s", key, exc)
+        raise HTTPException(status_code=502, detail="Upstream data is unavailable for this area.") from exc
+
+    out = NearbyOut(
+        lat=key[0], lon=key[1], computed_at=dt.datetime.now(dt.timezone.utc),
+        calibrated=checker.calibration is not None,
+        spacing_km=reach.GRID_KM, drive_minutes=nearby_module.DRIVE_MINUTES,
+        sites=[NearbySiteOut(**vars(s)) for s in sites],
+    )
+    _nearby_cache[key] = (now, out)
+    while len(_nearby_cache) > _NEARBY_CACHE_MAX:
+        _nearby_cache.popitem(last=False)
+    _cache(response, 300)
+    return out
+
+
+# ── Light pollution overlay ───────────────────────────────────────────────────
+# The Bortle raster itself (0.1°, ~10 km), drawn in Web Mercator rows so Leaflet
+# can stretch it over the map as one image.  No upstream calls.
+
+_LP_MAX_LAT = 75.0
+_LP_BINS = (3, 4, 5, 6, 7)   # the page's "bortle" layer: keep in step with LAYERS.bortle in app.js
+_LP_RAMPS = {
+    "light": ("#fee6ce", "#fdd0a2", "#fdae6b", "#e6550d", "#a63603"),
+    "dark": ("#5a2a08", "#84400f", "#b35c18", "#e08a3c", "#fbc98f"),
+}
+
+
+@functools.lru_cache(maxsize=2)
+def _light_pollution_png(theme: str) -> bytes | None:
+    from PIL import Image
+
+    raster = light_pollution._load_grid()
+    if raster is None:
+        return None
+    height, width = raster.shape
+    y_max = float(np.arcsinh(np.tan(np.radians(_LP_MAX_LAT))))            # Mercator y of the top edge
+    rows = int(round(width * y_max / np.pi))                             # square Mercator pixels
+    y = np.linspace(y_max, -y_max, rows)
+    lat = np.degrees(np.arctan(np.sinh(y)))
+    idx = np.clip(np.round((90.0 - lat) / 180.0 * height).astype(int), 0, height - 1)
+    steps = np.digitize(raster[idx, :], _LP_BINS).astype(np.uint8)       # 0 = under the first bin
+    img = Image.fromarray(steps, mode="P")
+    palette = [0, 0, 0]
+    for colour in _LP_RAMPS[theme]:
+        palette += [int(colour[i:i + 2], 16) for i in (1, 3, 5)]
+    img.putpalette(palette)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", transparency=0, optimize=True)
+    return buf.getvalue()
+
+
+@api.get("/lightpollution.png", summary="The Bortle raster as a Web Mercator overlay (±75° latitude).",
+         response_class=Response, responses={200: {"content": {"image/png": {}}}})
+async def light_pollution_png(theme: str = Query("light", pattern="^(light|dark)$")):
+    png = await asyncio.to_thread(_light_pollution_png, theme)
+    if png is None:
+        raise HTTPException(status_code=404, detail="This server has no light-pollution raster.")
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
 # ── Kp history and forecast ───────────────────────────────────────────────────

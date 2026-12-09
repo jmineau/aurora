@@ -79,6 +79,8 @@ src/aurora/
   aurora.py        AuroraChecker – check() fetches all factors, assemble() scores
                    already-fetched ones (no I/O); both return CheckResult
   reach.py         "worth the drive": site grid, batched cloud/AOD, best_site()
+  nearby.py        dashboard "best spots within 3 h": the reach lattice around a clicked
+                   point, scored via assemble(); no DB; one cloud coordinate per site
   score.py         compute_score() = P(present) × P(visible|present); f_* conversions,
                    transmittances(), cloud layer transmission (effective_cloud_cover)
   geometry.py      viewing geometry: poleward projection, elevation angle, visible_aurora()

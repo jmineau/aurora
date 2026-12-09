@@ -1,0 +1,176 @@
+"""Fine grid around one point: "where within a 3 h drive is best right now?"
+
+The dashboard's continental grid (grid.py) has cells hundreds of km wide, which
+says whether anything is happening but not where to drive.  This scores the
+~25 km reach lattice (reach.grid_points) within a 3 h drive of a clicked point,
+through the same ``AuroraChecker.assemble`` path as alerts and reach sites.
+
+No database: sites are plain lattice points, and what is static or hourly is
+kept in memory (public_api's rule is that nothing public opens a session).
+
+Open-Meteo cost, the reason for the approximations (every coordinate is one
+"call" of the free 10,000/day; a 3 h radius is ~150 sites):
+
+* Cloud: one coordinate per site.  The poleward cloud sample (60 km toward the
+  geomagnetic pole) is read from the nearest lattice site instead of fetched.
+* AOD: one coordinate, the centre (CAMS is ~40 km and smooth over the area).
+* Elevation: one coordinate per site, once per process.  The poleward terrain
+  horizon is taken as flat, as on the coarse map (a full point check has it).
+* Cloud and AOD are kept for the clock hour, per site, so overlapping lookups
+  mostly reuse them.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime as dt
+from dataclasses import dataclass
+
+import httpx
+
+from aurora import geometry, grid, reach
+from aurora.aurora import AuroraChecker
+from aurora.factors import aod as aod_module
+from aurora.factors import ovation as ovation_module
+from aurora.factors import weather as weather_module
+from aurora.factors.aod import AODResult
+from aurora.factors.kp import KpResult
+from aurora.factors.light_pollution import LightPollutionResult, fetch_light_pollution
+from aurora.factors.ovation import OVATIONResult
+from aurora.factors.terrain import TerrainResult
+from aurora.factors.weather import WeatherResult
+
+DRIVE_MINUTES = 180
+
+_elevation: dict[str, float] = {}                       # lattice key -> metres
+_weather: dict[str, tuple[str, WeatherResult]] = {}     # lattice key -> (hour, overhead weather)
+_aod: dict[tuple[float, float], tuple[str, AODResult]] = {}   # centre -> (hour, AOD)
+
+
+def reset_caches() -> None:
+    _elevation.clear()
+    _weather.clear()
+    _aod.clear()
+
+
+@dataclass
+class Site:
+    """One lattice site, with every map layer's value."""
+
+    lat: float
+    lon: float
+    score: int
+    aurora: int        # percent visible above the horizon
+    cloud: int         # total cover overhead, percent
+    dark: float
+    bortle: float
+    moon: int          # percent
+    aod: float
+    elevation: int     # metres
+    distance_km: int
+    drive_minutes: int
+    bearing: str       # compass direction from the centre
+
+
+async def fetch_weather(
+    client: httpx.AsyncClient, points: list[reach.GridPoint], now: dt.datetime
+) -> list[WeatherResult]:
+    """Overhead cloud layers for *points*: one coordinate each, paced with the grid's."""
+    out: list[WeatherResult] = []
+    for start in range(0, len(points), grid._CHUNK):
+        chunk = points[start:start + grid._CHUNK]
+        params = {
+            "latitude": ",".join(f"{p.lat:.3f}" for p in chunk),
+            "longitude": ",".join(f"{p.lon:.3f}" for p in chunk),
+            "hourly": weather_module._HOURLY_VARS,
+            "forecast_days": 1,
+            "timezone": "UTC",
+        }
+        locs = reach._locations((await grid._get(client, weather_module._URL, params, len(chunk))).json())
+        if len(locs) != len(chunk):
+            raise ValueError(f"Open-Meteo returned {len(locs)} locations for {len(chunk)} points")
+        out.extend(weather_module._parse_weather(loc, now) for loc in locs)
+    return out
+
+
+async def fetch_aod(client: httpx.AsyncClient, lat: float, lon: float, now: dt.datetime) -> AODResult:
+    params = {"latitude": lat, "longitude": lon, "hourly": "aerosol_optical_depth",
+              "forecast_days": 1, "timezone": "UTC"}
+    return aod_module._parse_aod((await grid._get(client, aod_module._URL, params, 1)).json(), now)
+
+
+def _with_poleward(points: list[reach.GridPoint], overhead: list[WeatherResult]) -> list[WeatherResult]:
+    """Each site's weather with the poleward sample taken from the nearest site
+    to the point 60 km toward the geomagnetic pole (itself, at the edge)."""
+    out = []
+    for p, w in zip(points, overhead):
+        bearing = geometry.geomagnetic_pole_bearing(p.lat, p.lon)
+        plat, plon = geometry.destination_point(p.lat, p.lon, bearing, weather_module._CLOUD_SAMPLE_M)
+        j = min(range(len(points)), key=lambda k: reach.haversine_km(plat, plon, points[k].lat, points[k].lon))
+        pole = overhead[j]
+        out.append(dataclasses.replace(
+            w, cloud_cover_poleward=pole.cloud_cover, low_cloud_poleward=pole.low_cloud,
+            mid_cloud_poleward=pole.mid_cloud, high_cloud_poleward=pole.high_cloud,
+        ))
+    return out
+
+
+async def sites_near(
+    client: httpx.AsyncClient, checker: AuroraChecker, lat: float, lon: float,
+    now: dt.datetime | None = None,
+) -> list[Site]:
+    """Every lattice site within DRIVE_MINUTES of (lat, lon), scored for *now*."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    hour = now.strftime("%Y-%m-%dT%H")
+    points = reach.grid_points(lat, lon, reach.radius_km(DRIVE_MINUTES), reach.GRID_KM)
+    if not points:
+        return []
+    sw = await grid.space_weather(client)
+
+    missing = [p for p in points if p.key not in _elevation]
+    if missing:
+        metres = await grid.fetch_cell_elevation(client, [(p.lat, p.lon) for p in missing])
+        _elevation.update((p.key, m) for p, m in zip(missing, metres))
+
+    for key in [k for k, v in _weather.items() if v[0] != hour]:
+        del _weather[key]
+    missing = [p for p in points if p.key not in _weather]
+    if missing:
+        fetched = await fetch_weather(client, missing, now)
+        _weather.update((p.key, (hour, w)) for p, w in zip(missing, fetched))
+    weather = _with_poleward(points, [_weather[p.key][1] for p in points])
+
+    for key in [k for k, v in _aod.items() if v[0] != hour]:
+        del _aod[key]
+    if (lat, lon) not in _aod:
+        _aod[(lat, lon)] = (hour, await fetch_aod(client, lat, lon, now))
+    aod = _aod[(lat, lon)][1]
+
+    distances = geometry.sample_distances()
+    sites = []
+    for p, w in zip(points, weather):
+        ovation = OVATIONResult(
+            probability=0.0, observation_time=sw.observation_time, forecast_time=sw.forecast_time,
+            poleward_profile=ovation_module.sample_poleward_profile(sw.interp, p.lat, p.lon, distances),
+        )
+        r = checker.assemble(
+            p.lat, p.lon, now, ovation, KpResult(kp_index=sw.kp), w, aod,
+            TerrainResult(elevation_m=_elevation[p.key], horizon_deg=0.0),
+            LightPollutionResult(bortle=fetch_light_pollution(p.lat, p.lon).bortle),
+        )
+        km = reach.haversine_km(lat, lon, p.lat, p.lon)
+        sites.append(Site(
+            lat=p.lat, lon=p.lon,
+            score=int(round(r.score.visibility_score)),
+            aurora=int(round(r.ovation.visible_probability or 0.0)),
+            cloud=int(round(w.cloud_cover)),
+            dark=round(r.score.f_dark, 2),
+            bortle=round(r.light_pollution.bortle, 1),
+            moon=int(round(r.moon.effective_illumination * 100)),
+            aod=round(aod.aod, 2),
+            elevation=int(round(_elevation[p.key])),
+            distance_km=int(round(km)),
+            drive_minutes=int(round(reach.drive_minutes(km))),
+            bearing=reach.compass(geometry.initial_bearing(lat, lon, p.lat, p.lon)),
+        ))
+    return sites

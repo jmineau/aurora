@@ -276,6 +276,19 @@ Design, recommendations and the owner's open decisions:
   hourly forecast for a few hours and batch coordinates, as `grid.py` does.
 - [ ] **Phase 5: self-hosting kit** — Dockerfile/compose, "run your own" guide,
   licence.
+- [x] **Fine map for people on the ground** (2026-12-09). The coarse cells could
+  not answer "where within 3 h should I go". Now: every factor is a map layer;
+  the light-pollution layer is the raster itself (`/api/public/lightpollution.png`,
+  ~10 km); and "Best spots within 3 h" on a checked point scores the ~25 km reach
+  lattice around it (`nearby.py`, `/api/public/nearby`) with local cloud.
+  Approximations: flat poleward horizon, poleward cloud from the neighbouring
+  site, one AOD value for the area, straight-line drive times.
+- [ ] **Nearby search budget.** ~150 Open-Meteo calls per uncached search, capped
+  at 40 searches a day for the whole server. Fine for a tailnet; a public site
+  needs a paid Open-Meteo plan, a coarser lattice, or a shared tile cache.
+- [ ] **No fine elevation layer.** There is no elevation raster on disk, so
+  elevation is fine only inside a nearby search. A DEM-derived raster would also
+  give real poleward horizons without per-site API calls.
 - [ ] **Map approximations** (`grid.py` docstring): flat poleward horizon,
   cell-centre cloud for both lines of sight, median-of-five Bortle, default PWV.
   Fine at 2.5° × 5°; revisit if the grid gets finer ("where to go tonight").

@@ -45,7 +45,7 @@
     bortle: {
       title: function () { return "Light pollution (Bortle 1–9)"; },
       bins: [3, 4, 5, 6, 7], labels: ["3+", "4+", "5+", "6+", "7+"],
-      note: "No colour: dark sky (Bortle under 3). Typical value for each map cell; click a point for the local value.",
+      note: "No colour: dark sky (Bortle under 3). Drawn from the light-pollution raster, about 10 km per pixel.",
       value: function (g, i, j) { return g.bortle[i][j]; },
       light: ["#fee6ce", "#fdd0a2", "#fdae6b", "#e6550d", "#a63603"],
       dark: ["#5a2a08", "#84400f", "#b35c18", "#e08a3c", "#fbc98f"]
@@ -117,8 +117,71 @@
 
   var ovalLayer = L.layerGroup().addTo(map);
   var gridLayer = L.layerGroup().addTo(map);
+  var nearLayer = L.layerGroup().addTo(map);
   var marker = null;
-  var state = { grid: null, oval: null, layer: "score", fitted: false, point: null };
+  var lpOverlay = null;      // the light-pollution raster, shown instead of cells on that layer
+  var state = { grid: null, oval: null, layer: "score", fitted: false, point: null, near: null, noRaster: false };
+  var LP_BOUNDS = [[-75, -180], [75, 180]];
+  var KM_PER_DEG = 111.195;
+
+  // True when the light-pollution layer is drawn from the raster image.
+  function rasterLayer() { return state.layer === "bortle" && !state.noRaster; }
+
+  function drawRaster() {
+    if (lpOverlay) { lpOverlay.remove(); lpOverlay = null; }
+    if (!rasterLayer()) return;
+    lpOverlay = L.imageOverlay("/api/public/lightpollution.png?theme=" + theme(), LP_BOUNDS,
+      { opacity: 0.75, interactive: false, className: "raster" });
+    lpOverlay.on("error", function () {      // no raster on this server: fall back to the cells
+      state.noRaster = true;
+      LAYERS.bortle.note = "No colour: dark sky (Bortle under 3). Typical value for each map cell.";
+      drawAll();
+    });
+    lpOverlay.addTo(map);
+  }
+
+  // Bounds of the fine grid, or null: coarse cells under it are not drawn.
+  function nearBounds() {
+    var n = state.near;
+    if (!n || !n.sites.length) return null;
+    var lats = n.sites.map(function (s) { return s.lat; }), lons = n.sites.map(function (s) { return s.lon; });
+    return L.latLngBounds([Math.min.apply(null, lats), Math.min.apply(null, lons)],
+                          [Math.max.apply(null, lats), Math.max.apply(null, lons)]);
+  }
+
+  function driveText(min) {
+    return min < 60 ? min + " min" : Math.floor(min / 60) + "h" + ("0" + min % 60).slice(-2);
+  }
+
+  function drawNear() {
+    var n = state.near, layer = LAYERS[state.layer];
+    nearLayer.clearLayers();
+    if (!n) return;
+    var hl = n.spacing_km / KM_PER_DEG / 2;
+    n.sites.forEach(function (s) {
+      var hw = hl / Math.cos(s.lat * Math.PI / 180);
+      var color = rasterLayer() ? null : rampColor(layer, s[state.layer]);
+      var rect = L.rectangle([[s.lat - hl, s.lon - hw], [s.lat + hl, s.lon + hw]], color
+        ? { stroke: false, fillColor: color, fillOpacity: 0.8 }
+        : { stroke: false, fillOpacity: 0 });
+      rect.bindTooltip(function () {
+        var box = el("div"), head = el("div");
+        head.appendChild(el("b", null, String(s.score)));
+        head.appendChild(document.createTextNode((n.calibrated ? "% chance" : " / 100") + " · " +
+          driveText(s.drive_minutes) + " " + s.bearing));
+        box.appendChild(head);
+        box.appendChild(el("div", null, "Cloud " + s.cloud + "% · Bortle " + s.bortle.toFixed(1) + " · " + s.elevation + " m"));
+        box.appendChild(el("div", null, "Click for a full check"));
+        return box;
+      }, { sticky: true, className: "cell-tip", direction: "top" });
+      rect.addTo(nearLayer);
+    });
+    // Outline of the searched area.
+    L.circle([n.lat, n.lon], { radius: n.drive_minutes / 60 * 80 / 1.4 * 1000, color: css("--text"),
+      weight: 1, dashArray: "4 4", fill: false, interactive: false }).addTo(nearLayer);
+  }
+
+  function drawAll() { drawLegend(); drawRaster(); drawGrid(); drawNear(); }
 
   function rampColor(layer, value) {
     var step = 0;
@@ -150,11 +213,12 @@
     var g = state.grid, layer = LAYERS[state.layer];
     gridLayer.clearLayers();
     if (!g) return;
-    var hl = g.lat_step / 2, hw = g.lon_step / 2;
+    var hl = g.lat_step / 2, hw = g.lon_step / 2, fine = nearBounds();
     for (var i = 0; i < g.lats.length; i++) {
       for (var j = 0; j < g.lons.length; j++) {
-        var color = rampColor(layer, layer.value(g, i, j));
+        var color = rasterLayer() ? null : rampColor(layer, layer.value(g, i, j));
         var bounds = [[g.lats[i] - hl, g.lons[j] - hw], [g.lats[i] + hl, g.lons[j] + hw]];
+        if (fine && fine.intersects(bounds)) continue;   // the fine grid covers this cell
         // Uncoloured cells keep an invisible hit area, so hovering still says why.
         var rect = L.rectangle(bounds, color
           ? { stroke: true, color: css("--surface"), weight: 1, opacity: 0.6, fillColor: color, fillOpacity: 0.72 }
@@ -204,7 +268,7 @@
       Array.prototype.forEach.call(document.querySelectorAll(".seg"), function (b) {
         b.setAttribute("aria-checked", b === btn ? "true" : "false");
       });
-      drawLegend(); drawGrid();
+      drawAll();
     });
   });
   $("oval-toggle").addEventListener("change", drawOval);
@@ -363,7 +427,7 @@
     return Promise.all([
       getJSON("/api/public/conditions").then(showConditions).catch(note("Conditions")),
       getJSON("/api/public/grid").then(function (g) {
-        state.grid = g; drawLegend(); drawGrid(); showUpdated(); showSpots();
+        state.grid = g; drawAll(); showUpdated(); showSpots();
       }).catch(note("Map")),
       getJSON("/api/public/oval").then(function (o) { state.oval = o; drawOval(); }).catch(note("Oval")),
       getJSON("/api/public/kp-outlook").then(drawKp).catch(function (e) {
@@ -442,13 +506,64 @@
     var clear = el("button", "btn", "Clear");
     clear.type = "button";
     clear.addEventListener("click", clearPoint);
+    var near = el("button", "btn", "Best spots within 3 h");
+    near.type = "button";
+    near.addEventListener("click", function () { loadNear(p.lat, p.lon, label); });
+    actions.appendChild(near);
     actions.appendChild(share);
     actions.appendChild(clear);
     body.appendChild(actions);
   }
 
+  // ── Nearby: the fine grid within a 3 h drive ───────────────────────────────
+  function showNear(origin) {
+    var n = state.near, list = $("near");
+    $("near-sec").hidden = !n;
+    list.textContent = "";
+    if (!n) return;
+    $("near-title").textContent = "Best within a 3 h drive of " + (origin || coord(n.lat, n.lon));
+    var good = n.sites.filter(function (s) { return s.score >= 1; })
+      .sort(function (a, b) { return b.score - a.score || a.drive_minutes - b.drive_minutes; });
+    if (!good.length) {
+      var dark = n.sites.some(function (s) { return s.dark > 0; });
+      list.appendChild(el("li", "hint", dark
+        ? "Nothing scores above 1 here right now. The Cloud and Light pollution layers still show where the sky is best."
+        : "It is daylight here. The Cloud and Light pollution layers still show where the sky will be best."));
+      return;
+    }
+    good.slice(0, 5).forEach(function (s) {
+      var li = el("li"), b = el("button", "spot");
+      b.type = "button";
+      b.appendChild(el("b", null, String(s.score)));
+      b.appendChild(el("span", null, driveText(s.drive_minutes) + " " + s.bearing + " · cloud " + s.cloud +
+        "% · Bortle " + Math.round(s.bortle)));
+      b.addEventListener("click", function () { selectPoint(s.lat, s.lon, false); });
+      li.appendChild(b);
+      list.appendChild(li);
+    });
+  }
+
+  function loadNear(lat, lon, origin) {
+    $("near-sec").hidden = false;
+    $("near-title").textContent = "Best within a 3 h drive";
+    $("near").textContent = "";
+    $("near").appendChild(el("li", "hint", "Scoring the area around " + coord(lat, lon) + "…"));
+    getJSON("/api/public/nearby?lat=" + lat + "&lon=" + lon).then(function (n) {
+      state.near = n;
+      drawGrid(); drawNear(); showNear(origin);
+      var b = nearBounds();
+      if (b) map.fitBounds(b.pad(0.1));
+    }).catch(function (err) {
+      $("near").textContent = "";
+      $("near").appendChild(el("li", "hint", err.status === 429
+        ? "The nearby search is busy. Try again in a minute." : "Could not score this area: " + err.message));
+    });
+  }
+
   function clearPoint() {
     state.point = null;
+    state.near = null;
+    drawGrid(); drawNear(); showNear();
     if (marker) { marker.remove(); marker = null; }
     history.replaceState(null, "", location.pathname + location.search);
     showMessage("Click the map, search for a place or use your location to see the score there and what limits it.");
@@ -515,7 +630,7 @@
     var next = theme() === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
     try { localStorage.setItem("aurora-theme", next); } catch (e) {}
-    drawLegend(); drawGrid(); drawOval();   // canvas colours follow the theme
+    drawAll(); drawOval();   // canvas colours follow the theme
     if (marker) marker.setStyle({ color: css("--text"), fillColor: css("--surface") });
   });
   $("about-open").addEventListener("click", function () {

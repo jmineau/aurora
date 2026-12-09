@@ -694,3 +694,118 @@ class TestSettings:
     def test_admin_router_is_guarded_as_a_whole(self):
         """New admin routes inherit the auth check; they can't forget it."""
         assert any(d.dependency is admin.require_admin for d in admin.router.dependencies)
+
+
+# ── Nearby (fine grid within a 3 h drive) and the light-pollution overlay ─────
+
+@pytest.fixture
+def near(web, monkeypatch):
+    """Upstreams for /nearby: a low cloud deck south of 42N, clear north of it."""
+    from aurora import nearby
+    from aurora.factors.aod import AODResult
+    from aurora.factors.weather import WeatherResult
+
+    web.near_calls = {"weather": 0, "aod": 0}
+
+    async def fake_weather(client, points, now):
+        web.near_calls["weather"] += len(points)
+        return [WeatherResult(*( [90.0, 90.0] if p.lat < 42.0 else [0.0, 0.0]), 0.0, 0.0, 20.0) for p in points]
+
+    async def fake_aod(client, lat, lon, now):
+        web.near_calls["aod"] += 1
+        return AODResult(0.05)
+
+    monkeypatch.setattr(nearby, "fetch_weather", fake_weather)
+    monkeypatch.setattr(nearby, "fetch_aod", fake_aod)
+    return web
+
+
+class TestNearby:
+    def test_fine_grid_with_every_layer_and_drive_times(self, near):
+        r = near.get("/api/public/nearby", params={"lat": 41.74, "lon": -111.83})
+        assert r.status_code == 200, r.text
+        d = r.json()
+        assert (d["lat"], d["lon"], d["spacing_km"], d["drive_minutes"]) == (41.7, -111.8, 25.0, 180)
+        sites = d["sites"]
+        assert 100 < len(sites) < 200                        # ~25 km lattice in a ~170 km radius
+        assert max(s["drive_minutes"] for s in sites) <= 180
+        for key in ("score", "aurora", "cloud", "dark", "bortle", "moon", "aod", "elevation", "bearing"):
+            assert key in sites[0]
+        assert {s["cloud"] for s in sites} == {0, 90}
+        assert all(s["elevation"] == 1500 for s in sites)
+        # One weather coordinate per site, one AOD call, and no database or recipient data.
+        assert near.near_calls == {"weather": len(sites), "aod": 1}
+
+    def test_poleward_cloud_comes_from_the_neighbouring_site(self):
+        from aurora import nearby, reach
+        from aurora.factors.weather import WeatherResult
+
+        points = reach.grid_points(41.7, -111.8, 100.0, 25.0)
+        overhead = [WeatherResult(*( [90.0, 90.0] if p.lat < 42.0 else [0.0, 0.0]), 0.0, 0.0, 20.0) for p in points]
+        out = nearby._with_poleward(points, overhead)
+        edge = next(w for p, w in zip(points, out) if 41.6 < p.lat < 42.0)     # last row under the deck
+        assert edge.cloud_cover == 90.0 and edge.cloud_cover_poleward == 0.0 and edge.low_cloud_poleward == 0.0
+        south = min(zip(points, out), key=lambda pw: pw[0].lat)[1]
+        assert south.cloud_cover_poleward == 90.0
+
+    def test_cached_then_budgeted(self, near, monkeypatch):
+        near.get("/api/public/nearby", params={"lat": 41.7, "lon": -111.8})
+        near.get("/api/public/nearby", params={"lat": 41.71, "lon": -111.79})   # same 0.1° cell
+        assert near.near_calls["aod"] == 1
+        monkeypatch.setattr(public_api._nearby_budget, "per_minute", 1)
+        r = near.get("/api/public/nearby", params={"lat": 45.0, "lon": -111.8})
+        assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+
+    def test_overlapping_search_reuses_the_hour_s_weather(self, near):
+        near.get("/api/public/nearby", params={"lat": 41.7, "lon": -111.8})
+        first = near.near_calls["weather"]
+        near.get("/api/public/nearby", params={"lat": 41.9, "lon": -111.8})     # 22 km north
+        assert 0 < near.near_calls["weather"] - first < first / 2
+
+    def test_upstream_failure_is_502_without_details(self, near, monkeypatch):
+        from aurora import nearby
+
+        async def boom(client, points, now):
+            raise httpx.ConnectError("secret upstream detail")
+
+        monkeypatch.setattr(nearby, "fetch_weather", boom)
+        r = near.get("/api/public/nearby", params={"lat": 41.7, "lon": -111.8})
+        assert r.status_code == 502 and "secret" not in r.text
+
+
+class TestLightPollutionOverlay:
+    def test_png_in_mercator_rows(self, web, monkeypatch):
+        import io
+
+        import numpy as np
+        from PIL import Image
+
+        from aurora.factors import light_pollution
+
+        raster = np.full((1800, 3600), 1.0, dtype=np.float32)
+        raster[480:500, 680:700] = 8.0            # a city near 41N, 111W
+        monkeypatch.setattr(light_pollution, "_grid", raster)
+        public_api._light_pollution_png.cache_clear()
+        r = web.get("/api/public/lightpollution.png", params={"theme": "dark"})
+        public_api._light_pollution_png.cache_clear()
+        assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+        img = Image.open(io.BytesIO(r.content))
+        assert img.size[0] == 3600 and img.mode == "P" and img.info["transparency"] == 0
+        px = np.asarray(img)
+        lit = np.argwhere(px == 5)                 # top step: Bortle 7+
+        assert len(lit) and 680 <= lit[:, 1].min() and lit[:, 1].max() < 700
+        # Mercator row of 41N in an image spanning ±75°.
+        y_max = np.arcsinh(np.tan(np.radians(75.0)))
+        row = (1 - np.arcsinh(np.tan(np.radians(41.0))) / y_max) / 2 * img.size[1]
+        assert abs(lit[:, 0].mean() - row) < 15
+        assert (px == 0).mean() > 0.99            # dark sky is transparent
+
+    def test_no_raster_is_404_and_theme_is_validated(self, web, monkeypatch):
+        from aurora.factors import light_pollution
+
+        monkeypatch.setattr(light_pollution, "_grid", None)
+        monkeypatch.setattr(light_pollution, "_RASTER_PATH", light_pollution._RASTER_PATH.with_name("missing.npy"))
+        public_api._light_pollution_png.cache_clear()
+        assert web.get("/api/public/lightpollution.png").status_code == 404
+        public_api._light_pollution_png.cache_clear()
+        assert web.get("/api/public/lightpollution.png", params={"theme": "x"}).status_code == 422

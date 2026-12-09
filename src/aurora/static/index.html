@@ -90,6 +90,13 @@
       <div id="readout-body"><p class="hint">Click the map, search for a place or use your location to see the score there and what limits it.</p></div>
     </section>
 
+    <section id="near-sec" hidden aria-live="polite">
+      <h2 class="sec" id="near-title">Best within a 3 h drive</h2>
+      <ol class="spots" id="near"></ol>
+      <p class="fine">A grid of sites about 25 km apart. Drive times are estimates from straight-line
+        distance; the grid knows nothing about roads, water or access.</p>
+    </section>
+
     <section>
       <h2 class="sec">Best spots on the map now</h2>
       <ol class="spots" id="spots"><li class="hint">Loading…</li></ol>
@@ -107,7 +114,7 @@
 
     <section class="fine">Coarse cells scored with the same model as alerts, assuming a flat poleward
       horizon, cell-centre cloud and the typical light pollution of the cell. Click the map for a full
-      check at one point.</section>
+      check at one point, then "Best spots within 3 h" for a fine grid around it.</section>
   </aside>
 </main>
 
