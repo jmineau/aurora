@@ -180,7 +180,7 @@ async def test_failed_send_still_logs_snapshot_and_starts_cooldown(memory_db, mo
 
     attempts = []
 
-    async def _fail(s, d):
+    async def _fail(s, d, pick=None):
         attempts.append(s.recipient)
         return notify.Delivery(ok=False, error="boom")
 

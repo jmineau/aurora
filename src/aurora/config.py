@@ -65,25 +65,13 @@ class Settings(BaseSettings):
     # Per-recipient send cap: minimum gap between alerts to the same recipient
     # across all of its subscriptions (each inReach message and SMS is billed).
     # When several locations qualify in one cycle only the best-scoring one is
-    # alerted.  0 turns the cap off (one alert per subscription per cooldown).
+    # alerted.
     recipient_alert_gap_hours: float = 6.0
 
-    # ── Reach ("worth the drive") ─────────────────────────────────────────────
-    # A subscription with max_drive_minutes also scores sites on a coarse grid
-    # around its home point and alerts on the best one (reach.py).
-    # Grid spacing of the candidate sites.
-    reach_grid_km: float = 25.0
-    # Drive time = straight-line km x REACH_DRIVE_FACTOR / REACH_SPEED_KMH.
-    reach_drive_factor: float = 1.4
-    reach_speed_kmh: float = 80.0
+    # ── Reach ("worth the drive", reach.py) ───────────────────────────────────
     # A site must beat the subscription's threshold, and the home score, by
     # this many points per hour of driving.
     reach_penalty_per_hour: float = 10.0
-    # Largest max_drive_minutes /subscribe accepts (bounds the grid size).
-    reach_max_drive_minutes: int = 240
-    # Most sites per subscription per cycle to fetch cloud/AOD for, after the
-    # clear-sky pre-screen (bounds Open-Meteo usage).
-    reach_weather_sites: int = 50
 
     # Validate the X-Twilio-Signature on the inbound-SMS webhook.  The endpoint
     # writes to the DB from a public URL, so this MUST be True in production;

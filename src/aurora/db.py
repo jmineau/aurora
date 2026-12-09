@@ -135,10 +135,9 @@ class AlertLog(Base):
     # (space-weather factors ovation_prob/kp_index are NULL on these).
     backfilled = Column(Boolean, default=False)
     # Reach alerts: the factors above are those at this site, not at the
-    # subscription's home point (which has its own snapshot in the same cycle),
-    # and drive_minutes is the estimated drive from home.  NULL = home snapshot.
+    # subscription's home point (which has its own snapshot in the same cycle).
+    # NULL = home snapshot.
     site_id = Column(Integer, ForeignKey("reach_sites.id"), nullable=True)
-    drive_minutes = Column(Float, nullable=True)
 
     subscription = relationship("Subscription", back_populates="alerts")
     observations = relationship("Observation", back_populates="alert_log")
@@ -164,7 +163,6 @@ class ReachSite(Base):
     horizon_deg = Column(Float, nullable=True)
     bortle = Column(Float, nullable=True)
     name = Column(String, nullable=True)
-    created_at = Column(DateTime, default=utcnow)
 
 
 class Observation(Base):
@@ -306,12 +304,11 @@ def _migrate_observation_recipient(bind: Engine) -> None:
 
 def _migrate_reach(bind: Engine) -> None:
     """Add the reach columns: subscriptions.max_drive_minutes and
-    alert_log.site_id / drive_minutes (all NULL for existing rows)."""
+    alert_log.site_id (NULL for existing rows)."""
     added = []
     for table, column, ddl in (
         ("subscriptions", "max_drive_minutes", "INTEGER"),
         ("alert_log", "site_id", "INTEGER REFERENCES reach_sites (id)"),
-        ("alert_log", "drive_minutes", "FLOAT"),
     ):
         cols = _columns(bind, table)
         if cols is None or column in cols:

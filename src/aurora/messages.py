@@ -162,11 +162,10 @@ def format_reach_alert(
     """The compact "worth the drive" alert (<= 160 chars, ASCII and GSM-7 only).
 
     *site*/*d* are the suggested site and its check payload, *home*/*home_d* the
-    subscription's own place and payload.  Always kept: a site name or its
+    subscription's own place and payload.  Always kept: the site's name and
     coordinates, the drive time, both chances and the Y/N prompt.  When too
     long, in order: drop the time window, drop Kp, shorten the home name to 12
-    characters, shorten the site name to 20, drop the coordinates (if there is
-    a name), then call home "Home" and cut the site name to fit.
+    characters, then cut the site name to fit.
     """
     site, home = to_compact_text(site), to_compact_text(home)
     where = f"{coords[0]:.2f},{coords[1]:.2f}" if coords else ""
@@ -183,17 +182,11 @@ def format_reach_alert(
             text += f" {extra}."
         return f"{text} {REPLY_PROMPT}"
 
-    def cut(key: str, limit: int) -> None:
-        parts[key] = parts[key][:limit].rstrip(" ,.")
-
     steps = (
         lambda: parts.update(window=""),
         lambda: parts.update(kp=""),
-        lambda: cut("home", 12),
-        lambda: cut("site", 20),
-        lambda: parts.update(where="") if parts["site"] else None,
-        lambda: parts.update(home="Home"),
-        lambda: cut("site", max(0, len(parts["site"]) - (len(build()) - MAX_CHARS))),
+        lambda: parts.update(home=parts["home"][:12].rstrip(" ,.")),
+        lambda: parts.update(site=parts["site"][: max(0, len(parts["site"]) - (len(build()) - MAX_CHARS))].rstrip(" ,.")),
     )
     for step in steps:
         if len(build()) <= MAX_CHARS:

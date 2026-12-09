@@ -201,7 +201,7 @@ for that channel are logged, not sent), plus `mailbox_enabled` and
 ## Worth-the-drive alerts
 
 A subscription is one point, but cloud often breaks an hour up the road.
-Subscribe with `max_drive_minutes` (up to `REACH_MAX_DRIVE_MINUTES`) and each
+Subscribe with `max_drive_minutes` (up to 240) and each
 location becomes a home point: every cycle the server also scores sites on a
 ~25 km grid within that drive and, when one is worth it, alerts on that site
 instead of home:
@@ -301,13 +301,8 @@ before each trip.
 | `PORT` | `8000` | Server port |
 | `CHECK_INTERVAL_MINUTES` | `30` | How often the scheduler runs |
 | `ALERT_COOLDOWN_HOURS` | `6` | Minimum gap between alerts per subscription |
-| `RECIPIENT_ALERT_GAP_HOURS` | `6` | Minimum gap between alerts to one recipient across all its subscriptions; when several locations qualify, only the best-scoring one is sent. `0` = no cap |
-| `REACH_GRID_KM` | `25` | Spacing of candidate sites for worth-the-drive alerts |
-| `REACH_DRIVE_FACTOR` | `1.4` | Road distance ÷ straight-line distance |
-| `REACH_SPEED_KMH` | `80` | Average driving speed for the drive-time estimate |
-| `REACH_PENALTY_PER_HOUR` | `10` | Score points a site must gain per hour of driving |
-| `REACH_MAX_DRIVE_MINUTES` | `240` | Largest `max_drive_minutes` `/subscribe` accepts |
-| `REACH_WEATHER_SITES` | `50` | Most sites per subscription per cycle to fetch cloud/AOD for |
+| `RECIPIENT_ALERT_GAP_HOURS` | `6` | Minimum gap between alerts to one recipient across all its subscriptions; when several locations qualify, only the best-scoring one is sent |
+| `REACH_PENALTY_PER_HOUR` | `10` | Worth-the-drive alerts: score points a site must gain per hour of driving |
 | `DATABASE_URL` | `sqlite:///aurora.db` | SQLAlchemy database URL |
 | `OPENTOPOGRAPHY_API_KEY` | _(optional)_ | Reserved for future SRTM horizon refinement |
 | `WEIGHT_OVATION` | `1.0` | Factor weight exponent – OVATION probability |

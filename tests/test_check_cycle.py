@@ -46,7 +46,7 @@ def cycle(memory_db, monkeypatch):
     async def _check(lat, lon, **_):
         return FakeResult(state.scores[lat])
 
-    async def _send(sub, d):
+    async def _send(sub, d, pick=None):
         state.sent.append(sub.id)
         return notify.Delivery(ok=True, message_id="id")
 
@@ -154,11 +154,12 @@ async def test_tie_goes_to_the_older_subscription(cycle):
     assert cycle.sent == [first.id]
 
 
-async def test_zero_gap_disables_the_cap(cycle):
+async def test_zero_gap_still_sends_one_per_cycle(cycle):
     cycle.settings(recipient_alert_gap_hours=0)
     a = cycle.add(40.0, 80.0)
     b = cycle.add(41.0, 60.0)
     await cycle.run()
+    await cycle.run()  # a is on its own cooldown now; nothing holds b back
     assert cycle.sent == [a.id, b.id]
 
 

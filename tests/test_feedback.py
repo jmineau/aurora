@@ -112,20 +112,6 @@ class TestLinking:
         assert obs.alert_log_id == sent.id
         assert obs.subscription_id == cabin.id
 
-    def test_reply_with_cap_off_links_to_best_scoring_alert_of_the_cycle(self, db):
-        a, b, c = _sub(db), _sub(db), _sub(db)
-        now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
-        cycle = now - dt.timedelta(minutes=20)
-        _snapshot(db, a, checked_at=cycle, alerted=True, score=55.0)
-        best = _snapshot(db, b, checked_at=cycle + dt.timedelta(seconds=20), alerted=True, score=85.0)
-        _snapshot(db, c, checked_at=cycle + dt.timedelta(seconds=40), alerted=True, score=70.0)
-        # An earlier cycle scored higher still, but it is not the alert being answered.
-        _snapshot(db, a, checked_at=cycle - dt.timedelta(hours=7), alerted=True, score=95.0)
-
-        obs = record_observation(db, saw_aurora=False, phone=a.phone, link="reply")
-        assert obs.alert_log_id == best.id
-        assert obs.subscription_id == b.id
-
     def test_reply_prefers_a_newer_alert_over_a_better_older_one(self, db):
         a, b = _sub(db), _sub(db)
         now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)

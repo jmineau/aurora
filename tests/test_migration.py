@@ -129,7 +129,7 @@ def test_fresh_database(tmp_path):
     assert {"channel", "recipient"} <= cols and "phone" not in cols
 
 
-# ── Reach columns (subscriptions.max_drive_minutes, alert_log.site_id/drive_minutes) ──
+# ── Reach columns (subscriptions.max_drive_minutes, alert_log.site_id) ──
 
 PRE_REACH_SCHEMA = """
 CREATE TABLE subscriptions (
@@ -199,7 +199,7 @@ def test_reach_columns_are_added_in_place(tmp_path):
 
     insp = inspect(engine)
     assert "max_drive_minutes" in {c["name"] for c in insp.get_columns("subscriptions")}
-    assert {"site_id", "drive_minutes"} <= {c["name"] for c in insp.get_columns("alert_log")}
+    assert "site_id" in {c["name"] for c in insp.get_columns("alert_log")}
     assert {"grid_key", "elevation_m", "horizon_deg", "bortle", "name"} <= {
         c["name"] for c in insp.get_columns("reach_sites")}
 
@@ -211,9 +211,9 @@ def test_reach_columns_are_added_in_place(tmp_path):
         )).all() == [(3, "sms", "+15551234567", 30.0, 4.0, None),
                      (4, "email", "friend@example.com", 50.0, None, None)]
         assert conn.execute(text(
-            "SELECT id, subscription_id, cloud_cover, visibility_score, alerted, site_id, drive_minutes "
+            "SELECT id, subscription_id, cloud_cover, visibility_score, alerted, site_id "
             "FROM alert_log"
-        )).all() == [(10, 3, 12.0, 61.0, 1, None, None)]
+        )).all() == [(10, 3, 12.0, 61.0, 1, None)]
         assert conn.execute(text("SELECT alert_log_id FROM observations")).scalar_one() == 10
 
 
@@ -230,10 +230,10 @@ def test_reach_rows_work_through_the_orm_after_migration(tmp_path):
     sub.max_drive_minutes = 120
     site = ReachSite(grid_key="25:189:-380", lat=42.49, lon=-111.9, elevation_m=1500.0,
                      horizon_deg=1.0, bortle=3.0)
-    db.add(AlertLog(subscription_id=3, visibility_score=62.0, alerted=True, site=site, drive_minutes=80.0))
+    db.add(AlertLog(subscription_id=3, visibility_score=62.0, alerted=True, site=site))
     db.commit()
     row = db.query(AlertLog).filter(AlertLog.site_id.is_not(None)).one()
-    assert row.site.grid_key == "25:189:-380" and row.drive_minutes == 80.0
+    assert row.site.grid_key == "25:189:-380"
     assert db.get(Subscription, 3).max_drive_minutes == 120
     db.close()
 
@@ -243,4 +243,4 @@ def test_phone_era_database_also_gets_reach_columns(tmp_path):
     init_db(engine)
     insp = inspect(engine)
     assert "max_drive_minutes" in {c["name"] for c in insp.get_columns("subscriptions")}
-    assert {"site_id", "drive_minutes"} <= {c["name"] for c in insp.get_columns("alert_log")}
+    assert "site_id" in {c["name"] for c in insp.get_columns("alert_log")}

@@ -15,8 +15,7 @@ Two linking strategies:
   snapshot: the per-recipient send cap (``main._select_alerts``) sends one
   alert per recipient per cycle, for its best-scoring location, and only that
   location's snapshot is flagged.  So the reply goes to the newest alerted
-  snapshot across all the recipient's subscriptions; if the cap is off and
-  several locations alerted in the same cycle, to the best-scoring of them.
+  snapshot across all the recipient's subscriptions.
   For a reach alert the alerted snapshot is the suggested site's (``site_id``
   set), so the reply labels the site, and the observation takes its lat/lon.
 * **nearest** – an unsolicited report at some ``observed_at`` links to the
@@ -37,9 +36,6 @@ from aurora.db import AlertLog, Observation, Subscription, utcnow
 _LINK_WINDOW = dt.timedelta(hours=3)
 # How far back an SMS reply may reach to find the alert it is answering.
 _REPLY_WINDOW = dt.timedelta(hours=24)
-# Alerted snapshots this close to the newest one belong to the same check cycle
-# (a cycle's snapshots are written seconds apart; cycles are >= minutes apart).
-_SAME_CYCLE = dt.timedelta(minutes=5)
 
 _YES = {"y", "yes", "yeah", "yep", "yup", "saw", "seen", "visible", "1"}
 _NO = {"n", "no", "nope", "nada", "nothing", "clouds", "cloudy", "0"}
@@ -110,18 +106,13 @@ def _nearest_snapshot(
 
 
 def _replied_alert_snapshot(db: Session, sub_ids: list[int]) -> AlertLog | None:
-    """The snapshot of the alert a Y/N reply answers, within _REPLY_WINDOW.
-
-    That is the newest alerted snapshot over all of the recipient's
-    subscriptions.  With the per-recipient cap there is one per cycle.  Without
-    it (``RECIPIENT_ALERT_GAP_HOURS=0``) several locations can alert together;
-    the reply is then attributed to the best-scoring one, the place the
-    recipient most likely went.
-    """
+    """The snapshot of the alert a Y/N reply answers, within _REPLY_WINDOW: the
+    newest alerted snapshot over all of the recipient's subscriptions (the
+    per-recipient cap sends, and flags, one per cycle)."""
     if not sub_ids:
         return None
     cutoff = utcnow() - _REPLY_WINDOW
-    alerted = (
+    return (
         db.query(AlertLog)
         .filter(
             AlertLog.subscription_id.in_(sub_ids),
@@ -129,14 +120,8 @@ def _replied_alert_snapshot(db: Session, sub_ids: list[int]) -> AlertLog | None:
             AlertLog.checked_at >= cutoff,
         )
         .order_by(AlertLog.checked_at.desc(), AlertLog.id.desc())
-        .all()
+        .first()
     )
-    if not alerted:
-        return None
-    newest = alerted[0].checked_at
-    same_cycle = [r for r in alerted if newest - r.checked_at <= _SAME_CYCLE]
-    # max() keeps the first of equal scores: the newest row.
-    return max(same_cycle, key=lambda r: r.visibility_score or 0.0)
 
 
 def record_observation(

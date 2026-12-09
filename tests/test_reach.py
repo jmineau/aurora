@@ -14,7 +14,6 @@ import pytest
 
 from aurora import geocoding, messages, notify, reach
 from aurora.aurora import AuroraChecker
-from aurora.config import Settings
 from aurora.db import AlertLog, Observation, ReachSite, Subscription
 from aurora.factors import ovation as ovation_module
 from aurora.factors.aod import AODResult
@@ -29,7 +28,6 @@ NIGHT = dt.datetime(2026, 1, 15, 8, 0, tzinfo=dt.timezone.utc)   # 01:00 MST
 NOON = dt.datetime(2026, 1, 15, 19, 0, tzinfo=dt.timezone.utc)   # 12:00 MST
 CLEAR_NORTH_OF = 42.4          # the fake cloud deck ends here
 PHONE = "+15551234567"
-CFG = Settings(_env_file=None)
 
 
 # ── Pure: distance, drive time, threshold rule, grid ──────────────────────────
@@ -41,15 +39,15 @@ class TestDriveRule:
 
     def test_drive_time_is_straight_line_times_1_4(self):
         # 80 km straight line -> 112 km of road -> 84 min at 80 km/h.
-        assert reach.drive_minutes(80.0, CFG) == pytest.approx(84.0)
-        assert reach.radius_km(reach.drive_minutes(123.0, CFG), CFG) == pytest.approx(123.0)
+        assert reach.drive_minutes(80.0) == pytest.approx(84.0)
+        assert reach.radius_km(reach.drive_minutes(123.0)) == pytest.approx(123.0)
 
-    def test_threshold_rises_per_hour_of_driving(self):
-        assert reach.required_score(30.0, 0.0, CFG) == 30.0
-        assert reach.required_score(30.0, 60.0, CFG) == 40.0
-        assert reach.required_score(30.0, 150.0, CFG) == 55.0
-        cfg = Settings(_env_file=None, reach_penalty_per_hour=4.0)
-        assert reach.required_score(30.0, 90.0, cfg) == 36.0
+    def test_threshold_rises_per_hour_of_driving(self, monkeypatch):
+        assert reach.drive_penalty(0.0) == 0.0
+        assert reach.drive_penalty(60.0) == 10.0
+        assert reach.drive_penalty(150.0) == 25.0
+        monkeypatch.setattr(reach.settings, "reach_penalty_per_hour", 4.0)
+        assert reach.drive_penalty(90.0) == 6.0
 
     @pytest.mark.parametrize("bearing,name", [(0, "N"), (20, "NNE"), (90, "E"), (225, "SW"), (350, "N")])
     def test_compass(self, bearing, name):
@@ -140,6 +138,8 @@ class TestReachAlertText:
     def test_no_name_falls_back_to_coordinates(self):
         text = messages.format_reach_alert("", SITE_D, "", HOME_D, 30.0, None, (42.5, -111.5))
         assert text.startswith("Aurora: 42.50,-111.50 (30min) 62%. Home 15%.")
+        assert "48.00,-68.98" in messages.format_reach_alert(
+            "x" * 300, SITE_D, "y" * 300, HOME_D, 30.0, "America/Denver", (48.0, -68.98))
         _one_line(text)
 
 
@@ -277,9 +277,8 @@ class TestSiteData:
             got = await reach.fetch_conditions(client, sites, now)
             assert set(got) == {s.id for s in sites}
             n = len(sites)
-            # Two points (overhead + poleward) per site, 50 sites per request; AOD 100 per request.
-            assert world.meteo.count("forecast") == -(-n // 50)
-            assert world.meteo.count("air-quality") == -(-n // 100)
+            # 50 sites per request: two points (overhead + poleward) each for cloud, one for AOD.
+            assert world.meteo.count("forecast") == world.meteo.count("air-quality") == -(-n // 50)
             assert sum(c for e, c in world.meteo.calls if e == "forecast") == 2 * n
 
             south = min(sites, key=lambda s: s.lat)
@@ -356,14 +355,14 @@ class TestBestSite:
         assert home.score.visibility_score >= sub.threshold
         assert await world.best(sub, home) is None
 
-    async def test_threshold_rises_with_the_drive(self, world):
+    async def test_threshold_rises_with_the_drive(self, world, monkeypatch):
         home = await world.home_result()
         # The best site scores ~37 after a ~40 min drive (~7 points of penalty).
         assert await world.best(world.add_sub(threshold=25.0), home) is not None
         assert await world.best(world.add_sub(threshold=35.0), home) is None
         # With no drive penalty the same site clears a threshold of 35.
-        free = Settings(_env_file=None, reach_penalty_per_hour=0.0)
-        assert await world.best(world.add_sub(threshold=35.0), home, cfg=free) is not None
+        monkeypatch.setattr(reach.settings, "reach_penalty_per_hour", 0.0)
+        assert await world.best(world.add_sub(threshold=35.0), home) is not None
 
     async def test_site_beyond_the_drive_limit_is_not_suggested(self, world):
         world.meteo.cloud = lambda lat, lon: 90.0 if lat < 43.0 else 0.0
@@ -381,10 +380,10 @@ class TestBestSite:
         assert await world.best(world.add_sub(), day) is None
         assert world.meteo.calls == []
 
-    async def test_weather_fetch_is_capped_to_the_best_candidates(self, world):
+    async def test_weather_fetch_is_capped_to_the_best_candidates(self, world, monkeypatch):
         sub = world.add_sub()
-        cfg = Settings(_env_file=None, reach_weather_sites=7)
-        await world.best(sub, await world.home_result(), cfg=cfg)
+        monkeypatch.setattr(reach, "WEATHER_SITES", 7)
+        await world.best(sub, await world.home_result())
         assert [n for e, n in world.meteo.calls if e == "forecast"] == [14]
 
     async def test_open_meteo_failure_means_no_pick_not_an_error(self, world):
@@ -496,7 +495,6 @@ class TestCycle:
         assert site_row.site.name == "Preston ID" and site_row.site.lat > HOME[0]
         assert site_row.visibility_score == pytest.approx(37.4, abs=0.5)
         assert site_row.visibility_score > home_row.visibility_score
-        assert site_row.drive_minutes == pytest.approx(41, abs=2)
         assert sub.last_alerted_at is not None
 
         # Cooldown: the next cycle neither alerts nor scores the sites again.

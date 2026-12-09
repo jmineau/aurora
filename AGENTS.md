@@ -223,8 +223,7 @@ Keep the layers separated as they are today:
   every attempt, failed or not, so a broken channel is not retried every cycle.
   **Who is alerted** is decided once per cycle in `main._select_alerts`, after
   every subscription is scored: threshold and per-subscription cooldown first,
-  then the **per-recipient cap** (`RECIPIENT_ALERT_GAP_HOURS`, default 6, 0 =
-  off). The cap is keyed by (channel, recipient) and reads the newest
+  then the **per-recipient cap** (`RECIPIENT_ALERT_GAP_HOURS`, default 6). The cap is keyed by (channel, recipient) and reads the newest
   `last_alerted_at` over all of that recipient's subscriptions (inactive ones
   too): inside the gap nothing is sent; otherwise only the best-scoring
   candidate is alerted and the rest stay off cooldown. `AlertLog.alerted` is
@@ -263,9 +262,8 @@ All in `config.Settings` (env / `.env`; full table in README, commented in
 `SMTP_PORT`, `SMTP_FROM`; `IMAP_HOST`/`IMAP_USER`/`IMAP_PASSWORD` (together),
 `IMAP_PORT`, `IMAP_FOLDER`, `IMAP_POLL_SECONDS`; `NTFY_URL`;
 `CHECK_INTERVAL_MINUTES`, `ALERT_COOLDOWN_HOURS`, `RECIPIENT_ALERT_GAP_HOURS`; `HOST`, `PORT`,
-`DATABASE_URL`; `AURORA_EMISSION_KM`; `WEIGHT_*`; `REACH_GRID_KM`,
-`REACH_DRIVE_FACTOR`, `REACH_SPEED_KMH`, `REACH_PENALTY_PER_HOUR`,
-`REACH_MAX_DRIVE_MINUTES`, `REACH_WEATHER_SITES`. With none of the optional
+`DATABASE_URL`; `AURORA_EMISSION_KM`; `WEIGHT_*`; `REACH_PENALTY_PER_HOUR`
+(the other reach numbers are constants at the top of `reach.py`). With none of the optional
 groups set the server runs collect-only.
 
 ## Reach ("worth the drive") — `reach.py`
@@ -274,13 +272,13 @@ A subscription's `lat`/`lon` is its home point; with `max_drive_minutes` set
 (`/subscribe`, NULL = off) the cycle also scores candidate sites and may alert
 on one instead of home. How it fits together:
 
-- **Sites** are nodes of a global lattice (`grid_points`, `REACH_GRID_KM` = 25),
+- **Sites** are nodes of a global lattice (`grid_points`, `reach.GRID_KM` = 25),
   anchored at (0, 0) so overlapping subscriptions share `ReachSite` rows
   (`grid_key` = `"<spacing>:<row>:<col>"`). Static factors are fetched once:
   Bortle from the raster, elevation + poleward horizon from Open-Meteo in
   batches of 20 sites (`fill_static`, same samples as `terrain.fetch_terrain`).
-- **Drive time** = straight-line km × `REACH_DRIVE_FACTOR` (1.4) at
-  `REACH_SPEED_KMH` (80). No road network yet.
+- **Drive time** = straight-line km × 1.4 at 80 km/h (`reach.DRIVE_FACTOR`,
+  `reach.SPEED_KMH`). No road network yet.
 - **Decision.** A site's *worth* = its score − `REACH_PENALTY_PER_HOUR` (10) ×
   hours of driving. A site is picked when its worth ≥ the subscription
   `threshold` (i.e. the threshold rises per hour of driving) **and** > the home
@@ -293,14 +291,13 @@ on one instead of home. How it fits together:
 - **Open-Meteo budget.** Sites are pre-screened with clear skies (cloud 0, AOD
   0: an upper bound for the weighted product; an approximation under a fitted
   calibration). Cloud/AOD are fetched only for sites that could still win, at
-  most `REACH_WEATHER_SITES` (50) per subscription, batched (50 sites = 100
+  most `reach.WEATHER_SITES` (50) per subscription, batched (50 sites = 100
   coordinates per forecast request, overhead + poleward) and cached for the
   clock hour. Nothing is fetched in daylight, on cooldown, inside the recipient
   gap, or on a quiet night.
 - **Cycle wiring** (`main.py`): `_reach_pick` → `_Scored.pick`; the
   per-recipient cap ranks by worth; a reach alert logs the home snapshot
-  (`alerted=False`) plus the site's (`site_id`, `drive_minutes`,
-  `alerted=True`), so a Y/N reply links to the site's factors and the
+  (`alerted=False`) plus the site's (`site_id`, `alerted=True`), so a Y/N reply links to the site's factors and the
   `Observation` takes the site's lat/lon. `/report` "nearest" linking ignores
   site snapshots. A reach failure is logged and the home check carries on.
 - **Text**: `messages.format_reach_alert`, e.g. `Aurora: Logan UT 41.92,-111.81
@@ -356,8 +353,7 @@ store. What is missing is **labels** and a **fit step**:
   `Observation.recipient` (phone, email address or inReach conversation key) to
   the snapshot of the alert that was sent: the newest `alerted` snapshot over
   all the recipient's subscriptions within 24 h, which the per-recipient cap
-  makes unique per cycle (with the cap off, the best-scoring alerted snapshot
-  of the newest cycle; `feedback._replied_alert_snapshot`). Confusion-matrix class (TP/FP/FN/TN) is derived at fit time from
+  makes unique per cycle (`feedback._replied_alert_snapshot`). Confusion-matrix class (TP/FP/FN/TN) is derived at fit time from
   (`alert_log.alerted`, `saw_aurora`), not stored.
 - **Model** *(built)*: `calibration.py` fits **MAP logistic regression on the
   log-transmittances** `x_i = log(f_i)` → `P(saw)`, with a Gaussian prior centred

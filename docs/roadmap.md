@@ -62,8 +62,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
     alerted snapshot, ambiguous when several of a recipient's locations alerted
     in one cycle. With the per-recipient cap only the best-scoring location is
     alerted and flagged `alerted`, so the reply links to the snapshot of the
-    alert that was sent (`feedback._replied_alert_snapshot`); with the cap off
-    it links to the best-scoring alerted snapshot of the newest cycle.
+    alert that was sent (`feedback._replied_alert_snapshot`).
     Still open: a reply sent after a *later* alert at another location is
     attributed to the later one (replies carry no reference to an alert).
 
@@ -92,7 +91,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
   - [x] A subscription is a home point plus `max_drive_minutes` (`/subscribe`;
     column added by `db._migrate_reach`). Each cycle the sites inside that
     radius are scored and the best one is alerted. Drive time = straight-line
-    distance × 1.4 at 80 km/h (`REACH_DRIVE_FACTOR`, `REACH_SPEED_KMH`).
+    distance × 1.4 at 80 km/h (constants in `reach.py`).
   - [x] Candidate sites: a global ~25 km lattice (`reach.grid_points`), rows in
     `reach_sites` shared between subscriptions, with Bortle, elevation and
     poleward horizon cached. Only cloud and AOD are fetched per cycle, batched
@@ -106,8 +105,8 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
   - [x] The per-recipient send cap covers reach alerts (ranked by worth).
   - [ ] **Live check.** Confirm Open-Meteo accepts 100 coordinates per request
     on the forecast, air-quality and elevation endpoints and how such requests
-    count against the free quota (10,000/day); tune `REACH_WEATHER_SITES` and
-    the batch sizes in `reach.py` to match. First cycle of a new 3 h
+    count against the free quota (10,000/day); tune `WEATHER_SITES` and
+    `_STATIC_SITES_PER_REQUEST` in `reach.py` to match. First cycle of a new 3 h
     subscription fetches elevation for ~150 sites (8 requests).
   - [ ] **Sites are blind grid nodes**: no roads, water, private land or
     closures; a node can sit in a lake or on a roadless ridge. Options: a
@@ -183,7 +182,7 @@ robust to these without building them yet:
   (`source="email_reply"`). Not yet exercised against a real mailbox.
 - [x] **Per-recipient send cap.** The cooldown is per *subscription*: an inReach
   subscribed at several locations could get one alert per location in the same
-  night, each billed. Now `RECIPIENT_ALERT_GAP_HOURS` (default 6, 0 = off) is a
+  night, each billed. Now `RECIPIENT_ALERT_GAP_HOURS` (default 6) is a
   minimum gap per (channel, recipient) across all its subscriptions; of several
   qualifying locations only the best-scoring is alerted (`main._select_alerts`).
   The gap is read from the subscriptions' `last_alerted_at`, so no schema

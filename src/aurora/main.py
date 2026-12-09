@@ -151,10 +151,7 @@ async def check_all_subscriptions() -> None:
                     db.add(_snapshot(sub, pick.result, alerted=True, pick=pick))
 
                 if should_alert:
-                    if pick is not None:
-                        await _send_alert(sub, result.to_dict(), pick)
-                    else:
-                        await _send_alert(sub, result.to_dict())
+                    await _send_alert(sub, result.to_dict(), pick)
                     # Cooldown starts on every attempt, failed or not: a failure
                     # is reported (log + ntfy), never retried each cycle, since an
                     # ambiguous inReach failure may still have been delivered.
@@ -196,16 +193,6 @@ def _snapshot(
         visibility_score=result.score.visibility_score,
         alerted=alerted,
         site=pick.site if pick else None,
-        drive_minutes=pick.drive_minutes if pick else None,
-    )
-
-
-def _recipient_last_sent(db: Session, channel: str, recipient: str) -> dt.datetime | None:
-    """When this recipient was last alerted, over all its subscriptions (active or not)."""
-    return (
-        db.query(func.max(Subscription.last_alerted_at))
-        .filter(Subscription.channel == channel, Subscription.recipient == recipient)
-        .scalar()
     )
 
 
@@ -215,11 +202,14 @@ def _on_cooldown(sub: Subscription, now: dt.datetime) -> bool:
 
 
 def _recipient_capped(db: Session, sub: Subscription, now: dt.datetime) -> dt.datetime | None:
-    """The recipient's last alert time if the per-recipient gap has not passed, else None."""
+    """The recipient's last alert time (over all its subscriptions, active or
+    not) if the per-recipient gap has not passed since, else None."""
+    last_sent = (
+        db.query(func.max(Subscription.last_alerted_at))
+        .filter(Subscription.channel == sub.channel, Subscription.recipient == sub.recipient)
+        .scalar()
+    )
     gap = dt.timedelta(hours=settings.recipient_alert_gap_hours)
-    if gap <= dt.timedelta(0):
-        return None
-    last_sent = _recipient_last_sent(db, sub.channel, sub.recipient)
     return last_sent if last_sent is not None and now - last_sent < gap else None
 
 
@@ -253,9 +243,8 @@ def _select_alerts(db: Session, scored: list[_Scored], now: dt.datetime) -> set[
     subscriptions, active or not: nothing is sent within the gap of that
     recipient's last alert, and of several candidates in one cycle only the
     best-scoring one is alerted (ties: the older subscription).  The others stay
-    off cooldown, so they can alert once the gap has passed.  A gap of 0
-    disables the cap.  "Best-scoring" is by worth: the score, less the drive
-    penalty for a reach site.
+    off cooldown, so they can alert once the gap has passed.  "Best-scoring" is
+    by worth: the score, less the drive penalty for a reach site.
     """
     candidates: dict[tuple[str, str], list[_Scored]] = {}
     for entry in scored:
@@ -263,12 +252,8 @@ def _select_alerts(db: Session, scored: list[_Scored], now: dt.datetime) -> set[
             candidates.setdefault((entry.sub.channel, entry.sub.recipient), []).append(entry)
 
     winners: set[int] = set()
-    capped = settings.recipient_alert_gap_hours > 0
     for (channel, _), cands in candidates.items():
         ids = [c.sub.id for c in cands]
-        if not capped:
-            winners.update(ids)
-            continue
         last_sent = _recipient_capped(db, cands[0].sub, now)
         if last_sent is not None:
             log.info(
@@ -401,10 +386,8 @@ class SubscribeRequest(BaseModel):
     def validate_max_drive_minutes(cls, v: int | None) -> int | None:
         if v is None or v == 0:
             return None
-        if not 0 < v <= settings.reach_max_drive_minutes:
-            raise ValueError(
-                f"max_drive_minutes must be between 0 and {settings.reach_max_drive_minutes}."
-            )
+        if not 0 < v <= reach.MAX_DRIVE_MINUTES:
+            raise ValueError(f"max_drive_minutes must be between 0 and {reach.MAX_DRIVE_MINUTES}.")
         return v
 
     @field_validator("channel")

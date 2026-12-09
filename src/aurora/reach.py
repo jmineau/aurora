@@ -17,9 +17,9 @@ drive.  Physical reasoning for what is fetched (docs/roadmap.md, "Reach"):
 Candidate sites are the nodes of a global ~25 km lattice (``grid_points``), so
 subscriptions with overlapping radii share ``ReachSite`` rows.  The grid knows
 nothing about roads, land ownership or water: the alert names the site and its
-coordinates and the user judges.  Drive time is straight-line distance x 1.4 at
-an average 80 km/h (settings ``REACH_*``); a road-network lookup can replace
-``drive_minutes`` later.
+coordinates and the user judges (shortcut: blind grid nodes; use a curated
+site list or a road/water mask when bad suggestions show up).  Drive time is straight-line distance x 1.4 at
+an average 80 km/h.
 
 The decision ("worth the drive"): a site's *worth* is its score minus
 ``REACH_PENALTY_PER_HOUR`` points per hour of driving.  A site is suggested when
@@ -49,7 +49,7 @@ from sqlalchemy.orm import Session
 
 from aurora import geocoding, geometry
 from aurora.aurora import AuroraChecker, CheckResult
-from aurora.config import Settings, settings
+from aurora.config import settings
 from aurora.db import ReachSite, Subscription
 from aurora.factors import aod as aod_module
 from aurora.factors import terrain as terrain_module
@@ -62,12 +62,17 @@ from aurora.factors.weather import WeatherResult
 
 log = logging.getLogger(__name__)
 
+GRID_KM = 25.0             # spacing of candidate sites
+# shortcut: straight-line distance x 1.4 at 80 km/h, no road network; use an OSRM table lookup when drive times mislead.
+DRIVE_FACTOR = 1.4
+SPEED_KMH = 80.0
+MAX_DRIVE_MINUTES = 240    # largest max_drive_minutes /subscribe accepts (bounds the grid)
+# Most sites per subscription per cycle to fetch cloud/AOD for, after the
+# clear-sky pre-screen: one forecast request (2 points per site) and one AOD request.
+WEATHER_SITES = 50
+_STATIC_SITES_PER_REQUEST = 20   # x5 points (site + 4 poleward samples)
 _KM_PER_DEG_LAT = 111.195
 _MAX_GRID_LAT = 85.0  # the lattice's longitude step blows up at the poles
-# Open-Meteo accepts many coordinates per request; stay well inside URL limits.
-_STATIC_SITES_PER_REQUEST = 20      # x5 points (site + 4 poleward samples)
-_WEATHER_SITES_PER_REQUEST = 50     # x2 points (overhead + poleward)
-_AOD_SITES_PER_REQUEST = 100
 
 
 # ── Pure: distance, drive time, the worth-the-drive rule, the grid ────────────
@@ -82,24 +87,20 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * geometry.R_EARTH_M / 1000.0 * math.asin(min(1.0, math.sqrt(a)))
 
 
-def drive_minutes(distance_km: float, cfg: Settings = settings) -> float:
+def drive_minutes(distance_km: float) -> float:
     """Estimated drive time: straight-line distance x detour factor at an average speed."""
-    return distance_km * cfg.reach_drive_factor / cfg.reach_speed_kmh * 60.0
+    return distance_km * DRIVE_FACTOR / SPEED_KMH * 60.0
 
 
-def radius_km(max_drive_minutes: float, cfg: Settings = settings) -> float:
+def radius_km(max_drive_minutes: float) -> float:
     """Straight-line distance reachable in *max_drive_minutes* (inverse of drive_minutes)."""
-    return max_drive_minutes / 60.0 * cfg.reach_speed_kmh / cfg.reach_drive_factor
+    return max_drive_minutes / 60.0 * SPEED_KMH / DRIVE_FACTOR
 
 
-def drive_penalty(minutes: float, cfg: Settings = settings) -> float:
-    """Score points a site must gain to justify *minutes* of driving."""
-    return cfg.reach_penalty_per_hour * minutes / 60.0
-
-
-def required_score(threshold: float, minutes: float, cfg: Settings = settings) -> float:
-    """The alert threshold at a site: it rises with each hour of driving."""
-    return threshold + drive_penalty(minutes, cfg)
+def drive_penalty(minutes: float) -> float:
+    """Score points a site must gain to justify *minutes* of driving: the
+    threshold at a site rises by REACH_PENALTY_PER_HOUR per hour of driving."""
+    return settings.reach_penalty_per_hour * minutes / 60.0
 
 
 def compass(bearing_deg: float) -> str:
@@ -151,10 +152,8 @@ def ensure_sites(db: Session, points: list[GridPoint]) -> list[ReachSite]:
     if not points:
         return []
     keys = [p.key for p in points]
-    existing: dict[str, ReachSite] = {}
-    for i in range(0, len(keys), 500):  # stay under SQLite's bound-parameter limit
-        rows = db.query(ReachSite).filter(ReachSite.grid_key.in_(keys[i:i + 500])).all()
-        existing.update({r.grid_key: r for r in rows})
+    rows = db.query(ReachSite).filter(ReachSite.grid_key.in_(keys)).all()
+    existing = {r.grid_key: r for r in rows}
     for p in points:
         if p.key not in existing:
             site = ReachSite(
@@ -286,26 +285,18 @@ async def fetch_conditions(
         del _conditions_cache[site_id]
 
     todo = [s for s in sites if s.id not in _conditions_cache]
-    weather: dict[int, WeatherResult] = {}
-    for i in range(0, len(todo), _WEATHER_SITES_PER_REQUEST):
-        batch = todo[i:i + _WEATHER_SITES_PER_REQUEST]
+    for i in range(0, len(todo), WEATHER_SITES):
+        batch = todo[i:i + WEATHER_SITES]
         try:
-            for site, w in zip(batch, await _fetch_weather_batch(client, batch, now)):
-                weather[site.id] = w
+            weather = await _fetch_weather_batch(client, batch, now)
+            aod = await _fetch_aod_batch(client, batch, now)
         except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
-            log.warning("Reach: cloud fetch failed for %d site(s): %s", len(batch), exc)
-    have_weather = [s for s in todo if s.id in weather]
-    for i in range(0, len(have_weather), _AOD_SITES_PER_REQUEST):
-        batch = have_weather[i:i + _AOD_SITES_PER_REQUEST]
-        try:
-            for site, a in zip(batch, await _fetch_aod_batch(client, batch, now)):
-                _conditions_cache[site.id] = (bucket, weather[site.id], a)
-        except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
-            log.warning("Reach: AOD fetch failed for %d site(s): %s", len(batch), exc)
+            log.warning("Reach: cloud/AOD fetch failed for %d site(s): %s", len(batch), exc)
+            continue
+        for site, w, a in zip(batch, weather, aod):
+            _conditions_cache[site.id] = (bucket, w, a)
 
-    return {
-        s.id: _conditions_cache[s.id][1:] for s in sites if s.id in _conditions_cache
-    }
+    return {s.id: _conditions_cache[s.id][1:] for s in sites if s.id in _conditions_cache}
 
 
 # ── The decision: best site worth the drive ───────────────────────────────────
@@ -340,7 +331,6 @@ async def best_site(
     home: CheckResult,
     *,
     client: httpx.AsyncClient | None = None,
-    cfg: Settings = settings,
 ) -> ReachPick | None:
     """The site most worth driving to for *sub* right now, or None.
 
@@ -352,9 +342,9 @@ async def best_site(
         return None
     if client is None:
         async with httpx.AsyncClient() as own:
-            return await best_site(db, checker, sub, home, client=own, cfg=cfg)
+            return await best_site(db, checker, sub, home, client=own)
 
-    points = grid_points(sub.lat, sub.lon, radius_km(sub.max_drive_minutes, cfg), cfg.reach_grid_km)
+    points = grid_points(sub.lat, sub.lon, radius_km(sub.max_drive_minutes), GRID_KM)
     sites = ensure_sites(db, points)
     await fill_static(client, sites)
     db.commit()  # keep the cached static factors whatever happens next
@@ -377,20 +367,18 @@ async def best_site(
         if site.elevation_m is None or site.horizon_deg is None or site.bortle is None:
             continue
         distance = haversine_km(sub.lat, sub.lon, site.lat, site.lon)
-        if distance < cfg.reach_grid_km / 2:
+        if distance < GRID_KM / 2:
             continue  # effectively the home point, which is scored already
-        minutes = drive_minutes(distance, cfg)
-        if minutes > sub.max_drive_minutes:
-            continue
+        minutes = drive_minutes(distance)
         ovation = await fetch_ovation(client, site.lat, site.lon)  # cached grid: no HTTP
         best_case = _score(site, _clear_sky(), ovation).score.visibility_score
-        best_worth = best_case - drive_penalty(minutes, cfg)
+        best_worth = best_case - drive_penalty(minutes)
         if best_worth >= sub.threshold and best_worth > home_score:
             shortlist.append((best_worth, site, distance, minutes, ovation))
     if not shortlist:
         return None
     shortlist.sort(key=lambda c: c[0], reverse=True)
-    shortlist = shortlist[: cfg.reach_weather_sites]
+    shortlist = shortlist[:WEATHER_SITES]
 
     conditions = await fetch_conditions(
         client, [c[1] for c in shortlist], dt.datetime.now(dt.timezone.utc)
@@ -401,7 +389,7 @@ async def best_site(
         if site.id not in conditions:
             continue
         result = _score(site, conditions[site.id], ovation)
-        worth = result.score.visibility_score - drive_penalty(minutes, cfg)
+        worth = result.score.visibility_score - drive_penalty(minutes)
         if worth < sub.threshold or worth <= home_score:
             continue
         if best is None or worth > best.worth:
