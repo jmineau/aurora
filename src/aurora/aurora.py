@@ -30,7 +30,7 @@ from aurora.factors.moon import MoonResult, fetch_moon
 from aurora.factors.ovation import OVATIONResult, fetch_ovation
 from aurora.factors.terrain import TerrainResult, fetch_terrain
 from aurora.factors.weather import WeatherResult, fetch_weather
-from aurora.score import FactorBundle, ScoreBreakdown, compute_score
+from aurora.score import FactorBundle, ScoreBreakdown, compute_score, sightline_cloud_cover
 
 
 @dataclass
@@ -184,11 +184,38 @@ class AuroraChecker:
                 horizon_deg=horizon_deg,  # type: ignore[arg-type]
             )
 
+        lp: LightPollutionResult | None = (
+            None if need_lp else LightPollutionResult(bortle=bortle)  # type: ignore[arg-type]
+        )
+        return self.assemble(lat, lon, when, ovation, kp, weather, aod, terrain, lp)
+
+    def assemble(
+        self,
+        lat: float,
+        lon: float,
+        when: dt.datetime,
+        ovation: OVATIONResult,
+        kp: KpResult,
+        weather: WeatherResult,
+        aod: AODResult,
+        terrain: TerrainResult,
+        lp: LightPollutionResult | None = None,
+    ) -> CheckResult:
+        """Score already-fetched factors at (lat, lon): no network I/O.
+
+        The second half of :meth:`check`, split out so callers that fetch in
+        bulk (the reach grid, ``reach.py``) score through exactly the same
+        geometry, ``compute_score`` and calibration path.  *lp* None reads the
+        Bortle raster.  Sets the geometry fields on *ovation* in place.
+        """
+        need_lp = lp is None
+        bortle = None if lp is None else lp.bortle
+
         # Moon is a local calculation – no I/O.  Altitude-gated by (lat, lon).
         moon: MoonResult = fetch_moon(when, lat, lon)
 
         # Bortle raster lookup is a fast in-process read.
-        lp: LightPollutionResult = (
+        lp = (
             fetch_light_pollution(lat, lon) if need_lp
             else LightPollutionResult(bortle=bortle)  # type: ignore[arg-type]
         )
@@ -206,9 +233,11 @@ class AuroraChecker:
         ovation.visible_elevation_deg = visible_elev
 
         # Cloud that matters is along the line of sight to the aurora: overhead for
-        # a high display, toward the poleward horizon for a low one.
-        effective_cloud = geometry.line_of_sight_cloud(
-            weather.cloud_cover, weather.cloud_cover_poleward, visible_elev
+        # a high display, toward the poleward horizon for a low one.  Each point's
+        # low/mid/high layers go through the Beer-Lambert layer model first, so
+        # thin cirrus counts for less than low stratus (score.effective_cloud_cover).
+        effective_cloud = sightline_cloud_cover(
+            weather.overhead_layers, weather.poleward_layers, visible_elev
         )
 
         bundle = FactorBundle(

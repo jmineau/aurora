@@ -16,6 +16,11 @@ Aurora alert, N Utah: 72% chance. Kp 6.3, cloud 30%, moon 42% down. 01:10-01:40 
 
 Y/N replies on any channel are stored as ground truth to calibrate the model.
 
+The server also serves a **public dashboard** at `/` (a map of where the aurora
+can be seen right now) and an optional **admin page** at `/admin`. See
+[Dashboard and admin page](#dashboard-and-admin-page). The plan for running it
+as a public service is in [docs/service-design.md](docs/service-design.md).
+
 ## How the scoring model works
 
 The visibility score (0–100) is a **weighted product** of nine independent
@@ -38,7 +43,7 @@ score = f_dark
 | `f_kp` | NOAA SWPC Kp 1-min | Geomagnetic activity; higher Kp → brighter, more equatorward aurora |
 | `f_cloud` | Open-Meteo Forecast | Cloud transmittance; Beer-Lambert on total cover |
 | `f_aod` | CAMS via Open-Meteo Air Quality | Aerosol extinction at 550 nm; airmass ≈ 2 at 30° look angle |
-| `f_pwv` | Open-Meteo Forecast | Precipitable water vapour; near-IR extinction |
+| `f_pwv` | Open-Meteo Forecast (`total_column_integrated_water_vapour`) | Precipitable water vapour; humidity proxy for haze and thin cloud |
 | `f_elev` | Open-Meteo Elevation API | Elevation benefit; higher sites are above more of the aerosol/cloud deck |
 | `f_horiz` | Open-Meteo Elevation API | Topographic horizon obstruction (8-point sampling at 20 km) |
 | `f_moon` | `astral` (local) | Sky background brightness from lunar illumination |
@@ -83,6 +88,23 @@ cp .env.example .env
 ```bash
 uv run python data/download_bortle.py
 ```
+
+Optional, for the dashboard's fine elevation layer (about 250 small downloads,
+13 MB on disk; without it that layer shows coarse cells):
+
+```bash
+uv run python data/download_elevation.py
+```
+
+And for the Terrain layer and terrain-aware "best spots" (about 1100 downloads for
+the default map box, a few minutes; rerun it if you change `GRID_LAT_*`/`GRID_LON_*`):
+
+```bash
+uv run python data/download_horizon.py
+```
+
+Elevation data: Mapzen terrain tiles on the AWS Open Data registry (SRTM,
+GMTED2010, ETOPO1 and others; see <https://github.com/tilezen/joerd/blob/master/docs/attribution.md>).
 
 This downloads a ~4 MB nighttime-lights PNG from NASA NEO and writes
 `data/bortle.npy` (~25 MB).  The server will start without this file but
@@ -150,6 +172,9 @@ mid-latitudes.  Once a calibration has been fitted (see below) the score becomes
 a calibrated **percent chance of seeing the aurora**, so the threshold reads
 directly as "don't text me unless I'm at least this % likely to see it".
 
+Add `"max_drive_minutes": 120` to also consider places within that drive of each
+location; see [Worth-the-drive alerts](#worth-the-drive-alerts).
+
 ### Unsubscribe
 
 ```http
@@ -195,6 +220,94 @@ Reports the scheduler, calibration, and which channels really send:
 for that channel are logged, not sent), plus `mailbox_enabled` and
 `ntfy_enabled`.
 
+## Worth-the-drive alerts
+
+A subscription is one point, but cloud often breaks an hour up the road.
+Subscribe with `max_drive_minutes` (up to 240) and each
+location becomes a home point: every cycle the server also scores sites on a
+~25 km grid within that drive and, when one is worth it, alerts on that site
+instead of home:
+
+```
+Aurora: Logan UT 41.92,-111.81 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. Saw it? Reply Y or N
+```
+
+That is the site (nearest town, or e.g. `85km NNE` if it has no name), its
+coordinates, the estimated drive, the chance there, then the chance at home.
+A Y/N reply is recorded for the site.
+
+- Drive time is an estimate: straight-line distance × 1.4 at 80 km/h. The grid
+  knows nothing about roads, water or land access; check the coordinates.
+- A farther site must score higher: the threshold rises by
+  `REACH_PENALTY_PER_HOUR` points (default 10) per hour of driving, and the
+  site must beat the home score by the same margin.
+- Still one alert per recipient per `RECIPIENT_ALERT_GAP_HOURS`.
+- Cloud and aerosol for the sites come from Open-Meteo in batched requests,
+  only at night and only when the aurora forecast could make a site qualify.
+
+## Dashboard and admin page
+
+Open `http://<host>:<port>/` for the dashboard. It needs no configuration:
+
+- a map of the **visibility score** on a coarse grid, with the **auroral oval**
+  (NOAA OVATION) drawn over it, and switchable layers for each input: the aurora in view,
+  cloud, darkness, light pollution, moonlight, haze and elevation;
+- current **Kp**, how far toward the equator the oval reaches, and whether the
+  model is calibrated;
+- **click the map**, search for a place, or use your location for a full check
+  at that point, with a bar per factor showing what limits the score;
+- **"Best spots within 3 h"** on a checked point: a fine grid (about 25 km) of the
+  area within a three-hour drive, coloured by any layer, with the best sites
+  listed by score and estimated drive time;
+- the light-pollution, elevation and terrain-horizon layers drawn from rasters (about 10 km per pixel);
+- the best cells on the map right now, and a chart of Kp over the last three
+  days with NOAA's three-day forecast;
+- light and dark themes; works on a phone.
+
+It is plain HTML, CSS and JavaScript in `src/aurora/static/` (Leaflet from a
+CDN, no build step) and reads only these endpoints, which never touch the
+database and so cannot return subscriber data:
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/public/conditions` | Kp, OVATION summary, calibration status |
+| `GET /api/public/grid` | The visibility grid (score, aurora in view, cloud, darkness, light pollution, moonlight, haze, elevation per cell) |
+| `GET /api/public/oval` | The OVATION oval thinned to 2° cells |
+| `GET /api/public/point?lat=&lon=` | A full check at one point, rounded to 0.1° |
+| `GET /api/public/nearby?lat=&lon=` | Sites on a ~25 km grid within a 3 h drive of a point, scored with local cloud (about 150 Open-Meteo calls when nothing is cached; 40 searches a day) |
+| `GET /api/public/lightpollution.png?theme=` | The Bortle raster (~10 km) as a map overlay |
+| `GET /api/public/elevation.png?theme=` | The elevation raster (~10 km) as a map overlay, if built |
+| `GET /api/public/horizon.png?theme=` | Terrain height toward the pole (~10 km cells, map box only), if built |
+| `GET /api/public/kp-outlook` | Observed and predicted 3-hourly Kp |
+| `GET /api/public/locate?q=` | Coordinates of a place name |
+
+The grid is built on demand and cached for 15 minutes; with nobody
+looking at the map the server does no grid work. Its cloud and aerosol forecast
+is fetched from Open-Meteo in batches, paced to stay inside the free tier's
+per-minute limit, and reused for six hours. **The first
+request after a restart answers "the map is being prepared" for about a
+minute** while that happens (the page retries by itself). Point checks and
+place searches are cached and have a per-minute and per-day budget for the
+whole server (constants in `public_api.py`).
+
+The **admin page** is off unless `ADMIN_PASSWORD` is set (every admin URL then
+answers 404). With it set, `/admin` asks for the user name `admin` and that
+password (HTTP Basic auth, so use it only over HTTPS or your tailnet) and shows
+service health, channel status, subscriptions with recipients masked, pending
+inReach pairings and recent alerts. It is read-only for now.
+
+```bash
+# .env: at least 12 characters; generate one with
+python3 -c "import secrets; print(secrets.token_urlsafe(24))"
+ADMIN_PASSWORD=...
+```
+
+The dashboard is safe to show to anyone, but **the rest of the API is not yet
+safe to expose to the internet** (`/subscribe`, `/subscriptions/…` and
+`/pairings` have no authentication). Read
+[docs/service-design.md](docs/service-design.md) before putting a public
+address in front of the server.
+
 ## Email alerts
 
 A free alternative to SMS while that is being sorted out.  Alerts go out over
@@ -238,8 +351,9 @@ device refreshes the conversation's newest token, and alerts reply to the most
 recent message.
 
 Each message an inReach receives counts against its Garmin plan, so aurora sends
-at most one alert per subscription per `ALERT_COOLDOWN_HOURS` and never sends
-confirmations back.  Reply **Y** or **N** from the device after an alert to log
+at most one alert per subscription per `ALERT_COOLDOWN_HOURS`, at most one per
+recipient per `RECIPIENT_ALERT_GAP_HOURS` (the best-scoring location when
+several qualify), and never sends confirmations back.  Reply **Y** or **N** from the device after an alert to log
 whether you saw it.  Garmin's reply page is undocumented and scraped, and may
 change: a failed send is logged with Garmin's response, and if `NTFY_URL` is set
 a one-line notice is posted there.  Send a test alert with the real device
@@ -268,10 +382,15 @@ before each trip.
 | `IMAP_FOLDER` | `INBOX` | Folder to read Garmin mail and email-subscriber replies from |
 | `IMAP_POLL_SECONDS` | `120` | How often the mailbox is checked |
 | `NTFY_URL` | _(blank)_ | ntfy topic URL; a failed alert posts a one-line notice here |
+| `ADMIN_PASSWORD` | _(blank)_ | Turns on the admin page at `/admin` (HTTP Basic auth). At least 12 characters. Blank = admin URLs answer 404 |
+| `GRID_LAT_MIN` / `GRID_LAT_MAX` / `GRID_LAT_STEP` | `27.5` / `70` / `2.5` | Latitude range and cell height of the map grid |
+| `GRID_LON_MIN` / `GRID_LON_MAX` / `GRID_LON_STEP` | `-167.5` / `-52.5` / `5` | Longitude range and cell width. The grid is capped at 1,000 cells; each cell costs Open-Meteo calls |
 | `HOST` | `0.0.0.0` | Server bind address |
 | `PORT` | `8000` | Server port |
 | `CHECK_INTERVAL_MINUTES` | `30` | How often the scheduler runs |
 | `ALERT_COOLDOWN_HOURS` | `6` | Minimum gap between alerts per subscription |
+| `RECIPIENT_ALERT_GAP_HOURS` | `6` | Minimum gap between alerts to one recipient across all its subscriptions; when several locations qualify, only the best-scoring one is sent |
+| `REACH_PENALTY_PER_HOUR` | `10` | Worth-the-drive alerts: score points a site must gain per hour of driving |
 | `DATABASE_URL` | `sqlite:///aurora.db` | SQLAlchemy database URL |
 | `OPENTOPOGRAPHY_API_KEY` | _(optional)_ | Reserved for future SRTM horizon refinement |
 | `WEIGHT_OVATION` | `1.0` | Factor weight exponent – OVATION probability |
@@ -282,7 +401,7 @@ before each trip.
 | `WEIGHT_MOON` | `0.5` | Factor weight exponent – lunar illumination |
 | `WEIGHT_LP` | `0.5` | Factor weight exponent – light pollution |
 | `WEIGHT_PWV` | `0.3` | Factor weight exponent – precipitable water |
-| `WEIGHT_HORIZ` | `0.5` | Factor weight exponent – horizon elevation |
+| `WEIGHT_HORIZ` | `0.0` | Factor weight exponent – poleward horizon. 0 because the horizon is already applied in the viewing geometry |
 
 ## Getting credentials
 

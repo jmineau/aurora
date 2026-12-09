@@ -1,0 +1,185 @@
+"""The check cycle's alert decision: threshold, per-subscription cooldown and the
+per-recipient send cap.  No network: the checker and the delivery call site are
+replaced, and scores are set per location.
+"""
+
+import datetime as dt
+from types import SimpleNamespace as NS
+
+import pytest
+
+from aurora import notify
+from aurora.config import Settings
+from aurora.db import AlertLog, Subscription, utcnow
+
+PHONE = "+15551234567"
+
+
+class FakeResult:
+    """The parts of a CheckResult the cycle reads."""
+
+    def __init__(self, score: float):
+        self.terrain = NS(elevation_m=1.0, horizon_deg=1.0)
+        self.light_pollution = NS(bortle=2.0)
+        self.score = NS(visibility_score=score)
+        self.ovation = NS(visible_probability=50.0, probability=40.0)
+        self.kp = NS(kp_index=6.0)
+        self.weather = NS(cloud_cover=0.0, pwv_mm=5.0)
+        self.aod = NS(aod=0.1)
+        self.moon = NS(illumination=0.1)
+
+    def to_dict(self):
+        return {"visibility_score": self.score.visibility_score}
+
+
+@pytest.fixture()
+def cycle(memory_db, monkeypatch):
+    """Run check cycles against memory_db with fake scores, recording sends.
+
+    ``cycle.scores`` maps a subscription's latitude to its score;
+    ``cycle.sent`` lists the subscription ids alerted.
+    """
+    import aurora.main as main
+
+    state = NS(scores={}, sent=[], db=memory_db, main=main)
+
+    async def _check(lat, lon, **_):
+        return FakeResult(state.scores[lat])
+
+    async def _send(sub, d, pick=None):
+        state.sent.append(sub.id)
+        return notify.Delivery(ok=True, message_id="id")
+
+    def _db():
+        yield memory_db
+
+    monkeypatch.setattr(main.checker, "check", _check)
+    monkeypatch.setattr(main, "_send_alert", _send)
+    monkeypatch.setattr(main, "get_db", _db)
+    monkeypatch.setattr(memory_db, "close", lambda: None)
+
+    def _settings(**overrides):
+        monkeypatch.setattr(main, "settings", Settings(_env_file=None, **overrides))
+
+    def _add(lat, score, *, recipient=PHONE, channel="sms", threshold=30.0, **kw):
+        sub = Subscription(channel=channel, recipient=recipient, address=f"site {lat}",
+                           lat=lat, lon=-111.0, threshold=threshold,
+                           elevation_m=1, horizon_deg=1, bortle=2, **kw)
+        memory_db.add(sub)
+        memory_db.commit()
+        state.scores[lat] = score
+        return sub
+
+    state.settings = _settings
+    state.add = _add
+    state.run = main.check_all_subscriptions
+    _settings()
+    return state
+
+
+def _alerted_ids(db):
+    return [r.subscription_id for r in db.query(AlertLog).order_by(AlertLog.id) if r.alerted]
+
+
+async def test_single_subscription_alerts_as_before(cycle):
+    sub = cycle.add(40.0, 55.0)
+    await cycle.run()
+    assert cycle.sent == [sub.id]
+    assert sub.last_alerted_at is not None
+
+
+async def test_only_best_scoring_location_is_alerted(cycle):
+    low = cycle.add(40.0, 45.0)
+    best = cycle.add(41.0, 80.0)
+    mid = cycle.add(42.0, 60.0)
+    await cycle.run()
+
+    assert cycle.sent == [best.id]
+    # Every subscription still logs its snapshot; only the sent one is "alerted".
+    assert cycle.db.query(AlertLog).count() == 3
+    assert _alerted_ids(cycle.db) == [best.id]
+    # The held-back subscriptions are not put on cooldown.
+    assert low.last_alerted_at is None and mid.last_alerted_at is None
+
+
+async def test_gap_blocks_other_locations_in_later_cycles(cycle):
+    a = cycle.add(40.0, 80.0)
+    b = cycle.add(41.0, 60.0)
+    await cycle.run()
+    await cycle.run()  # b still qualifies and is off cooldown, but the recipient was just alerted
+    assert cycle.sent == [a.id]
+
+    # Once the recipient gap has passed, b alerts (a is still on its own cooldown).
+    cycle.settings(recipient_alert_gap_hours=1.0)
+    a.last_alerted_at = utcnow() - dt.timedelta(hours=2)
+    cycle.db.commit()
+    await cycle.run()
+    assert cycle.sent == [a.id, b.id]
+
+
+async def test_gap_counts_inactive_subscriptions(cycle):
+    old = cycle.add(40.0, 80.0, active=False, last_alerted_at=utcnow() - dt.timedelta(hours=1))
+    cycle.add(41.0, 60.0)
+    await cycle.run()
+    assert cycle.sent == [] and old.active is False
+
+
+async def test_best_is_chosen_among_those_passing_their_own_threshold(cycle):
+    cycle.add(40.0, 70.0, threshold=90.0)  # highest score, but below its threshold
+    ok = cycle.add(41.0, 50.0, threshold=30.0)
+    await cycle.run()
+    assert cycle.sent == [ok.id]
+
+
+async def test_subscription_on_cooldown_does_not_win(cycle):
+    cycle.settings(recipient_alert_gap_hours=1.0)
+    cycle.add(40.0, 90.0, last_alerted_at=utcnow() - dt.timedelta(hours=2))  # 6 h cooldown
+    other = cycle.add(41.0, 50.0)
+    await cycle.run()
+    assert cycle.sent == [other.id]
+
+
+async def test_cap_is_per_recipient_and_channel(cycle):
+    a = cycle.add(40.0, 80.0)
+    b = cycle.add(41.0, 60.0, recipient="+15557654321")
+    c = cycle.add(42.0, 50.0, recipient="friend@example.com", channel="email")
+    await cycle.run()
+    assert sorted(cycle.sent) == [a.id, b.id, c.id]
+
+
+async def test_tie_goes_to_the_older_subscription(cycle):
+    first = cycle.add(40.0, 60.0)
+    cycle.add(41.0, 60.0)
+    await cycle.run()
+    assert cycle.sent == [first.id]
+
+
+async def test_zero_gap_still_sends_one_per_cycle(cycle):
+    cycle.settings(recipient_alert_gap_hours=0)
+    a = cycle.add(40.0, 80.0)
+    b = cycle.add(41.0, 60.0)
+    await cycle.run()
+    await cycle.run()  # a is on its own cooldown now; nothing holds b back
+    assert cycle.sent == [a.id, b.id]
+
+
+async def test_one_failing_subscription_does_not_stop_the_cycle(cycle):
+    cycle.add(40.0, 80.0, recipient="+15557654321")
+    ok = cycle.add(41.0, 60.0)
+    del cycle.scores[40.0]  # the fake checker raises KeyError for this site
+    await cycle.run()
+    assert cycle.sent == [ok.id]
+
+
+async def test_reply_links_to_the_snapshot_of_the_alert_sent(cycle):
+    """Three locations qualify; the cap sends one; the Y reply labels that one."""
+    from aurora.feedback import record_observation
+
+    cycle.add(40.0, 45.0)
+    best = cycle.add(41.0, 80.0)
+    cycle.add(42.0, 60.0)
+    await cycle.run()
+
+    obs = record_observation(cycle.db, saw_aurora=True, recipient=PHONE, source="sms_reply", link="reply")
+    assert obs.subscription_id == best.id
+    assert obs.alert_log.alerted is True and obs.alert_log.visibility_score == 80.0

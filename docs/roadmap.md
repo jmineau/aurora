@@ -49,7 +49,8 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
     **geomagnetic-latitude auroral-oval model**, projected through the same
     `geometry.visible_aurora` pipeline as live. Backfilled rows now carry real
     `ovation_prob` + `kp_index` (no NULLs), so negatives are conditioned. Validated
-    on the July 3 storm: Kp 7.3 → 99% modelled visibility at Utah vs 5% quiet.
+    on the July 3 storm: Kp 7.3 → 99% modelled visibility at Utah vs 5% quiet
+    (93% vs 1% since the low-elevation attenuation landed).
     **Caveats:** a proxy (no local-time/substructure detail; approximate boundary
     constants), and different in *source* from the live SWPC OVATION feature, so a
     live+backfill mix has some model skew. Removing skew entirely means one model
@@ -57,12 +58,16 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
     could also move from centred dipole to AACGM.
 
   _Open follow-ups from this chunk:_ enable `TWILIO_VALIDATE_SIGNATURE=true` in
-  production (public webhook writes to the DB); a Y/N reply currently attributes
-  to the most recent *alerted* snapshot for the recipient (phone or inReach conversation)
-  — ambiguous when it has several locations alerted in the same window (refine
-  later).
+  production (public webhook writes to the DB).
+  - [x] **Y/N reply attribution.** A reply used to attach to the most recent
+    alerted snapshot, ambiguous when several of a recipient's locations alerted
+    in one cycle. With the per-recipient cap only the best-scoring location is
+    alerted and flagged `alerted`, so the reply links to the snapshot of the
+    alert that was sent (`feedback._replied_alert_snapshot`).
+    Still open: a reply sent after a *later* alert at another location is
+    attributed to the later one (replies carry no reference to an alert).
 
-- [~] **Viewing geometry — biggest accuracy win.** OVATION was sampled overhead;
+- [x] **Viewing geometry — biggest accuracy win.** OVATION was sampled overhead;
   now projected from the *poleward* oval onto the observer's sky (`geometry.py`).
   - [x] Sample OVATION *poleward* of the observer (`ovation.sample_poleward_profile`).
   - [x] Elevation angle of the ~110 km emission layer above the horizon; gate on it
@@ -73,34 +78,66 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
     toward the geomagnetic pole, not geographic north (`geometry.geomagnetic_pole_bearing`,
     centred-dipole). ~9° E of N from Utah, ~12° from Seattle, W of N from Europe.
     Could upgrade the centred dipole to AACGM later.
-  - [ ] Refinements: attenuate very low-elevation aurora (distant faint arcs);
-    reconcile the `f_horiz` factor with the geometry gate (both penalise the
-    poleward horizon — mild double-count).
+  - [x] **Low-elevation attenuation.** `visible_aurora` scales each poleward
+    point by clear-air extinction relative to a 10° sight line
+    (`geometry.low_elevation_attenuation`: Kasten-Young airmass, tau 0.12; 1.0 at
+    ≥10°, 0.57 at 5°, 0.31 at 3°, 0.09 at 1°) and picks the best *scaled* point,
+    so a slightly stronger arc on the very horizon no longer beats a higher one.
+    Modelled Utah visibility (2° horizon): Kp 7.3 → 93% at 10° (was 99% at 3°),
+    Kp 5 → 45% at 8° (was 83% at 3°), Kp 1 → 1% (was 5%).
+  - [x] **`f_horiz` reconciled with the geometry gate.** The poleward horizon now
+    acts only in the geometry, as the existing gate in `visible_aurora` (points
+    at or below the terrain horizon are skipped). `WEIGHT_HORIZ`
+    defaults to **0**, so `f_horiz` is still computed, logged and available to
+    the calibration fit (prior 0) but no longer multiplies the score. **An
+    existing `.env` that sets `WEIGHT_HORIZ=0.5` keeps the old double-count — set
+    it to 0 or remove the line.**
+  - [ ] Still open: van Rhijn limb brightening (partly offsets extinction for a
+    thin layer); 630 nm red aurora at 200–400 km is visible farther and
+    extinguished less than the green line assumed here; AACGM instead of the
+    centred dipole.
 
-- [ ] **Reach: "worth the drive" alerts** (design only, nothing built). Many
-  people will drive for aurora, but a subscription is one point. Cloud varies
-  most across a ~3 h drive; OVATION probability and the poleward horizon vary
-  with latitude (about 2.5° north in 3 h); Bortle and elevation are static;
+- [~] **Reach: "worth the drive" alerts.** First version built (`reach.py`,
+  branch `claude/sad-hamilton-c965df`); not yet run against live Open-Meteo.
+  Many people will drive for aurora, but a subscription is one point. Cloud
+  varies most across a ~3 h drive; OVATION probability and the poleward horizon
+  vary with latitude (about 2.5° north in 3 h); Bortle and elevation are static;
   Kp and the moon are the same everywhere. So reach is mostly a loop over
-  candidate points. Plan, in order:
-  1. A subscription gets a home point plus `max_drive_minutes`. Each cycle the
-     server scores candidate sites inside that radius and alerts on the best.
-     Drive time starts as straight-line distance × ~1.4; real drive times (a
-     free OSRM table lookup) come later.
-  2. Candidate sites: a coarse grid (~25 km) or a curated list. Compute Bortle,
-     elevation and horizon once and cache them (like the per-subscription static
-     factors). Only cloud and AOD are fetched each cycle, batched (Open-Meteo
-     accepts many coordinates per request). Scoring stays in `score.py`.
-  3. Distance penalty: a farther site must score higher, e.g. the threshold
-     rises by some points per hour of driving. This is the "worth the drive"
-     decision; `threshold` keeps meaning percent chance at the site.
-  4. Alert text stays one 160-char line naming the best site, drive time and
-     the home score, e.g. `Aurora: Logan UT (1h20) 62%. SLC 15%. Kp 6.3,
-     01:10-01:40 MST. Saw it? Reply Y or N`. A Y/N reply labels the site
-     visited, which also widens the calibration data beyond one point.
-  Open questions: how to attribute a reply to a site when several were
-  suggested (link to the best-scoring snapshot of the latest alert); the
-  per-recipient send cap (see Extensibility) matters more with many sites.
+  candidate points.
+  - [x] A subscription is a home point plus `max_drive_minutes` (`/subscribe`;
+    column added by `db._migrate_reach`). Each cycle the sites inside that
+    radius are scored and the best one is alerted. Drive time = straight-line
+    distance × 1.4 at 80 km/h (constants in `reach.py`).
+  - [x] Candidate sites: a global ~25 km lattice (`reach.grid_points`), rows in
+    `reach_sites` shared between subscriptions, with Bortle, elevation and
+    poleward horizon cached. Only cloud and AOD are fetched per cycle, batched
+    and cached for the clock hour. Scoring stays in `score.py`, reached through
+    `AuroraChecker.assemble`.
+  - [x] Distance penalty: worth = score − `REACH_PENALTY_PER_HOUR` (10) × hours.
+    A site alerts when its worth meets `threshold` and beats the home score.
+  - [x] One 160-char line naming the site, its coordinates, drive time and the
+    home score (`messages.format_reach_alert`). A Y/N reply links to the site's
+    snapshot (`AlertLog.site_id`) and the observation takes the site's lat/lon.
+  - [x] The per-recipient send cap covers reach alerts (ranked by worth).
+  - [ ] **Live check.** Confirm Open-Meteo accepts 100 coordinates per request
+    on the forecast, air-quality and elevation endpoints and how such requests
+    count against the free quota (10,000/day); tune `WEATHER_SITES` and
+    `_STATIC_SITES_PER_REQUEST` in `reach.py` to match. First cycle of a new 3 h
+    subscription fetches elevation for ~150 sites (8 requests).
+  - [ ] **Sites are blind grid nodes**: no roads, water, private land or
+    closures; a node can sit in a lake or on a roadless ridge. Options: a
+    curated site list, snapping to the nearest road, or a land/water mask.
+  - [ ] Real drive times (a free OSRM table lookup) instead of distance × 1.4.
+  - [ ] Only the alerted site's snapshot is logged, so there is no record of
+    "a site would have alerted" on nights nothing was sent, and unsolicited
+    `/report`s never link to a site. Log the best site each cycle if the
+    calibration needs it.
+  - [ ] The clear-sky pre-screen is a strict upper bound only for the weighted
+    product; with a fitted calibration whose cloud/AOD coefficients were
+    negative it could skip a site. Revisit when a calibration is live.
+  - [ ] Reverse-geocoded names (Nominatim, zoom 10) are the containing town or
+    county, which may be some km from the node; the coordinates are the truth.
+  - [ ] Not handled: the antimeridian and latitudes beyond 85°.
   Later: the same machinery with a denser grid renders a higher-resolution
   "where to go tonight" map (static layers plus live cloud and OVATION layers).
 
@@ -108,26 +145,55 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Model / physics corrections
 
-- [ ] **`f_ovation` is a different kind of factor.** It is `P(aurora present)`;
-  the rest are `P(visible | present)`. Make the conditional structure explicit:
-  `P(see) = P(present) × P(visible | present)`.
-- [ ] **Kp double-counts OVATION** (same solar-wind driver). Flag it; let the
-  calibrated fit down-weight or drop it. Acceptable as a heuristic until then.
+- [x] **`f_ovation` is a different kind of factor.** It is `P(aurora present)`;
+  the rest are `P(visible | present)`. Now explicit in `score.py`:
+  `score = 100 × P(present) × P(visible | present)`, with
+  `PRESENCE_FACTORS = (ovation, kp)` and `VISIBILITY_FACTORS` (the other seven,
+  times the darkness gate), exposed as `ScoreBreakdown.p_present` / `p_visible`.
+  Same number as before (the grouping only brackets the product), so the
+  log-linear form and the calibration fit are untouched. Not yet in
+  `CheckResult.to_dict()` / the API (add when a front end wants it).
+- [x] **Kp double-counts OVATION** (same solar-wind driver). Flagged in the
+  model as `score.REDUNDANT_FACTORS = {"kp": "ovation"}`. The hand model keeps Kp
+  at exponent 0.5 (`WEIGHT_KP=0` drops it). The calibration fit: Kp's prior is
+  still centred on the hand weight (zero labels → hand model exactly) but 4×
+  looser, so Kp gives way first when OVATION explains the sightings; β_kp is
+  bounded at ≥ 0; `aurora-calibrate --drop kp` (or `calibrate(db, drop=("kp",))`)
+  fixes it at 0. Decide with real labels: compare CV Brier with and without
+  `--drop kp`.
 - [x] **Moon factor ignores lunar altitude.** Fixed: `fetch_moon(when, lat, lon)`
   computes the moon's altitude (astral) and the scoring input is now
   `illumination × max(0, sin(altitude))` — 0 when the moon is below the horizon.
   Caught from the July 3 Utah sighting (bright moon, but set until ~midnight).
-- [~] **Cloud modelling.**
+- [x] **Cloud modelling.**
   - [x] *Directional:* cloud is now sampled overhead **and** toward the poleward
     horizon and blended by the aurora's elevation (`geometry.line_of_sight_cloud`,
     `weather` two-point fetch) — so a clear north with cloudy overhead (or vice
     versa) scores correctly. Verified (e.g. Bergen: 48% overhead vs 100% poleward).
-  - [ ] *Remaining:* `f_cloud = 1 − cover` is linear, not Beer-Lambert on optical
-    depth; low/mid/high layers are fetched but unused (high cirrus vs low stratus
-    obscure very differently).
-- [ ] **PWV is a constant.** The forecast endpoint doesn't return integrated water
-  vapour, so `f_pwv` currently uses a fixed 20 mm fallback (`weather._extract_pwv`).
-  Source real PWV from a reanalysis/forecast, or drop the factor until then.
+  - [x] *Layer transmission:* the scoring input `cloud_cover` is now the
+    **effective opaque cover** on the sight line (`score.effective_cloud_cover` /
+    `sightline_cloud_cover`): each of the low/mid/high layers transmits
+    `exp(-tau * airmass)` through its cloudy fraction (tau 10 / 4 / 0.4, airmass
+    `geometry.airmass(elev)` capped at 4, random overlap, never more than total cover), at
+    both the overhead and the poleward point, then the same elevation blend.
+    `f_cloud = 1 - cover` is unchanged, so it is now the mean cloud transmission.
+    Used by live scoring and the backfill importer alike. The layer optical
+    depths are climatological guesses: candidates for fitting once labels exist.
+  - [ ] *Known skew:* `main.py` logs the **overhead total** cloud (and the raw,
+    not altitude-gated, moon illumination) to `AlertLog`, while scoring and the
+    backfill use the effective sight-line cloud and effective moon. Live
+    snapshots therefore train the fit on different features than the score
+    uses. Fix: log the `FactorBundle` values (two lines in
+    `check_all_subscriptions`). Left alone here because the alert pipeline was
+    being changed in parallel.
+- [x] **PWV is a constant.** It was a constant because the request never asked
+  for it. Open-Meteo serves `total_column_integrated_water_vapour` (kg/m² = mm)
+  on both the forecast and the ERA5 archive endpoint (checked 2026-12-09), so
+  `weather.py` now requests it for live checks and backfill; 20 mm remains only
+  as the fallback for a missing/null hour. Kept rather than dropped because the
+  data exists for both paths. Caveats: water vapour hardly absorbs at 557.7 nm,
+  so `f_pwv` is a humidity/haze proxy (weight 0.3) whose worth the fit should
+  decide; every `AlertLog` row before this change holds the constant 20.
 - [ ] **Nowcast, not forecast.** Alerts only fire during *current* darkness → little
   lead time. Decide whether "will it be good tonight?" is a target product.
 
@@ -159,11 +225,91 @@ robust to these without building them yet:
   `EmailNotifier` in `email_channel.py`, free with any mailbox (Gmail app
   password). Y/N replies from subscribers become observations
   (`source="email_reply"`). Not yet exercised against a real mailbox.
-- [ ] **Per-recipient send cap.** The cooldown is per *subscription*: an inReach
-  subscribed at several locations can get one alert per location in the same
-  night, each billed. Add a per-recipient minimum gap if that happens.
-- [ ] **Front-end contract.** The FastAPI JSON API is already the GUI/app seam; keep
-  endpoints Pydantic-typed. Trigger: when a web GUI or mobile app is started.
+- [x] **Per-recipient send cap.** The cooldown is per *subscription*: an inReach
+  subscribed at several locations could get one alert per location in the same
+  night, each billed. Now `RECIPIENT_ALERT_GAP_HOURS` (default 6) is a
+  minimum gap per (channel, recipient) across all its subscriptions; of several
+  qualifying locations only the best-scoring is alerted (`main._select_alerts`).
+  The gap is read from the subscriptions' `last_alerted_at`, so no schema
+  change. Branch `claude/sad-hamilton-c965df`.
+- [x] **Front-end contract.** The FastAPI JSON API is the GUI/app seam; the first
+  front end (below) is built on typed `/api/public/*` and `/api/admin/*` endpoints.
+
+## Web service (aurora.mineau.net)
+
+Design, recommendations and the owner's open decisions:
+[service-design.md](service-design.md). Phases as numbered there.
+
+- [x] **Phase 0: public dashboard + admin skeleton** (branch
+  `claude/frosty-williams-2cb76e`). Dashboard at `/`: Leaflet map of the
+  visibility grid and the OVATION oval with switchable layers, Kp and its 3-day
+  history/forecast, best cells, click/search/my-location point check, shareable
+  links, light/dark, phone layout. Typed read-only JSON under `/api/public/`
+  (`public_api.py`, `grid.py`; no database access). Admin page at `/admin`
+  (`admin.py`): HTTP Basic auth, 404 unless `ADMIN_PASSWORD` is set, read-only,
+  recipients masked. Not exposed publicly.
+- [ ] **Not yet seen in a browser.** The page was checked from the Pi with curl
+  (pages, assets and every endpoint against live NOAA/Open-Meteo data) and its
+  scripts pass a syntax check, but nobody has looked at the rendered map, the
+  layout on a phone or the dark theme. Do that first; expect small CSS fixes.
+- [ ] **Phase 1 blocker: lock the legacy endpoints before any public exposure.**
+  `POST /subscribe`, `DELETE /unsubscribe/{recipient}`,
+  `GET /subscriptions/{recipient}`, `GET /pairings` (returns inReach tokens),
+  `GET /check` (uncached upstream calls), `POST /report`, `/docs` and
+  `/openapi.json` have no authentication. Put them behind `admin.require_admin`
+  when the server is public, and route only `/`, `/static/`, `/api/public/` and
+  `/sms/inbound` through the tunnel.
+- [ ] **Phase 1: go public read-only** — Cloudflare Tunnel with a path allowlist,
+  edge cache rule for `/api/public/*`, `--proxy-headers`, a Content-Security-Policy
+  (needs a browser to verify), SQLite WAL, `TWILIO_VALIDATE_SIGNATURE=true`.
+  Needs the owner (DNS, sudo).
+- [ ] **Phase 2: admin actions** (create/deactivate subscriptions, finish inReach
+  pairing by row id, test send, reload calibration) with a CSRF header check and
+  an audit log; `AlertLog` gets `delivery_status`/`delivery_error` so the admin
+  page can show failed sends (today only "decided to alert" is stored).
+- [ ] **Phase 3: public email sign-up** — `Recipient` table, double opt-in,
+  hashed manage/unsubscribe tokens, caps, privacy page. Needs a sending domain
+  with SPF/DKIM.
+- [ ] **Phase 4: scale the checker.** A subscription costs ~3 Open-Meteo calls
+  per cycle (≈290/day at 15 min), so the free tier (10,000/day, 600/min, every
+  coordinate counted) carries only ~30 subscriptions. Cache each location's
+  hourly forecast for a few hours and batch coordinates, as `grid.py` does.
+- [ ] **Phase 5: self-hosting kit** — Dockerfile/compose, "run your own" guide,
+  licence.
+- [x] **Fine map for people on the ground** (2026-12-09). The coarse cells could
+  not answer "where within 3 h should I go". Now: every factor is a map layer;
+  the light-pollution layer is the raster itself (`/api/public/lightpollution.png`,
+  ~10 km); and "Best spots within 3 h" on a checked point scores the ~25 km reach
+  lattice around it (`nearby.py`, `/api/public/nearby`) with local cloud.
+  Approximations: flat poleward horizon, poleward cloud from the neighbouring
+  site, one AOD value for the area, straight-line drive times.
+- [ ] **Nearby search budget.** ~150 Open-Meteo calls per uncached search, capped
+  at 40 searches a day for the whole server. Fine for a tailnet; a public site
+  needs a paid Open-Meteo plan, a coarser lattice, or a shared tile cache.
+- [x] **Fine elevation layer** (2026-12-09). `data/download_elevation.py` builds a
+  0.1° raster from the Mapzen/AWS terrain tiles; the map draws it
+  (`/api/public/elevation.png`) and nearby searches read site elevations from it
+  instead of the API. Alert checks still use the Open-Meteo point value.
+- [x] **Poleward horizon raster** (2026-12-09). `data/download_horizon.py` computes
+  each 0.1° cell's typical poleward horizon (median over an 8 × 8 lattice, the
+  point check's 2–20 km samples) from zoom-7 terrain tiles, for the map box. The
+  Terrain layer draws it (`/api/public/horizon.png`) and nearby sites are scored
+  with it instead of a flat horizon. The coarse grid still assumes flat.
+- [ ] **Horizon raster limits.** ~1 km tile pixels smooth narrow ridges (angles
+  read low) and a cell median hides the valley-floor/summit difference; the
+  recommended spot is a 25 km lattice node, not a chosen viewpoint. Next step if
+  it matters: pick the best-horizon point inside each cell, or a finer DEM.
+- [ ] **Map approximations** (`grid.py` docstring): flat poleward horizon,
+  cell-centre cloud for both lines of sight, median-of-five Bortle, default PWV.
+  Fine at 2.5° × 5°; revisit if the grid gets finer ("where to go tonight").
+- [ ] **Map tiles**: the prototype uses OpenStreetMap's public tile servers
+  (light use only) and darkens them with a CSS filter in the dark theme. Pick a
+  provider with fitting terms before the site is public.
+- [ ] **Place search writes to `geocode_cache.pkl`** on every new name (bounded
+  by the 500/day budget, but it is a pickle rewritten whole each time). Move the
+  geocode cache to SQLite before public sign-up.
+- [ ] **Dashboard colour ramps were chosen by hand** (one hue per layer, light
+  and dark variants); not run through a colour-vision check.
 
 ## Risks
 

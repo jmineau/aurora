@@ -15,7 +15,7 @@ os.environ.setdefault("TWILIO_FROM_NUMBER", "+10000000000")
 # a developer's live SMTP/IMAP credentials never reach a test.
 os.environ["INREACH_BASE_URL"] = "http://127.0.0.1:9"
 for _var in ("INREACH_REPLY_ADDRESS", "IMAP_HOST", "IMAP_USER", "IMAP_PASSWORD", "NTFY_URL",
-             "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM"):
+             "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "ADMIN_PASSWORD"):
     os.environ[_var] = ""
 
 import pytest  # noqa: E402

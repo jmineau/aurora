@@ -15,14 +15,65 @@ Data source: https://api.open-meteo.com/v1/elevation (free, no key)
 
 import math
 from dataclasses import dataclass
+from pathlib import Path
 
 import httpx
+import numpy as np
 
 from aurora import geometry
 
 _URL = "https://api.open-meteo.com/v1/elevation"
 # Poleward horizon sample distances — a near ridge blocks more sky than a far one.
 _SAMPLE_DISTANCES_M = [2_000, 5_000, 10_000, 20_000]
+
+
+# Optional 0.1° elevation raster (data/download_elevation.py), laid out like the
+# Bortle raster.  Used for the dashboard map; alert checks keep the API value.
+_RASTER_PATH = Path(__file__).parent.parent.parent.parent / "data" / "elevation.npy"
+_raster: np.ndarray | None = None
+
+
+def load_raster() -> np.ndarray | None:
+    """The elevation raster (metres, row 0 = 90°N, col 0 = 180°W), or None if not built."""
+    global _raster
+    if _raster is None and _RASTER_PATH.exists():
+        _raster = np.load(_RASTER_PATH)
+    return _raster
+
+
+def raster_elevation(lat: float, lon: float) -> float | None:
+    """Elevation at (lat, lon) from the raster (~10 km cell), or None without one."""
+    raster = load_raster()
+    if raster is None:
+        return None
+    row = max(0, min(int(round((90.0 - lat) / 0.1)), raster.shape[0] - 1))
+    col = max(0, min(int(round((lon + 180.0) / 0.1)), raster.shape[1] - 1))
+    return float(raster[row, col])
+
+
+# Optional poleward-horizon raster (data/download_horizon.py): tenths of a degree,
+# -1 outside the map box it was built for.  Same layout; dashboard map only.
+_HORIZON_PATH = _RASTER_PATH.with_name("horizon.npy")
+_horizon: np.ndarray | None = None
+
+
+def load_horizon_raster() -> np.ndarray | None:
+    """The horizon raster in degrees (negative = no data), or None if not built."""
+    global _horizon
+    if _horizon is None and _HORIZON_PATH.exists():
+        _horizon = np.load(_HORIZON_PATH).astype(np.float32) / 10.0
+    return _horizon
+
+
+def raster_horizon(lat: float, lon: float) -> float | None:
+    """Typical poleward horizon (degrees) of the ~10 km cell at (lat, lon); None without data."""
+    raster = load_horizon_raster()
+    if raster is None:
+        return None
+    row = max(0, min(int(round((90.0 - lat) / 0.1)), raster.shape[0] - 1))
+    col = max(0, min(int(round((lon + 180.0) / 0.1)), raster.shape[1] - 1))
+    value = float(raster[row, col])
+    return value if value >= 0.0 else None
 
 
 @dataclass

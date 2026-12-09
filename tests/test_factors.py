@@ -13,7 +13,16 @@ import pytest
 from aurora.factors.kp import _parse_latest_kp
 from aurora.factors.moon import fetch_moon
 from aurora.factors.terrain import _offset_point
-from aurora.factors.weather import _DEFAULT_PWV_MM, _extract_pwv
+from aurora.factors.weather import (
+    _ARCHIVE_URL,
+    _DEFAULT_PWV_MM,
+    _PWV_VAR,
+    _URL,
+    _combine,
+    _extract_pwv,
+    fetch_weather,
+    fetch_weather_archive,
+)
 from aurora.score import _darkness
 
 
@@ -159,3 +168,93 @@ class TestDarknessExtended:
         when = dt.datetime(2025, 3, 21, 0, 0, tzinfo=dt.timezone.utc)
         d = _darkness(0.0, 0.0, when)
         assert d == 1.0
+
+
+# ── Weather: cloud layers at both sample points ───────────────────────────────
+
+def _loc(total, low, mid, high):
+    return {"hourly": {
+        "time": ["2026-07-04T05:00", "2026-07-04T06:00"],
+        "cloud_cover": [0, total],
+        "cloud_cover_low": [0, low],
+        "cloud_cover_mid": [0, mid],
+        "cloud_cover_high": [0, high],
+    }}
+
+
+class TestWeatherLayers:
+    WHEN = dt.datetime(2026, 7, 4, 6, 30, tzinfo=dt.timezone.utc)
+
+    def test_two_points_keep_their_own_layers(self):
+        w = _combine([_loc(80, 0, 0, 80), _loc(100, 100, 0, 20)], self.WHEN)
+        assert w.overhead_layers == (0.0, 0.0, 80.0, 80.0)
+        assert w.poleward_layers == (100.0, 0.0, 20.0, 100.0)
+
+    def test_single_point_reuses_overhead(self):
+        w = _combine(_loc(60, 60, 0, 0), self.WHEN)
+        assert w.poleward_layers == w.overhead_layers
+
+    def test_missing_poleward_layers_fall_back_to_total(self):
+        from aurora.factors.weather import WeatherResult
+        from aurora.score import sightline_cloud_cover
+
+        w = WeatherResult(0, 0, 0, 0, 10.0, cloud_cover_poleward=40.0)
+        assert sightline_cloud_cover(w.overhead_layers, w.poleward_layers, 0.0) == 40.0
+
+
+# ── Weather: real PWV from forecast and archive (mock transport, no network) ──
+
+def _weather_payload(pwv, hour="2026-07-04T06:00"):
+    def loc():
+        h = {"time": [hour], "cloud_cover": [10], "cloud_cover_low": [0],
+             "cloud_cover_mid": [0], "cloud_cover_high": [10]}
+        if pwv is not None:
+            h[_PWV_VAR] = [pwv]
+        return {"hourly": h}
+    return [loc(), loc()]
+
+
+def _fetch(coro_factory, pwv):
+    import asyncio
+
+    import httpx
+
+    seen = {}
+
+    def handler(request):
+        seen["url"] = str(request.url).split("?")[0]
+        seen["hourly"] = request.url.params["hourly"]
+        seen["latitude"] = request.url.params["latitude"]
+        return httpx.Response(200, json=_weather_payload(pwv))
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await coro_factory(client)
+
+    return asyncio.run(go()), seen
+
+
+class TestRealPwv:
+    WHEN = dt.datetime(2026, 7, 4, 6, 0)
+
+    def test_forecast_requests_and_uses_pwv(self):
+        w, seen = _fetch(lambda c: fetch_weather(c, 41.68, -112.71), 7.5)
+        assert seen["url"] == _URL
+        assert _PWV_VAR in seen["hourly"].split(",")
+        assert "," in seen["latitude"]             # overhead + poleward point
+        assert w.pwv_mm == 7.5
+
+    def test_archive_requests_and_uses_the_same_field(self):
+        w, seen = _fetch(lambda c: fetch_weather_archive(c, 41.68, -112.71, self.WHEN), 15.1)
+        assert seen["url"] == _ARCHIVE_URL
+        assert _PWV_VAR in seen["hourly"].split(",")
+        assert w.pwv_mm == 15.1
+
+    def test_missing_or_null_series_falls_back(self):
+        w, _ = _fetch(lambda c: fetch_weather_archive(c, 41.68, -112.71, self.WHEN), None)
+        assert w.pwv_mm == _DEFAULT_PWV_MM
+        assert _extract_pwv({_PWV_VAR: [None]}, 0) == _DEFAULT_PWV_MM
+
+    def test_dry_air_scores_above_the_old_constant(self):
+        from aurora.score import f_pwv
+        assert f_pwv(5.0) > f_pwv(_DEFAULT_PWV_MM) > f_pwv(35.0)

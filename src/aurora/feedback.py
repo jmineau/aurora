@@ -9,9 +9,15 @@ subscription regardless of whether an alert fired.
 
 Two linking strategies:
 
-* **reply** – a "Y/N" reply (SMS, or an inReach message via the mailbox)
-  answers a specific alert, so we link to the most recent *alerted* snapshot
-  for that recipient (phone number or inReach token).
+* **reply** – a "Y/N" reply (SMS, email, or an inReach message via the
+  mailbox) answers a specific alert, so we link to the snapshot of the alert
+  that was sent to that recipient.  ``AlertLog.alerted`` marks exactly that
+  snapshot: the per-recipient send cap (``main._select_alerts``) sends one
+  alert per recipient per cycle, for its best-scoring location, and only that
+  location's snapshot is flagged.  So the reply goes to the newest alerted
+  snapshot across all the recipient's subscriptions.
+  For a reach alert the alerted snapshot is the suggested site's (``site_id``
+  set), so the reply labels the site, and the observation takes its lat/lon.
 * **nearest** – an unsolicited report at some ``observed_at`` links to the
   closest snapshot in time (alerted or not) within a tolerance window.
 
@@ -81,7 +87,13 @@ def _nearest_snapshot(
     """Closest AlertLog (any outcome) to *observed_at* within _LINK_WINDOW."""
     if not sub_ids:
         return None
-    rows = db.query(AlertLog).filter(AlertLog.subscription_id.in_(sub_ids)).all()
+    # Home snapshots only: a reach-site snapshot (site_id set) describes a place
+    # tens of km away and exists only for cycles that alerted on it.
+    rows = (
+        db.query(AlertLog)
+        .filter(AlertLog.subscription_id.in_(sub_ids), AlertLog.site_id.is_(None))
+        .all()
+    )
     best: AlertLog | None = None
     best_delta = _LINK_WINDOW.total_seconds()
     for row in rows:
@@ -93,11 +105,10 @@ def _nearest_snapshot(
     return best
 
 
-def _latest_alerted_snapshot(db: Session, sub_ids: list[int]) -> AlertLog | None:
-    """Most recent snapshot that actually fired an alert, within _REPLY_WINDOW.
-
-    This is the alert an SMS reply is answering.
-    """
+def _replied_alert_snapshot(db: Session, sub_ids: list[int]) -> AlertLog | None:
+    """The snapshot of the alert a Y/N reply answers, within _REPLY_WINDOW: the
+    newest alerted snapshot over all of the recipient's subscriptions (the
+    per-recipient cap sends, and flags, one per cycle)."""
     if not sub_ids:
         return None
     cutoff = utcnow() - _REPLY_WINDOW
@@ -108,7 +119,7 @@ def _latest_alerted_snapshot(db: Session, sub_ids: list[int]) -> AlertLog | None
             AlertLog.alerted.is_(True),
             AlertLog.checked_at >= cutoff,
         )
-        .order_by(AlertLog.checked_at.desc())
+        .order_by(AlertLog.checked_at.desc(), AlertLog.id.desc())
         .first()
     )
 
@@ -134,8 +145,8 @@ def record_observation(
     token); *phone* is accepted as a synonym for SMS callers and is also stored
     in the ``phone`` column.
 
-    *link* selects the strategy: ``"reply"`` links to the most recent alerted
-    snapshot for the recipient (for Y/N answers); ``"nearest"`` links to the
+    *link* selects the strategy: ``"reply"`` links to the snapshot of the alert
+    last sent to the recipient (for Y/N answers); ``"nearest"`` links to the
     closest snapshot in time to *observed_at* (for unsolicited reports).
     """
     observed_at = _naive_utc(observed_at)
@@ -143,9 +154,14 @@ def record_observation(
     sub_ids = _subscription_ids(db, subscription_id=subscription_id, recipient=recipient)
 
     if link == "reply":
-        snapshot = _latest_alerted_snapshot(db, sub_ids)
+        snapshot = _replied_alert_snapshot(db, sub_ids)
     else:
         snapshot = _nearest_snapshot(db, sub_ids, observed_at)
+
+    # A reply to a reach alert labels the site that was suggested: the linked
+    # snapshot carries that site's factors, and the observation its position.
+    if link == "reply" and snapshot is not None and snapshot.site is not None and lat is None and lon is None:
+        lat, lon = snapshot.site.lat, snapshot.site.lon
 
     obs = Observation(
         observed_at=observed_at,

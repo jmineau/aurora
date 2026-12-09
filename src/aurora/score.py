@@ -1,19 +1,24 @@
-"""Weighted-product aurora visibility scoring model.
+"""Aurora visibility scoring model: P(see) = P(present) × P(visible | present).
 
-The final score is the product of nine independent factor terms, each raised
-to a configurable weight exponent, multiplied by 100 to give a 0–100 scale:
+Seeing the aurora takes two things: the aurora has to be there, and the sky has
+to let you see it.  The score keeps those apart:
 
-    score = f_dark
-          × f_ovation^w_ovation
-          × f_kp^w_kp
-          × f_cloud^w_cloud
-          × f_aod^w_aod
-          × f_elev^w_elev
-          × f_moon^w_moon
-          × f_lp^w_lp
-          × f_pwv^w_pwv
-          × f_horiz^w_horiz
-          × 100
+    P(aurora present)     = f_ovation^w_ovation × f_kp^w_kp
+    P(visible | present)  = f_dark × f_cloud^w_cloud × f_aod^w_aod × f_elev^w_elev
+                            × f_moon^w_moon × f_lp^w_lp × f_pwv^w_pwv
+                            × f_horiz^w_horiz
+    score                 = 100 × P(aurora present) × P(visible | present)
+
+f_ovation leads the first term: OVATION's "aurora probability" *is* the
+probability that aurora is present (above the observer's poleward horizon, after
+geometry.visible_aurora).  Every factor in the second term is a transmittance-
+like quantity in [0, 1] conditional on the aurora being there.  The split is
+exposed as ``ScoreBreakdown.p_present`` / ``p_visible`` and the factor groups as
+PRESENCE_FACTORS / VISIBILITY_FACTORS.
+
+Numerically this is still one weighted product of nine factors (the grouping
+only brackets it), so log(score/100) stays linear in the log-factors and the
+calibration fit (aurora.calibration) is unchanged.
 
 f_dark is a hard gate (0 in daylight, 0–1 through twilight, 1 at night) and
 is never raised to an exponent – if the sun is above the horizon the score is
@@ -25,6 +30,11 @@ f_ovation  = clip(ovation_prob / 100, 0, 1)
 f_kp       = clip(0.1 + 0.9 * kp / 5, 0, 1)
                → 0.1 at Kp=0 (quiet), 1.0 at Kp≥5 (minor storm)
 f_cloud    = 1 - clip(cloud_cover / 100, 0, 1)
+               where cloud_cover is the *effective opaque* cover along the line
+               of sight to the aurora (effective_cloud_cover / sightline_cloud_cover
+               below): each of the low/mid/high layers transmits
+               exp(-tau_layer * airmass) through its cloudy fraction, so f_cloud is
+               the mean Beer-Lambert cloud transmission, not 1 - total cover.
 f_aod      = exp(-aod * 2)       Beer-Lambert, airmass ≈ 2 at 30° elevation
 f_elev     = 0.5 + 0.5*(1 - exp(-elevation_m / 1500))
                → 0.5 at sea level, asymptotic toward 1.0 above ~3 km
@@ -34,16 +44,20 @@ f_lp       = clip((10 - bortle) / 9, 0.05, 1.0)
                → 1.0 at Bortle 1 (darkest), 0.11 at Bortle 9 (city centre)
 f_pwv      = exp(-pwv_mm / 40)   40 mm PWV ~ very humid tropical atmosphere
 f_horiz    = clip(1 - horizon_deg / 20, 0, 1)
-               → 1.0 flat terrain, 0.0 at ≥20° mean horizon elevation
+               → 1.0 flat terrain, 0.0 at ≥20° poleward horizon.  Default weight
+               0: the poleward horizon already reduces f_ovation through
+               geometry.visible_aurora, so it is reported but not multiplied in.
 """
 
 import datetime as dt
+import math
 from dataclasses import dataclass
 
 import numpy as np
 from astral import Observer
 from astral.sun import elevation as solar_elevation
 
+from aurora import geometry
 from aurora.config import Settings
 
 
@@ -53,7 +67,7 @@ class FactorBundle:
 
     ovation_prob: float       # OVATION probability visible above the poleward horizon, 0–100
     kp_index: float           # NOAA Kp geomagnetic index, 0–9
-    cloud_cover: float        # Total cloud cover, 0–100 %
+    cloud_cover: float        # Effective opaque cloud cover on the sight line, 0–100 %
     aod: float                # Aerosol optical depth at 550 nm
     elevation_m: float        # Site elevation above MSL, metres
     moon_illumination: float  # Effective (altitude-gated) moonlight, 0–1 (0 if moon down)
@@ -83,6 +97,11 @@ class ScoreBreakdown:
     f_lp: float
     f_pwv: float
     f_horiz: float
+
+    # The two terms of P(see) = P(present) × P(visible | present); their product
+    # × 100 is the weighted-product score.  p_visible includes the darkness gate.
+    p_present: float = 0.0
+    p_visible: float = 0.0
 
     # Calibration (populated by the checker when a fitted model is loaded).
     probability: float | None = None    # calibrated P(saw aurora), 0–1, before dark gate
@@ -123,7 +142,78 @@ def f_kp(kp_index: float) -> float:
 
 
 def f_cloud(cloud_cover: float) -> float:
+    # cloud_cover is the effective opaque cover (see effective_cloud_cover), so
+    # this is the mean cloud transmission along the line of sight.
     return float(1.0 - np.clip(cloud_cover / 100.0, 0.0, 1.0))
+
+
+# ── Cloud transmission (Beer-Lambert per layer) ───────────────────────────────
+# Visible optical depth of an *overcast* layer, looking straight up.  Low and mid
+# decks (stratus, stratocumulus, altostratus) are optically thick — tau of order
+# 5-20 — so they block the aurora wherever they are.  High cloud in an NWP
+# "cloud_cover_high" field is mostly cirrus, tau ~0.1-1: at the zenith an overcast
+# cirrus deck still passes most of the light.  These are climatological typical
+# values, not retrievals; they are the tunables of the cloud model.
+CLOUD_LAYER_TAU: dict[str, float] = {"low": 10.0, "mid": 4.0, "high": 0.4}
+# The slant path through a layer grows as 1/sin(elevation).  Capped, because the
+# plane-parallel picture fails near the horizon and the poleward cloud sample is
+# only ~60 km away (a 3 deg sight line crosses cirrus height much farther out).
+CLOUD_MAX_AIRMASS = 4.0
+
+def effective_cloud_cover(
+    low: float | None,
+    mid: float | None,
+    high: float | None,
+    total: float | None = None,
+    elevation_deg: float | None = None,
+) -> float:
+    """Effective *opaque* cloud cover (0–100 %) at one point, from the layer covers.
+
+    Physics: within the cloudy fraction c_l of layer l the aurora is dimmed by
+    Beer-Lambert, exp(-tau_l * m) with m the slant airmass; the clear fraction
+    passes everything.  Layers are assumed to overlap randomly, so the mean
+    transmission of the column is
+
+        T = prod_l [ 1 - c_l * (1 - exp(-tau_l * m)) ]
+
+    and the effective cover is 100 * (1 - T): the cover of a fully opaque cloud
+    that would dim the aurora as much.  Low stratus counts almost in full; an
+    overcast cirrus deck counts ~33 % at the zenith and ~80 % near the horizon.
+
+    The result never exceeds *total* (the model's own overlap of the layers is
+    less than random overlap).  If the layer covers are missing, *total* is used
+    as before (every cloud opaque).
+    """
+    if low is None and mid is None and high is None:
+        return float(np.clip(total or 0.0, 0.0, 100.0))
+    theta = geometry.DEFAULT_AURORA_ELEVATION_DEG if elevation_deg is None else elevation_deg
+    m = min(CLOUD_MAX_AIRMASS, geometry.airmass(theta))
+    transmission = 1.0
+    for name, cover in (("low", low), ("mid", mid), ("high", high)):
+        c = float(np.clip((cover or 0.0) / 100.0, 0.0, 1.0))
+        transmission *= 1.0 - c * (1.0 - float(np.exp(-CLOUD_LAYER_TAU[name] * m)))
+    effective = 100.0 * (1.0 - transmission)
+    if total is not None:
+        effective = min(effective, float(np.clip(total, 0.0, 100.0)))
+    return float(effective)
+
+
+def sightline_cloud_cover(
+    overhead: tuple, poleward: tuple, elevation_deg: float | None = None
+) -> float:
+    """Effective opaque cloud cover along the line of sight to the aurora.
+
+    *overhead* and *poleward* are (low, mid, high, total) covers in percent.
+    The layer transmission model is applied at the overhead point and at the
+    poleward point, and the two are blended by the aurora's elevation exactly as
+    before (geometry.line_of_sight_cloud).  This is the ``cloud_cover`` scoring
+    input, for live checks and the backfill importer alike.
+    """
+    return geometry.line_of_sight_cloud(
+        effective_cloud_cover(*overhead, elevation_deg=elevation_deg),
+        effective_cloud_cover(*poleward, elevation_deg=elevation_deg),
+        elevation_deg,
+    )
 
 
 def f_aod(aod: float) -> float:
@@ -147,6 +237,8 @@ def f_lp(bortle: float) -> float:
 
 
 def f_pwv(pwv_mm: float) -> float:
+    # Humidity proxy (haze, thin cloud), not line absorption: water vapour is
+    # nearly transparent at 557.7 nm.  1.0 for a dry column, 0.61 at 20 mm.
     return float(np.exp(-max(pwv_mm, 0.0) / 40.0))
 
 
@@ -175,23 +267,42 @@ def transmittances(bundle: FactorBundle) -> dict[str, float]:
     }
 
 
-def compute_score(bundle: FactorBundle, settings: Settings) -> ScoreBreakdown:
-    """Compute the weighted-product aurora visibility score.
+# P(see) = P(aurora present) × P(visible | present).  The first group says whether
+# there is aurora above the observer's horizon; the second whether a person can
+# see it through the atmosphere and sky background.  Together they are exactly
+# FACTOR_NAMES.  (kp sits with ovation because both measure the geomagnetic
+# driver — see the double-count note in aurora.calibration.)
+PRESENCE_FACTORS: tuple[str, ...] = ("ovation", "kp")
 
-    Returns a ScoreBreakdown with both the final score and all intermediate
-    factor values so callers can explain what drove the result.  ``f_dark`` is a
-    hard gate: if the sun is up the score is 0 regardless of the other factors.
+# Known double-count: factor -> the factor it largely repeats.  OVATION Prime is
+# driven by the same solar-wind input that sets Kp, so f_ovation × f_kp counts the
+# geomagnetic driver twice.  The hand weights keep Kp at a reduced exponent
+# (WEIGHT_KP = 0.5; set it to 0 to drop Kp from the heuristic).  The calibration
+# fit reads this map: it holds these coefficients to the prior more loosely, never
+# lets them go negative, and can drop them outright (aurora-calibrate --drop kp).
+REDUNDANT_FACTORS: dict[str, str] = {"kp": "ovation"}
+VISIBILITY_FACTORS: tuple[str, ...] = tuple(
+    n for n in FACTOR_NAMES if n not in PRESENCE_FACTORS
+)
+
+
+def compute_score(bundle: FactorBundle, settings: Settings) -> ScoreBreakdown:
+    """Compute the visibility score, 100 × P(present) × P(visible | present).
+
+    Returns a ScoreBreakdown with the final score, the two conditional terms and
+    all intermediate factor values so callers can explain what drove the result.
+    ``f_dark`` is a hard gate: if the sun is up the score is 0 regardless of the
+    other factors.
     """
     f_dark = _darkness(bundle.lat, bundle.lon, bundle.when)
     t = transmittances(bundle)
 
-    if f_dark == 0.0:
-        score = 0.0
-    else:
-        product = f_dark
-        for name in FACTOR_NAMES:
-            product *= t[name] ** getattr(settings, f"weight_{name}")
-        score = float(np.clip(product * 100.0, 0.0, 100.0))
+    def weighted(names: tuple[str, ...]) -> float:
+        return math.prod(t[n] ** getattr(settings, f"weight_{n}") for n in names)
+
+    present = weighted(PRESENCE_FACTORS)
+    visible = f_dark * weighted(VISIBILITY_FACTORS)
+    score = float(np.clip(present * visible * 100.0, 0.0, 100.0))
 
     return ScoreBreakdown(
         visibility_score=score,
@@ -205,4 +316,6 @@ def compute_score(bundle: FactorBundle, settings: Settings) -> ScoreBreakdown:
         f_lp=t["lp"],
         f_pwv=t["pwv"],
         f_horiz=t["horiz"],
+        p_present=present,
+        p_visible=visible,
     )

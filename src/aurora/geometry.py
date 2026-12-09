@@ -13,17 +13,20 @@ This module supplies the pure geometry to do it right:
 2. At each step, the aurora emitting at height ``h`` over that ground point appears
    at some elevation angle above the observer's horizon (`elevation_angle`).
 3. The aurora the observer can actually see is the OVATION probability at the
-   nearest poleward point whose emission layer clears both the true horizon and
-   the local terrain (`visible_aurora`).
+   poleward point above the terrain horizon that is best after atmospheric
+   extinction on a very low sight line (`visible_aurora`,
+   `low_elevation_attenuation`).  The poleward horizon acts *only* here, as a
+   gate; the separate `f_horiz` score factor has weight 0 by default so the same
+   ridge is not charged twice.
 
 Everything here is pure math (no I/O, no numpy) so it is fully unit-tested.  The
 OVATION sampler and the scorer consume it.
 
 Approximations (documented so they can be improved — see docs/roadmap.md):
-* "Poleward" is taken as geographic north/south. The oval is organised around the
-  *geomagnetic* pole (~80°N, 72°W), so this can be off by tens of degrees in
-  azimuth depending on longitude. Good enough for a first cut; a geomagnetic
-  bearing is the refinement.
+* "Poleward" is the bearing to the centred-dipole geomagnetic pole, not AACGM.
+* Low-elevation loss is clear-air (Rayleigh + ozone) extinction only, relative to
+  a 10° sight line; aerosol is left to `f_aod`, and van Rhijn limb brightening
+  of a thin layer (which partly offsets extinction) is ignored.
 * Observer is treated as at sea level; the emission height dominates the geometry.
 * Spherical Earth.
 """
@@ -175,6 +178,37 @@ def line_of_sight_cloud(
     return w_overhead * overhead_cover + (1.0 - w_overhead) * poleward_cover
 
 
+# ── Losses on a low sight line ────────────────────────────────────────────────
+# Clear-air vertical optical depth at the green line (557.7 nm): Rayleigh ~0.095
+# plus ozone Chappuis ~0.03.  Aerosol is deliberately excluded (f_aod has it).
+CLEAR_AIR_TAU = 0.12
+# Sight-line elevation at or above which no low-elevation loss is applied.  The
+# hand weights were tuned on mid-latitude displays seen ~10° up, so extinction is
+# counted relative to that, not relative to the zenith.
+ATTENUATION_REFERENCE_DEG = 10.0
+
+
+def airmass(elevation_deg: float) -> float:
+    """Relative optical airmass at *elevation_deg* (Kasten & Young 1989).
+
+    1.0 at the zenith, ~5.6 at 10°, ~10.3 at 5°, ~38 on the horizon.
+    """
+    h = max(0.0, min(90.0, elevation_deg))
+    return 1.0 / (math.sin(math.radians(h)) + 0.50572 * (h + 6.07995) ** -1.6364)
+
+
+def low_elevation_attenuation(elevation_deg: float) -> float:
+    """Fraction of auroral light left after clear-air extinction on a low sight line.
+
+    Beer-Lambert through the extra airmass below the reference elevation:
+    ``exp(-CLEAR_AIR_TAU * (X(elev) - X(10°)))``, capped at 1.  So 1.0 at ≥10°,
+    ~0.57 at 5°, ~0.31 at 3°, ~0.09 at 1°: an arc on the very horizon is there
+    but too dim to count for much.
+    """
+    extra = airmass(elevation_deg) - airmass(ATTENUATION_REFERENCE_DEG)
+    return min(1.0, math.exp(-CLEAR_AIR_TAU * extra))
+
+
 def visible_aurora(
     profile: list[tuple[float, float]],
     horizon_deg: float = 0.0,
@@ -185,9 +219,10 @@ def visible_aurora(
 
     *profile* is a list of ``(ground_distance_m, ovation_probability)`` sampled
     poleward from the observer.  *horizon_deg* is the local obstruction toward the
-    pole (terrain).  Returns ``(visible_probability, elevation_deg)``: the highest
-    OVATION probability among points whose emission clears the horizon, and the
-    elevation angle at which that aurora appears.  ``(0.0, None)`` if nothing
+    pole (terrain).  Points at or below the horizon are skipped; the rest are
+    scaled by ``low_elevation_attenuation`` and the best one wins.  Returns
+    ``(visible_probability, elevation_deg)``: that scaled probability and the
+    elevation angle at which the aurora appears.  ``(0.0, None)`` if nothing
     clears the horizon.
     """
     gate = max(horizon_deg, 0.0)
@@ -197,7 +232,8 @@ def visible_aurora(
         elev = elevation_angle(distance_m, height_m, radius_m)
         if elev <= 0.0 or elev < gate:
             continue
-        if prob > best_prob:
-            best_prob = prob
+        seen = prob * low_elevation_attenuation(elev)
+        if seen > best_prob:
+            best_prob = seen
             best_elev = elev
     return best_prob, best_elev
