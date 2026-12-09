@@ -41,6 +41,38 @@
       value: function (g, i, j) { return g.dark[i][j]; },
       light: ["#c6dbef", "#9ecae1", "#6baed6", "#3182bd", "#08519c"],
       dark: ["#12305c", "#1c4a85", "#2f6bb0", "#5c97d6", "#a9cdf2"]
+    },
+    bortle: {
+      title: function () { return "Light pollution (Bortle 1–9)"; },
+      bins: [3, 4, 5, 6, 7], labels: ["3+", "4+", "5+", "6+", "7+"],
+      note: "No colour: dark sky (Bortle under 3). Typical value for each map cell; click a point for the local value.",
+      value: function (g, i, j) { return g.bortle[i][j]; },
+      light: ["#fee6ce", "#fdd0a2", "#fdae6b", "#e6550d", "#a63603"],
+      dark: ["#5a2a08", "#84400f", "#b35c18", "#e08a3c", "#fbc98f"]
+    },
+    moon: {
+      title: function () { return "Moonlight (%)"; },
+      bins: [1, 20, 40, 60, 80], labels: ["1+", "20+", "40+", "60+", "80+"],
+      note: "No colour: the moon is down or new. Lit fraction of the moon, scaled by its height in the sky.",
+      value: function (g, i, j) { return g.moon[i][j]; },
+      light: ["#fff3b0", "#fde27a", "#f5c63c", "#d49a12", "#9a6a00"],
+      dark: ["#4d3a05", "#75590a", "#a37e14", "#d4ac3a", "#f7dd8a"]
+    },
+    aod: {
+      title: function () { return "Haze and smoke (aerosol optical depth)"; },
+      bins: [0.1, 0.2, 0.4, 0.7, 1], labels: ["0.1+", "0.2+", "0.4+", "0.7+", "1+"],
+      note: "No colour: clean air (under 0.1).",
+      value: function (g, i, j) { return g.aod[i][j]; },
+      light: ["#f0e0d6", "#e0bfae", "#c99882", "#a56c55", "#75422f"],
+      dark: ["#40261c", "#613a2b", "#86553f", "#b3806a", "#e0bba9"]
+    },
+    elevation: {
+      title: function () { return "Ground elevation (m)"; },
+      bins: [250, 500, 1000, 1500, 2500], labels: ["250+", "500+", "1000+", "1500+", "2500+"],
+      note: "No colour: under 250 m. Higher ground has less air to look through.",
+      value: function (g, i, j) { return g.elevation[i][j]; },
+      light: ["#d9f0ea", "#a8dccf", "#6cc0ae", "#2f9384", "#0b5f55"],
+      dark: ["#0c3d37", "#14605a", "#23877c", "#55b8aa", "#a8e6da"]
     }
   };
   var FACTOR_LABELS = {

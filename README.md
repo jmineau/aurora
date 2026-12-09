@@ -233,8 +233,8 @@ A Y/N reply is recorded for the site.
 Open `http://<host>:<port>/` for the dashboard. It needs no configuration:
 
 - a map of the **visibility score** on a coarse grid, with the **auroral oval**
-  (NOAA OVATION) drawn over it, and switchable layers for the aurora in view,
-  cloud and darkness;
+  (NOAA OVATION) drawn over it, and switchable layers for each input: the aurora in view,
+  cloud, darkness, light pollution, moonlight, haze and elevation;
 - current **Kp**, how far toward the equator the oval reaches, and whether the
   model is calibrated;
 - **click the map**, search for a place, or use your location for a full check
@@ -250,7 +250,7 @@ database and so cannot return subscriber data:
 | Endpoint | Returns |
 |---|---|
 | `GET /api/public/conditions` | Kp, OVATION summary, calibration status |
-| `GET /api/public/grid` | The visibility grid (score, aurora in view, cloud, darkness per cell) |
+| `GET /api/public/grid` | The visibility grid (score, aurora in view, cloud, darkness, light pollution, moonlight, haze, elevation per cell) |
 | `GET /api/public/oval` | The OVATION oval thinned to 2° cells |
 | `GET /api/public/point?lat=&lon=` | A full check at one point, rounded to 0.1° |
 | `GET /api/public/kp-outlook` | Observed and predicted 3-hourly Kp |

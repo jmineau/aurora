@@ -129,6 +129,9 @@ class TestComputeGrid:
         assert len(g.score) == 2 and all(len(row) == 2 for row in g.score)
         assert all(0 <= v <= 100 for row in g.score for v in row)
         assert not g.calibrated and not g.stale
+        assert g.bortle == [[3.0, 3.0], [3.0, 3.0]]
+        assert g.elevation == [[1500, 1500], [1500, 1500]] and g.aod == [[0.05, 0.05], [0.05, 0.05]]
+        assert all(0 <= v <= 100 for row in g.moon for v in row)
 
     def test_dark_clear_storm_scores_and_poleward_cell_scores_more(self):
         g = self._grid()

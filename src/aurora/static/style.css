@@ -85,7 +85,7 @@ main { flex: 1; min-height: 0; display: flex; }
   position: absolute; z-index: 800; background: var(--surface); color: var(--text);
   border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow);
 }
-.layers { left: 54px; top: 10px; display: flex; overflow: hidden; }
+.layers { left: 54px; top: 10px; display: flex; flex-wrap: wrap; max-width: calc(100% - 64px); overflow: hidden; }
 .seg {
   font: inherit; font-size: 13px; color: var(--text); background: transparent; border: 0;
   border-right: 1px solid var(--border); padding: 7px 10px; cursor: pointer; min-height: 34px;
@@ -192,7 +192,7 @@ dialog p { margin: 0 0 10px; }
   .panel { width: auto; overflow: visible; border-left: 0; border-top: 1px solid var(--border); }
   .legend { max-width: 190px; }
   .layers { left: 54px; right: 10px; }
-  .seg { flex: 1; padding: 7px 4px; }
+  .seg { flex: 1 0 auto; padding: 7px 6px; }
   .banner { bottom: auto; top: 54px; max-width: 90%; }
 }
 

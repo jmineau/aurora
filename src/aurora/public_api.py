@@ -97,6 +97,14 @@ class GridOut(BaseModel):
     cloud: list[list[int]]
     dark: list[list[float]]
     """Darkness gate: 0 in daylight, 1 at night."""
+    bortle: list[list[float]]
+    """Light pollution typical of the cell, Bortle 1 (dark sky) to 9 (inner city)."""
+    moon: list[list[int]]
+    """Moonlight, percent: illuminated fraction, 0 while the moon is down."""
+    aod: list[list[float]]
+    """Aerosol optical depth (haze, smoke)."""
+    elevation: list[list[int]]
+    """Cell-centre ground elevation, metres."""
 
 
 class OvalOut(BaseModel):
@@ -233,7 +241,7 @@ async def visibility_grid(request: Request, response: Response):
         computed_at=g.computed_at, weather_at=g.weather_at, forecast_time=g.forecast_time,
         stale=g.stale, calibrated=g.calibrated,
         lat_step=g.spec.lat_step, lon_step=g.spec.lon_step, lats=g.lats, lons=g.lons,
-        score=g.score, aurora=g.aurora, cloud=g.cloud, dark=g.dark,
+        score=g.score, aurora=g.aurora, cloud=g.cloud, dark=g.dark, bortle=g.bortle, moon=g.moon, aod=g.aod, elevation=g.elevation,
     )
 
 

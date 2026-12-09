@@ -282,6 +282,10 @@ class GridSnapshot:
     aurora: list[list[int]]    # OVATION probability visible above the horizon, percent
     cloud: list[list[int]]     # percent
     dark: list[list[float]]    # darkness gate, 0 (day) – 1 (night)
+    bortle: list[list[float]]  # light pollution, Bortle 1 (dark) – 9 (city)
+    moon: list[list[int]]      # altitude-gated moonlight, percent
+    aod: list[list[float]]     # aerosol optical depth
+    elevation: list[list[int]] # metres
     computed_at: dt.datetime
     weather_at: dt.datetime
     forecast_time: dt.datetime
@@ -303,10 +307,10 @@ def compute_grid(
     lats, lons = spec.lats(), spec.lons()
     distances = geometry.sample_distances(cfg.aurora_emission_km * 1000.0)
     height_m = cfg.aurora_emission_km * 1000.0
-    score, aurora, cloud, dark = [], [], [], []
+    score, aurora, cloud, dark, moon, aod = [], [], [], [], [], []
     i = 0
     for la in lats:
-        row_s, row_a, row_c, row_d = [], [], [], []
+        row_s, row_a, row_c, row_d, row_m, row_h = [], [], [], [], [], []
         for lo in lons:
             profile = ovation_module.sample_poleward_profile(sw.interp, la, lo, distances)
             visible_prob, _ = geometry.visible_aurora(profile, horizon_deg=0.0, height_m=height_m)
@@ -332,13 +336,20 @@ def compute_grid(
             row_a.append(int(round(visible_prob)))
             row_c.append(int(round(cover)))
             row_d.append(round(s.f_dark, 2))
+            row_m.append(int(round(bundle.moon_illumination * 100)))
+            row_h.append(round(bundle.aod, 2))
             i += 1
         score.append(row_s)
         aurora.append(row_a)
         cloud.append(row_c)
         dark.append(row_d)
+        moon.append(row_m)
+        aod.append(row_h)
     return GridSnapshot(
         spec=spec, lats=lats, lons=lons, score=score, aurora=aurora, cloud=cloud, dark=dark,
+        moon=moon, aod=aod,
+        bortle=[[round(b, 1) for b in bortle[r * len(lons):(r + 1) * len(lons)]] for r in range(len(lats))],
+        elevation=[[int(round(e)) for e in elevation_m[r * len(lons):(r + 1) * len(lons)]] for r in range(len(lats))],
         computed_at=when, weather_at=weather.fetched_at, forecast_time=sw.forecast_time,
         calibrated=calibration is not None,
     )
