@@ -48,15 +48,24 @@ Key domain facts that the code must respect:
   *north* (N hemisphere) toward the oval, not overhead. **This is now modelled**
   (`geometry.py`): OVATION is sampled along a poleward profile and `f_ovation` uses
   the probability that clears the observer's (poleward) horizon, not the overhead
-  value. Approximations remain (geographic — not geomagnetic — bearing; no
-  low-elevation attenuation) — see docs/roadmap.md.
+  value. Each poleward point is scaled by clear-air extinction on a low sight
+  line (relative to 10°) and by a soft terrain edge before the best one is
+  picked. Approximations remain (centred dipole, no limb brightening, green
+  line only) — see docs/roadmap.md.
 - **OVATION "aurora probability"** is the probability that auroral flux exceeds a
   threshold in a grid cell — i.e. *presence of aurora*, not *probability a person
-  sees it*. It is naturally the P(aurora present) term; the other factors are
-  P(visible | present).
+  sees it*. It is the P(aurora present) term; the other factors are
+  P(visible | present). `score.py` is written that way (`p_present`,
+  `p_visible`).
 - **Kp and OVATION are correlated** — OVATION is driven by the same solar-wind
-  input. Multiplying both double-counts the geomagnetic driver. Acceptable as a
-  heuristic; must be handled honestly once we calibrate.
+  input. Multiplying both double-counts the geomagnetic driver. Flagged as
+  `score.REDUNDANT_FACTORS`; the hand model keeps Kp at exponent 0.5 and the
+  calibration fit can down-weight or drop it (see Calibration).
+- **Clouds are not equally opaque.** Low and mid decks block the aurora; cirrus
+  dims it. The cloud input is an *effective opaque cover* from a per-layer
+  Beer-Lambert model, not total cover.
+- **Water vapour does not absorb at the auroral lines.** `f_pwv` is a humidity
+  proxy (haze, thin cloud). Keep its weight small; let the fit judge it.
 - The system is currently a **nowcast**, not a forecast: it scores conditions
   *now* and only alerts when it is *currently* dark at the site. Lead time is
   therefore short. Any move toward "aurora forecast for tonight" is a real feature
@@ -68,8 +77,10 @@ Key domain facts that the code must respect:
 src/aurora/
   main.py          FastAPI app: endpoints + APScheduler check loop
   aurora.py        AuroraChecker – orchestrates all factor fetches, returns CheckResult
-  score.py         compute_score() + per-factor f_* conversions and transmittances()
+  score.py         compute_score() = P(present) × P(visible|present); f_* conversions,
+                   transmittances(), cloud layer transmission (effective_cloud_cover)
   geometry.py      viewing geometry: poleward projection, elevation angle, visible_aurora()
+                   with low-elevation attenuation and terrain clearance
   calibration.py   fit P(saw|conditions) from Observations; metrics; aurora-calibrate CLI
   backfill.py      reconstruct past conditions for logged sightings; aurora-import CLI
   space_weather.py archived-Kp auroral-oval model (historical OVATION proxy) for backfill
@@ -88,7 +99,8 @@ src/aurora/
   factors/         one module per factor, each exposing fetch_*() -> *Result dataclass
     ovation.py       NOAA SWPC OVATION Prime grid (cached, interpolated)
     kp.py            NOAA SWPC 1-min planetary Kp
-    weather.py       Open-Meteo cloud cover (low/mid/high) + PWV
+    weather.py       Open-Meteo cloud layers at the overhead and poleward points + real PWV
+                     (forecast and ERA5 archive: same variables)
     aod.py           CAMS aerosol optical depth via Open-Meteo Air Quality
     terrain.py       Open-Meteo elevation + 8-point horizon estimate
     moon.py          astral lunar illumination (local, no I/O)
@@ -96,8 +108,13 @@ src/aurora/
 data/
   download_bortle.py  one-time script to build data/bortle.npy from NASA NEO
 tests/
-  test_score.py    scoring-model properties (boundaries, monotonicity, weights)
-  test_factors.py  pure/local factor math (moon, terrain geometry, darkness)
+  test_score.py    scoring-model properties (boundaries, monotonicity, weights), cloud
+                   layer model, conditional structure, horizon not double-counted
+  test_geometry.py projection, visible_aurora, low-elevation attenuation, terrain clearance
+  test_calibration.py  fit, metrics, Kp double-count handling (loose prior, >=0, --drop)
+  test_backfill.py CSV parsing, reconstruct_factors (stubbed fetches), live = backfill factors
+  test_factors.py  pure/local factor math (moon, terrain geometry, darkness); weather
+                   parsing and PWV via httpx.MockTransport
   test_sms.py      optional-Twilio config + collect-only send_sms
   test_notify.py   registry dispatch, SMS recipient validation, deliver(), call site
   test_email_channel.py  address validation, SMTP send (stub), collect-only, Y/N replies
@@ -113,17 +130,39 @@ tests/
 
 ## The scoring model (`score.py`)
 
-The score is a **weighted product** of per-factor transmittances in `[0, 1]`,
-each raised to a configurable exponent weight, times a hard darkness gate, times
-100:
+The score is `P(see) = P(aurora present) × P(visible | present)`, each term a
+**weighted product** of per-factor values in `[0, 1]` raised to a configurable
+exponent weight:
 
 ```
-score = f_dark · Π_i (f_i ^ w_i) · 100
+P(present)           = f_ovation^w · f_kp^w                     (PRESENCE_FACTORS)
+P(visible | present) = f_dark · Π f_i^w_i  over cloud, aod, elev, moon, lp, pwv, horiz
+score                = 100 · P(present) · P(visible | present)
+                     = f_dark · Π_i (f_i ^ w_i) · 100           (same number)
 ```
 
 `f_dark` is a hard gate (0 in daylight → 0 score). Weights `w_i` come from
-`Settings` / `.env` (`WEIGHT_*`). See the `score.py` docstring for each factor's
-derivation.
+`Settings` / `.env` (`WEIGHT_*`). `ScoreBreakdown` carries `p_present` and
+`p_visible` next to the per-factor `f_*`. See the `score.py` docstring for each
+factor's derivation. Things that are easy to get wrong:
+
+- **`cloud_cover` in a `FactorBundle` is not total cloud cover.** It is the
+  effective opaque cover on the line of sight, from
+  `score.sightline_cloud_cover(weather.overhead_layers, weather.poleward_layers,
+  aurora_elevation)`: per layer `exp(-tau·airmass)` (tau low 10, mid 4, high 0.4;
+  airmass capped at 4), random overlap, capped at total cover, then the
+  overhead/poleward blend by `sin(elevation)`. `f_cloud = 1 − cover/100` is then
+  the mean cloud transmission. The alert text still shows overhead *total* cloud.
+- **`ovation_prob` is the visible probability**, after
+  `geometry.visible_aurora` applied low-elevation extinction and terrain
+  clearance. The poleward horizon acts only there; `WEIGHT_HORIZ` defaults to 0
+  so `f_horiz` is reported and fittable but not multiplied in.
+- **Live and backfill must build the same inputs.** `AuroraChecker.check` and
+  `backfill.reconstruct_factors` both call `visible_aurora` and
+  `sightline_cloud_cover`; `tests/test_backfill.py::TestLiveAndBackfillAgree`
+  holds them together. Change one, change the other.
+- **Known gap:** `main.py` logs overhead total cloud and raw moon illumination
+  to `AlertLog`, not the bundle values the score used (roadmap, Cloud modelling).
 
 **Important property for calibration:** taking the log makes this a *linear
 model* in the log-transmittances:
@@ -254,6 +293,7 @@ uv sync --extra dev                 # install deps + pytest
 uv run pytest -q                    # run tests (no network; all pure/local)
 uv run aurora-server                # start the server (needs a real .env)
 uv run aurora-calibrate             # fit the model from logged observations, print a report
+uv run aurora-calibrate --drop kp   # same, with Kp left out (it repeats OVATION)
 uv run python data/download_bortle.py   # one-time: build the Bortle raster
 ```
 
@@ -271,8 +311,9 @@ The two headline efforts, at a glance:
 - **Calibration loop** (labels → fitted probabilities): fully wired end-to-end
   (capture → fit → load → calibrated score); needs real labels to beat the prior.
   See below.
-- **Viewing geometry** (poleward projection): built in `geometry.py`; refinements
-  (geomagnetic bearing, low-elevation attenuation) are tracked in the roadmap.
+- **Viewing geometry** (poleward projection): built in `geometry.py`, including
+  the geomagnetic bearing, low-elevation attenuation and terrain clearance;
+  remaining refinements are tracked in the roadmap.
 
 ## Calibration (the headline feature — design in progress)
 
@@ -300,6 +341,13 @@ store. What is missing is **labels** and a **fit step**:
   gradient; the `f_*` conversions come from `score.py` so features match scoring
   exactly). At zero labels the fit returns the hand weights; each fitted `β_i`
   stays directly comparable to the hand weight `w_i`. No sklearn dependency.
+- **Kp double-count** *(built)*: factors in `score.REDUNDANT_FACTORS` (Kp) get a
+  prior centred on the hand weight but 4× looser (`prior_strength`), a
+  coefficient bounded at ≥ 0 (`coefficient_bounds`), and can be fixed at 0 with
+  `aurora-calibrate --drop kp` / `calibrate(db, drop=("kp",))`. The report prints
+  corr(log f_kp, log f_ovation). **Invariant: with zero labels and nothing
+  dropped, the fit returns the hand weights exactly** — any new prior or bound
+  must keep that (tested).
 - **Metrics** *(built)*: `evaluate()` reports Brier, rank-based ROC-AUC,
   precision/recall/confusion at a threshold, and a reliability table;
   `cross_val_metrics()` adds k-fold out-of-sample Brier/AUC when n≥10. Expect
