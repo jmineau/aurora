@@ -24,6 +24,25 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _offline_open_meteo(monkeypatch):
+    """Tests are offline: a real HTTP transport fails at once (MockTransport is
+    unaffected), and the shared Open-Meteo limiter and forecast cache start
+    empty with no per-minute cap (the pacing test sets its own)."""
+    import httpx
+
+    from aurora import openmeteo
+
+    async def _refuse(self, request):
+        raise httpx.ConnectError("network is disabled in tests", request=request)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", _refuse)
+    monkeypatch.setattr(openmeteo, "COST_PER_MINUTE", 10**9)
+    openmeteo.reset()
+    yield
+    openmeteo.reset()
+
+
 @pytest.fixture()
 def memory_db():
     """A fresh in-memory SQLite session with every table created."""

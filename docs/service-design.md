@@ -165,6 +165,9 @@ tier supports roughly 30 subscriptions as the checker works today**, less what
 the dashboard uses (the default map grid uses ~3,200 a day; point checks are
 capped at 1,500 checks a day).
 
+*(Phase 4 is built, 2026-12-09, with a 3 h cache: ~24 calls per subscription
+per day. The paragraphs here describe the state before it.)*
+
 This, not the Pi's CPU, is the first wall. Phase 4 removes it: weather is
 hourly, so fetch each location's 48-hour forecast once every few hours instead
 of every cycle (the map grid already works this way), and batch coordinates.

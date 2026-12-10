@@ -17,6 +17,8 @@ from dataclasses import dataclass
 
 import httpx
 
+from aurora import openmeteo
+
 _URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
 
 
@@ -25,18 +27,18 @@ class AODResult:
     aod: float  # aerosol optical depth at 550 nm (dimensionless)
 
 
+_forecasts = openmeteo.HourlyCache(_URL, "aerosol_optical_depth")
+
+
 async def fetch_aod_forecast(client: httpx.AsyncClient, lat: float, lon: float) -> dict:
-    """Two days of hourly AOD at (lat, lon): the raw Open-Meteo location, for ``_parse_aod``."""
-    params = {
-        "latitude": lat,
-        "longitude": lon,
-        "hourly": "aerosol_optical_depth",
-        "forecast_days": 2,
-        "timezone": "UTC",
-    }
-    resp = await client.get(_URL, params=params, timeout=20.0)
-    resp.raise_for_status()
-    return resp.json()
+    """Hourly AOD for the next days at (lat, lon): the raw Open-Meteo location,
+    for ``_parse_aod``.  Served from the shared cache for a few hours."""
+    return (await _forecasts.get(client, [(lat, lon)]))[0]
+
+
+async def prefetch(client: httpx.AsyncClient, points: list[tuple[float, float]]) -> None:
+    """Fetch the AOD forecasts of many (lat, lon) in one batch (see weather.prefetch)."""
+    await _forecasts.get(client, points)
 
 
 async def fetch_aod(

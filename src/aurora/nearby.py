@@ -36,7 +36,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from aurora import geometry, grid, reach
+from aurora import geometry, grid, openmeteo, reach
 from aurora.aurora import AuroraChecker
 from aurora.factors import aod as aod_module
 from aurora.factors import light_pollution
@@ -139,8 +139,8 @@ async def fetch_weather(
 ) -> list[WeatherResult]:
     """Overhead cloud layers for *points*: one coordinate each, paced with the grid's."""
     out: list[WeatherResult] = []
-    for start in range(0, len(points), grid._CHUNK):
-        chunk = points[start:start + grid._CHUNK]
+    for start in range(0, len(points), openmeteo.CHUNK):
+        chunk = points[start:start + openmeteo.CHUNK]
         params = {
             "latitude": ",".join(f"{p.lat:.3f}" for p in chunk),
             "longitude": ",".join(f"{p.lon:.3f}" for p in chunk),
@@ -148,7 +148,7 @@ async def fetch_weather(
             "forecast_days": 1,
             "timezone": "UTC",
         }
-        locs = reach._locations((await grid._get(client, weather_module._URL, params, len(chunk))).json())
+        locs = reach._locations((await openmeteo.get(client, weather_module._URL, params, len(chunk))).json())
         if len(locs) != len(chunk):
             raise ValueError(f"Open-Meteo returned {len(locs)} locations for {len(chunk)} points")
         out.extend(weather_module._parse_weather(loc, now) for loc in locs)
@@ -158,7 +158,7 @@ async def fetch_weather(
 async def fetch_aod(client: httpx.AsyncClient, lat: float, lon: float, now: dt.datetime) -> AODResult:
     params = {"latitude": lat, "longitude": lon, "hourly": "aerosol_optical_depth",
               "forecast_days": 1, "timezone": "UTC"}
-    return aod_module._parse_aod((await grid._get(client, aod_module._URL, params, 1)).json(), now)
+    return aod_module._parse_aod((await openmeteo.get(client, aod_module._URL, params, 1)).json(), now)
 
 
 def _with_poleward(points: list[reach.GridPoint], overhead: list[WeatherResult]) -> list[WeatherResult]:

@@ -82,6 +82,9 @@ src/aurora/
   main.py          FastAPI app: endpoints + APScheduler check loop
   aurora.py        AuroraChecker – check() fetches all factors, assemble() scores
                    already-fetched ones (no I/O); both return CheckResult
+  openmeteo.py     shared by every Open-Meteo caller: the rate limiter (get/pace, 500
+                   coordinates a minute per host), HourlyCache (per-coordinate hourly
+                   forecasts kept 3 h, fetched in batches of 100), client() with connect retries
   reach.py         "worth the drive": site grid, batched cloud/AOD, best_site()
   tonight.py       dashboard "tonight, hour by hour" at a point: NOAA Kp forecast through
                    the Kp oval model + hourly cloud/AOD forecast, scored via assemble(); no DB
@@ -152,6 +155,7 @@ tests/
                    reach alert text, cycle wiring, reply labels the site
   test_api_channels.py  /subscribe validation, /pairings, /health, SMS keywords
   test_tonight.py  night hours, Kp step lookup, hourly outlook follows Kp and cloud, endpoint
+  test_openmeteo.py  forecast cache: batching, TTL, stale-on-error, bound; cycle prefetch
   test_dashboard.py  grid maths, public endpoints, budgets, no-leak checks, admin auth + masking
   conftest.py      stubs Twilio env vars before import; pins INREACH_BASE_URL to a
                    dead local port; memory_db + api fixtures
@@ -215,7 +219,24 @@ turning the hand-tuned weights into fitted coefficients (logistic regression on
 - Module-level TTL caches guard the shared NOAA endpoints (OVATION 15 min, Kp
   5 min) so one check cycle across many subscriptions makes one HTTP call.
 - Static per-site factors (elevation, horizon, Bortle) are fetched once and cached
-  on the `Subscription` row; dynamic factors are re-fetched every cycle.
+  on the `Subscription` row.
+- **Open-Meteo goes through `openmeteo.py`.** Every request uses
+  `openmeteo.get(client, url, params, cost)` (cost = number of coordinates), so
+  alert checks, reach, the map grid, point checks and nearby searches share one
+  per-minute allowance. Cloud/PWV and AOD for a location are hourly forecasts
+  held in an `openmeteo.HourlyCache` (three days fetched, reused for
+  `FORECAST_TTL_S` = 3 h, read at the current hour by `weather._combine` /
+  `aod._parse_aod`). `check_all_subscriptions` first calls
+  `checker.prefetch(all locations)`: one batched request per 50 locations for
+  cloud and per 100 for AOD, only for forecasts that have expired; the
+  per-subscription `check` calls are then cache reads. A failed refresh falls
+  back to the older forecast while it still covers the hour. A subscription
+  costs ~24 Open-Meteo calls a day instead of ~288. Not on the cache yet:
+  reach sites and nearby searches (their own clock-hour caches) and the grid
+  (its own 6 h cache); they do use the limiter.
+- Tests cannot reach the network: `conftest.py` makes the real HTTP transport
+  raise and empties the limiter and forecast cache around every test. Use
+  `httpx.MockTransport`.
 - Settings are validated at import. Each channel is optional and
   **collect-only** when unconfigured: its notifier logs "would have sent"
   instead of sending, and snapshots still log every cycle (`AlertLog.alerted`
@@ -316,9 +337,9 @@ Keep the layers separated as they are today:
     `visible_aurora → FactorBundle → compute_score (→ apply_calibration)` path as a
     subscription; only the inputs are gathered differently (batched cloud/AOD,
     flat horizon, median Bortle — listed in the module docstring). Don't fork the
-    scoring. Open-Meteo counts every coordinate as a call (600/min per IP, shared
-    with the alert checks), so grid fetches go through `grid._pace` (400/min per
-    host) and the build runs as a background task: a cold start answers 503
+    scoring. Open-Meteo counts every coordinate as a call (600/min per IP), so grid
+    fetches go through the shared limiter (`openmeteo.get`, below) and the
+    build runs as a background task: a cold start answers 503
     "being prepared" for about a minute. Cell elevations persist in
     `data/grid_elevation.json`.
   - **Admin** (`admin.py`): every route hangs off one router whose dependency is

@@ -6,8 +6,9 @@ provided (from the Subscription cache in the DB), the relevant API calls
 are skipped.  If absent, they are fetched and returned so the caller can
 persist them.
 
-Dynamic factors (OVATION, Kp, weather, AOD) are always fetched fresh.
-All async fetches are issued concurrently with asyncio.gather.
+Dynamic factors: OVATION and Kp sit behind short TTL caches; cloud and AOD are
+hourly forecasts kept for a few hours per location (``openmeteo.HourlyCache``)
+and read at the current hour.  All async fetches are gathered concurrently.
 """
 
 import asyncio
@@ -15,14 +16,14 @@ import datetime as dt
 import logging
 from dataclasses import dataclass
 
-import httpx
-
 from aurora import calibration as cal_module
-from aurora import geometry
+from aurora import geometry, openmeteo
 from aurora.calibration import Calibration
 from aurora.config import settings
 
 log = logging.getLogger(__name__)
+from aurora.factors import aod as aod_module
+from aurora.factors import weather as weather_module
 from aurora.factors.aod import AODResult, fetch_aod
 from aurora.factors.kp import KpResult, fetch_kp
 from aurora.factors.light_pollution import LightPollutionResult, fetch_light_pollution
@@ -138,6 +139,20 @@ class AuroraChecker:
         """Re-read data/calibration.json (e.g. after running aurora-calibrate)."""
         self.calibration = Calibration.load()
 
+    async def prefetch(self, points: list[tuple[float, float]]) -> None:
+        """Fetch the cloud and AOD forecasts of many points in one batch.
+
+        The check cycle calls this once with every subscription's location; the
+        ``check`` calls that follow then read the shared forecast cache
+        (``openmeteo.HourlyCache``) instead of making two requests each.
+        Points whose forecast is still fresh cost nothing.
+        """
+        if not points:
+            return
+        async with openmeteo.client() as client:
+            await weather_module.prefetch(client, points)
+            await aod_module.prefetch(client, points)
+
     async def check(
         self,
         lat: float,
@@ -158,9 +173,7 @@ class AuroraChecker:
         need_terrain = elevation_m is None or horizon_deg is None
         need_lp = bortle is None
 
-        # Retry failed connects: on the Pi ~1 cycle in 30 was lost to a connect
-        # timeout to Open-Meteo.  Only connection set-up is retried, never a read.
-        async with httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(retries=2)) as client:
+        async with openmeteo.client() as client:
             # Build the coroutine list dynamically based on what's cached.
             coros = [
                 fetch_ovation(client, lat, lon),

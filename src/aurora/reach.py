@@ -47,7 +47,7 @@ from dataclasses import dataclass
 import httpx
 from sqlalchemy.orm import Session
 
-from aurora import geocoding, geometry
+from aurora import geocoding, geometry, openmeteo
 from aurora.aurora import AuroraChecker, CheckResult
 from aurora.config import settings
 from aurora.db import ReachSite, Subscription
@@ -188,15 +188,15 @@ async def fill_static(client: httpx.AsyncClient, sites: list[ReachSite]) -> None
             lats += [p[0] for p in pts]
             lons += [p[1] for p in pts]
         try:
-            resp = await client.get(
+            resp = await openmeteo.get(
+                client,
                 terrain_module._URL,
-                params={
+                {
                     "latitude": ",".join(f"{v:.5f}" for v in lats),
                     "longitude": ",".join(f"{v:.5f}" for v in lons),
                 },
-                timeout=30.0,
+                len(lats),
             )
-            resp.raise_for_status()
             elevations = [float(e or 0.0) for e in resp.json()["elevation"]]
             if len(elevations) != per_site * len(batch):
                 raise ValueError(f"expected {per_site * len(batch)} elevations, got {len(elevations)}")
@@ -220,9 +220,7 @@ async def fill_static(client: httpx.AsyncClient, sites: list[ReachSite]) -> None
 _conditions_cache: dict[int, tuple[str, WeatherResult, AODResult]] = {}
 
 
-def _locations(data) -> list[dict]:
-    """Open-Meteo answers one coordinate with an object, several with a list."""
-    return data if isinstance(data, list) else [data]
+_locations = openmeteo.locations
 
 
 async def _fetch_weather_batch(
@@ -235,18 +233,18 @@ async def _fetch_weather_batch(
         pair = weather_module._two_point_params(site.lat, site.lon)
         lats.append(pair["latitude"])
         lons.append(pair["longitude"])
-    resp = await client.get(
+    resp = await openmeteo.get(
+        client,
         weather_module._URL,
-        params={
+        {
             "latitude": ",".join(lats),
             "longitude": ",".join(lons),
             "hourly": weather_module._HOURLY_VARS,
             "forecast_days": 1,
             "timezone": "UTC",
         },
-        timeout=30.0,
+        2 * len(sites),
     )
-    resp.raise_for_status()
     locs = _locations(resp.json())
     if len(locs) != 2 * len(sites):
         raise ValueError(f"expected {2 * len(sites)} weather locations, got {len(locs)}")
@@ -257,18 +255,18 @@ async def _fetch_weather_batch(
 async def _fetch_aod_batch(
     client: httpx.AsyncClient, sites: list[ReachSite], now: dt.datetime
 ) -> list[AODResult]:
-    resp = await client.get(
+    resp = await openmeteo.get(
+        client,
         aod_module._URL,
-        params={
+        {
             "latitude": ",".join(f"{s.lat:.5f}" for s in sites),
             "longitude": ",".join(f"{s.lon:.5f}" for s in sites),
             "hourly": "aerosol_optical_depth",
             "forecast_days": 1,
             "timezone": "UTC",
         },
-        timeout=30.0,
+        len(sites),
     )
-    resp.raise_for_status()
     locs = _locations(resp.json())
     if len(locs) != len(sites):
         raise ValueError(f"expected {len(sites)} AOD locations, got {len(locs)}")
@@ -341,7 +339,7 @@ async def best_site(
     if not sub.max_drive_minutes or home.score.f_dark <= 0.0:
         return None
     if client is None:
-        async with httpx.AsyncClient() as own:
+        async with openmeteo.client() as own:
             return await best_site(db, checker, sub, home, client=own)
 
     points = grid_points(sub.lat, sub.lon, radius_km(sub.max_drive_minutes), GRID_KM)

@@ -90,8 +90,9 @@ async def check_all_subscriptions() -> None:
 
     Called by APScheduler every CHECK_INTERVAL_MINUTES, in three passes:
 
-    1. Score every subscription (cached static factors are passed in, so only
-       OVATION, Kp, weather and AOD are re-fetched).  A subscription with
+    1. Fetch expired cloud/AOD forecasts for all subscriptions in one batch,
+       then score every subscription (static factors are cached on the row;
+       OVATION and Kp behind their TTL caches).  A subscription with
        ``max_drive_minutes`` that could alert now also gets its reach sites
        scored (``reach.best_site``).
     2. Decide who is alerted (``_select_alerts``): per-subscription threshold
@@ -105,6 +106,13 @@ async def check_all_subscriptions() -> None:
     try:
         subs = db.query(Subscription).filter(Subscription.active.is_(True)).all()
         log.info("Checking %d active subscription(s).", len(subs))
+
+        try:
+            # One batched Open-Meteo request for every location whose forecast
+            # has expired; the checks below then read the cache.
+            await checker.prefetch([(sub.lat, sub.lon) for sub in subs])
+        except Exception as exc:
+            log.warning("Batched forecast fetch failed (%s); each check fetches its own.", exc)
 
         scored: list[_Scored] = []
         for sub in subs:
