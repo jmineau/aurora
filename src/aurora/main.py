@@ -631,14 +631,14 @@ def subscribe(req: SubscribeRequest, db: Session = Depends(get_db)):
             db, req.recipient
         )
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     created: list[Subscription] = []
     for address in req.locations:
         try:
             lat, lon = geocode(address)
         except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc))
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
         sub = Subscription(
             channel=req.channel,
@@ -726,7 +726,9 @@ async def check_conditions(lat: float, lon: float):
         result = await checker.check(lat, lon)
         return result.to_dict()
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Upstream API error: {exc}")
+        raise HTTPException(
+            status_code=502, detail=f"Upstream API error: {exc}"
+        ) from exc
 
 
 @legacy.post(
@@ -748,7 +750,7 @@ def report_observation(req: ReportRequest, db: Session = Depends(get_db)):
         try:
             lat, lon = geocode(req.location)
         except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc))
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     obs = record_observation(
         db,

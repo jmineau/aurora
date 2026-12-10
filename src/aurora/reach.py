@@ -254,7 +254,7 @@ async def fill_static(client: httpx.AsyncClient, sites: list[ReachSite]) -> None
             horizon = max(
                 (
                     math.degrees(math.atan2(e - site_elev, d))
-                    for e, d in zip(samples, distances)
+                    for e, d in zip(samples, distances, strict=False)
                 ),
                 default=0.0,
             )
@@ -345,7 +345,7 @@ async def fetch_conditions(
                 "Reach: cloud/AOD fetch failed for %d site(s): %s", len(batch), exc
             )
             continue
-        for site, w, a in zip(batch, weather, aod):
+        for site, w, a in zip(batch, weather, aod, strict=False):
             _conditions_cache[site.id] = (bucket, w, a)
 
     return {

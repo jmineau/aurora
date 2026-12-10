@@ -347,8 +347,10 @@ def calibrate(
 
     return Calibration(
         intercept=intercept,
-        coefficients={name: float(c) for name, c in zip(FACTOR_NAMES, coef)},
-        prior={name: float(w) for name, w in zip(FACTOR_NAMES, prior)},
+        coefficients={
+            name: float(c) for name, c in zip(FACTOR_NAMES, coef, strict=True)
+        },
+        prior={name: float(w) for name, w in zip(FACTOR_NAMES, prior, strict=True)},
         l2=l2,
         n_samples=int(len(y)),
         n_positive=int(y.sum()),
@@ -374,7 +376,7 @@ def reliability(y_true: np.ndarray, y_prob: np.ndarray, bins: int = 10) -> list[
     """Reliability-diagram data: per-bin count, mean predicted, observed frequency."""
     edges = np.linspace(0.0, 1.0, bins + 1)
     out = []
-    for lo, hi in zip(edges[:-1], edges[1:]):
+    for lo, hi in zip(edges[:-1], edges[1:], strict=True):
         mask = (y_prob >= lo) & (y_prob < hi if hi < 1.0 else y_prob <= hi)
         if not mask.any():
             continue

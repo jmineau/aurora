@@ -208,7 +208,11 @@ class FakeOpenMeteo:
         if endpoint == "elevation":
             return httpx.Response(
                 200,
-                json={"elevation": [self.elevation(a, o) for a, o in zip(lats, lons)]},
+                json={
+                    "elevation": [
+                        self.elevation(a, o) for a, o in zip(lats, lons, strict=True)
+                    ]
+                },
             )
         hours = [f"2026-01-15T{h:02d}:00" for h in range(24)]
         if endpoint == "forecast":
@@ -224,7 +228,7 @@ class FakeOpenMeteo:
                         "precipitation": [0.0] * 24,
                     }
                 }
-                for a, o in zip(lats, lons)
+                for a, o in zip(lats, lons, strict=True)
             ]
         else:
             assert endpoint == "air-quality"
