@@ -1,0 +1,92 @@
+# Configuration
+
+Every setting is an environment variable, normally kept in `.env` next to
+`docker-compose.yml` (or in the checkout, when running from source).
+`.env.example` lists them all with comments; copy it to start:
+
+```bash
+cp .env.example .env
+```
+
+With nothing filled in, the server is **collect-only**: it serves the
+dashboard, logs a conditions snapshot every cycle, and logs each alert it would
+have sent instead of sending it. Each channel switches on when its group of
+variables is complete; setting only part of a group is an error at start-up.
+`GET /health` reports which channels really send.
+
+Restart the server after changing `.env`.
+
+## Channels
+
+| Variable | Default | Description |
+|---|---|---|
+| `TWILIO_ACCOUNT_SID` | _(blank)_ | From the Twilio Console. Set all three Twilio variables or none |
+| `TWILIO_AUTH_TOKEN` | _(blank)_ | From the Twilio Console |
+| `TWILIO_FROM_NUMBER` | _(blank)_ | Your Twilio number in E.164 format, e.g. `+12125551234` |
+| `TWILIO_VALIDATE_SIGNATURE` | `false` | Check `X-Twilio-Signature` on `/sms/inbound`. Set `true` whenever the webhook is reachable from the internet |
+| `SMTP_HOST` | _(blank)_ | Outgoing mail server for email alerts. Set host, user and password together, or none |
+| `SMTP_PORT` | `587` | STARTTLS port; `465` uses implicit TLS |
+| `SMTP_USER` | _(blank)_ | SMTP login |
+| `SMTP_PASSWORD` | _(blank)_ | SMTP password (an app password for Gmail) |
+| `SMTP_FROM` | _(blank)_ | From and Reply-To address; defaults to `SMTP_USER` |
+| `SMTP_TIMEOUT_SECONDS` | `20` | SMTP connection timeout |
+| `IMAP_HOST` | _(blank)_ | The aurora mailbox, read for email replies and inReach messages. Set host, user and password together, or none |
+| `IMAP_PORT` | `993` | IMAP over TLS |
+| `IMAP_USER` | _(blank)_ | Mailbox login |
+| `IMAP_PASSWORD` | _(blank)_ | Mailbox password (an app password for Gmail or Fastmail) |
+| `IMAP_FOLDER` | `INBOX` | Folder to read |
+| `IMAP_POLL_SECONDS` | `120` | How often the mailbox is checked |
+| `INREACH_REPLY_ADDRESS` | _(blank)_ | The aurora mailbox that inReach devices message. Blank = inReach alerts are logged, not sent |
+| `INREACH_BASE_URL` | `https://explore.garmin.com` | Host of Garmin's reply page (point it at a test server in development) |
+| `INREACH_TIMEOUT_SECONDS` | `20` | HTTP timeout for Garmin page reads and sends |
+| `NTFY_URL` | _(blank)_ | An [ntfy](https://ntfy.sh) topic URL; each failed alert posts a one-line notice there |
+
+## Alerting
+
+| Variable | Default | Description |
+|---|---|---|
+| `CHECK_INTERVAL_MINUTES` | `30` | How often every subscription is scored. OVATION updates about every 30 minutes, so 15 is the useful minimum |
+| `ALERT_COOLDOWN_HOURS` | `6` | Minimum gap between alerts for one subscription |
+| `RECIPIENT_ALERT_GAP_HOURS` | `6` | Minimum gap between alerts to one recipient across all their subscriptions |
+| `REACH_PENALTY_PER_HOUR` | `10` | [Worth the drive](alerts.md#worth-the-drive): score points a site must gain per hour of driving |
+
+## Server
+
+| Variable | Default | Description |
+|---|---|---|
+| `HOST` | `0.0.0.0` | Bind address when running from source |
+| `PORT` | `8000` | Port when running from source |
+| `DATABASE_URL` | `sqlite:///aurora.db` | SQLAlchemy database URL. Use an absolute path for a long-running service (`sqlite:////home/pi/aurora/aurora.db`, four slashes) |
+| `ADMIN_PASSWORD` | _(blank)_ | Turns on the [admin page](admin.md) and puts the private JSON API behind the same password. At least 12 characters |
+| `GRID_LAT_MIN` / `GRID_LAT_MAX` / `GRID_LAT_STEP` | `27.5` / `70` / `2.5` | Latitude range and cell height of the dashboard grid |
+| `GRID_LON_MIN` / `GRID_LON_MAX` / `GRID_LON_STEP` | `-167.5` / `-52.5` / `5` | Longitude range and cell width. At most 1000 cells; each costs Open-Meteo calls |
+
+With Docker, three more variables in `.env` are read by `docker-compose.yml`,
+not by the server:
+
+| Variable | Default | Description |
+|---|---|---|
+| `AURORA_PORT` | `8000` | Port on the host |
+| `AURORA_BIND` | `0.0.0.0` | Host address to publish on; `127.0.0.1` when a tunnel or proxy on the same machine is the only way in |
+| `AURORA_UID` / `AURORA_GID` | `1000` | The host user that owns `./data` |
+
+## Model
+
+These change the score. Leave them alone until you have a reason; once a
+[calibration](calibration.md) is fitted, it replaces the weights.
+
+| Variable | Default | Description |
+|---|---|---|
+| `AURORA_EMISSION_KM` | `110` | Emission height used to project the oval onto the sky. 110 km is the green line; raise toward 200–400 km to weight red aurora |
+| `WEIGHT_OVATION` | `1.0` | Exponent on OVATION probability |
+| `WEIGHT_KP` | `0.5` | Exponent on Kp. Kp and OVATION share a driver, so this one is kept low |
+| `WEIGHT_CLOUD` | `1.5` | Exponent on cloud transmission |
+| `WEIGHT_AOD` | `1.0` | Exponent on aerosol transmission |
+| `WEIGHT_ELEV` | `0.3` | Exponent on the site-elevation factor |
+| `WEIGHT_MOON` | `0.5` | Exponent on moonlight |
+| `WEIGHT_LP` | `0.5` | Exponent on light pollution |
+| `WEIGHT_PWV` | `0.3` | Exponent on precipitable water |
+| `WEIGHT_HORIZ` | `0.0` | Exponent on the poleward horizon. 0 because the horizon is already applied in the viewing geometry |
+| `OPENTOPOGRAPHY_API_KEY` | _(blank)_ | Reserved for a future higher-resolution horizon; unused |
+
+See [The visibility model](scoring-model.md) for what each factor is.

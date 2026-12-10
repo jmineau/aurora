@@ -43,6 +43,15 @@ dev = [
     "ruff>=0.16",
     "rust-just>=1.40",
 ]
+# The documentation site (`just docs`, `just docs-serve`); not installed by
+# `uv sync`, the docs recipes and workflow ask for it with `--group docs`.
+docs = [
+    "myst-parser>=4.0",
+    "pydata-sphinx-theme>=0.16",
+    "sphinx>=8.2",
+    "sphinx-autobuild>=2024.10",
+    "sphinx-copybutton>=0.5",
+]
 
 [build-system]
 requires = ["hatchling"]

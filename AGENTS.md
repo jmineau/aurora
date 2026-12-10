@@ -7,6 +7,9 @@ Guidance for AI coding agents (and humans) working in this repository.
 This document and [docs/roadmap.md](docs/roadmap.md) are the project's memory.
 **As you work, update them** — it is part of finishing a task, not optional:
 
+- Changed what a user or self-hoster sees (a setting, an endpoint, alert
+  text, a dashboard feature, the model)? Update the page in `docs/` that
+  describes it (the published site; see **Documentation site** below).
 - Landed something on the roadmap? Check it off in
   [docs/roadmap.md](docs/roadmap.md) and note the commit/PR.
 - Changed the architecture, a convention, a command, or the model's structure?
@@ -138,6 +141,9 @@ data/
   download_horizon.py  one-time script to build data/horizon.npy: typical poleward
                       horizon per 0.1° cell of the map box, from zoom-7 terrain tiles;
                       optional; used by the Terrain layer and nearby.py scores
+docs/              the documentation site (Sphinx + MyST Markdown, conf.py, index.md),
+                   published to GitHub Pages by .github/workflows/docs.yml; also holds
+                   roadmap.md and service-design.md, which are part of the site
 tests/
   test_score.py    scoring-model properties (boundaries, monotonicity, weights), cloud
                    layer model, conditional structure, horizon not double-counted
@@ -393,7 +399,7 @@ fetchers to support a channel/UI, reconsider the boundary.
 
 ## Settings
 
-All in `config.Settings` (env / `.env`; full table in README, commented in
+All in `config.Settings` (env / `.env`; full table in docs/configuration.md, commented in
 `.env.example`). Groups: `TWILIO_*` (SMS, all-or-none) and
 `TWILIO_VALIDATE_SIGNATURE`; `INREACH_REPLY_ADDRESS`, `INREACH_BASE_URL`,
 `INREACH_TIMEOUT_SECONDS`; `SMTP_HOST`/`SMTP_USER`/`SMTP_PASSWORD` (together),
@@ -460,6 +466,8 @@ uv run python data/download_bortle.py   # one-time: build the Bortle raster
 uv run python data/download_elevation.py  # one-time, optional: elevation raster for the map
 uv run python data/download_horizon.py    # one-time, optional: poleward-horizon raster (map box)
 docker compose up -d --build        # the same server in a container (docs/self-hosting.md)
+uv run just docs                    # build the documentation site (docs/_build/html)
+uv run just docs-serve              # serve it on :8001, rebuilding on save
 ```
 
 To look at the dashboard from a worktree without touching the live service, run
@@ -475,6 +483,21 @@ Each cold start costs ~800 Open-Meteo calls from the Pi's IP for the map grid.
 
 Tests must stay **offline** — do not add tests that hit the live NOAA/Open-Meteo
 APIs. Mock or test the pure conversion functions instead.
+
+## Documentation site
+
+`docs/` is the user-facing site at https://jmineau.github.io/aurora/: Markdown
+pages (MyST) built by Sphinx with the PyData theme, one version (main), no
+Python API pages (a service, not a library). The toctree in `docs/index.md`
+groups them: Use it (dashboard, alerts, observations), Run your own
+(self-hosting, Pi, configuration, channels, admin), How it works (model,
+calibration), Reference (HTTP API), Development (+ roadmap, service design).
+The README is a short summary that links there; detailed user docs belong in
+`docs/`, not the README. Build with `uv run just docs` (warnings are errors,
+as in CI). The Documentation workflow builds every PR and deploys `main` to
+Pages (Settings → Pages → Source: GitHub Actions). Link to another page as
+`[text](page.md#heading)`; link to files outside `docs/` by their GitHub URL,
+since Sphinx cannot resolve them.
 
 ## Known limitations / roadmap
 

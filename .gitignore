@@ -6,6 +6,9 @@ __pycache__/
 .ruff_cache/
 .venv/
 
+# Built docs site (`just docs`)
+docs/_build/
+
 # Environment / secrets
 .env
 

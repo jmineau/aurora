@@ -40,6 +40,15 @@ test *args:
 cov *args:
     just test --cov --durations=25 --cov-report=term --cov-report=xml --junitxml=junit.xml -o junit_family=legacy "$@"
 
+# Build the docs site into docs/_build/html, failing on warnings (as the Documentation workflow does)
+docs:
+    rm -rf docs/_build
+    uv run --group docs sphinx-build -M html docs docs/_build -W --keep-going
+
+# Serve the docs at http://127.0.0.1:PORT, rebuilding on every save (Ctrl-C stops)
+docs-serve port="8001":
+    uv run --group docs sphinx-autobuild docs docs/_build/html --port "$1" --re-ignore '_build/'
+
 # Everything the Code Quality workflow checks, plus the tests
 quality-check: lint type-check imports test
 
@@ -53,5 +62,5 @@ docker-build:
 
 # Remove caches and coverage output
 clean:
-    rm -rf .pytest_cache .ruff_cache .pyrefly_cache .coverage coverage.xml junit.xml htmlcov
+    rm -rf .pytest_cache .ruff_cache .pyrefly_cache .coverage coverage.xml junit.xml htmlcov docs/_build
     find . -path ./.venv -prune -o -type d -name __pycache__ -exec rm -rf {} +

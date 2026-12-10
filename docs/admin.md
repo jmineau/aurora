@@ -1,0 +1,47 @@
+# Admin page and access
+
+## Turning it on
+
+The admin page is off unless `ADMIN_PASSWORD` is set; every admin URL then
+answers 404. Set a long random password in `.env` and restart:
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(24))"
+```
+
+```ini
+ADMIN_PASSWORD=<what that printed>
+```
+
+`/admin` then asks for the user name `admin` and that password (HTTP Basic
+auth) and shows service health, channel status, subscriptions with recipients
+masked, pending inReach pairings and recent alerts. It is read-only.
+
+## What the password locks
+
+Setting `ADMIN_PASSWORD` also puts the private JSON API behind the same
+credentials: `/subscribe`, `/unsubscribe/…`, `/subscriptions/…`, `/pairings`,
+`/check`, `/report`, `/docs` and `/openapi.json`. Use `curl -u admin:PASSWORD`
+with them. `/health` answers only `{"status": "ok"}` without credentials.
+
+**Without a password those endpoints are open to anyone who can reach the
+port**, including every subscriber's address. That is acceptable only on a
+private network such as a tailnet. Set `ADMIN_PASSWORD` before anything else
+can reach the server.
+
+These are always open, password or not:
+
+| Path | What it is |
+|---|---|
+| `/`, `/static/` | The dashboard |
+| `/api/public/` | The dashboard's data (no subscriber data) |
+| `/sms/inbound` | The Twilio webhook (checked by signature when `TWILIO_VALIDATE_SIGNATURE=true`) |
+| `/health` | `{"status": "ok"}` |
+
+## Putting it on the internet
+
+Basic auth sends the password with every request, so use the admin page only
+over HTTPS or your private network. When you expose the server, publish only
+the always-open paths above and reach `/admin` privately. The
+[self-hosting guide](self-hosting.md#5-let-people-in) compares the ways to do
+that, and [Service design](service-design.md) has the reasoning.

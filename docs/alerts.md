@@ -1,0 +1,89 @@
+# Alerts
+
+A subscription is a place, a threshold and a way to reach you. Every check
+cycle (30 minutes by default) the server scores each place; when the score
+clears the threshold and it is dark there, you get one short message.
+
+## The alert
+
+```text
+Aurora alert, N Utah: 72% chance. Kp 6.3, cloud 30%, moon 42% down. 01:10-01:40 MST. Saw it? Reply Y or N
+```
+
+The same line goes to every channel. It always fits a single SMS segment and a
+single inReach message (at most 160 characters, plain GSM-7 text), and it
+always ends with the reply prompt.
+
+## Subscribing
+
+On a server you run, subscriptions are created through the HTTP API (see
+[`POST /subscribe`](http-api.md#subscribe)), for example:
+
+```bash
+curl -u admin:PASSWORD -X POST http://localhost:8000/subscribe \
+  -H 'Content-Type: application/json' \
+  -d '{"channel": "email", "recipient": "you@example.com", "locations": ["Logan, Utah"], "threshold": 30}'
+```
+
+- `locations` are place names or `"lat,lon"` strings. Each becomes its own
+  subscription.
+- `threshold` is the minimum score (0 to 100) that triggers an alert. Good
+  starting points: 25 at high latitudes, 40 at mid-latitudes. Once the server
+  has a fitted [calibration](calibration.md), the score is a percent chance of
+  seeing the aurora, so the threshold reads as "don't tell me unless I am at
+  least this likely to see it".
+- `channel` is `sms`, `email` or `inreach`. See [Channels](channels.md) for what
+  each one needs.
+
+## How often you hear from it
+
+- **One alert per subscription per `ALERT_COOLDOWN_HOURS`** (default 6).
+- **One alert per recipient per `RECIPIENT_ALERT_GAP_HOURS`** (default 6),
+  across all of that person's subscriptions. When several places qualify in the
+  same cycle, only the best-scoring one is sent.
+- **Only when it is dark** at the place, and only on the current conditions:
+  aurora is a nowcast, so the lead time is short. Look when the alert arrives.
+
+A failed send still starts the cooldown, so a broken channel is not retried
+every cycle. If `NTFY_URL` is set, each failure posts a one-line notice there.
+
+## Worth the drive
+
+Cloud often breaks an hour up the road. Add `"max_drive_minutes": 120` (up to
+240) to a subscription and each of its locations becomes a home point: every
+cycle the server also scores sites on a ~25 km grid within that drive, and when
+one is worth it, alerts on that site instead of home:
+
+```text
+Aurora: Logan UT 41.92,-111.81 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. Saw it? Reply Y or N
+```
+
+That is the site (the nearest town, or e.g. `85km NNE` if it has no name), its
+coordinates, the estimated drive, the chance there, then the chance at home.
+
+- A farther site has to score higher. Its worth is its score minus
+  `REACH_PENALTY_PER_HOUR` (default 10) points per hour of driving; it is
+  picked only when that worth clears your threshold **and** beats the home
+  score. The best worth wins.
+- Drive time is an estimate: straight-line distance × 1.4 at 80 km/h. The grid
+  knows nothing about roads, water or land access, so check the coordinates.
+- It is still one alert per recipient per `RECIPIENT_ALERT_GAP_HOURS`.
+- Weather for the sites is fetched only at night, only for sites the aurora
+  forecast could make worth it, and at most 50 per subscription.
+
+## Replying
+
+Reply **Y** if you saw the aurora, **N** if you looked and did not. Any channel
+works: an SMS reply, an email reply, or a message from the inReach. Each reply
+is stored as an observation and linked to the conditions of the alert it
+answers; this is the data the model is fitted on, and "N" replies matter as
+much as "Y". See [Collecting observations](collecting-observations.md) for
+logging nights without an alert.
+
+## Stopping
+
+SMS subscribers can text **STOP** (or STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT)
+to pause all their subscriptions, **START** to resume them, and **HELP** for a
+one-line description. Any subscription can be turned off with
+[`DELETE /unsubscribe/…`](http-api.md#unsubscribe). Subscriptions are
+deactivated, never deleted, so their history stays with the calibration data.
