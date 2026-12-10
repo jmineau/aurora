@@ -12,7 +12,8 @@ class NotifierError(RuntimeError):
 
 
 class Notifier(Protocol):
-    """One delivery channel.
+    """
+    One delivery channel.
 
     * ``normalize(recipient)``: validate/canonicalize what a user typed at
       ``/subscribe``; raise ValueError if it can't be this channel's address.

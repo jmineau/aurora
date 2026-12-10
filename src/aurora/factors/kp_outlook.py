@@ -1,4 +1,5 @@
-"""Recent and predicted planetary Kp, 3-hourly, from NOAA SWPC.
+"""
+Recent and predicted planetary Kp, 3-hourly, from NOAA SWPC.
 
 One product carries about a week of observed 3-hour Kp plus NOAA's three-day
 forecast, which is what the dashboard's Kp chart shows.  It is display-only: the
@@ -22,9 +23,9 @@ _cache: tuple[list["KpStep"], dt.datetime] | None = None  # (steps, fetched_at)
 
 @dataclass(frozen=True)
 class KpStep:
-    time: dt.datetime   # start of the 3-hour interval, UTC
+    time: dt.datetime  # start of the 3-hour interval, UTC
     kp: float
-    kind: str           # "observed", "estimated" or "predicted"
+    kind: str  # "observed", "estimated" or "predicted"
 
 
 def _parse_outlook(data: list) -> list[KpStep]:
@@ -32,8 +33,10 @@ def _parse_outlook(data: list) -> list[KpStep]:
     steps: list[KpStep] = []
     for entry in data:
         try:
-            when = dt.datetime.fromisoformat(entry["time_tag"]).replace(tzinfo=dt.timezone.utc)
-            steps.append(KpStep(time=when, kp=float(entry["kp"]), kind=entry["observed"]))
+            when = dt.datetime.fromisoformat(entry["time_tag"]).replace(tzinfo=dt.UTC)
+            steps.append(
+                KpStep(time=when, kp=float(entry["kp"]), kind=entry["observed"])
+            )
         except (KeyError, TypeError, ValueError):
             continue
     return sorted(steps, key=lambda s: s.time)
@@ -42,7 +45,7 @@ def _parse_outlook(data: list) -> list[KpStep]:
 async def fetch_kp_outlook(client: httpx.AsyncClient) -> list[KpStep]:
     """Observed + predicted 3-hourly Kp (cached 30 min)."""
     global _cache
-    now = dt.datetime.now(dt.timezone.utc)
+    now = dt.datetime.now(dt.UTC)
     if _cache is not None and (now - _cache[1]).total_seconds() < _CACHE_TTL_SECONDS:
         return _cache[0]
     resp = await client.get(_URL, timeout=20.0)

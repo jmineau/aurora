@@ -1,4 +1,5 @@
-"""Calibrate the visibility model against ground-truth observations.
+"""
+Calibrate the visibility model against ground-truth observations.
 
 The hand-tuned scorer is, in log space, a linear model:
 
@@ -88,8 +89,8 @@ class Calibration:
     """A fitted model: intercept + one coefficient per factor, plus provenance."""
 
     intercept: float
-    coefficients: dict[str, float]      # factor name -> β_i
-    prior: dict[str, float]             # factor name -> hand weight used as prior mean
+    coefficients: dict[str, float]  # factor name -> β_i
+    prior: dict[str, float]  # factor name -> hand weight used as prior mean
     l2: float
     n_samples: int
     n_positive: int
@@ -103,7 +104,7 @@ class Calibration:
         return path
 
     @classmethod
-    def load(cls, path: Path | str = _CALIBRATION_PATH) -> "Calibration | None":
+    def load(cls, path: Path | str = _CALIBRATION_PATH) -> Calibration | None:
         path = Path(path)
         if not path.exists():
             return None
@@ -112,8 +113,10 @@ class Calibration:
 
 # ── Feature construction ──────────────────────────────────────────────────────
 
+
 def _impute(fn, value: float | None) -> float:
-    """Transmittance for a raw factor, or a neutral 1.0 when it's missing.
+    """
+    Transmittance for a raw factor, or a neutral 1.0 when it's missing.
 
     Backfilled snapshots have NULL space-weather factors (ovation/kp); imputing a
     transmittance of 1.0 sets x_i = log(1) = 0 so the missing factor contributes
@@ -123,7 +126,8 @@ def _impute(fn, value: float | None) -> float:
 
 
 def _raw_transmittances(row: AlertLog) -> dict[str, float]:
-    """The nine [0, 1] transmittances for a logged snapshot (same math as scoring).
+    """
+    The nine [0, 1] transmittances for a logged snapshot (same math as scoring).
 
     Missing factors (NULL on backfilled rows) are imputed to a neutral 1.0.
     """
@@ -142,7 +146,10 @@ def _raw_transmittances(row: AlertLog) -> dict[str, float]:
 
 def feature_vector(transmittances: dict[str, float]) -> np.ndarray:
     """Log-transmittance feature vector x_i = log(f_i), ordered by FACTOR_NAMES."""
-    return np.array([np.log(max(transmittances[name], _FLOOR)) for name in FACTOR_NAMES], dtype=float)
+    return np.array(
+        [np.log(max(transmittances[name], _FLOOR)) for name in FACTOR_NAMES],
+        dtype=float,
+    )
 
 
 def features_from_snapshot(row: AlertLog) -> np.ndarray:
@@ -152,11 +159,14 @@ def features_from_snapshot(row: AlertLog) -> np.ndarray:
 
 def hand_weight_prior(cfg: Settings = settings) -> np.ndarray:
     """The current hand-tuned weights, ordered by FACTOR_NAMES — the prior mean."""
-    return np.array([getattr(cfg, f"weight_{name}") for name in FACTOR_NAMES], dtype=float)
+    return np.array(
+        [getattr(cfg, f"weight_{name}") for name in FACTOR_NAMES], dtype=float
+    )
 
 
 def assemble_dataset(db: Session) -> tuple[np.ndarray, np.ndarray]:
-    """Build (X, y) from observations that are linked to a feature snapshot.
+    """
+    Build (X, y) from observations that are linked to a feature snapshot.
 
     Only observations with a linked ``AlertLog`` contribute (they are the ones
     that carry a factor vector).  y = 1 if the aurora was seen.
@@ -175,12 +185,14 @@ def assemble_dataset(db: Session) -> tuple[np.ndarray, np.ndarray]:
 
 # ── Fit ───────────────────────────────────────────────────────────────────────
 
+
 def _sigmoid(z: np.ndarray) -> np.ndarray:
     return np.where(z >= 0, 1.0 / (1.0 + np.exp(-z)), np.exp(z) / (1.0 + np.exp(z)))
 
 
 def prior_strength(l2: float = _DEFAULT_L2) -> np.ndarray:
-    """Per-factor prior precision, ordered by FACTOR_NAMES.
+    """
+    Per-factor prior precision, ordered by FACTOR_NAMES.
 
     ``l2`` for every factor except the redundant ones (Kp), which get
     ``l2 * _REDUNDANT_L2_SCALE`` so the data can move them off the hand weight
@@ -188,12 +200,17 @@ def prior_strength(l2: float = _DEFAULT_L2) -> np.ndarray:
     hand weights.
     """
     return np.array(
-        [l2 * (_REDUNDANT_L2_SCALE if name in REDUNDANT_FACTORS else 1.0) for name in FACTOR_NAMES],
+        [
+            l2 * (_REDUNDANT_L2_SCALE if name in REDUNDANT_FACTORS else 1.0)
+            for name in FACTOR_NAMES
+        ],
         dtype=float,
     )
 
 
-def coefficient_bounds(drop: tuple[str, ...] = ()) -> list[tuple[float | None, float | None]]:
+def coefficient_bounds(
+    drop: tuple[str, ...] = (),
+) -> list[tuple[float | None, float | None]]:
     """L-BFGS-B bounds per factor: dropped → fixed at 0; redundant → β ≥ 0."""
     unknown = set(drop) - set(FACTOR_NAMES)
     if unknown:
@@ -217,7 +234,8 @@ def fit(
     l2: float | np.ndarray = _DEFAULT_L2,
     bounds: list[tuple[float | None, float | None]] | None = None,
 ) -> tuple[float, np.ndarray]:
-    """MAP logistic regression with a Gaussian prior centred on *prior*.
+    """
+    MAP logistic regression with a Gaussian prior centred on *prior*.
 
     Minimises  −loglik + ½·Σ_i l2_i·(β_i − prior_i)²  (+ a weak ridge on the
     intercept).  *l2* is one precision for all coefficients or one per
@@ -236,9 +254,14 @@ def fit(
         pr = _sigmoid(z)
         # Negative log-likelihood (0 when there is no data).
         eps = 1e-12
-        nll = -np.sum(y * np.log(pr + eps) + (1 - y) * np.log(1 - pr + eps)) if n else 0.0
+        nll = (
+            -np.sum(y * np.log(pr + eps) + (1 - y) * np.log(1 - pr + eps)) if n else 0.0
+        )
         # Gaussian priors: slopes toward `prior`, intercept toward base-rate logit.
-        reg = 0.5 * np.sum(lam * (b - prior) ** 2) + 0.5 * _INTERCEPT_L2 * (b0 - b0_prior) ** 2
+        reg = (
+            0.5 * np.sum(lam * (b - prior) ** 2)
+            + 0.5 * _INTERCEPT_L2 * (b0 - b0_prior) ** 2
+        )
         loss = nll + reg
 
         resid = (pr - y) if n else np.zeros(0)
@@ -258,26 +281,32 @@ def fit(
     return float(res.x[0]), res.x[1:]
 
 
-def predict_proba(X: np.ndarray, intercept: float, coefficients: np.ndarray) -> np.ndarray:
+def predict_proba(
+    X: np.ndarray, intercept: float, coefficients: np.ndarray
+) -> np.ndarray:
     """P(saw aurora) for each row of log-transmittance features X."""
     X = np.atleast_2d(X)
     return _sigmoid(intercept + X @ np.asarray(coefficients))
 
 
-def probability_from_bundle(bundle, cal: "Calibration") -> float:
-    """Calibrated P(saw aurora) for a live FactorBundle.
+def probability_from_bundle(bundle, cal: Calibration) -> float:
+    """
+    Calibrated P(saw aurora) for a live FactorBundle.
 
     Uses the same geometry-aware transmittances the scorer computes, so the
     features match what was logged and trained on.  Ungated by darkness — the
     caller applies the darkness gate (aurora isn't visible in daylight).
     """
     x = feature_vector(transmittances(bundle))
-    coef = np.array([cal.coefficients.get(name, 0.0) for name in FACTOR_NAMES], dtype=float)
+    coef = np.array(
+        [cal.coefficients.get(name, 0.0) for name in FACTOR_NAMES], dtype=float
+    )
     return float(predict_proba(x, cal.intercept, coef)[0])
 
 
-def apply_calibration(breakdown, bundle, cal: "Calibration"):
-    """Overlay a calibrated score onto a heuristic ScoreBreakdown, in place.
+def apply_calibration(breakdown, bundle, cal: Calibration):
+    """
+    Overlay a calibrated score onto a heuristic ScoreBreakdown, in place.
 
     Sets the calibrated probability, keeps the original weighted-product as
     ``heuristic_score``, and replaces ``visibility_score`` with the darkness-gated
@@ -299,7 +328,8 @@ def calibrate(
     l2: float = _DEFAULT_L2,
     drop: tuple[str, ...] = (),
 ) -> Calibration:
-    """Assemble labels, fit, evaluate, and return a Calibration (unsaved).
+    """
+    Assemble labels, fit, evaluate, and return a Calibration (unsaved).
 
     *drop* names factors to leave out of the model (coefficient fixed at 0) —
     meant for Kp, which repeats OVATION.  The default keeps every factor, with
@@ -328,6 +358,7 @@ def calibrate(
 
 # ── Metrics ───────────────────────────────────────────────────────────────────
 
+
 def roc_auc(y_true: np.ndarray, y_prob: np.ndarray) -> float:
     """AUC via the Mann–Whitney U statistic (rank-based). NaN if only one class."""
     pos = y_prob[y_true == 1]
@@ -347,12 +378,14 @@ def reliability(y_true: np.ndarray, y_prob: np.ndarray, bins: int = 10) -> list[
         mask = (y_prob >= lo) & (y_prob < hi if hi < 1.0 else y_prob <= hi)
         if not mask.any():
             continue
-        out.append({
-            "bin": f"{lo:.1f}-{hi:.1f}",
-            "count": int(mask.sum()),
-            "mean_predicted": float(y_prob[mask].mean()),
-            "observed_freq": float(y_true[mask].mean()),
-        })
+        out.append(
+            {
+                "bin": f"{lo:.1f}-{hi:.1f}",
+                "count": int(mask.sum()),
+                "mean_predicted": float(y_prob[mask].mean()),
+                "observed_freq": float(y_true[mask].mean()),
+            }
+        )
     return out
 
 
@@ -389,7 +422,8 @@ def cross_val_metrics(
     k: int = 5,
     bounds: list[tuple[float | None, float | None]] | None = None,
 ) -> dict:
-    """k-fold out-of-sample Brier and AUC — the honest generalisation estimate.
+    """
+    k-fold out-of-sample Brier and AUC — the honest generalisation estimate.
 
     Deterministic folds (no shuffling) so results are reproducible.
     """
@@ -410,6 +444,7 @@ def cross_val_metrics(
 
 # ── CLI ───────────────────────────────────────────────────────────────────────
 
+
 def _format_report(cal: Calibration) -> str:
     lines = [
         "Aurora model calibration",
@@ -422,16 +457,25 @@ def _format_report(cal: Calibration) -> str:
     for name in FACTOR_NAMES:
         w = cal.prior[name]
         b = cal.coefficients[name]
-        note = f"  repeats {REDUNDANT_FACTORS[name]} (loose prior, >= 0)" if name in REDUNDANT_FACTORS else ""
+        note = (
+            f"  repeats {REDUNDANT_FACTORS[name]} (loose prior, >= 0)"
+            if name in REDUNDANT_FACTORS
+            else ""
+        )
         lines.append(f"{name:<9}{w:>10.3f}{b:>10.3f}{b - w:>9.3f}{note}")
     lines.append(f"{'intercept':<9}{'':>10}{cal.intercept:>10.3f}")
 
     m = cal.metrics
     if m:
-        lines += ["", f"in-sample: Brier={m['brier']:.3f}  AUC={m['roc_auc']:.3f}  "
-                      f"P={m['precision']:.2f}  R={m['recall']:.2f} @thr={m['threshold']}"]
+        lines += [
+            "",
+            f"in-sample: Brier={m['brier']:.3f}  AUC={m['roc_auc']:.3f}  "
+            f"P={m['precision']:.2f}  R={m['recall']:.2f} @thr={m['threshold']}",
+        ]
         if "cv" in m:
-            lines.append(f"{5}-fold CV: Brier={m['cv']['brier']:.3f}  AUC={m['cv']['roc_auc']:.3f}")
+            lines.append(
+                f"{5}-fold CV: Brier={m['cv']['brier']:.3f}  AUC={m['cv']['roc_auc']:.3f}"
+            )
         if m.get("reliability"):
             lines += ["", "reliability (bin: count  predicted -> observed):"]
             for r in m["reliability"]:
@@ -439,18 +483,27 @@ def _format_report(cal: Calibration) -> str:
                     f"  {r['bin']}: {r['count']:>4}  {r['mean_predicted']:.2f} -> {r['observed_freq']:.2f}"
                 )
     if cal.n_samples < 10:
-        lines += ["", "NOTE: very few labels — coefficients are dominated by the "
-                      "hand-weight prior and metrics are unreliable. Keep collecting."]
+        lines += [
+            "",
+            "NOTE: very few labels — coefficients are dominated by the "
+            "hand-weight prior and metrics are unreliable. Keep collecting.",
+        ]
     return "\n".join(lines)
 
 
 def main() -> None:
     """Console entry point (``aurora-calibrate``): fit from the DB and report."""
-    parser = argparse.ArgumentParser(description="Fit the visibility model to logged observations.")
+    parser = argparse.ArgumentParser(
+        description="Fit the visibility model to logged observations."
+    )
     parser.add_argument(
-        "--drop", action="append", default=[], choices=FACTOR_NAMES, metavar="FACTOR",
+        "--drop",
+        action="append",
+        default=[],
+        choices=FACTOR_NAMES,
+        metavar="FACTOR",
         help="leave a factor out of the model (coefficient fixed at 0); e.g. "
-             "--drop kp, since Kp repeats OVATION. Repeatable.",
+        "--drop kp, since Kp repeats OVATION. Repeatable.",
     )
     args = parser.parse_args()
 
@@ -464,7 +517,7 @@ def main() -> None:
         db.close()
 
     # Stamp the training time here (not inside calibrate, which stays pure/testable).
-    cal.trained_at = dt.datetime.now(dt.timezone.utc).isoformat()
+    cal.trained_at = dt.datetime.now(dt.UTC).isoformat()
     print(_format_report(cal))
     path = cal.to_json()
     print(f"\nWrote {path}")

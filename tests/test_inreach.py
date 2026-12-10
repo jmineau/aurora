@@ -1,4 +1,5 @@
-"""InReachNotifier against a fake Garmin reply site (mocked transport, never Garmin).
+"""
+InReachNotifier against a fake Garmin reply site (mocked transport, never Garmin).
 
 Flow, as the legacy page's own script does it: GET
 ``/textmessage/txtmsg?extId=<token>``, read the hidden inputs and
@@ -20,7 +21,16 @@ from aurora.db import InReachConversation, utcnow
 from aurora.notify_base import NotifierError
 
 from .garmin_fake import (
-    BASE, CONV, GUID1, GUID2, OTHER_CONV, TOKEN1, TOKEN2, FakeGarmin, fake_page, message_page,
+    BASE,
+    CONV,
+    GUID1,
+    GUID2,
+    OTHER_CONV,
+    TOKEN1,
+    TOKEN2,
+    FakeGarmin,
+    fake_page,
+    message_page,
 )
 
 TOKEN = TOKEN1
@@ -29,7 +39,11 @@ KEY = CONV["ConversationId"]
 
 @pytest.fixture
 def inreach_on(monkeypatch):
-    s = Settings(_env_file=None, inreach_reply_address="aurora@example.com", inreach_base_url=BASE)
+    s = Settings(
+        _env_file=None,
+        inreach_reply_address="aurora@example.com",
+        inreach_base_url=BASE,
+    )
     monkeypatch.setattr(inreach, "settings", s)
     return s
 
@@ -41,7 +55,9 @@ def garmin():
 
 @pytest.fixture
 def notifier(garmin, memory_db):
-    return inreach.InReachNotifier(transport=garmin.transport(), session_factory=lambda: memory_db)
+    return inreach.InReachNotifier(
+        transport=garmin.transport(), session_factory=lambda: memory_db
+    )
 
 
 def _json(request: httpx.Request) -> dict:
@@ -54,6 +70,7 @@ def _conv(db) -> InReachConversation:
 
 
 # ── Link / token parsing ──────────────────────────────────────────────────────
+
 
 class TestTokens:
     @pytest.mark.parametrize(
@@ -80,7 +97,15 @@ class TestTokens:
         assert inreach.normalize_token(TOKEN.upper()) == TOKEN.upper()
 
     @pytest.mark.parametrize(
-        "raw", ["", "short", "+15551234567", "has spaces in it ok", "x" * 65, "https://example.com/" + TOKEN]
+        "raw",
+        [
+            "",
+            "short",
+            "+15551234567",
+            "has spaces in it ok",
+            "x" * 65,
+            "https://example.com/" + TOKEN,
+        ],
     )
     def test_normalize_rejects(self, raw):
         with pytest.raises(ValueError, match="token"):
@@ -94,10 +119,18 @@ class TestTokens:
         assert inreach.extract_token(body) == TOKEN
 
     def test_extract_from_messenger_and_legacy_links(self):
-        assert inreach.extract_token(f'href="https://messenger.garmin.com/r?extId={TOKEN}"') == TOKEN
-        assert inreach.extract_token(
-            f"https://explore.garmin.com/textmessage/txtmsg?extId={TOKEN}&amp;adr=a"
-        ) == TOKEN
+        assert (
+            inreach.extract_token(
+                f'href="https://messenger.garmin.com/r?extId={TOKEN}"'
+            )
+            == TOKEN
+        )
+        assert (
+            inreach.extract_token(
+                f"https://explore.garmin.com/textmessage/txtmsg?extId={TOKEN}&amp;adr=a"
+            )
+            == TOKEN
+        )
 
     def test_extract_none(self):
         assert inreach.extract_token(f"https://example.com/?extId={TOKEN}") is None
@@ -106,7 +139,9 @@ class TestTokens:
 
 class TestParsePage:
     def test_messenger_page(self):
-        page = inreach.parse_reply_page(fake_page("True"), BASE + "/textmessage/txtmsg?extId=x")
+        page = inreach.parse_reply_page(
+            fake_page("True"), BASE + "/textmessage/txtmsg?extId=x"
+        )
         assert page.messenger is True
         assert page.reply_address == "aurora@example.com"
         assert page.message_guid == GUID1
@@ -121,14 +156,19 @@ class TestParsePage:
         page = inreach.parse_reply_page(html, "u")
         assert page.messenger is False
         assert page.reply_address == "aurora@example.com"
-        assert page.fields == {"Guid": "22222222-0000-4000-8000-000000000000", "MessageId": "0"}
+        assert page.fields == {
+            "Guid": "22222222-0000-4000-8000-000000000000",
+            "MessageId": "0",
+        }
         assert page.conversation_key == "legacy:22222222-0000-4000-8000-000000000000"
 
     @pytest.mark.parametrize(
         "html",
         [
             fake_page(fields={}),
-            fake_page("True", fields={"Guid": GUID1, "MessageId": "0"}),  # no conversation ids
+            fake_page(
+                "True", fields={"Guid": GUID1, "MessageId": "0"}
+            ),  # no conversation ids
             fake_page(init=False),
             "<html>Sign in to Garmin</html>",
         ],
@@ -140,8 +180,11 @@ class TestParsePage:
 
 # ── Pairing: token → conversation ─────────────────────────────────────────────
 
+
 class TestRegister:
-    def test_resolves_token_to_conversation(self, inreach_on, garmin, notifier, memory_db):
+    def test_resolves_token_to_conversation(
+        self, inreach_on, garmin, notifier, memory_db
+    ):
         assert notifier.register_recipient(memory_db, TOKEN) == KEY
         (get,) = garmin.gets
         assert get.url.params["extId"] == TOKEN
@@ -156,17 +199,23 @@ class TestRegister:
         assert notifier.register_recipient(memory_db, KEY) == KEY
         assert len(garmin.gets) == 1
 
-    def test_unresolvable_token_is_a_value_error(self, inreach_on, garmin, notifier, memory_db):
+    def test_unresolvable_token_is_a_value_error(
+        self, inreach_on, garmin, notifier, memory_db
+    ):
         with pytest.raises(ValueError, match="GET /pairings"):
             notifier.register_recipient(memory_db, "NoSuchToken_000000000")
 
-    def test_page_http_error_is_a_value_error(self, inreach_on, garmin, notifier, memory_db):
+    def test_page_http_error_is_a_value_error(
+        self, inreach_on, garmin, notifier, memory_db
+    ):
         garmin.page_status = 404
         with pytest.raises(ValueError, match="HTTP 404"):
             notifier.register_recipient(memory_db, TOKEN)
 
     def test_legacy_conversation_key(self, inreach_on, garmin, notifier, memory_db):
-        garmin.pages = {TOKEN: fake_page("False", fields={"Guid": GUID1, "MessageId": "0"})}
+        garmin.pages = {
+            TOKEN: fake_page("False", fields={"Guid": GUID1, "MessageId": "0"})
+        }
         assert notifier.register_recipient(memory_db, TOKEN) == f"legacy:{GUID1}"
 
     def test_get_retries_once(self, inreach_on, garmin, notifier, memory_db):
@@ -175,17 +224,27 @@ class TestRegister:
         assert len(garmin.gets) == 2
 
     def test_follows_redirect_to_explore(self, monkeypatch, memory_db):
-        monkeypatch.setattr(inreach, "settings", Settings(
-            _env_file=None, inreach_reply_address="aurora@example.com", inreach_base_url="http://inreach.test"
-        ))
+        monkeypatch.setattr(
+            inreach,
+            "settings",
+            Settings(
+                _env_file=None,
+                inreach_reply_address="aurora@example.com",
+                inreach_base_url="http://inreach.test",
+            ),
+        )
         g = FakeGarmin()
 
         def handler(request):
             if request.url.host == "inreach.test":
-                return httpx.Response(301, headers={"Location": f"{BASE}{request.url.raw_path.decode()}"})
+                return httpx.Response(
+                    301, headers={"Location": f"{BASE}{request.url.raw_path.decode()}"}
+                )
             return g(request)
 
-        n = inreach.InReachNotifier(transport=httpx.MockTransport(handler), session_factory=lambda: memory_db)
+        n = inreach.InReachNotifier(
+            transport=httpx.MockTransport(handler), session_factory=lambda: memory_db
+        )
         n.register_recipient(memory_db, TOKEN)
         n.send(KEY, "s", "hi")
         (post,) = g.posts
@@ -195,8 +254,11 @@ class TestRegister:
 
 # ── Sending ───────────────────────────────────────────────────────────────────
 
+
 class TestSend:
-    def test_messenger_payload_uses_stored_ids_without_get(self, inreach_on, garmin, notifier, memory_db):
+    def test_messenger_payload_uses_stored_ids_without_get(
+        self, inreach_on, garmin, notifier, memory_db
+    ):
         notifier.register_recipient(memory_db, TOKEN)
         text = "Aurora alert, x: 70% chance. Saw it? Reply Y or N"
         assert notifier.send(KEY, "Aurora alert", text) == "garmin-accepted"
@@ -213,13 +275,18 @@ class TestSend:
         }
 
     def test_legacy_payload(self, inreach_on, garmin, notifier, memory_db):
-        garmin.pages = {TOKEN: fake_page("False", fields={"Guid": GUID1, "MessageId": "0"})}
+        garmin.pages = {
+            TOKEN: fake_page("False", fields={"Guid": GUID1, "MessageId": "0"})
+        }
         key = notifier.register_recipient(memory_db, TOKEN)
         notifier.send(key, "s", "hello")
         (post,) = garmin.posts
         assert str(post.url) == BASE + "/TextMessage/TxtMsg"
         assert _json(post) == {
-            "ReplyAddress": "aurora@example.com", "ReplyMessage": "hello", "Guid": GUID1, "MessageId": "0",
+            "ReplyAddress": "aurora@example.com",
+            "ReplyMessage": "hello",
+            "Guid": GUID1,
+            "MessageId": "0",
         }
 
     def test_headers_and_cookies(self, inreach_on, garmin, notifier, memory_db):
@@ -227,7 +294,9 @@ class TestSend:
         notifier.send(KEY, "s", "hello")
         (post,) = garmin.posts
         assert post.headers["content-type"] == "application/json"
-        assert post.headers["accept"] == "application/json, text/javascript, */*; q=0.01"
+        assert (
+            post.headers["accept"] == "application/json, text/javascript, */*; q=0.01"
+        )
         assert post.headers["x-requested-with"] == "XMLHttpRequest"
         assert post.headers["origin"] == BASE
         assert post.headers["referer"] == f"{BASE}/textmessage/txtmsg?extId={TOKEN}"
@@ -236,13 +305,17 @@ class TestSend:
     def test_replies_to_newest_message(self, inreach_on, garmin, notifier, memory_db):
         notifier.register_recipient(memory_db, TOKEN)
         # The poller saw a newer message in the same conversation.
-        page = inreach.parse_reply_page(message_page(GUID2), f"{BASE}/textmessage/txtmsg?extId={TOKEN2}")
+        page = inreach.parse_reply_page(
+            message_page(GUID2), f"{BASE}/textmessage/txtmsg?extId={TOKEN2}"
+        )
         inreach.record_page(memory_db, page, TOKEN2)
         memory_db.commit()
         notifier.send(KEY, "s", "hi")
         assert _json(garmin.posts[0])["MessageGuid"] == GUID2
 
-    def test_stale_cache_rereads_newest_token(self, inreach_on, garmin, notifier, memory_db):
+    def test_stale_cache_rereads_newest_token(
+        self, inreach_on, garmin, notifier, memory_db
+    ):
         notifier.register_recipient(memory_db, TOKEN)
         conv = _conv(memory_db)
         conv.latest_token = TOKEN2
@@ -254,7 +327,9 @@ class TestSend:
         assert _json(garmin.posts[0])["MessageGuid"] == GUID2
         assert utcnow() - _conv(memory_db).resolved_at < dt.timedelta(minutes=1)
 
-    def test_expired_token_falls_back_to_stored_ids(self, inreach_on, garmin, notifier, memory_db, caplog):
+    def test_expired_token_falls_back_to_stored_ids(
+        self, inreach_on, garmin, notifier, memory_db, caplog
+    ):
         notifier.register_recipient(memory_db, TOKEN)
         conv = _conv(memory_db)
         conv.resolved_at = utcnow() - dt.timedelta(hours=25)
@@ -264,7 +339,9 @@ class TestSend:
         assert "token expired" in caplog.text
         assert _json(garmin.posts[0])["MessageGuid"] == GUID1
 
-    def test_token_resolving_to_another_conversation_is_ignored(self, inreach_on, garmin, notifier, memory_db, caplog):
+    def test_token_resolving_to_another_conversation_is_ignored(
+        self, inreach_on, garmin, notifier, memory_db, caplog
+    ):
         notifier.register_recipient(memory_db, TOKEN)
         conv = _conv(memory_db)
         conv.resolved_at = None
@@ -274,14 +351,18 @@ class TestSend:
         assert "keeping stored ids" in caplog.text
         assert _json(garmin.posts[0])["ConversationId"] == CONV["ConversationId"]
 
-    def test_page_reply_address_wins_with_warning(self, inreach_on, garmin, notifier, memory_db, caplog):
+    def test_page_reply_address_wins_with_warning(
+        self, inreach_on, garmin, notifier, memory_db, caplog
+    ):
         garmin.pages = {TOKEN: message_page(GUID1, address="other@example.org")}
         notifier.register_recipient(memory_db, TOKEN)
         notifier.send(KEY, "s", "hi")
         assert _json(garmin.posts[0])["ReplyAddress"] == "other@example.org"
         assert "not INREACH_REPLY_ADDRESS" in caplog.text
 
-    def test_setting_is_fallback_when_page_has_no_address(self, inreach_on, garmin, notifier, memory_db):
+    def test_setting_is_fallback_when_page_has_no_address(
+        self, inreach_on, garmin, notifier, memory_db
+    ):
         garmin.pages = {TOKEN: message_page(GUID1, address="")}
         notifier.register_recipient(memory_db, TOKEN)
         notifier.send(KEY, "s", "hi")
@@ -298,13 +379,17 @@ class TestSend:
             notifier.send("nope-nope-nope-nope", "s", "hi")
 
     def test_collect_only_never_touches_http(self, monkeypatch, memory_db, caplog):
-        monkeypatch.setattr(inreach, "settings", Settings(_env_file=None, inreach_base_url=BASE))
+        monkeypatch.setattr(
+            inreach, "settings", Settings(_env_file=None, inreach_base_url=BASE)
+        )
 
         def handler(request):
             raise AssertionError("must not touch Garmin in collect-only mode")
 
         caplog.set_level("INFO")
-        n = inreach.InReachNotifier(transport=httpx.MockTransport(handler), session_factory=lambda: memory_db)
+        n = inreach.InReachNotifier(
+            transport=httpx.MockTransport(handler), session_factory=lambda: memory_db
+        )
         assert n.enabled is False
         assert n.send(KEY, "s", "hello") is None
         assert "would have sent" in caplog.text
@@ -317,7 +402,9 @@ class TestRetryRules:
         notifier.register_recipient(memory_db, TOKEN)
 
     @pytest.mark.parametrize("status", [500, 503, 302, 404])
-    def test_non_2xx_rereads_page_and_retries_once(self, inreach_on, garmin, notifier, memory_db, status):
+    def test_non_2xx_rereads_page_and_retries_once(
+        self, inreach_on, garmin, notifier, memory_db, status
+    ):
         self._paired(notifier, memory_db)
         garmin.pages[TOKEN] = message_page(GUID2)  # the re-read sees fresh ids
         garmin.post_responses = [httpx.Response(status, text="nope")]
@@ -326,14 +413,21 @@ class TestRetryRules:
         assert len(garmin.gets) == 2  # pairing + one re-read
         assert _json(garmin.posts[1])["MessageGuid"] == GUID2
 
-    def test_second_failure_gives_up(self, inreach_on, garmin, notifier, memory_db, caplog):
+    def test_second_failure_gives_up(
+        self, inreach_on, garmin, notifier, memory_db, caplog
+    ):
         self._paired(notifier, memory_db)
-        garmin.post_responses = [httpx.Response(500, text="E" * 5000), httpx.Response(500, text="again")]
+        garmin.post_responses = [
+            httpx.Response(500, text="E" * 5000),
+            httpx.Response(500, text="again"),
+        ]
         with pytest.raises(NotifierError, match="HTTP 500"):
             notifier.send(KEY, "s", "hi")
         assert len(garmin.posts) == 2
         assert _conv(memory_db).resolved_at is None  # re-read before the next attempt
-        first = next(r.getMessage() for r in caplog.records if "retrying once" in r.getMessage())
+        first = next(
+            r.getMessage() for r in caplog.records if "retrying once" in r.getMessage()
+        )
         assert first.count("E") <= 510
 
     @pytest.mark.parametrize(
@@ -345,13 +439,19 @@ class TestRetryRules:
             (httpx.Response(200, json=[True]), "Success"),
         ],
     )
-    def test_never_retried_after_http_200(self, inreach_on, garmin, notifier, memory_db, response, match, caplog):
+    def test_never_retried_after_http_200(
+        self, inreach_on, garmin, notifier, memory_db, response, match, caplog
+    ):
         self._paired(notifier, memory_db)
         garmin.post_responses = [response]
         with pytest.raises(NotifierError, match=match):
             notifier.send(KEY, "s", "hi")
         assert len(garmin.posts) == 1
-        assert any("inReach send failed" in r.getMessage() for r in caplog.records if r.levelname == "WARNING")
+        assert any(
+            "inReach send failed" in r.getMessage()
+            for r in caplog.records
+            if r.levelname == "WARNING"
+        )
 
     def test_connect_error_retries_once(self, inreach_on, garmin, notifier, memory_db):
         self._paired(notifier, memory_db)

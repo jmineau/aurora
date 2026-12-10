@@ -1,4 +1,5 @@
-"""Outbound delivery: one ``Notifier`` per channel behind a small registry.
+"""
+Outbound delivery: one ``Notifier`` per channel behind a small registry.
 
 This is the delivery seam (see AGENTS.md).  The check loop builds the alert
 text once (``messages.format_alert``: the same compact line for every channel)
@@ -42,9 +43,23 @@ from aurora.inreach import InReachNotifier, extract_token, normalize_token
 from aurora.notify_base import Notifier, NotifierError
 
 __all__ = [
-    "CHANNELS", "DEFAULT_CHANNEL", "Delivery", "EmailNotifier", "InReachNotifier", "Notifier", "NotifierError",
-    "TwilioSmsNotifier", "deliver", "enabled_channels", "extract_token", "get_notifier",
-    "mask_recipient", "normalize_recipient", "normalize_token", "notifier_class", "notify_failure",
+    "CHANNELS",
+    "DEFAULT_CHANNEL",
+    "Delivery",
+    "EmailNotifier",
+    "InReachNotifier",
+    "Notifier",
+    "NotifierError",
+    "TwilioSmsNotifier",
+    "deliver",
+    "enabled_channels",
+    "extract_token",
+    "get_notifier",
+    "mask_recipient",
+    "normalize_recipient",
+    "normalize_token",
+    "notifier_class",
+    "notify_failure",
 ]
 
 log = logging.getLogger(__name__)
@@ -83,8 +98,10 @@ class TwilioSmsNotifier:
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+
 def mask_recipient(recipient: str) -> str:
-    """Last four characters only, for text that may leave this machine.
+    """
+    Last four characters only, for text that may leave this machine.
 
     inReach tokens and conversation ids let anyone message the device (and
     spend its allowance); phone numbers are personal.  ntfy topics are often
@@ -115,7 +132,9 @@ def notifier_class(channel: str) -> type:
     try:
         return _REGISTRY[channel]
     except KeyError:
-        raise ValueError(f"Unknown channel {channel!r}; expected one of {', '.join(CHANNELS)}.") from None
+        raise ValueError(
+            f"Unknown channel {channel!r}; expected one of {', '.join(CHANNELS)}."
+        ) from None
 
 
 def get_notifier(channel: str) -> Notifier:
@@ -136,6 +155,7 @@ def enabled_channels() -> dict[str, bool]:
 
 # ── Delivery with failure reporting ───────────────────────────────────────────
 
+
 @dataclass(frozen=True)
 class Delivery:
     ok: bool
@@ -144,17 +164,22 @@ class Delivery:
 
 
 def deliver(channel: str, recipient: str, subject: str, body: str) -> Delivery:
-    """Send through *channel*'s notifier.  Never raises; failures are reported.
+    """
+    Send through *channel*'s notifier.  Never raises; failures are reported.
 
     ``ok`` is True for a real send and for a collect-only log (message_id None).
     """
     notifier = get_notifier(channel)
     try:
         return Delivery(ok=True, message_id=notifier.send(recipient, subject, body))
-    except Exception as exc:  # noqa: BLE001 - any provider failure is reported the same way
+    except Exception as exc:
         who = mask_recipient(recipient)
-        log.error("Alert via %s to %s failed: %s", channel, recipient, exc, exc_info=True)
-        notify_failure(f"aurora: {channel} alert to {who} failed: {exc}. Check the server log.")
+        log.error(
+            "Alert via %s to %s failed: %s", channel, recipient, exc, exc_info=True
+        )
+        notify_failure(
+            f"aurora: {channel} alert to {who} failed: {exc}. Check the server log."
+        )
         return Delivery(ok=False, error=str(exc))
 
 
@@ -164,5 +189,5 @@ def notify_failure(line: str) -> None:
         return
     try:
         httpx.post(settings.ntfy_url, content=line.encode("utf-8"), timeout=10.0)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.error("ntfy failure notice could not be sent: %s", exc)

@@ -1,4 +1,5 @@
-"""Aurora visibility scoring model: P(see) = P(present) × P(visible | present).
+"""
+Aurora visibility scoring model: P(see) = P(present) × P(visible | present).
 
 Seeing the aurora takes two things: the aurora has to be there, and the sky has
 to let you see it.  The score keeps those apart:
@@ -65,23 +66,26 @@ from aurora.config import Settings
 class FactorBundle:
     """All raw atmospheric and geophysical inputs required to compute a score."""
 
-    ovation_prob: float       # OVATION probability visible above the poleward horizon, 0–100
-    kp_index: float           # NOAA Kp geomagnetic index, 0–9
-    cloud_cover: float        # Effective opaque cloud cover on the sight line, 0–100 %
-    aod: float                # Aerosol optical depth at 550 nm
-    elevation_m: float        # Site elevation above MSL, metres
-    moon_illumination: float  # Effective (altitude-gated) moonlight, 0–1 (0 if moon down)
-    bortle: float             # Bortle class, 1 (darkest) – 9 (city centre)
-    pwv_mm: float             # Precipitable water vapour, mm
-    horizon_deg: float        # Mean horizon elevation angle, degrees
+    ovation_prob: float  # OVATION probability visible above the poleward horizon, 0–100
+    kp_index: float  # NOAA Kp geomagnetic index, 0–9
+    cloud_cover: float  # Effective opaque cloud cover on the sight line, 0–100 %
+    aod: float  # Aerosol optical depth at 550 nm
+    elevation_m: float  # Site elevation above MSL, metres
+    moon_illumination: (
+        float  # Effective (altitude-gated) moonlight, 0–1 (0 if moon down)
+    )
+    bortle: float  # Bortle class, 1 (darkest) – 9 (city centre)
+    pwv_mm: float  # Precipitable water vapour, mm
+    horizon_deg: float  # Mean horizon elevation angle, degrees
     lat: float
     lon: float
-    when: dt.datetime         # UTC datetime (for darkness calculation)
+    when: dt.datetime  # UTC datetime (for darkness calculation)
 
 
 @dataclass
 class ScoreBreakdown:
-    """Final score plus the intermediate [0, 1] factor values.
+    """
+    Final score plus the intermediate [0, 1] factor values.
 
     Useful for SMS breakdowns and API responses.
     """
@@ -104,13 +108,16 @@ class ScoreBreakdown:
     p_visible: float = 0.0
 
     # Calibration (populated by the checker when a fitted model is loaded).
-    probability: float | None = None    # calibrated P(saw aurora), 0–1, before dark gate
-    is_calibrated: bool = False         # True if visibility_score is 100·P·f_dark
-    heuristic_score: float | None = None  # the weighted-product score, kept for reference
+    probability: float | None = None  # calibrated P(saw aurora), 0–1, before dark gate
+    is_calibrated: bool = False  # True if visibility_score is 100·P·f_dark
+    heuristic_score: float | None = (
+        None  # the weighted-product score, kept for reference
+    )
 
 
 def _darkness(lat: float, lon: float, when: dt.datetime) -> float:
-    """Return a darkness gate value in [0, 1].
+    """
+    Return a darkness gate value in [0, 1].
 
     1.0 = full astronomical night (sun ≤ −18°)
     0.0 = daytime (sun ≥ 0°)
@@ -131,6 +138,7 @@ def _darkness(lat: float, lon: float, when: dt.datetime) -> float:
 # standalone functions (not inlined in compute_score) so the calibration code can
 # reuse exactly the same conversions when building the log-transmittance feature
 # vector x_i = log(f_i).  See aurora.calibration and AGENTS.md (Calibration).
+
 
 def f_ovation(ovation_prob: float) -> float:
     return float(np.clip(ovation_prob / 100.0, 0.0, 1.0))
@@ -160,6 +168,7 @@ CLOUD_LAYER_TAU: dict[str, float] = {"low": 10.0, "mid": 4.0, "high": 0.4}
 # only ~60 km away (a 3 deg sight line crosses cirrus height much farther out).
 CLOUD_MAX_AIRMASS = 4.0
 
+
 def effective_cloud_cover(
     low: float | None,
     mid: float | None,
@@ -167,7 +176,8 @@ def effective_cloud_cover(
     total: float | None = None,
     elevation_deg: float | None = None,
 ) -> float:
-    """Effective *opaque* cloud cover (0–100 %) at one point, from the layer covers.
+    """
+    Effective *opaque* cloud cover (0–100 %) at one point, from the layer covers.
 
     Physics: within the cloudy fraction c_l of layer l the aurora is dimmed by
     Beer-Lambert, exp(-tau_l * m) with m the slant airmass; the clear fraction
@@ -186,7 +196,11 @@ def effective_cloud_cover(
     """
     if low is None and mid is None and high is None:
         return float(np.clip(total or 0.0, 0.0, 100.0))
-    theta = geometry.DEFAULT_AURORA_ELEVATION_DEG if elevation_deg is None else elevation_deg
+    theta = (
+        geometry.DEFAULT_AURORA_ELEVATION_DEG
+        if elevation_deg is None
+        else elevation_deg
+    )
     m = min(CLOUD_MAX_AIRMASS, geometry.airmass(theta))
     transmission = 1.0
     for name, cover in (("low", low), ("mid", mid), ("high", high)):
@@ -201,7 +215,8 @@ def effective_cloud_cover(
 def sightline_cloud_cover(
     overhead: tuple, poleward: tuple, elevation_deg: float | None = None
 ) -> float:
-    """Effective opaque cloud cover along the line of sight to the aurora.
+    """
+    Effective opaque cloud cover along the line of sight to the aurora.
 
     *overhead* and *poleward* are (low, mid, high, total) covers in percent.
     The layer transmission model is applied at the overhead point and at the
@@ -248,7 +263,15 @@ def f_horiz(horizon_deg: float) -> float:
 
 # Canonical factor order.  The weight for each is settings.weight_<name>.
 FACTOR_NAMES: tuple[str, ...] = (
-    "ovation", "kp", "cloud", "aod", "elev", "moon", "lp", "pwv", "horiz",
+    "ovation",
+    "kp",
+    "cloud",
+    "aod",
+    "elev",
+    "moon",
+    "lp",
+    "pwv",
+    "horiz",
 )
 
 
@@ -287,7 +310,8 @@ VISIBILITY_FACTORS: tuple[str, ...] = tuple(
 
 
 def compute_score(bundle: FactorBundle, settings: Settings) -> ScoreBreakdown:
-    """Compute the visibility score, 100 × P(present) × P(visible | present).
+    """
+    Compute the visibility score, 100 × P(present) × P(visible | present).
 
     Returns a ScoreBreakdown with the final score, the two conditional terms and
     all intermediate factor values so callers can explain what drove the result.

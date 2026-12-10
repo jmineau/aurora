@@ -1,4 +1,5 @@
-"""Aerosol Optical Depth (AOD) at 550 nm from CAMS via Open-Meteo Air Quality.
+"""
+Aerosol Optical Depth (AOD) at 550 nm from CAMS via Open-Meteo Air Quality.
 
 AOD quantifies the integrated extinction of light by aerosols through the
 full atmospheric column.  High AOD events (dust storms, wildfire smoke, haze)
@@ -31,21 +32,25 @@ _forecasts = openmeteo.HourlyCache(_URL, "aerosol_optical_depth")
 
 
 async def fetch_aod_forecast(client: httpx.AsyncClient, lat: float, lon: float) -> dict:
-    """Hourly AOD for the next days at (lat, lon): the raw Open-Meteo location,
-    for ``_parse_aod``.  Served from the shared cache for a few hours."""
+    """
+    Hourly AOD for the next days at (lat, lon): the raw Open-Meteo location,
+    for ``_parse_aod``.  Served from the shared cache for a few hours.
+    """
     return (await _forecasts.get(client, [(lat, lon)]))[0]
 
 
-async def prefetch(client: httpx.AsyncClient, points: list[tuple[float, float]]) -> None:
+async def prefetch(
+    client: httpx.AsyncClient, points: list[tuple[float, float]]
+) -> None:
     """Fetch the AOD forecasts of many (lat, lon) in one batch (see weather.prefetch)."""
     await _forecasts.get(client, points)
 
 
-async def fetch_aod(
-    client: httpx.AsyncClient, lat: float, lon: float
-) -> AODResult:
+async def fetch_aod(client: httpx.AsyncClient, lat: float, lon: float) -> AODResult:
     """Fetch the current-hour AOD at (lat, lon)."""
-    return _parse_aod(await fetch_aod_forecast(client, lat, lon), dt.datetime.now(dt.timezone.utc))
+    return _parse_aod(
+        await fetch_aod_forecast(client, lat, lon), dt.datetime.now(dt.UTC)
+    )
 
 
 _DEFAULT_AOD = 0.1  # low background value when CAMS has no data for this cell/time
@@ -62,7 +67,8 @@ def _parse_aod(data: dict, target: dt.datetime) -> AODResult:
 async def fetch_aod_archive(
     client: httpx.AsyncClient, lat: float, lon: float, when: dt.datetime
 ) -> AODResult:
-    """Reconstruct AOD at (lat, lon) for a past *when* (UTC) from CAMS history.
+    """
+    Reconstruct AOD at (lat, lon) for a past *when* (UTC) from CAMS history.
 
     Falls back to a low background value if the archive has no coverage.
     """

@@ -1,4 +1,5 @@
-"""Tests for optional Twilio config (collect-only mode) and the SMS wrapper.
+"""
+Tests for optional Twilio config (collect-only mode) and the SMS wrapper.
 
 No HTTP calls are made; the Twilio client is never constructed.
 """

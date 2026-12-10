@@ -1,4 +1,5 @@
-"""Unit tests for individual factor conversion functions.
+"""
+Unit tests for individual factor conversion functions.
 
 Only pure / local calculations are tested here (darkness gate, moon phase,
 terrain geometry).  Network-dependent factor functions are covered by
@@ -25,8 +26,8 @@ from aurora.factors.weather import (
 )
 from aurora.score import _darkness
 
-
 # ── SWPC Kp parsing (regression: feed is dicts, not lists) ────────────────────
+
 
 class TestKpParsing:
     def test_prefers_estimated_kp(self):
@@ -37,7 +38,9 @@ class TestKpParsing:
         assert _parse_latest_kp(data) == pytest.approx(3.33)
 
     def test_falls_back_to_kp_index(self):
-        assert _parse_latest_kp([{"time_tag": "t", "kp_index": 4}]) == pytest.approx(4.0)
+        assert _parse_latest_kp([{"time_tag": "t", "kp_index": 4}]) == pytest.approx(
+            4.0
+        )
 
     def test_skips_trailing_nulls(self):
         data = [
@@ -52,13 +55,17 @@ class TestKpParsing:
 
 # ── Weather PWV extraction (regression: missing series must not IndexError) ────
 
+
 class TestPwvExtraction:
     def test_missing_series_uses_default(self):
         assert _extract_pwv({"cloud_cover": [0, 0]}, idx=1) == _DEFAULT_PWV_MM
 
     def test_short_series_uses_default(self):
         # idx beyond the (absent) PWV series must not raise.
-        assert _extract_pwv({"total_column_integrated_water_vapour": [None]}, idx=5) == _DEFAULT_PWV_MM
+        assert (
+            _extract_pwv({"total_column_integrated_water_vapour": [None]}, idx=5)
+            == _DEFAULT_PWV_MM
+        )
 
     def test_present_value_used(self):
         h = {"total_column_integrated_water_vapour": [10.0, 12.5, 15.0]}
@@ -67,61 +74,64 @@ class TestPwvExtraction:
 
 # ── Moon tests ────────────────────────────────────────────────────────────────
 
+
 class TestMoon:
     def test_new_moon_illumination_near_zero(self):
         """Known new moon – illumination should be close to 0."""
         # 2025-01-29 was a new moon
-        when = dt.datetime(2025, 1, 29, 12, 0, tzinfo=dt.timezone.utc)
+        when = dt.datetime(2025, 1, 29, 12, 0, tzinfo=dt.UTC)
         result = fetch_moon(when)
         assert result.illumination < 0.15
 
     def test_full_moon_illumination_near_one(self):
         """Known full moon – illumination should be close to 1."""
         # 2025-02-12 was a full moon
-        when = dt.datetime(2025, 2, 12, 12, 0, tzinfo=dt.timezone.utc)
+        when = dt.datetime(2025, 2, 12, 12, 0, tzinfo=dt.UTC)
         result = fetch_moon(when)
         assert result.illumination > 0.85
 
     def test_illumination_bounded(self):
         """Illumination must always be in [0, 1]."""
         for month in range(1, 13):
-            when = dt.datetime(2025, month, 15, 0, 0, tzinfo=dt.timezone.utc)
+            when = dt.datetime(2025, month, 15, 0, 0, tzinfo=dt.UTC)
             result = fetch_moon(when)
             assert 0.0 <= result.illumination <= 1.0
 
     def test_phase_days_bounded(self):
         """Phase days must be in [0, 29.53)."""
-        when = dt.datetime(2025, 6, 15, 0, 0, tzinfo=dt.timezone.utc)
+        when = dt.datetime(2025, 6, 15, 0, 0, tzinfo=dt.UTC)
         result = fetch_moon(when)
         assert 0.0 <= result.phase_days < 29.53
 
     def test_without_location_effective_equals_illumination(self):
         """No lat/lon -> altitude gate skipped, effective == illuminated fraction."""
-        when = dt.datetime(2025, 2, 12, 12, 0, tzinfo=dt.timezone.utc)  # full moon
+        when = dt.datetime(2025, 2, 12, 12, 0, tzinfo=dt.UTC)  # full moon
         r = fetch_moon(when)
         assert r.altitude_deg is None
         assert r.effective_illumination == r.illumination
 
     def test_moon_below_horizon_has_no_effect(self):
-        """The July 3 2026 Utah case: bright moon but below the horizon at 11pm MDT.
+        """
+        The July 3 2026 Utah case: bright moon but below the horizon at 11pm MDT.
 
         05:00 UTC Jul 4 = 23:00 MDT at 41.68N,-112.71 — moon elevation ~ -5.6°.
         """
-        when = dt.datetime(2026, 7, 4, 5, 0, tzinfo=dt.timezone.utc)
+        when = dt.datetime(2026, 7, 4, 5, 0, tzinfo=dt.UTC)
         r = fetch_moon(when, 41.680567, -112.707793)
-        assert r.illumination > 0.8          # bright (waning gibbous)
-        assert r.altitude_deg < 0            # but below the horizon
+        assert r.illumination > 0.8  # bright (waning gibbous)
+        assert r.altitude_deg < 0  # but below the horizon
         assert r.effective_illumination == pytest.approx(0.0)  # so no effect
 
     def test_moon_above_horizon_contributes(self):
         """Two hours later the same moon has risen and does contribute."""
-        when = dt.datetime(2026, 7, 4, 8, 0, tzinfo=dt.timezone.utc)  # ~02:00 MDT
+        when = dt.datetime(2026, 7, 4, 8, 0, tzinfo=dt.UTC)  # ~02:00 MDT
         r = fetch_moon(when, 41.680567, -112.707793)
         assert r.altitude_deg > 0
         assert r.effective_illumination > 0.0
 
 
 # ── Terrain geometry tests ────────────────────────────────────────────────────
+
 
 class TestTerrainGeometry:
     def test_offset_point_north(self):
@@ -132,7 +142,9 @@ class TestTerrainGeometry:
 
     def test_offset_point_east(self):
         """An eastward offset should increase longitude and leave latitude unchanged."""
-        new_lat, new_lon = _offset_point(50.0, 10.0, bearing_deg=90.0, distance_m=10_000)
+        new_lat, new_lon = _offset_point(
+            50.0, 10.0, bearing_deg=90.0, distance_m=10_000
+        )
         assert new_lon > 10.0
         assert abs(new_lat - 50.0) < 0.01
 
@@ -149,41 +161,45 @@ class TestTerrainGeometry:
 
 # ── Darkness gate tests (extended) ───────────────────────────────────────────
 
+
 class TestDarknessExtended:
     def test_arctic_summer_midnight_is_bright(self):
         """At 75°N in June, even midnight may not reach astronomical darkness."""
-        when = dt.datetime(2025, 6, 21, 0, 0, tzinfo=dt.timezone.utc)
+        when = dt.datetime(2025, 6, 21, 0, 0, tzinfo=dt.UTC)
         d = _darkness(75.0, 0.0, when)
         # Midnight sun: darkness should be 0 or very low
         assert d < 0.3
 
     def test_southern_hemisphere_summer(self):
         """December midnight at 70°S is southern summer – sun barely sets."""
-        when = dt.datetime(2025, 12, 21, 0, 0, tzinfo=dt.timezone.utc)
+        when = dt.datetime(2025, 12, 21, 0, 0, tzinfo=dt.UTC)
         d = _darkness(-70.0, 0.0, when)
         assert d < 0.3
 
     def test_equatorial_darkness(self):
         """At the equator the sun sets quickly; midnight should be fully dark."""
-        when = dt.datetime(2025, 3, 21, 0, 0, tzinfo=dt.timezone.utc)
+        when = dt.datetime(2025, 3, 21, 0, 0, tzinfo=dt.UTC)
         d = _darkness(0.0, 0.0, when)
         assert d == 1.0
 
 
 # ── Weather: cloud layers at both sample points ───────────────────────────────
 
+
 def _loc(total, low, mid, high):
-    return {"hourly": {
-        "time": ["2026-07-04T05:00", "2026-07-04T06:00"],
-        "cloud_cover": [0, total],
-        "cloud_cover_low": [0, low],
-        "cloud_cover_mid": [0, mid],
-        "cloud_cover_high": [0, high],
-    }}
+    return {
+        "hourly": {
+            "time": ["2026-07-04T05:00", "2026-07-04T06:00"],
+            "cloud_cover": [0, total],
+            "cloud_cover_low": [0, low],
+            "cloud_cover_mid": [0, mid],
+            "cloud_cover_high": [0, high],
+        }
+    }
 
 
 class TestWeatherLayers:
-    WHEN = dt.datetime(2026, 7, 4, 6, 30, tzinfo=dt.timezone.utc)
+    WHEN = dt.datetime(2026, 7, 4, 6, 30, tzinfo=dt.UTC)
 
     def test_two_points_keep_their_own_layers(self):
         w = _combine([_loc(80, 0, 0, 80), _loc(100, 100, 0, 20)], self.WHEN)
@@ -204,13 +220,20 @@ class TestWeatherLayers:
 
 # ── Weather: real PWV from forecast and archive (mock transport, no network) ──
 
+
 def _weather_payload(pwv, hour="2026-07-04T06:00"):
     def loc():
-        h = {"time": [hour], "cloud_cover": [10], "cloud_cover_low": [0],
-             "cloud_cover_mid": [0], "cloud_cover_high": [10]}
+        h = {
+            "time": [hour],
+            "cloud_cover": [10],
+            "cloud_cover_low": [0],
+            "cloud_cover_mid": [0],
+            "cloud_cover_high": [10],
+        }
         if pwv is not None:
             h[_PWV_VAR] = [pwv]
         return {"hourly": h}
+
     return [loc(), loc()]
 
 
@@ -241,20 +264,25 @@ class TestRealPwv:
         w, seen = _fetch(lambda c: fetch_weather(c, 41.68, -112.71), 7.5)
         assert seen["url"] == _URL
         assert _PWV_VAR in seen["hourly"].split(",")
-        assert "," in seen["latitude"]             # overhead + poleward point
+        assert "," in seen["latitude"]  # overhead + poleward point
         assert w.pwv_mm == 7.5
 
     def test_archive_requests_and_uses_the_same_field(self):
-        w, seen = _fetch(lambda c: fetch_weather_archive(c, 41.68, -112.71, self.WHEN), 15.1)
+        w, seen = _fetch(
+            lambda c: fetch_weather_archive(c, 41.68, -112.71, self.WHEN), 15.1
+        )
         assert seen["url"] == _ARCHIVE_URL
         assert _PWV_VAR in seen["hourly"].split(",")
         assert w.pwv_mm == 15.1
 
     def test_missing_or_null_series_falls_back(self):
-        w, _ = _fetch(lambda c: fetch_weather_archive(c, 41.68, -112.71, self.WHEN), None)
+        w, _ = _fetch(
+            lambda c: fetch_weather_archive(c, 41.68, -112.71, self.WHEN), None
+        )
         assert w.pwv_mm == _DEFAULT_PWV_MM
         assert _extract_pwv({_PWV_VAR: [None]}, 0) == _DEFAULT_PWV_MM
 
     def test_dry_air_scores_above_the_old_constant(self):
         from aurora.score import f_pwv
+
         assert f_pwv(5.0) > f_pwv(_DEFAULT_PWV_MM) > f_pwv(35.0)

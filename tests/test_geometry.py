@@ -1,4 +1,5 @@
-"""Tests for the aurora viewing geometry (aurora.geometry).
+"""
+Tests for the aurora viewing geometry (aurora.geometry).
 
 Pure math — the scientific core of the poleward-sampling model.  Also covers the
 OVATION poleward-profile sampler using a synthetic interpolator (no network).
@@ -31,7 +32,9 @@ class TestElevationAngle:
         assert geometry.elevation_angle(d_max * 1.2) < 0.0
 
     def test_higher_emission_visible_farther(self):
-        assert geometry.max_visible_distance(400e3) > geometry.max_visible_distance(110e3)
+        assert geometry.max_visible_distance(400e3) > geometry.max_visible_distance(
+            110e3
+        )
 
     def test_horizon_distance_magnitude(self):
         # ~1180 km for a 110 km emission height.
@@ -45,7 +48,7 @@ class TestPoleward:
 
     def test_north_increases_latitude(self):
         lat2, lon2 = geometry.destination_point(45.0, -110.0, 0.0, 111_000)
-        assert lat2 == pytest.approx(46.0, abs=0.05)   # ~1° per 111 km
+        assert lat2 == pytest.approx(46.0, abs=0.05)  # ~1° per 111 km
         assert lon2 == pytest.approx(-110.0, abs=1e-6)  # due north keeps longitude
 
     def test_south_decreases_latitude(self):
@@ -59,14 +62,17 @@ class TestPoleward:
         p1, p2 = map(math.radians, (lat1, lat2))
         dphi = p2 - p1
         dlam = math.radians(lon2 - lon1)
-        a = math.sin(dphi / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlam / 2) ** 2
+        a = (
+            math.sin(dphi / 2) ** 2
+            + math.cos(p1) * math.cos(p2) * math.sin(dlam / 2) ** 2
+        )
         d = 2 * geometry.R_EARTH_M * math.asin(math.sqrt(a))
         assert d == pytest.approx(500_000, rel=1e-3)
 
     def test_initial_bearing_cardinals(self):
-        assert geometry.initial_bearing(0, 0, 10, 0) == pytest.approx(0.0)      # due N
-        assert geometry.initial_bearing(0, 0, 0, 10) == pytest.approx(90.0)     # due E
-        assert geometry.initial_bearing(0, 0, 0, -10) == pytest.approx(270.0)   # due W
+        assert geometry.initial_bearing(0, 0, 10, 0) == pytest.approx(0.0)  # due N
+        assert geometry.initial_bearing(0, 0, 0, 10) == pytest.approx(90.0)  # due E
+        assert geometry.initial_bearing(0, 0, 0, -10) == pytest.approx(270.0)  # due W
 
     def test_geomagnetic_bearing_western_us_is_east_of_north(self):
         # From Utah the geomagnetic pole (~-72.7 lon) is east of north.
@@ -137,18 +143,24 @@ class TestVisibleAurora:
         # With a flat horizon the same aurora is visible, dimmed only by the
         # clear-air extinction of its low sight line.
         prob_flat, _ = geometry.visible_aurora(profile, horizon_deg=0.0)
-        assert prob_flat == pytest.approx(90.0 * geometry.low_elevation_attenuation(low_elev))
+        assert prob_flat == pytest.approx(
+            90.0 * geometry.low_elevation_attenuation(low_elev)
+        )
         assert 60.0 < prob_flat < 90.0
 
 
 class TestLineOfSightCloud:
     def test_overhead_at_zenith(self):
         # Aurora overhead -> overhead cloud only.
-        assert geometry.line_of_sight_cloud(80.0, 10.0, elevation_deg=90.0) == pytest.approx(80.0)
+        assert geometry.line_of_sight_cloud(
+            80.0, 10.0, elevation_deg=90.0
+        ) == pytest.approx(80.0)
 
     def test_poleward_at_horizon(self):
         # Aurora on the horizon -> poleward cloud only.
-        assert geometry.line_of_sight_cloud(80.0, 10.0, elevation_deg=0.0) == pytest.approx(10.0)
+        assert geometry.line_of_sight_cloud(
+            80.0, 10.0, elevation_deg=0.0
+        ) == pytest.approx(10.0)
 
     def test_unknown_elevation_leans_poleward(self):
         # Default low elevation weights the poleward sky heavily.
@@ -181,17 +193,26 @@ class TestLowElevationAttenuation:
 
     def test_prefers_a_higher_arc_over_a_slightly_stronger_horizon_arc(self):
         """A 95 % band 2° up loses to an 85 % band 12° up (it used to win)."""
-        near = next(d for d in range(100_000, 1_200_000, 10_000)
-                    if geometry.elevation_angle(d) < 12.0)
-        far = next(d for d in range(100_000, 1_200_000, 10_000)
-                   if geometry.elevation_angle(d) < 2.0)
+        near = next(
+            d
+            for d in range(100_000, 1_200_000, 10_000)
+            if geometry.elevation_angle(d) < 12.0
+        )
+        far = next(
+            d
+            for d in range(100_000, 1_200_000, 10_000)
+            if geometry.elevation_angle(d) < 2.0
+        )
         prob, elev = geometry.visible_aurora([(near, 85.0), (far, 95.0)])
         assert prob == pytest.approx(85.0)
         assert elev == pytest.approx(geometry.elevation_angle(near))
 
     def test_distant_arc_alone_is_heavily_discounted(self):
-        far = next(d for d in range(100_000, 1_200_000, 10_000)
-                   if geometry.elevation_angle(d) < 2.0)
+        far = next(
+            d
+            for d in range(100_000, 1_200_000, 10_000)
+            if geometry.elevation_angle(d) < 2.0
+        )
         prob, elev = geometry.visible_aurora([(far, 95.0)])
         assert 0.0 < prob < 25.0
         assert elev < 2.0
@@ -200,9 +221,12 @@ class TestLowElevationAttenuation:
 class TestTerrainGate:
     def test_higher_ridge_never_helps(self):
         profile = [(d, 80.0) for d in geometry.sample_distances()]
-        probs = [geometry.visible_aurora(profile, horizon_deg=h)[0] for h in (0, 2, 5, 10, 20)]
+        probs = [
+            geometry.visible_aurora(profile, horizon_deg=h)[0]
+            for h in (0, 2, 5, 10, 20)
+        ]
         assert all(b <= a for a, b in zip(probs, probs[1:]))
-        assert probs[0] == pytest.approx(80.0)   # overhead aurora ignores the ridge
+        assert probs[0] == pytest.approx(80.0)  # overhead aurora ignores the ridge
 
 
 class TestPolewardSampling:
@@ -215,7 +239,9 @@ class TestPolewardSampling:
         grid = np.zeros((360, 181))
         for i, la in enumerate(lats):
             grid[:, i] = 90.0 * math.exp(-((la - 67.0) ** 2) / (2 * 2.5**2))
-        return RegularGridInterpolator((lons, lats), grid, bounds_error=False, fill_value=0.0)
+        return RegularGridInterpolator(
+            (lons, lats), grid, bounds_error=False, fill_value=0.0
+        )
 
     def test_profile_peaks_near_the_oval(self):
         interp = self._interp()

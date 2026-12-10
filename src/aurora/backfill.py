@@ -1,4 +1,5 @@
-"""Backfill ground-truth observations with reconstructed conditions.
+"""
+Backfill ground-truth observations with reconstructed conditions.
 
 Turns a CSV of sightings (see data/observations_template.csv) into labelled
 ``Observation`` rows the calibration fit can train on.  Because these are
@@ -64,7 +65,8 @@ class ObsRow:
 
 
 def _norm_header(h: str) -> str:
-    """First word of a header, lowercased — so 'intensity (0-3)' matches 'intensity'.
+    """
+    First word of a header, lowercased — so 'intensity (0-3)' matches 'intensity'.
 
     Lets the CSV/sheet header carry an inline legend (e.g. 'saw (y/n)') without
     breaking the importer.
@@ -73,7 +75,8 @@ def _norm_header(h: str) -> str:
 
 
 def parse_csv(path: Path) -> list[ObsRow]:
-    """Parse the observations CSV into rows.
+    """
+    Parse the observations CSV into rows.
 
     Skips blank lines and '#' comment lines (so a legend can sit above the header),
     normalises headers to their leading word (so inline legends are allowed), and
@@ -96,15 +99,17 @@ def parse_csv(path: Path) -> list[ObsRow]:
         notes = (rec.get("notes") or "").strip()
         if not when or saw_str not in _YES | _NO or "EXAMPLE" in notes.upper():
             continue
-        rows.append(ObsRow(
-            observed_at_local=when,
-            lat=_to_float(rec.get("lat")),
-            lon=_to_float(rec.get("lon")),
-            place=(rec.get("place") or "").strip() or None,
-            saw=saw_str in _YES,
-            intensity=_to_int(rec.get("intensity")),
-            notes=notes or None,
-        ))
+        rows.append(
+            ObsRow(
+                observed_at_local=when,
+                lat=_to_float(rec.get("lat")),
+                lon=_to_float(rec.get("lon")),
+                place=(rec.get("place") or "").strip() or None,
+                saw=saw_str in _YES,
+                intensity=_to_int(rec.get("intensity")),
+                notes=notes or None,
+            )
+        )
     return rows
 
 
@@ -135,17 +140,19 @@ def resolve_utc(local_str: str, lat: float, lon: float) -> dt.datetime:
     global _tf
     if _tf is None:
         from timezonefinder import TimezoneFinder
+
         _tf = TimezoneFinder()
     naive_local = dt.datetime.strptime(local_str.strip(), "%Y-%m-%d %H:%M")
     tzname = _tf.timezone_at(lat=lat, lng=lon) or "UTC"
     aware = naive_local.replace(tzinfo=ZoneInfo(tzname))
-    return aware.astimezone(dt.timezone.utc).replace(tzinfo=None)
+    return aware.astimezone(dt.UTC).replace(tzinfo=None)
 
 
 async def reconstruct_factors(
     client: httpx.AsyncClient, lat: float, lon: float, when: dt.datetime
 ) -> dict:
-    """Reconstruct all factors at (lat, lon, when) from reanalysis + Kp archive.
+    """
+    Reconstruct all factors at (lat, lon, when) from reanalysis + Kp archive.
 
     Space weather (ovation_prob, kp_index) comes from the archived-Kp oval model
     (aurora.space_weather); it is None only if the Kp archive was unreachable.
@@ -220,23 +227,27 @@ async def import_row(db, client: httpx.AsyncClient, row: ObsRow) -> str:
     db.add(snapshot)
     db.flush()  # assign snapshot.id
 
-    db.add(Observation(
-        observed_at=when,
-        saw_aurora=row.saw,
-        intensity=row.intensity,
-        source="backfill",
-        note=row.notes,
-        lat=lat,
-        lon=lon,
-        alert_log_id=snapshot.id,
-    ))
+    db.add(
+        Observation(
+            observed_at=when,
+            saw_aurora=row.saw,
+            intensity=row.intensity,
+            source="backfill",
+            note=row.notes,
+            lat=lat,
+            lon=lon,
+            alert_log_id=snapshot.id,
+        )
+    )
     db.commit()
     seen = "SAW" if row.saw else "none"
     ovation = factors["ovation_prob"]
     ov_str = f"{ovation:.0f}%" if ovation is not None else "n/a"
-    return (f"imported [{seen}] {row.observed_at_local} @ {lat:.3f},{lon:.3f}  "
-            f"aurora={ov_str} Kp={factors['kp_index']} cloud={factors['cloud_cover']:.0f}% "
-            f"moon={factors['moon_illumination']:.2f}")
+    return (
+        f"imported [{seen}] {row.observed_at_local} @ {lat:.3f},{lon:.3f}  "
+        f"aurora={ov_str} Kp={factors['kp_index']} cloud={factors['cloud_cover']:.0f}% "
+        f"moon={factors['moon_illumination']:.2f}"
+    )
 
 
 async def run(path: Path) -> None:
@@ -254,7 +265,9 @@ async def run(path: Path) -> None:
                     imported += status.startswith("imported")
                 except Exception as exc:  # keep going on a bad row
                     db.rollback()
-                    print(f"  ERROR on {row.observed_at_local}: {type(exc).__name__}: {exc}")
+                    print(
+                        f"  ERROR on {row.observed_at_local}: {type(exc).__name__}: {exc}"
+                    )
     finally:
         db.close()
     print(f"Done. {imported} new observation(s) imported.")
@@ -262,8 +275,12 @@ async def run(path: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Backfill observations from a CSV.")
-    parser.add_argument("csv", nargs="?", default=str(_DEFAULT_CSV),
-                        help=f"Path to the observations CSV (default: {_DEFAULT_CSV}).")
+    parser.add_argument(
+        "csv",
+        nargs="?",
+        default=str(_DEFAULT_CSV),
+        help=f"Path to the observations CSV (default: {_DEFAULT_CSV}).",
+    )
     args = parser.parse_args()
     asyncio.run(run(Path(args.csv)))
 

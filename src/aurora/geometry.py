@@ -1,4 +1,5 @@
-"""Viewing geometry for the aurora — where it actually appears in your sky.
+"""
+Viewing geometry for the aurora — where it actually appears in your sky.
 
 Existing aurora tools (and this project's first cut) sample the OVATION aurora
 probability *directly overhead* the observer.  That badly under-predicts what
@@ -44,7 +45,7 @@ DEFAULT_EMISSION_M = 110_000.0
 # organised around these, not the geographic poles — which is why western-US
 # longitudes see aurora at lower *geographic* latitudes than Europe. A centred
 # dipole is an approximation; corrected geomagnetic (AACGM) would be more exact.
-NORTH_GEOMAGNETIC_POLE = (80.65, -72.68)   # lat, lon
+NORTH_GEOMAGNETIC_POLE = (80.65, -72.68)  # lat, lon
 SOUTH_GEOMAGNETIC_POLE = (-80.65, 107.32)
 
 
@@ -53,7 +54,8 @@ def elevation_angle(
     height_m: float = DEFAULT_EMISSION_M,
     radius_m: float = R_EARTH_M,
 ) -> float:
-    """Elevation angle (degrees) of an emission layer above the observer's horizon.
+    """
+    Elevation angle (degrees) of an emission layer above the observer's horizon.
 
     *ground_distance_m* is the great-circle surface distance from the observer to
     the point beneath the emission; *height_m* is the emission altitude.  Returns
@@ -63,15 +65,16 @@ def elevation_angle(
     gamma = ground_distance_m / radius_m  # earth-centre angle, radians
     r = radius_m + height_m
     # Observer at (radius, 0); emission point at (r cos gamma, r sin gamma).
-    up = r * math.cos(gamma) - radius_m       # component along local vertical
-    along = r * math.sin(gamma)               # component along local horizontal
+    up = r * math.cos(gamma) - radius_m  # component along local vertical
+    along = r * math.sin(gamma)  # component along local horizontal
     return math.degrees(math.atan2(up, along))
 
 
 def max_visible_distance(
     height_m: float = DEFAULT_EMISSION_M, radius_m: float = R_EARTH_M
 ) -> float:
-    """Ground distance at which the emission layer sits exactly on the horizon.
+    """
+    Ground distance at which the emission layer sits exactly on the horizon.
 
     Beyond this the aurora is geometrically below the horizon.  ~1180 km for a
     110 km emission height.
@@ -101,12 +104,15 @@ def initial_bearing(lat1: float, lon1: float, lat2: float, lon2: float) -> float
     phi1, phi2 = math.radians(lat1), math.radians(lat2)
     dlam = math.radians(lon2 - lon1)
     y = math.sin(dlam) * math.cos(phi2)
-    x = math.cos(phi1) * math.sin(phi2) - math.sin(phi1) * math.cos(phi2) * math.cos(dlam)
+    x = math.cos(phi1) * math.sin(phi2) - math.sin(phi1) * math.cos(phi2) * math.cos(
+        dlam
+    )
     return (math.degrees(math.atan2(y, x)) + 360.0) % 360.0
 
 
 def geomagnetic_latitude(lat: float, lon: float) -> float:
-    """Centred-dipole geomagnetic latitude (degrees) of a geographic point.
+    """
+    Centred-dipole geomagnetic latitude (degrees) of a geographic point.
 
     The auroral oval is organised in this coordinate, so it is what the oval model
     keys on.  Positive north.  Same centred-dipole approximation as the bearing.
@@ -114,12 +120,15 @@ def geomagnetic_latitude(lat: float, lon: float) -> float:
     pole = NORTH_GEOMAGNETIC_POLE
     phi, phi_p = math.radians(lat), math.radians(pole[0])
     dlam = math.radians(lon - pole[1])
-    sin_mlat = math.sin(phi) * math.sin(phi_p) + math.cos(phi) * math.cos(phi_p) * math.cos(dlam)
+    sin_mlat = math.sin(phi) * math.sin(phi_p) + math.cos(phi) * math.cos(
+        phi_p
+    ) * math.cos(dlam)
     return math.degrees(math.asin(max(-1.0, min(1.0, sin_mlat))))
 
 
 def geomagnetic_pole_bearing(lat: float, lon: float) -> float:
-    """Bearing toward the nearer geomagnetic pole — the direction the oval lies in.
+    """
+    Bearing toward the nearer geomagnetic pole — the direction the oval lies in.
 
     The auroral oval is centred on the geomagnetic pole, so this (not geographic
     north) is the direction to walk when sampling OVATION poleward.  At western-US
@@ -136,7 +145,8 @@ def destination_point(
     distance_m: float,
     radius_m: float = R_EARTH_M,
 ) -> tuple[float, float]:
-    """Great-circle destination from (lat, lon) travelling *distance_m* on *bearing*.
+    """
+    Great-circle destination from (lat, lon) travelling *distance_m* on *bearing*.
 
     Spherical model — valid over the ~1000 km poleward reach where a flat-Earth
     offset would drift badly.  Returns (lat, lon) in degrees, lon in [-180, 180].
@@ -146,7 +156,9 @@ def destination_point(
     phi1 = math.radians(lat)
     lam1 = math.radians(lon)
 
-    sin_phi2 = math.sin(phi1) * math.cos(delta) + math.cos(phi1) * math.sin(delta) * math.cos(brg)
+    sin_phi2 = math.sin(phi1) * math.cos(delta) + math.cos(phi1) * math.sin(
+        delta
+    ) * math.cos(brg)
     sin_phi2 = max(-1.0, min(1.0, sin_phi2))
     phi2 = math.asin(sin_phi2)
     lam2 = lam1 + math.atan2(
@@ -165,7 +177,8 @@ DEFAULT_AURORA_ELEVATION_DEG = 8.0
 def line_of_sight_cloud(
     overhead_cover: float, poleward_cover: float, elevation_deg: float | None = None
 ) -> float:
-    """Blend overhead and poleward cloud cover by where the aurora appears.
+    """
+    Blend overhead and poleward cloud cover by where the aurora appears.
 
     Aurora high in the sky is seen through the overhead cloud; aurora low on the
     poleward horizon is seen through the cloud in *that* direction.  Weighting the
@@ -189,7 +202,8 @@ ATTENUATION_REFERENCE_DEG = 10.0
 
 
 def airmass(elevation_deg: float) -> float:
-    """Relative optical airmass at *elevation_deg* (Kasten & Young 1989).
+    """
+    Relative optical airmass at *elevation_deg* (Kasten & Young 1989).
 
     1.0 at the zenith, ~5.6 at 10°, ~10.3 at 5°, ~38 on the horizon.
     """
@@ -198,7 +212,8 @@ def airmass(elevation_deg: float) -> float:
 
 
 def low_elevation_attenuation(elevation_deg: float) -> float:
-    """Fraction of auroral light left after clear-air extinction on a low sight line.
+    """
+    Fraction of auroral light left after clear-air extinction on a low sight line.
 
     Beer-Lambert through the extra airmass below the reference elevation:
     ``exp(-CLEAR_AIR_TAU * (X(elev) - X(10°)))``, capped at 1.  So 1.0 at ≥10°,
@@ -215,7 +230,8 @@ def visible_aurora(
     height_m: float = DEFAULT_EMISSION_M,
     radius_m: float = R_EARTH_M,
 ) -> tuple[float, float | None]:
-    """Reduce a poleward OVATION profile to what the observer can actually see.
+    """
+    Reduce a poleward OVATION profile to what the observer can actually see.
 
     *profile* is a list of ``(ground_distance_m, ovation_probability)`` sampled
     poleward from the observer.  *horizon_deg* is the local obstruction toward the

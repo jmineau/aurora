@@ -1,4 +1,5 @@
-"""SQLAlchemy ORM models.
+"""
+SQLAlchemy ORM models.
 
 Tables:
   Subscription – one row per (channel, recipient, location).  ``channel`` names
@@ -61,13 +62,14 @@ log = logging.getLogger(__name__)
 
 
 def utcnow() -> dt.datetime:
-    """Current UTC time as a naive datetime.
+    """
+    Current UTC time as a naive datetime.
 
     All timestamps in the DB are naive UTC (SQLite has no timezone support, so
     mixing aware/naive values would raise on comparison). Use this everywhere a
     DB-bound "now" is needed, instead of the deprecated datetime.utcnow().
     """
-    return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+    return dt.datetime.now(dt.UTC).replace(tzinfo=None)
 
 
 class Base(DeclarativeBase):
@@ -145,7 +147,8 @@ class AlertLog(Base):
 
 
 class ReachSite(Base):
-    """A candidate viewing site: one node of the global reach grid.
+    """
+    A candidate viewing site: one node of the global reach grid.
 
     ``grid_key`` is ``"<spacing km>:<row>:<col>"`` (see ``reach.grid_points``),
     so subscriptions with overlapping radii share rows.  Elevation, poleward
@@ -166,7 +169,8 @@ class ReachSite(Base):
 
 
 class Observation(Base):
-    """A ground-truth aurora sighting report used to calibrate the model.
+    """
+    A ground-truth aurora sighting report used to calibrate the model.
 
     Each observation records whether the aurora was actually visible
     (``saw_aurora``) at a place and time, plus an optional intensity.  It is
@@ -212,7 +216,8 @@ class Observation(Base):
 
 
 class InReachConversation(Base):
-    """A Garmin inReach / Messenger conversation with the aurora mailbox.
+    """
+    A Garmin inReach / Messenger conversation with the aurora mailbox.
 
     Garmin's reply link token and the page's message ``Guid`` change with every
     message the device sends; ``ConversationId`` and the two Messenger account
@@ -233,7 +238,9 @@ class InReachConversation(Base):
     messenger_account_id = Column(String, nullable=True)
     sender_messenger_account_id = Column(String, nullable=True)
     reply_address = Column(String, nullable=True)
-    page_url = Column(String, nullable=True)  # the reply page; Origin/Referer for the POST
+    page_url = Column(
+        String, nullable=True
+    )  # the reply page; Origin/Referer for the POST
     latest_token = Column(String, nullable=False, index=True)
     latest_message_guid = Column(String, nullable=False)
     message_id = Column(String, nullable=False, default="0")
@@ -247,6 +254,7 @@ class InReachConversation(Base):
 
 # ── Schema migrations (SQLite, idempotent) ────────────────────────────────────
 
+
 def _columns(bind: Engine, table: str) -> set[str] | None:
     insp = inspect(bind)
     if not insp.has_table(table):
@@ -255,7 +263,8 @@ def _columns(bind: Engine, table: str) -> set[str] | None:
 
 
 def _migrate_subscription_channel(bind: Engine) -> None:
-    """subscriptions.phone → (channel="sms", recipient=phone).
+    """
+    subscriptions.phone → (channel="sms", recipient=phone).
 
     SQLite can't drop the old NOT NULL ``phone`` column in place, so the table
     is rebuilt (create new, copy, drop old, rename) with foreign keys off;
@@ -282,7 +291,9 @@ def _migrate_subscription_channel(bind: Engine) -> None:
                 f"SELECT 'sms', phone, {', '.join(keep)} FROM subscriptions"
             )
             conn.exec_driver_sql("DROP TABLE subscriptions")
-            conn.exec_driver_sql("ALTER TABLE subscriptions_new RENAME TO subscriptions")
+            conn.exec_driver_sql(
+                "ALTER TABLE subscriptions_new RENAME TO subscriptions"
+            )
             for index in table.indexes:
                 index.create(conn, checkfirst=True)
     log.info("Migrated subscriptions: phone -> channel='sms', recipient.")
@@ -295,7 +306,9 @@ def _migrate_observation_recipient(bind: Engine) -> None:
         return
     with bind.begin() as conn:
         conn.exec_driver_sql("ALTER TABLE observations ADD COLUMN recipient VARCHAR")
-        conn.exec_driver_sql("UPDATE observations SET recipient = phone WHERE recipient IS NULL")
+        conn.exec_driver_sql(
+            "UPDATE observations SET recipient = phone WHERE recipient IS NULL"
+        )
         conn.exec_driver_sql(
             "CREATE INDEX IF NOT EXISTS ix_observations_recipient ON observations (recipient)"
         )
@@ -303,8 +316,10 @@ def _migrate_observation_recipient(bind: Engine) -> None:
 
 
 def _migrate_reach(bind: Engine) -> None:
-    """Add the reach columns: subscriptions.max_drive_minutes and
-    alert_log.site_id (NULL for existing rows)."""
+    """
+    Add the reach columns: subscriptions.max_drive_minutes and
+    alert_log.site_id (NULL for existing rows).
+    """
     added = []
     for table, column, ddl in (
         ("subscriptions", "max_drive_minutes", "INTEGER"),

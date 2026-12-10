@@ -1,12 +1,13 @@
-"""Public dashboard API, the grid behind it, and the admin page.
+"""
+Public dashboard API, the grid behind it, and the admin page.
 
 No network: NOAA and Open-Meteo are replaced by fakes (function-level, or an
 httpx.MockTransport for the batched fetchers), and the geocoder is stubbed.
 """
 
 import datetime as dt
-import re
 import json
+import re
 
 import httpx
 import pytest
@@ -17,8 +18,8 @@ from aurora.db import AlertLog, InReachConversation, Subscription
 from aurora.factors import kp_outlook
 from aurora.factors.ovation import _build_interpolator
 
-NIGHT = dt.datetime(2026, 12, 10, 8, 0, tzinfo=dt.timezone.utc)   # 01:00 MST
-DAY = dt.datetime(2026, 12, 10, 20, 0, tzinfo=dt.timezone.utc)    # 13:00 MST
+NIGHT = dt.datetime(2026, 12, 10, 8, 0, tzinfo=dt.UTC)  # 01:00 MST
+DAY = dt.datetime(2026, 12, 10, 20, 0, tzinfo=dt.UTC)  # 13:00 MST
 
 PHONE = "+15551234567"
 EMAIL = "private.person@example.com"
@@ -36,15 +37,22 @@ def make_interp(prob: float = 80.0, from_lat: int = 55):
 
 
 def make_sw(kp: float = 6.33, **kw) -> grid.SpaceWeather:
-    return grid.SpaceWeather(interp=make_interp(**kw), observation_time=NIGHT, forecast_time=NIGHT, kp=kp)
+    return grid.SpaceWeather(
+        interp=make_interp(**kw), observation_time=NIGHT, forecast_time=NIGHT, kp=kp
+    )
 
 
-def make_weather(n: int, cloud: float = 0.0, when: dt.datetime = NIGHT) -> grid.CellWeather:
+def make_weather(
+    n: int, cloud: float = 0.0, when: dt.datetime = NIGHT
+) -> grid.CellWeather:
     day = when.strftime("%Y-%m-%d")
     times = [f"{day}T{h:02d}:00" for h in range(24)]
     return grid.CellWeather(
-        fetched_at=when, times=times, cloud=[[cloud] * 24 for _ in range(n)],
-        aod_times=times, aod=[[0.05] * 24 for _ in range(n)],
+        fetched_at=when,
+        times=times,
+        cloud=[[cloud] * 24 for _ in range(n)],
+        aod_times=times,
+        aod=[[0.05] * 24 for _ in range(n)],
     )
 
 
@@ -58,8 +66,22 @@ def web(api, monkeypatch, tmp_path):
     monkeypatch.setattr(grid, "_ELEVATION_CACHE", tmp_path / "grid_elevation.json")
     public_api.reset_caches()
     for name, value in zip(
-        ("grid_lat_min", "grid_lat_max", "grid_lat_step", "grid_lon_min", "grid_lon_max", "grid_lon_step"),
-        (SPEC.lat_min, SPEC.lat_max, SPEC.lat_step, SPEC.lon_min, SPEC.lon_max, SPEC.lon_step),
+        (
+            "grid_lat_min",
+            "grid_lat_max",
+            "grid_lat_step",
+            "grid_lon_min",
+            "grid_lon_max",
+            "grid_lon_step",
+        ),
+        (
+            SPEC.lat_min,
+            SPEC.lat_max,
+            SPEC.lat_step,
+            SPEC.lon_min,
+            SPEC.lon_max,
+            SPEC.lon_step,
+        ),
     ):
         monkeypatch.setattr(settings, name, value)
 
@@ -73,7 +95,7 @@ def web(api, monkeypatch, tmp_path):
 
     async def fake_weather(client, points):
         calls["weather"] += 1
-        return make_weather(len(points), when=dt.datetime.now(dt.timezone.utc))
+        return make_weather(len(points), when=dt.datetime.now(dt.UTC))
 
     async def fake_elevation(client, points):
         calls["elevation"] += 1
@@ -92,37 +114,102 @@ def web(api, monkeypatch, tmp_path):
 def seeded(memory_db):
     """Subscribers on every channel, a paired and a pending inReach, and a log row."""
     subs = [
-        Subscription(channel="sms", recipient=PHONE, address="Logan, UT", lat=41.7, lon=-111.8, threshold=30),
-        Subscription(channel="email", recipient=EMAIL, address="Bozeman, MT", lat=45.7, lon=-111.0, threshold=40),
-        Subscription(channel="inreach", recipient=INREACH_KEY, address="BWCA", lat=48.0, lon=-91.0, threshold=20),
+        Subscription(
+            channel="sms",
+            recipient=PHONE,
+            address="Logan, UT",
+            lat=41.7,
+            lon=-111.8,
+            threshold=30,
+        ),
+        Subscription(
+            channel="email",
+            recipient=EMAIL,
+            address="Bozeman, MT",
+            lat=45.7,
+            lon=-111.0,
+            threshold=40,
+        ),
+        Subscription(
+            channel="inreach",
+            recipient=INREACH_KEY,
+            address="BWCA",
+            lat=48.0,
+            lon=-91.0,
+            threshold=20,
+        ),
     ]
     memory_db.add_all(subs)
-    memory_db.add_all([
-        InReachConversation(conversation_key=INREACH_KEY, latest_token=INREACH_TOKEN,
-                            latest_message_guid="guid-1", sender="paired@example.com"),
-        InReachConversation(conversation_key=PENDING_KEY, latest_token=PENDING_TOKEN,
-                            latest_message_guid="guid-2", sender="newdevice@example.com",
-                            last_message="<script>alert(1)</script> pair me"),
-    ])
+    memory_db.add_all(
+        [
+            InReachConversation(
+                conversation_key=INREACH_KEY,
+                latest_token=INREACH_TOKEN,
+                latest_message_guid="guid-1",
+                sender="paired@example.com",
+            ),
+            InReachConversation(
+                conversation_key=PENDING_KEY,
+                latest_token=PENDING_TOKEN,
+                latest_message_guid="guid-2",
+                sender="newdevice@example.com",
+                last_message="<script>alert(1)</script> pair me",
+            ),
+        ]
+    )
     memory_db.flush()
-    memory_db.add(AlertLog(subscription_id=subs[0].id, ovation_prob=60, kp_index=6.3, cloud_cover=10,
-                           visibility_score=44.0, alerted=True))
-    memory_db.add(AlertLog(subscription_id=subs[1].id, ovation_prob=5, kp_index=2.0, cloud_cover=90,
-                           visibility_score=0.4, alerted=False))
+    memory_db.add(
+        AlertLog(
+            subscription_id=subs[0].id,
+            ovation_prob=60,
+            kp_index=6.3,
+            cloud_cover=10,
+            visibility_score=44.0,
+            alerted=True,
+        )
+    )
+    memory_db.add(
+        AlertLog(
+            subscription_id=subs[1].id,
+            ovation_prob=5,
+            kp_index=2.0,
+            cloud_cover=90,
+            visibility_score=0.4,
+            alerted=False,
+        )
+    )
     memory_db.commit()
     return memory_db
 
 
-SECRETS = (PHONE, PHONE[-10:], EMAIL, "private.person", INREACH_KEY, INREACH_TOKEN, PENDING_KEY, PENDING_TOKEN,
-           "newdevice@example.com", "pair me")
+SECRETS = (
+    PHONE,
+    PHONE[-10:],
+    EMAIL,
+    "private.person",
+    INREACH_KEY,
+    INREACH_TOKEN,
+    PENDING_KEY,
+    PENDING_TOKEN,
+    "newdevice@example.com",
+    "pair me",
+)
 
 
 # ── Pure grid maths ───────────────────────────────────────────────────────────
 
+
 class TestComputeGrid:
     def _grid(self, when=NIGHT, cloud=0.0, **sw):
         n = len(SPEC.points())
-        return grid.compute_grid(SPEC, make_sw(**sw), make_weather(n, cloud, when), [1500.0] * n, [3.0] * n, when)
+        return grid.compute_grid(
+            SPEC,
+            make_sw(**sw),
+            make_weather(n, cloud, when),
+            [1500.0] * n,
+            [3.0] * n,
+            when,
+        )
 
     def test_shape_and_ranges(self):
         g = self._grid()
@@ -131,7 +218,10 @@ class TestComputeGrid:
         assert all(0 <= v <= 100 for row in g.score for v in row)
         assert not g.calibrated and not g.stale
         assert g.bortle == [[3.0, 3.0], [3.0, 3.0]]
-        assert g.elevation == [[1500, 1500], [1500, 1500]] and g.aod == [[0.05, 0.05], [0.05, 0.05]]
+        assert g.elevation == [[1500, 1500], [1500, 1500]] and g.aod == [
+            [0.05, 0.05],
+            [0.05, 0.05],
+        ]
         assert all(0 <= v <= 100 for row in g.moon for v in row)
 
     def test_dark_clear_storm_scores_and_poleward_cell_scores_more(self):
@@ -155,22 +245,33 @@ class TestComputeGrid:
 
     def test_matches_the_alert_scorer(self):
         """A cell is scored by compute_score itself, not a re-implementation."""
-        from aurora.factors.moon import fetch_moon
-        from aurora.score import FactorBundle, compute_score
-
         from aurora import geometry
         from aurora.factors import ovation
+        from aurora.factors.moon import fetch_moon
+        from aurora.score import FactorBundle, compute_score
 
         g = self._grid()
         lat, lon = g.lats[1], g.lons[0]
         height_m = settings.aurora_emission_km * 1000.0
         profile = ovation.sample_poleward_profile(
-            make_sw().interp, lat, lon, geometry.sample_distances(height_m))
-        visible, _ = geometry.visible_aurora(profile, horizon_deg=0.0, height_m=height_m)
+            make_sw().interp, lat, lon, geometry.sample_distances(height_m)
+        )
+        visible, _ = geometry.visible_aurora(
+            profile, horizon_deg=0.0, height_m=height_m
+        )
         bundle = FactorBundle(
-            ovation_prob=visible, kp_index=6.33, cloud_cover=0.0, aod=0.05, elevation_m=1500.0,
-            moon_illumination=fetch_moon(NIGHT, lat, lon).effective_illumination, bortle=3.0,
-            pwv_mm=20.0, horizon_deg=0.0, lat=lat, lon=lon, when=NIGHT,
+            ovation_prob=visible,
+            kp_index=6.33,
+            cloud_cover=0.0,
+            aod=0.05,
+            elevation_m=1500.0,
+            moon_illumination=fetch_moon(NIGHT, lat, lon).effective_illumination,
+            bortle=3.0,
+            pwv_mm=20.0,
+            horizon_deg=0.0,
+            lat=lat,
+            lon=lon,
+            when=NIGHT,
         )
         assert g.score[1][0] == round(compute_score(bundle, settings).visibility_score)
 
@@ -186,7 +287,7 @@ class TestOvalSummary:
         cells = grid.oval_cells(make_interp(prob=70.0, from_lat=60))
         assert cells and all(p == 70 for _, _, p in cells)
         assert all(-180 <= lon < 180 for _, lon, _ in cells)
-        assert min(lat for lat, _, _ in cells) == 60.0   # blocks start on even latitudes
+        assert min(lat for lat, _, _ in cells) == 60.0  # blocks start on even latitudes
         assert len(cells) < 180 * 20
 
     def test_below_threshold_is_dropped(self):
@@ -204,20 +305,28 @@ class TestBatchedFetch:
             lats = request.url.params["latitude"].split(",")
             var = request.url.params["hourly"]
             seen.append((request.url.host, len(lats)))
-            body = [{"hourly": {"time": ["2026-12-10T08:00"], var: [float(la)]}} for la in lats]
+            body = [
+                {"hourly": {"time": ["2026-12-10T08:00"], var: [float(la)]}}
+                for la in lats
+            ]
             return httpx.Response(200, json=body if len(body) > 1 else body[0])
 
         points = [(float(i) / 10, -100.0) for i in range(201)]
         async with self._client(handler) as client:
             w = await grid.fetch_cell_weather(client, points)
         assert [n for _, n in seen] == [100, 100, 1, 100, 100, 1]
-        assert seen[0][0] == "api.open-meteo.com" and seen[-1][0] == "air-quality-api.open-meteo.com"
+        assert (
+            seen[0][0] == "api.open-meteo.com"
+            and seen[-1][0] == "air-quality-api.open-meteo.com"
+        )
         assert [c[0] for c in w.cloud] == [p[0] for p in points]
         assert len(w.aod) == 201 and w.times == ["2026-12-10T08:00"]
 
     async def test_wrong_location_count_is_an_error(self):
         def handler(request):
-            return httpx.Response(200, json=[{"hourly": {"time": ["t"], "cloud_cover": [1]}}])
+            return httpx.Response(
+                200, json=[{"hourly": {"time": ["t"], "cloud_cover": [1]}}]
+            )
 
         async with self._client(handler) as client:
             with pytest.raises(ValueError):
@@ -226,10 +335,14 @@ class TestBatchedFetch:
     async def test_elevation(self):
         def handler(request):
             n = len(request.url.params["latitude"].split(","))
-            return httpx.Response(200, json={"elevation": [None] + [-5.0] * (n - 2) + [1200.0]})
+            return httpx.Response(
+                200, json={"elevation": [None] + [-5.0] * (n - 2) + [1200.0]}
+            )
 
         async with self._client(handler) as client:
-            out = await grid.fetch_cell_elevation(client, [(1.0, 1.0), (2.0, 2.0), (3.0, 3.0)])
+            out = await grid.fetch_cell_elevation(
+                client, [(1.0, 1.0), (2.0, 2.0), (3.0, 3.0)]
+            )
         assert out == [0.0, 0.0, 1200.0]
 
     async def test_requests_are_paced_under_the_per_minute_limit(self, monkeypatch):
@@ -248,18 +361,28 @@ class TestBatchedFetch:
         monkeypatch.setattr(openmeteo.asyncio, "sleep", fake_sleep)
         for _ in range(5):
             await openmeteo.pace("api.open-meteo.com", 100)
-        assert sleeps == []                                   # 500 fits in the minute
+        assert sleeps == []  # 500 fits in the minute
         await openmeteo.pace("air-quality-api.open-meteo.com", 100)
-        assert sleeps == []                                   # hosts are counted separately
+        assert sleeps == []  # hosts are counted separately
         await openmeteo.pace("api.open-meteo.com", 100)
-        assert len(sleeps) == 1 and 59 < sleeps[0] <= 61      # the sixth hundred waits a minute
+        assert (
+            len(sleeps) == 1 and 59 < sleeps[0] <= 61
+        )  # the sixth hundred waits a minute
 
     def test_the_real_limit_leaves_headroom(self):
         import inspect
 
         from aurora import openmeteo
+
         # conftest lifts the cap for tests, so read the shipped value from the source.
-        assert int(re.search(r"^COST_PER_MINUTE = (\d+)", inspect.getsource(openmeteo), re.M).group(1)) < 600
+        assert (
+            int(
+                re.search(
+                    r"^COST_PER_MINUTE = (\d+)", inspect.getsource(openmeteo), re.M
+                ).group(1)
+            )
+            < 600
+        )
 
     def test_hour_lookup_and_missing_values(self):
         times = ["2026-12-10T07:00", "2026-12-10T08:00", "2026-12-10T09:00"]
@@ -272,14 +395,23 @@ class TestBatchedFetch:
 
 # ── Public endpoints ──────────────────────────────────────────────────────────
 
+
 class TestConditions:
     def test_ok(self, web):
         r = web.get("/api/public/conditions")
         assert r.status_code == 200, r.text
         d = r.json()
         assert d["kp"] == {"value": 6.33, "level": "G2 moderate storm"}
-        assert d["ovation"]["north_edge_lat"] == 55.0 and d["ovation"]["north_max_pct"] == 80.0
-        assert d["calibration"] == {"active": False, "n_samples": None, "n_positive": None, "trained_at": None}
+        assert (
+            d["ovation"]["north_edge_lat"] == 55.0
+            and d["ovation"]["north_max_pct"] == 80.0
+        )
+        assert d["calibration"] == {
+            "active": False,
+            "n_samples": None,
+            "n_positive": None,
+            "trained_at": None,
+        }
         assert "max-age" in r.headers["cache-control"]
 
     def test_upstream_down_is_503(self, web):
@@ -287,8 +419,17 @@ class TestConditions:
         r = web.get("/api/public/conditions")
         assert r.status_code == 503 and "NOAA is down" not in r.text
 
-    @pytest.mark.parametrize("kp,level", [(0.3, "quiet"), (3.0, "unsettled"), (4.7, "active"),
-                                           (5.0, "G1 minor storm"), (7.3, "G3 strong storm"), (9.0, "G5 extreme storm")])
+    @pytest.mark.parametrize(
+        "kp,level",
+        [
+            (0.3, "quiet"),
+            (3.0, "unsettled"),
+            (4.7, "active"),
+            (5.0, "G1 minor storm"),
+            (7.3, "G3 strong storm"),
+            (9.0, "G5 extreme storm"),
+        ],
+    )
     def test_kp_levels(self, kp, level):
         assert public_api.kp_level(kp) == level
 
@@ -310,7 +451,7 @@ class TestGridEndpoint:
 
     def test_rebuild_reuses_weather_and_static_inputs(self, web, monkeypatch):
         web.get("/api/public/grid")
-        monkeypatch.setattr(grid, "GRID_TTL_S", 0)   # every request rebuilds the grid
+        monkeypatch.setattr(grid, "GRID_TTL_S", 0)  # every request rebuilds the grid
         web.get("/api/public/grid")
         assert web.calls["sw"] == 2
         assert web.calls["weather"] == 1 and web.calls["elevation"] == 1
@@ -329,7 +470,10 @@ class TestGridEndpoint:
         web.calls["fail"] = True
         r = web.get("/api/public/grid")
         assert r.status_code == 200
-        assert r.json()["stale"] is True and r.json()["computed_at"] == first["computed_at"]
+        assert (
+            r.json()["stale"] is True
+            and r.json()["computed_at"] == first["computed_at"]
+        )
 
     def test_slow_first_build_answers_warming_up_then_serves(self, web, monkeypatch):
         import asyncio
@@ -338,7 +482,7 @@ class TestGridEndpoint:
 
         async def slow_weather(client, points):
             await gate.wait()
-            return make_weather(len(points), when=dt.datetime.now(dt.timezone.utc))
+            return make_weather(len(points), when=dt.datetime.now(dt.UTC))
 
         monkeypatch.setattr(grid, "fetch_cell_weather", slow_weather)
         monkeypatch.setattr(grid, "_WAIT_COLD_S", 0.05)
@@ -355,15 +499,19 @@ class TestGridEndpoint:
 
     def test_elevation_is_kept_on_disk_across_restarts(self, web):
         web.get("/api/public/grid")
-        assert json.loads(grid._ELEVATION_CACHE.read_text())["elevation"] == [1500.0] * 4
+        assert (
+            json.loads(grid._ELEVATION_CACHE.read_text())["elevation"] == [1500.0] * 4
+        )
         path = grid._ELEVATION_CACHE
-        grid.reset_caches()                       # "restart": memory gone, file kept
-        assert grid._ELEVATION_CACHE == path
+        grid.reset_caches()  # "restart": memory gone, file kept
+        assert path == grid._ELEVATION_CACHE
         assert web.get("/api/public/grid").status_code == 200
         assert web.calls["elevation"] == 1 and web.calls["weather"] == 2
 
     def test_elevation_file_for_another_grid_is_ignored(self, web):
-        grid._ELEVATION_CACHE.write_text(json.dumps({"spec": [0, 1, 1, 0, 1, 1], "elevation": [9.0]}))
+        grid._ELEVATION_CACHE.write_text(
+            json.dumps({"spec": [0, 1, 1, 0, 1, 1], "elevation": [9.0]})
+        )
         web.get("/api/public/grid")
         assert web.calls["elevation"] == 1
 
@@ -378,13 +526,34 @@ class FakeResult:
 
     def to_dict(self):
         return {
-            "lat": self.lat, "lon": self.lon, "visibility_score": 37.2, "calibrated": False,
-            "kp_index": 6.3, "ovation_probability": 80.0, "aurora_elevation_deg": 4.2,
-            "cloud_cover_pct": 60.0, "cloud_poleward_pct": 70.0, "aod_550nm": 0.05,
-            "moon_effective": 0.1, "bortle": 3.0, "elevation_m": 1400.0, "horizon_deg": 2.0,
-            "forecast_time": NIGHT.isoformat(), "checked_at": NIGHT.isoformat(),
-            "factors": {"dark": self.dark, "ovation": 0.8, "kp": 1.0, "cloud": 0.3, "aod": 0.9,
-                        "elev": 0.8, "moon": 0.92, "lp": 0.78, "pwv": 0.61, "horiz": 0.9},
+            "lat": self.lat,
+            "lon": self.lon,
+            "visibility_score": 37.2,
+            "calibrated": False,
+            "kp_index": 6.3,
+            "ovation_probability": 80.0,
+            "aurora_elevation_deg": 4.2,
+            "cloud_cover_pct": 60.0,
+            "cloud_poleward_pct": 70.0,
+            "aod_550nm": 0.05,
+            "moon_effective": 0.1,
+            "bortle": 3.0,
+            "elevation_m": 1400.0,
+            "horizon_deg": 2.0,
+            "forecast_time": NIGHT.isoformat(),
+            "checked_at": NIGHT.isoformat(),
+            "factors": {
+                "dark": self.dark,
+                "ovation": 0.8,
+                "kp": 1.0,
+                "cloud": 0.3,
+                "aod": 0.9,
+                "elev": 0.8,
+                "moon": 0.92,
+                "lp": 0.78,
+                "pwv": 0.61,
+                "horiz": 0.9,
+            },
             "private_extra": "must not pass through",
         }
 
@@ -411,26 +580,41 @@ class TestPoint:
         assert (d["lat"], d["lon"]) == (41.7, -111.8)
         assert d["visibility_score"] == 37.2 and d["limiting_factor"] == "cloud"
         assert "private_extra" not in d
-        web.get("/api/public/point", params={"lat": 41.71, "lon": -111.79})   # same 0.1° cell
+        web.get(
+            "/api/public/point", params={"lat": 41.71, "lon": -111.79}
+        )  # same 0.1° cell
         assert point_checker == [(41.7, -111.8)]
 
     def test_daylight_is_the_limiting_factor(self):
         assert public_api.limiting_factor({"dark": 0.0, "cloud": 0.1}) == "daylight"
 
-    @pytest.mark.parametrize("params", [{"lat": 91, "lon": 0}, {"lat": 0, "lon": 181}, {"lat": "x", "lon": 0}, {}])
+    @pytest.mark.parametrize(
+        "params",
+        [{"lat": 91, "lon": 0}, {"lat": 0, "lon": 181}, {"lat": "x", "lon": 0}, {}],
+    )
     def test_bad_coordinates_are_422(self, web, point_checker, params):
         assert web.get("/api/public/point", params=params).status_code == 422
         assert point_checker == []
 
-    def test_budget_is_enforced_for_the_whole_server(self, web, point_checker, monkeypatch):
+    def test_budget_is_enforced_for_the_whole_server(
+        self, web, point_checker, monkeypatch
+    ):
         monkeypatch.setattr(public_api._point_budget, "per_minute", 2)
-        codes = [web.get("/api/public/point", params={"lat": 40 + i, "lon": -100}).status_code for i in range(3)]
+        codes = [
+            web.get(
+                "/api/public/point", params={"lat": 40 + i, "lon": -100}
+            ).status_code
+            for i in range(3)
+        ]
         assert codes == [200, 200, 429]
         r = web.get("/api/public/point", params={"lat": 60, "lon": -100})
         assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
         assert len(point_checker) == 2
         # A cached point still answers while the budget is spent.
-        assert web.get("/api/public/point", params={"lat": 40, "lon": -100}).status_code == 200
+        assert (
+            web.get("/api/public/point", params={"lat": 40, "lon": -100}).status_code
+            == 200
+        )
 
     def test_upstream_error_is_502_without_detail(self, web, monkeypatch):
         import aurora.main as main
@@ -447,23 +631,40 @@ class TestBudget:
     def test_minute_and_day_caps(self):
         b = public_api.Budget(per_minute=2, per_day=3)
         assert b.take(0.0) is None and b.take(1.0) is None
-        assert b.take(2.0) == 59              # minute cap: wait until the first call ages out
-        assert b.take(61.0) is None           # third of the day
-        assert b.take(200.0) == 86_400 - 200 + 1   # day cap
+        assert b.take(2.0) == 59  # minute cap: wait until the first call ages out
+        assert b.take(61.0) is None  # third of the day
+        assert b.take(200.0) == 86_400 - 200 + 1  # day cap
         assert b.take(86_401.0) is None
 
 
 class TestKpOutlook:
     def test_parse_sorts_and_skips_gaps(self):
         dicts = [
-            {"time_tag": "2026-12-09T03:00:00", "kp": 2.0, "observed": "observed", "noaa_scale": None},
-            {"time_tag": "2026-12-09T00:00:00", "kp": 0.67, "observed": "observed", "noaa_scale": None},
-            {"time_tag": "2026-12-11T00:00:00", "kp": 5.67, "observed": "predicted", "noaa_scale": "G1"},
+            {
+                "time_tag": "2026-12-09T03:00:00",
+                "kp": 2.0,
+                "observed": "observed",
+                "noaa_scale": None,
+            },
+            {
+                "time_tag": "2026-12-09T00:00:00",
+                "kp": 0.67,
+                "observed": "observed",
+                "noaa_scale": None,
+            },
+            {
+                "time_tag": "2026-12-11T00:00:00",
+                "kp": 5.67,
+                "observed": "predicted",
+                "noaa_scale": "G1",
+            },
             {"time_tag": None, "kp": None},
         ]
         steps = kp_outlook._parse_outlook(dicts)
         assert [s.kp for s in steps] == [0.67, 2.0, 5.67]
-        assert steps[-1].kind == "predicted" and steps[0].time == dt.datetime(2026, 12, 9, tzinfo=dt.timezone.utc)
+        assert steps[-1].kind == "predicted" and steps[0].time == dt.datetime(
+            2026, 12, 9, tzinfo=dt.UTC
+        )
 
     async def test_fetch_is_cached(self, monkeypatch):
         monkeypatch.setattr(kp_outlook, "_cache", None)
@@ -471,7 +672,16 @@ class TestKpOutlook:
 
         def handler(request):
             hits.append(1)
-            return httpx.Response(200, json=[{"time_tag": "2026-12-09T00:00:00", "kp": 1.0, "observed": "observed"}])
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "time_tag": "2026-12-09T00:00:00",
+                        "kp": 1.0,
+                        "observed": "observed",
+                    }
+                ],
+            )
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             a = await kp_outlook.fetch_kp_outlook(client)
@@ -479,17 +689,21 @@ class TestKpOutlook:
         assert a == b and len(hits) == 1
 
     def test_endpoint_trims_old_history(self, web, monkeypatch):
-        now = dt.datetime.now(dt.timezone.utc)
-        steps = [kp_outlook.KpStep(now - dt.timedelta(days=6), 1.0, "observed"),
-                 kp_outlook.KpStep(now - dt.timedelta(hours=3), 4.0, "observed"),
-                 kp_outlook.KpStep(now + dt.timedelta(days=1), 5.0, "predicted")]
+        now = dt.datetime.now(dt.UTC)
+        steps = [
+            kp_outlook.KpStep(now - dt.timedelta(days=6), 1.0, "observed"),
+            kp_outlook.KpStep(now - dt.timedelta(hours=3), 4.0, "observed"),
+            kp_outlook.KpStep(now + dt.timedelta(days=1), 5.0, "predicted"),
+        ]
 
         async def fake(client):
             return steps
 
         monkeypatch.setattr(public_api, "fetch_kp_outlook", fake)
         d = web.get("/api/public/kp-outlook").json()
-        assert [s["kp"] for s in d["steps"]] == [4.0, 5.0] and d["steps"][1]["kind"] == "predicted"
+        assert [s["kp"] for s in d["steps"]] == [4.0, 5.0] and d["steps"][1][
+            "kind"
+        ] == "predicted"
 
     def test_endpoint_503_when_noaa_is_down(self, web, monkeypatch):
         async def fake(client):
@@ -515,12 +729,18 @@ class TestLocate:
 
     def test_place_name_is_normalised_and_cached(self, web, geocoder):
         r = web.get("/api/public/locate", params={"q": "  Fairbanks,   AK "})
-        assert r.status_code == 200 and (r.json()["lat"], r.json()["lon"]) == (64.84, -147.72)
+        assert r.status_code == 200 and (r.json()["lat"], r.json()["lon"]) == (
+            64.84,
+            -147.72,
+        )
         web.get("/api/public/locate", params={"q": "fairbanks, ak"})
         assert geocoder == ["fairbanks, ak"]
 
     def test_unknown_place_is_404(self, web, geocoder):
-        assert web.get("/api/public/locate", params={"q": "nowhere at all"}).status_code == 404
+        assert (
+            web.get("/api/public/locate", params={"q": "nowhere at all"}).status_code
+            == 404
+        )
 
     def test_length_limits(self, web, geocoder):
         assert web.get("/api/public/locate", params={"q": "x"}).status_code == 422
@@ -529,17 +749,25 @@ class TestLocate:
     def test_budget(self, web, geocoder, monkeypatch):
         monkeypatch.setattr(public_api._locate_budget, "per_minute", 1)
         assert web.get("/api/public/locate", params={"q": "tromso"}).status_code == 200
-        assert web.get("/api/public/locate", params={"q": "yellowknife"}).status_code == 429
+        assert (
+            web.get("/api/public/locate", params={"q": "yellowknife"}).status_code
+            == 429
+        )
         assert geocoder == ["tromso"]
 
 
 # ── The page ──────────────────────────────────────────────────────────────────
 
+
 class TestPage:
     def test_dashboard_and_assets(self, web):
         r = web.get("/")
         assert r.status_code == 200 and "text/html" in r.headers["content-type"]
-        assert 'id="map"' in r.text and "leaflet@1.9.4" in r.text and "integrity=" in r.text
+        assert (
+            'id="map"' in r.text
+            and "leaflet@1.9.4" in r.text
+            and "integrity=" in r.text
+        )
         assert "/static/app.js" in r.text
         for path in ("/static/app.js", "/static/style.css", "/static/admin.js"):
             assert web.get(path).status_code == 200
@@ -548,10 +776,18 @@ class TestPage:
         """The policy has no 'unsafe-inline', so the pages must not need it."""
         r = web.get("/")
         csp = r.headers["content-security-policy"]
-        assert "default-src 'self'" in csp and "unsafe" not in csp and "frame-ancestors 'none'" in csp
+        assert (
+            "default-src 'self'" in csp
+            and "unsafe" not in csp
+            and "frame-ancestors 'none'" in csp
+        )
         for name in ("index.html", "admin.html"):
             html = (public_api.STATIC_DIR / name).read_text()
-            assert "<script>" not in html and "<style" not in html and " style=" not in html
+            assert (
+                "<script>" not in html
+                and "<style" not in html
+                and " style=" not in html
+            )
             assert not re.search(r"\son\w+=", html)
             assert "/static/theme.js" in html
         assert web.get("/static/theme.js").status_code == 200
@@ -565,6 +801,7 @@ class TestPage:
 
 # ── No subscriber data in anything public ─────────────────────────────────────
 
+
 def _keys(obj):
     if isinstance(obj, dict):
         for k, v in obj.items():
@@ -576,13 +813,23 @@ def _keys(obj):
 
 
 class TestPublicLeaksNothing:
-    PATHS = ["/", "/static/app.js", "/static/style.css", "/static/admin.js",
-             "/api/public/conditions", "/api/public/grid", "/api/public/oval",
-             "/api/public/kp-outlook", "/api/public/point?lat=41.7&lon=-111.8"]
+    PATHS = [
+        "/",
+        "/static/app.js",
+        "/static/style.css",
+        "/static/admin.js",
+        "/api/public/conditions",
+        "/api/public/grid",
+        "/api/public/oval",
+        "/api/public/kp-outlook",
+        "/api/public/point?lat=41.7&lon=-111.8",
+    ]
 
-    def test_no_recipient_token_or_address_in_any_public_response(self, web, seeded, point_checker, monkeypatch):
+    def test_no_recipient_token_or_address_in_any_public_response(
+        self, web, seeded, point_checker, monkeypatch
+    ):
         async def outlook(client):
-            return [kp_outlook.KpStep(dt.datetime.now(dt.timezone.utc), 3.0, "observed")]
+            return [kp_outlook.KpStep(dt.datetime.now(dt.UTC), 3.0, "observed")]
 
         monkeypatch.setattr(public_api, "fetch_kp_outlook", outlook)
         for path in self.PATHS:
@@ -592,8 +839,21 @@ class TestPublicLeaksNothing:
                 assert secret not in r.text, (path, secret)
 
     def test_public_json_has_no_subscriber_fields(self, web, seeded, point_checker):
-        banned = {"recipient", "phone", "email", "token", "conversation_key", "sender", "address", "subscriptions"}
-        for path in [p for p in self.PATHS if p.startswith("/api/public/") and "kp-outlook" not in p]:
+        banned = {
+            "recipient",
+            "phone",
+            "email",
+            "token",
+            "conversation_key",
+            "sender",
+            "address",
+            "subscriptions",
+        }
+        for path in [
+            p
+            for p in self.PATHS
+            if p.startswith("/api/public/") and "kp-outlook" not in p
+        ]:
             assert not banned & set(_keys(web.get(path).json())), path
 
     def test_public_module_never_touches_the_database(self):
@@ -602,14 +862,21 @@ class TestPublicLeaksNothing:
 
         for module in (public_api, grid, kp_outlook, tonight):
             src = inspect.getsource(module)
-            assert "aurora.db" not in src and "get_db" not in src and "Session" not in src, module.__name__
+            assert (
+                "aurora.db" not in src and "get_db" not in src and "Session" not in src
+            ), module.__name__
 
     def test_public_schema_has_no_subscriber_fields(self, web):
         schema = web.get("/openapi.json").json()
         names = set()
         for path, item in schema["paths"].items():
             if path.startswith("/api/public/"):
-                names |= {m.group(1) for m in __import__("re").finditer(r'#/components/schemas/(\w+)', json.dumps(item))}
+                names |= {
+                    m.group(1)
+                    for m in __import__("re").finditer(
+                        r"#/components/schemas/(\w+)", json.dumps(item)
+                    )
+                }
         assert names
         for name in names - {"HTTPValidationError"}:
             props = set(schema["components"]["schemas"][name].get("properties", {}))
@@ -643,47 +910,102 @@ class TestAdminAuth:
         for secret in SECRETS:
             assert secret not in r.text
 
-    @pytest.mark.parametrize("auth", [("admin", "wrong password here"), ("root", ADMIN_PW), ("admin", ""),
-                                      ("", ""), ("admin", ADMIN_PW + "x"), ("admin", "pässwörd")])
+    @pytest.mark.parametrize(
+        "auth",
+        [
+            ("admin", "wrong password here"),
+            ("root", ADMIN_PW),
+            ("admin", ""),
+            ("", ""),
+            ("admin", ADMIN_PW + "x"),
+            ("admin", "pässwörd"),
+        ],
+    )
     @pytest.mark.parametrize("path", ADMIN_PATHS)
     def test_rejects_wrong_credentials(self, web, seeded, path, auth):
         assert web.get(path, auth=auth).status_code == 401
 
     def test_rejects_other_auth_schemes(self, web, seeded):
-        r = web.get("/api/admin/overview", headers={"Authorization": f"Bearer {ADMIN_PW}"})
+        r = web.get(
+            "/api/admin/overview", headers={"Authorization": f"Bearer {ADMIN_PW}"}
+        )
         assert r.status_code == 401
 
     def test_page_loads_with_credentials(self, web):
         r = web.get("/admin", auth=("admin", ADMIN_PW))
         assert r.status_code == 200 and "/static/admin.js" in r.text
         assert r.headers["cache-control"] == "no-store"
-        assert r.headers["content-security-policy"] == public_api.CONTENT_SECURITY_POLICY
+        assert (
+            r.headers["content-security-policy"] == public_api.CONTENT_SECURITY_POLICY
+        )
 
     def test_overview_masks_recipients_and_tokens(self, web, seeded):
         r = web.get("/api/admin/overview", auth=("admin", ADMIN_PW))
         assert r.status_code == 200, r.text
         assert r.headers["cache-control"] == "no-store"
-        for secret in (PHONE, PHONE[-10:], EMAIL, "private.person", INREACH_KEY, INREACH_TOKEN,
-                       PENDING_KEY, PENDING_TOKEN, "newdevice@example.com", "paired@example.com"):
+        for secret in (
+            PHONE,
+            PHONE[-10:],
+            EMAIL,
+            "private.person",
+            INREACH_KEY,
+            INREACH_TOKEN,
+            PENDING_KEY,
+            PENDING_TOKEN,
+            "newdevice@example.com",
+            "paired@example.com",
+        ):
             assert secret not in r.text, secret
         d = r.json()
         masked = {s["channel"]: s["recipient_masked"] for s in d["subscriptions"]}
-        assert masked == {"sms": "...4567", "email": "p...@example.com", "inreach": "...CRET"}
-        assert not {"recipient", "phone", "token", "latest_token", "conversation_key"} & set(_keys(d))
+        assert masked == {
+            "sms": "...4567",
+            "email": "p...@example.com",
+            "inreach": "...CRET",
+        }
+        assert not {
+            "recipient",
+            "phone",
+            "token",
+            "latest_token",
+            "conversation_key",
+        } & set(_keys(d))
 
     def test_overview_content(self, web, seeded):
         d = web.get("/api/admin/overview", auth=("admin", ADMIN_PW)).json()
-        assert d["counts"] == {"subscriptions_active": 3, "subscriptions_inactive": 0,
-                               "snapshots": 2, "alerts": 1, "observations": 0}
-        assert {c["channel"]: c["active_subscriptions"] for c in d["channels"]} == {"sms": 1, "inreach": 1, "email": 1}
-        assert {c["channel"]: c["sending"] for c in d["channels"]}["inreach"] is False   # collect-only in tests
+        assert d["counts"] == {
+            "subscriptions_active": 3,
+            "subscriptions_inactive": 0,
+            "snapshots": 2,
+            "alerts": 1,
+            "observations": 0,
+        }
+        assert {c["channel"]: c["active_subscriptions"] for c in d["channels"]} == {
+            "sms": 1,
+            "inreach": 1,
+            "email": 1,
+        }
+        assert {c["channel"]: c["sending"] for c in d["channels"]}[
+            "inreach"
+        ] is False  # collect-only in tests
         # Only the conversation with no active subscription is a pending pairing.
         (pairing,) = d["pairings"]
-        assert pairing["conversation_masked"] == "...CRET" and pairing["sender_masked"] == "n...@example.com"
-        assert pairing["last_message"].startswith("<script>")   # returned as data; the page uses textContent
+        assert (
+            pairing["conversation_masked"] == "...CRET"
+            and pairing["sender_masked"] == "n...@example.com"
+        )
+        assert pairing["last_message"].startswith(
+            "<script>"
+        )  # returned as data; the page uses textContent
         (alert,) = d["recent_alerts"]
-        assert alert["address"] == "Logan, UT" and alert["alerted"] is True and alert["visibility_score"] == 44.0
-        assert d["health"]["scheduler_running"] is False and d["health"]["last_check_at"]
+        assert (
+            alert["address"] == "Logan, UT"
+            and alert["alerted"] is True
+            and alert["visibility_score"] == 44.0
+        )
+        assert (
+            d["health"]["scheduler_running"] is False and d["health"]["last_check_at"]
+        )
         assert d["health"]["calibration"]["active"] is False
 
     def test_backfilled_snapshots_are_not_counted_as_checks(self, web, seeded):
@@ -696,9 +1018,14 @@ class TestAdminAuth:
 # ── Legacy JSON API: admin-only once ADMIN_PASSWORD is set ────────────────────
 
 LEGACY = [
-    ("post", "/subscribe"), ("delete", f"/unsubscribe/{PHONE}"), ("get", f"/subscriptions/{PHONE}"),
-    ("get", "/pairings"), ("get", "/check?lat=41&lon=-111"), ("post", "/report"),
-    ("get", "/docs"), ("get", "/openapi.json"),
+    ("post", "/subscribe"),
+    ("delete", f"/unsubscribe/{PHONE}"),
+    ("get", f"/subscriptions/{PHONE}"),
+    ("get", "/pairings"),
+    ("get", "/check?lat=41&lon=-111"),
+    ("post", "/report"),
+    ("get", "/docs"),
+    ("get", "/openapi.json"),
 ]
 OPEN = ["/", "/static/app.js", "/api/public/kp-outlook", "/health"]
 
@@ -710,6 +1037,7 @@ class TestLegacyLocked:
 
         async def no_outlook(client):
             return []
+
         monkeypatch.setattr(public_api, "fetch_kp_outlook", no_outlook)
 
     @pytest.mark.parametrize("method,path", LEGACY)
@@ -722,7 +1050,10 @@ class TestLegacyLocked:
 
     def test_works_with_credentials(self, web, seeded):
         auth = ("admin", ADMIN_PW)
-        assert web.get(f"/subscriptions/{PHONE}", auth=auth).json()[0]["address"] == "Logan, UT"
+        assert (
+            web.get(f"/subscriptions/{PHONE}", auth=auth).json()[0]["address"]
+            == "Logan, UT"
+        )
         assert web.get("/pairings", auth=auth).json()[0]["token"] == PENDING_TOKEN
         assert "/subscribe" in web.get("/openapi.json", auth=auth).json()["paths"]
         assert web.get("/docs", auth=auth).status_code == 200
@@ -733,8 +1064,12 @@ class TestLegacyLocked:
 
     def test_twilio_webhook_stays_open(self, web, monkeypatch):
         import aurora.main as main
+
         monkeypatch.setattr(main, "validate_twilio_signature", lambda *a: True)
-        assert web.post("/sms/inbound", data={"From": PHONE, "Body": "HELP"}).status_code == 200
+        assert (
+            web.post("/sms/inbound", data={"From": PHONE, "Body": "HELP"}).status_code
+            == 200
+        )
 
     def test_health_says_little_to_strangers(self, web):
         assert web.get("/health").json() == {"status": "ok"}
@@ -743,10 +1078,21 @@ class TestLegacyLocked:
     def test_every_route_is_public_admin_or_legacy(self):
         """A new route on the app itself is unguarded: make that a decision, not an accident."""
         import aurora.main as main
-        bare = {r.path for r in main.app.routes if getattr(r, "dependant", None) is not None
-                and not any(c.call in (admin.require_admin, admin.require_admin_if_enabled)
-                            for c in r.dependant.dependencies)}
-        assert {p for p in bare if not p.startswith("/api/public/")} == {"/", "/health", "/sms/inbound"}
+
+        bare = {
+            r.path
+            for r in main.app.routes
+            if getattr(r, "dependant", None) is not None
+            and not any(
+                c.call in (admin.require_admin, admin.require_admin_if_enabled)
+                for c in r.dependant.dependencies
+            )
+        }
+        assert {p for p in bare if not p.startswith("/api/public/")} == {
+            "/",
+            "/health",
+            "/sms/inbound",
+        }
 
 
 class TestLegacyOpenWithoutPassword:
@@ -774,34 +1120,48 @@ class TestSettings:
             Settings(_env_file=None, grid_lat_min=60, grid_lat_max=50)
 
     def test_default_grid_size(self):
-        assert len(grid.GridSpec.from_settings(Settings(_env_file=None)).points()) == 17 * 23
+        assert (
+            len(grid.GridSpec.from_settings(Settings(_env_file=None)).points())
+            == 17 * 23
+        )
 
     def test_admin_router_is_guarded_as_a_whole(self):
         """New admin routes inherit the auth check; they can't forget it."""
-        assert any(d.dependency is admin.require_admin for d in admin.router.dependencies)
+        assert any(
+            d.dependency is admin.require_admin for d in admin.router.dependencies
+        )
 
 
 # ── Nearby (fine grid within a 3 h drive) and the light-pollution overlay ─────
+
 
 @pytest.fixture
 def near(web, monkeypatch):
     """Upstreams for /nearby: a low cloud deck south of 42N, clear north of it."""
     from aurora import nearby
+    from aurora.factors import terrain
     from aurora.factors.aod import AODResult
     from aurora.factors.weather import WeatherResult
 
-    from aurora.factors import terrain
-
     # No elevation raster unless a test installs one: elevation comes from the (fake) API.
     monkeypatch.setattr(terrain, "_raster", None)
-    monkeypatch.setattr(terrain, "_RASTER_PATH", terrain._RASTER_PATH.with_name("missing.npy"))
+    monkeypatch.setattr(
+        terrain, "_RASTER_PATH", terrain._RASTER_PATH.with_name("missing.npy")
+    )
     monkeypatch.setattr(terrain, "_horizon", None)
-    monkeypatch.setattr(terrain, "_HORIZON_PATH", terrain._HORIZON_PATH.with_name("missing.npy"))
+    monkeypatch.setattr(
+        terrain, "_HORIZON_PATH", terrain._HORIZON_PATH.with_name("missing.npy")
+    )
     web.near_calls = {"weather": 0, "aod": 0}
 
     async def fake_weather(client, points, now):
         web.near_calls["weather"] += len(points)
-        return [WeatherResult(*( [90.0, 90.0] if p.lat < 42.0 else [0.0, 0.0]), 0.0, 0.0, 20.0) for p in points]
+        return [
+            WeatherResult(
+                *([90.0, 90.0] if p.lat < 42.0 else [0.0, 0.0]), 0.0, 0.0, 20.0
+            )
+            for p in points
+        ]
 
     async def fake_aod(client, lat, lon, now):
         web.near_calls["aod"] += 1
@@ -817,11 +1177,26 @@ class TestNearby:
         r = near.get("/api/public/nearby", params={"lat": 41.74, "lon": -111.83})
         assert r.status_code == 200, r.text
         d = r.json()
-        assert (d["lat"], d["lon"], d["spacing_km"], d["drive_minutes"]) == (41.7, -111.8, 25.0, 180)
+        assert (d["lat"], d["lon"], d["spacing_km"], d["drive_minutes"]) == (
+            41.7,
+            -111.8,
+            25.0,
+            180,
+        )
         sites = d["sites"]
-        assert 100 < len(sites) < 200                        # ~25 km lattice in a ~170 km radius
+        assert 100 < len(sites) < 200  # ~25 km lattice in a ~170 km radius
         assert max(s["drive_minutes"] for s in sites) <= 180
-        for key in ("score", "aurora", "cloud", "dark", "bortle", "moon", "aod", "elevation", "bearing"):
+        for key in (
+            "score",
+            "aurora",
+            "cloud",
+            "dark",
+            "bortle",
+            "moon",
+            "aod",
+            "elevation",
+            "bearing",
+        ):
             assert key in sites[0]
         assert {s["cloud"] for s in sites} == {0, 90}
         assert all(s["elevation"] == 1500 for s in sites)
@@ -833,16 +1208,29 @@ class TestNearby:
         from aurora.factors.weather import WeatherResult
 
         points = reach.grid_points(41.7, -111.8, 100.0, 25.0)
-        overhead = [WeatherResult(*( [90.0, 90.0] if p.lat < 42.0 else [0.0, 0.0]), 0.0, 0.0, 20.0) for p in points]
+        overhead = [
+            WeatherResult(
+                *([90.0, 90.0] if p.lat < 42.0 else [0.0, 0.0]), 0.0, 0.0, 20.0
+            )
+            for p in points
+        ]
         out = nearby._with_poleward(points, overhead)
-        edge = next(w for p, w in zip(points, out) if 41.6 < p.lat < 42.0)     # last row under the deck
-        assert edge.cloud_cover == 90.0 and edge.cloud_cover_poleward == 0.0 and edge.low_cloud_poleward == 0.0
+        edge = next(
+            w for p, w in zip(points, out) if 41.6 < p.lat < 42.0
+        )  # last row under the deck
+        assert (
+            edge.cloud_cover == 90.0
+            and edge.cloud_cover_poleward == 0.0
+            and edge.low_cloud_poleward == 0.0
+        )
         south = min(zip(points, out), key=lambda pw: pw[0].lat)[1]
         assert south.cloud_cover_poleward == 90.0
 
     def test_cached_then_budgeted(self, near, monkeypatch):
         near.get("/api/public/nearby", params={"lat": 41.7, "lon": -111.8})
-        near.get("/api/public/nearby", params={"lat": 41.71, "lon": -111.79})   # same 0.1° cell
+        near.get(
+            "/api/public/nearby", params={"lat": 41.71, "lon": -111.79}
+        )  # same 0.1° cell
         assert near.near_calls["aod"] == 1
         monkeypatch.setattr(public_api._nearby_budget, "per_minute", 1)
         r = near.get("/api/public/nearby", params={"lat": 45.0, "lon": -111.8})
@@ -851,7 +1239,9 @@ class TestNearby:
     def test_overlapping_search_reuses_the_hour_s_weather(self, near):
         near.get("/api/public/nearby", params={"lat": 41.7, "lon": -111.8})
         first = near.near_calls["weather"]
-        near.get("/api/public/nearby", params={"lat": 41.9, "lon": -111.8})     # 22 km north
+        near.get(
+            "/api/public/nearby", params={"lat": 41.9, "lon": -111.8}
+        )  # 22 km north
         assert 0 < near.near_calls["weather"] - first < first / 2
 
     def test_upstream_failure_is_502_without_details(self, near, monkeypatch):
@@ -875,7 +1265,7 @@ class TestLightPollutionOverlay:
         from aurora.factors import light_pollution
 
         raster = np.full((1800, 3600), 1.0, dtype=np.float32)
-        raster[480:500, 680:700] = 8.0            # a city near 41N, 111W
+        raster[480:500, 680:700] = 8.0  # a city near 41N, 111W
         monkeypatch.setattr(light_pollution, "_grid", raster)
         public_api._raster_png.cache_clear()
         r = web.get("/api/public/lightpollution.png", params={"theme": "dark"})
@@ -884,23 +1274,30 @@ class TestLightPollutionOverlay:
         img = Image.open(io.BytesIO(r.content))
         assert img.size[0] == 3600 and img.mode == "P" and img.info["transparency"] == 0
         px = np.asarray(img)
-        lit = np.argwhere(px == 5)                 # top step: Bortle 7+
-        assert len(lit) and 680 <= lit[:, 1].min() and lit[:, 1].max() < 700
+        lit = np.argwhere(px == 5)  # top step: Bortle 7+
+        assert len(lit) and lit[:, 1].min() >= 680 and lit[:, 1].max() < 700
         # Mercator row of 41N in an image spanning ±75°.
         y_max = np.arcsinh(np.tan(np.radians(75.0)))
         row = (1 - np.arcsinh(np.tan(np.radians(41.0))) / y_max) / 2 * img.size[1]
         assert abs(lit[:, 0].mean() - row) < 15
-        assert (px == 0).mean() > 0.99            # dark sky is transparent
+        assert (px == 0).mean() > 0.99  # dark sky is transparent
 
     def test_no_raster_is_404_and_theme_is_validated(self, web, monkeypatch):
         from aurora.factors import light_pollution
 
         monkeypatch.setattr(light_pollution, "_grid", None)
-        monkeypatch.setattr(light_pollution, "_RASTER_PATH", light_pollution._RASTER_PATH.with_name("missing.npy"))
+        monkeypatch.setattr(
+            light_pollution,
+            "_RASTER_PATH",
+            light_pollution._RASTER_PATH.with_name("missing.npy"),
+        )
         public_api._raster_png.cache_clear()
         assert web.get("/api/public/lightpollution.png").status_code == 404
         public_api._raster_png.cache_clear()
-        assert web.get("/api/public/lightpollution.png", params={"theme": "x"}).status_code == 422
+        assert (
+            web.get("/api/public/lightpollution.png", params={"theme": "x"}).status_code
+            == 422
+        )
 
 
 class TestElevationRaster:
@@ -912,7 +1309,10 @@ class TestElevationRaster:
         raster = np.zeros((1800, 3600), dtype=np.int16)
         raster[480:500, 680:700] = 3000
         monkeypatch.setattr(terrain, "_raster", raster)
-        assert terrain.raster_elevation(41.0, -111.0) == 3000.0 and terrain.raster_elevation(0.0, 0.0) == 0.0
+        assert (
+            terrain.raster_elevation(41.0, -111.0) == 3000.0
+            and terrain.raster_elevation(0.0, 0.0) == 0.0
+        )
         public_api._raster_png.cache_clear()
         r = web.get("/api/public/elevation.png")
         public_api._raster_png.cache_clear()
@@ -923,7 +1323,9 @@ class TestElevationRaster:
 
         from aurora.factors import terrain
 
-        monkeypatch.setattr(terrain, "_raster", np.full((1800, 3600), 2100, dtype=np.int16))
+        monkeypatch.setattr(
+            terrain, "_raster", np.full((1800, 3600), 2100, dtype=np.int16)
+        )
         d = near.get("/api/public/nearby", params={"lat": 41.7, "lon": -111.8}).json()
         assert all(s["elevation"] == 2100 for s in d["sites"])
         assert near.calls["elevation"] == 0
@@ -935,16 +1337,18 @@ class TestElevationRaster:
         import numpy as np
 
         spec = importlib.util.spec_from_file_location(
-            "download_elevation", Path(__file__).parent.parent / "data" / "download_elevation.py")
+            "download_elevation",
+            Path(__file__).parent.parent / "data" / "download_elevation.py",
+        )
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         mosaic = np.zeros((4096, 4096), dtype=np.float32)
-        mosaic[:2048, :2048] = 1000.0             # north-west quarter of the world
+        mosaic[:2048, :2048] = 1000.0  # north-west quarter of the world
         out = mod.mercator_to_grid(mosaic)
         assert out.shape == (1800, 3600)
-        assert out[490, 690] == 1000.0            # 41N, 111W
+        assert out[490, 690] == 1000.0  # 41N, 111W
         assert out[490, 2500] == 0.0 and out[1300, 690] == 0.0
-        assert out[10, 690] == 0.0                # beyond Web Mercator
+        assert out[10, 690] == 0.0  # beyond Web Mercator
 
 
 class TestHorizonRaster:
@@ -953,7 +1357,9 @@ class TestHorizonRaster:
         from pathlib import Path
 
         spec = importlib.util.spec_from_file_location(
-            "download_horizon", Path(__file__).parent.parent / "data" / "download_horizon.py")
+            "download_horizon",
+            Path(__file__).parent.parent / "data" / "download_horizon.py",
+        )
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         return mod
@@ -962,23 +1368,25 @@ class TestHorizonRaster:
         import numpy as np
 
         mod = self._load_script()
-        world = 256 * 2 ** 7
+        world = 256 * 2**7
         # A mosaic covering 40..43N, 113..110W: flat at 1000 m, a 3000 m plateau north of 41.6N.
         (x0, x1), _ = mod._mercator_xy(0.0, np.array([-113.0, -110.0]), world)
         _, (y0, y1) = mod._mercator_xy(np.array([43.0, 40.0]), 0.0, world)
         x0, y0 = int(x0), int(y0)
         dem = np.full((int(y1) - y0, int(x1) - x0), 1000.0, dtype=np.float32)
         _, wall = mod._mercator_xy(41.6, 0.0, world)
-        dem[:int(wall) - y0, :] = 3000.0
+        dem[: int(wall) - y0, :] = 3000.0
         out = mod.horizon_grid(dem, x0, y0, world, 40.5, 42.5, -112.5, -110.5)
 
         def at(lat, lon):
             return out[round((90 - lat) / 0.1), round((lon + 180) / 0.1)] / 10
 
-        assert at(41.5, -111.5) > 5.0           # 2000 m of wall within 20 km to the north
-        assert at(41.0, -111.5) == 0.0          # the wall is beyond the farthest sample
-        assert at(42.0, -111.5) == 0.0          # on the plateau: nothing higher to the north
-        assert at(45.0, -111.5) == -0.1 and at(41.0, -100.0) == -0.1   # outside the box: no data
+        assert at(41.5, -111.5) > 5.0  # 2000 m of wall within 20 km to the north
+        assert at(41.0, -111.5) == 0.0  # the wall is beyond the farthest sample
+        assert at(42.0, -111.5) == 0.0  # on the plateau: nothing higher to the north
+        assert (
+            at(45.0, -111.5) == -0.1 and at(41.0, -100.0) == -0.1
+        )  # outside the box: no data
 
     def test_lookup_overlay_and_nearby_scores_use_it(self, near, monkeypatch):
         import numpy as np
@@ -986,22 +1394,32 @@ class TestHorizonRaster:
         from aurora.factors import terrain
 
         raster = np.full((1800, 3600), -0.1, dtype=np.float32)
-        raster[300:700, 500:900] = 30.0         # a 30 degree horizon across the area
+        raster[300:700, 500:900] = 30.0  # a 30 degree horizon across the area
         monkeypatch.setattr(terrain, "_horizon", raster)
-        assert terrain.raster_horizon(41.7, -111.8) == 30.0 and terrain.raster_horizon(10.0, 10.0) is None
+        assert (
+            terrain.raster_horizon(41.7, -111.8) == 30.0
+            and terrain.raster_horizon(10.0, 10.0) is None
+        )
         public_api._raster_png.cache_clear()
         r = near.get("/api/public/horizon.png")
         public_api._raster_png.cache_clear()
         assert r.status_code == 200 and r.headers["content-type"] == "image/png"
 
-        blocked = near.get("/api/public/nearby", params={"lat": 50.0, "lon": -111.8}).json()["sites"]
+        blocked = near.get(
+            "/api/public/nearby", params={"lat": 50.0, "lon": -111.8}
+        ).json()["sites"]
         assert all(s["horizon"] == 30.0 for s in blocked)
         monkeypatch.setattr(terrain, "_horizon", None)
         public_api.reset_caches()
-        flat = near.get("/api/public/nearby", params={"lat": 50.0, "lon": -111.8}).json()["sites"]
+        flat = near.get(
+            "/api/public/nearby", params={"lat": 50.0, "lon": -111.8}
+        ).json()["sites"]
         assert all(s["horizon"] == 0.0 for s in flat)
         # The oval (55N and up) sits low in the north from 50N: a 30 degree ridge hides it.
-        assert max(s["aurora"] for s in flat) > 0 and max(s["aurora"] for s in blocked) == 0
+        assert (
+            max(s["aurora"] for s in flat) > 0
+            and max(s["aurora"] for s in blocked) == 0
+        )
 
 
 class TestViewpoint:
@@ -1018,7 +1436,9 @@ class TestViewpoint:
 
         nearby.reset_caches()
         bortle = np.full((1800, 3600), 6.0, dtype=np.float32)
-        horizon = np.full((1800, 3600), 1.0, dtype=np.float32)       # degrees, as load_horizon_raster returns
+        horizon = np.full(
+            (1800, 3600), 1.0, dtype=np.float32
+        )  # degrees, as load_horizon_raster returns
         elevation = np.full((1800, 3600), 1500, dtype=np.int16)
         monkeypatch.setattr(light_pollution, "_grid", bortle)
         monkeypatch.setattr(terrain, "_horizon", horizon)
@@ -1027,8 +1447,10 @@ class TestViewpoint:
 
         def cell(dlat, dlon):
             """(row, col) of the raster cell offset from the node's own cell."""
-            return (int(round((90.0 - round(node.lat, 1)) / 0.1)) - dlat,
-                    int(round((round(node.lon, 1) + 180.0) / 0.1)) + dlon)
+            return (
+                int(round((90.0 - round(node.lat, 1)) / 0.1)) - dlat,
+                int(round((round(node.lon, 1) + 180.0) / 0.1)) + dlon,
+            )
 
         yield nearby, node, bortle, horizon, elevation, cell
         nearby.reset_caches()
@@ -1036,25 +1458,34 @@ class TestViewpoint:
     def test_darkest_cell_wins_when_every_horizon_is_clear(self, rasters):
         nearby, node, bortle, horizon, _, cell = rasters
         bortle[cell(1, -1)] = 2.0
-        horizon[cell(1, -1)] = 1.9                                   # under 2 deg: still "clear"
+        horizon[cell(1, -1)] = 1.9  # under 2 deg: still "clear"
         lat, lon = nearby.viewpoint(node)
-        assert (lat, lon) == (round(round(node.lat, 1) + 0.1, 1), round(round(node.lon, 1) - 0.1, 1))
+        assert (lat, lon) == (
+            round(round(node.lat, 1) + 0.1, 1),
+            round(round(node.lon, 1) - 0.1, 1),
+        )
 
     def test_a_blocked_horizon_loses_to_a_brighter_open_one(self, rasters):
         nearby, node, bortle, horizon, _, cell = rasters
         bortle[cell(1, 0)] = 2.0
-        horizon[cell(1, 0)] = 8.0                                    # dark but behind a ridge
-        assert nearby.viewpoint(node) != (round(round(node.lat, 1) + 0.1, 1), round(node.lon, 1))
+        horizon[cell(1, 0)] = 8.0  # dark but behind a ridge
+        assert nearby.viewpoint(node) != (
+            round(round(node.lat, 1) + 0.1, 1),
+            round(node.lon, 1),
+        )
 
     def test_no_horizon_data_loses_to_a_known_horizon(self, rasters):
         nearby, node, bortle, horizon, _, cell = rasters
         bortle[cell(1, 0)] = 1.0
-        horizon[cell(1, 0)] = -0.1                                   # outside the raster's box: no data
-        assert nearby.viewpoint(node) != (round(round(node.lat, 1) + 0.1, 1), round(node.lon, 1))
+        horizon[cell(1, 0)] = -0.1  # outside the raster's box: no data
+        assert nearby.viewpoint(node) != (
+            round(round(node.lat, 1) + 0.1, 1),
+            round(node.lon, 1),
+        )
 
     def test_stays_inside_the_lattice_cell(self, rasters):
-        nearby, node, bortle, *_ , cell = rasters
-        bortle[cell(3, 0)] = 1.0                                     # 0.3 deg north: outside a 25 km cell
+        nearby, node, bortle, *_, cell = rasters
+        bortle[cell(3, 0)] = 1.0  # 0.3 deg north: outside a 25 km cell
         lat, _ = nearby.viewpoint(node)
         assert abs(lat - node.lat) <= 0.113
 
@@ -1062,20 +1493,38 @@ class TestViewpoint:
         nearby, node, bortle, _, elevation, cell = rasters
         bortle[cell(0, 1)] = 1.0
         elevation[cell(0, 1)] = 0
-        assert nearby.viewpoint(node) != (round(node.lat, 1), round(round(node.lon, 1) + 0.1, 1))
+        assert nearby.viewpoint(node) != (
+            round(node.lat, 1),
+            round(round(node.lon, 1) + 0.1, 1),
+        )
 
     def test_node_itself_without_rasters(self, near, monkeypatch):
         from aurora.factors import light_pollution
 
         monkeypatch.setattr(light_pollution, "_grid", None)
-        monkeypatch.setattr(light_pollution, "_RASTER_PATH", light_pollution._RASTER_PATH.with_name("missing.npy"))
+        monkeypatch.setattr(
+            light_pollution,
+            "_RASTER_PATH",
+            light_pollution._RASTER_PATH.with_name("missing.npy"),
+        )
         d = near.get("/api/public/nearby", params={"lat": 41.7, "lon": -111.8}).json()
-        assert all((s["spot_lat"], s["spot_lon"]) == (s["lat"], s["lon"]) for s in d["sites"])
+        assert all(
+            (s["spot_lat"], s["spot_lon"]) == (s["lat"], s["lon"]) for s in d["sites"]
+        )
 
     def test_nearby_scores_and_fetches_cloud_at_the_viewpoint(self, near, rasters):
         nearby, node, bortle, _, _, cell = rasters
         bortle[cell(1, 0)] = 2.0
         d = near.get("/api/public/nearby", params={"lat": 41.7, "lon": -111.8}).json()
-        site = min(d["sites"], key=lambda s: abs(s["lat"] - node.lat) + abs(s["lon"] - node.lon))
-        assert (site["spot_lat"], site["spot_lon"]) == (round(round(node.lat, 1) + 0.1, 1), round(node.lon, 1))
-        assert site["bortle"] == 2.0 and (site["lat"], site["lon"]) == (node.lat, node.lon)
+        site = min(
+            d["sites"],
+            key=lambda s: abs(s["lat"] - node.lat) + abs(s["lon"] - node.lon),
+        )
+        assert (site["spot_lat"], site["spot_lon"]) == (
+            round(round(node.lat, 1) + 0.1, 1),
+            round(node.lon, 1),
+        )
+        assert site["bortle"] == 2.0 and (site["lat"], site["lon"]) == (
+            node.lat,
+            node.lon,
+        )

@@ -1,4 +1,5 @@
-"""Notifier interface: registry dispatch, SMS recipient validation, deliver()
+"""
+Notifier interface: registry dispatch, SMS recipient validation, deliver()
 failure reporting, and the check-loop call site.  InReachNotifier's HTTP flow is
 in test_inreach.py.
 """
@@ -13,6 +14,7 @@ TOKEN = "Zx9_kQ2-ab7LmN4pR8sT1uV"  # synthetic reply-link token
 
 
 # ── Registry / dispatch ───────────────────────────────────────────────────────
+
 
 class TestRegistry:
     def test_channels(self):
@@ -30,11 +32,17 @@ class TestRegistry:
 
     def test_enabled_channels_collect_only_by_default(self):
         # conftest stubs Twilio creds but sets no INREACH_REPLY_ADDRESS.
-        assert notify.enabled_channels() == {"sms": True, "inreach": False, "email": False}
+        assert notify.enabled_channels() == {
+            "sms": True,
+            "inreach": False,
+            "email": False,
+        }
 
     def test_sms_send_wraps_send_sms(self, monkeypatch):
         sent = []
-        monkeypatch.setattr(notify.sms, "send_sms", lambda to, msg: sent.append((to, msg)) or "SM1")
+        monkeypatch.setattr(
+            notify.sms, "send_sms", lambda to, msg: sent.append((to, msg)) or "SM1"
+        )
         assert notify.get_notifier("sms").send("+15551234567", "subj", "body") == "SM1"
         assert sent == [("+15551234567", "body")]
 
@@ -51,6 +59,7 @@ class TestSmsRecipient:
 
 
 # ── deliver(): failure reporting + ntfy fallback ──────────────────────────────
+
 
 class _Boom:
     channel = "boom"
@@ -69,11 +78,15 @@ class TestDeliver:
     def test_failure_logs_error_and_posts_ntfy(self, monkeypatch, caplog):
         monkeypatch.setitem(notify._instances, "inreach", _Boom())
         monkeypatch.setattr(
-            notify, "settings", Settings(_env_file=None, ntfy_url="https://ntfy.test/secret")
+            notify,
+            "settings",
+            Settings(_env_file=None, ntfy_url="https://ntfy.test/secret"),
         )
         posts = []
         monkeypatch.setattr(
-            notify.httpx, "post", lambda url, content, timeout: posts.append((url, content))
+            notify.httpx,
+            "post",
+            lambda url, content, timeout: posts.append((url, content)),
         )
         d = notify.deliver("inreach", TOKEN, "s", "b")
         assert d.ok is False and "HTTP 500" in d.error
@@ -88,11 +101,15 @@ class TestDeliver:
     def test_failure_without_ntfy_posts_nothing(self, monkeypatch):
         monkeypatch.setitem(notify._instances, "inreach", _Boom())
         monkeypatch.setattr(notify, "settings", Settings(_env_file=None))
-        monkeypatch.setattr(notify.httpx, "post", lambda *a, **k: pytest.fail("no ntfy"))
+        monkeypatch.setattr(
+            notify.httpx, "post", lambda *a, **k: pytest.fail("no ntfy")
+        )
         assert notify.deliver("inreach", TOKEN, "s", "b").ok is False
 
     def test_ntfy_error_is_swallowed(self, monkeypatch):
-        monkeypatch.setattr(notify, "settings", Settings(_env_file=None, ntfy_url="https://ntfy.test/x"))
+        monkeypatch.setattr(
+            notify, "settings", Settings(_env_file=None, ntfy_url="https://ntfy.test/x")
+        )
 
         def _raise(*a, **k):
             raise httpx.ConnectError("down")
@@ -102,6 +119,7 @@ class TestDeliver:
 
 
 # ── The check-loop call site ──────────────────────────────────────────────────
+
 
 class _Recorder:
     enabled = True
@@ -120,15 +138,27 @@ async def test_send_alert_goes_through_channel_notifier(monkeypatch):
 
     rec = _Recorder()
     monkeypatch.setitem(notify._instances, "inreach", rec)
-    sub = Subscription(channel="inreach", recipient=TOKEN, address="Algonquin Park", lat=45.8, lon=-78.4)
+    sub = Subscription(
+        channel="inreach",
+        recipient=TOKEN,
+        address="Algonquin Park",
+        lat=45.8,
+        lon=-78.4,
+    )
     d = {
-        "lat": 45.8, "visibility_score": 72.0, "calibrated": True, "kp_index": 6.3,
-        "aurora_elevation_deg": 15.0, "cloud_cover_pct": 5.0, "moon_altitude_deg": -3.0,
-        "moon_illumination": 0.4, "checked_at": "2026-11-06T06:10:00+00:00",
+        "lat": 45.8,
+        "visibility_score": 72.0,
+        "calibrated": True,
+        "kp_index": 6.3,
+        "aurora_elevation_deg": 15.0,
+        "cloud_cover_pct": 5.0,
+        "moon_altitude_deg": -3.0,
+        "moon_illumination": 0.4,
+        "checked_at": "2026-11-06T06:10:00+00:00",
     }
     delivery = await main._send_alert(sub, d)
     assert delivery.ok and delivery.message_id == "id-1"
-    (recipient, subject, body), = rec.sent
+    ((recipient, subject, body),) = rec.sent
     assert recipient == TOKEN and subject == "Aurora alert"
     # Nov 6 2026 is after the DST change: Algonquin is on EST.
     assert body.startswith("Aurora alert, Algonquin Park: 72% chance. Kp 6.3")
@@ -142,27 +172,49 @@ async def test_sms_gets_the_same_compact_body(monkeypatch):
 
     rec = _Recorder()
     monkeypatch.setitem(notify._instances, "sms", rec)
-    sub = Subscription(channel="sms", recipient="+15551234567", address="N Utah", lat=41.7, lon=-111.8)
-    d = {"visibility_score": 50.0, "calibrated": False, "kp_index": 5.0, "cloud_cover_pct": 10.0,
-         "checked_at": "2026-11-06T08:10:00+00:00"}
+    sub = Subscription(
+        channel="sms", recipient="+15551234567", address="N Utah", lat=41.7, lon=-111.8
+    )
+    d = {
+        "visibility_score": 50.0,
+        "calibrated": False,
+        "kp_index": 5.0,
+        "cloud_cover_pct": 10.0,
+        "checked_at": "2026-11-06T08:10:00+00:00",
+    }
     await main._send_alert(sub, d)
-    (_, _, body), = rec.sent
-    assert body == "Aurora alert, N Utah: score 50/100. Kp 5.0, cloud 10%. 01:10 MST. Saw it? Reply Y or N"
+    ((_, _, body),) = rec.sent
+    assert (
+        body
+        == "Aurora alert, N Utah: score 50/100. Kp 5.0, cloud 10%. 01:10 MST. Saw it? Reply Y or N"
+    )
 
 
-async def test_failed_send_still_logs_snapshot_and_starts_cooldown(memory_db, monkeypatch):
+async def test_failed_send_still_logs_snapshot_and_starts_cooldown(
+    memory_db, monkeypatch
+):
     """A failed inReach send must not be retried every cycle (each costs money)."""
     import aurora.main as main
     from aurora.db import AlertLog, Subscription
 
-    sub = Subscription(channel="inreach", recipient=TOKEN, address="x", lat=45.8, lon=-78.4,
-                       threshold=10.0, elevation_m=1, horizon_deg=1, bortle=2)
+    sub = Subscription(
+        channel="inreach",
+        recipient=TOKEN,
+        address="x",
+        lat=45.8,
+        lon=-78.4,
+        threshold=10.0,
+        elevation_m=1,
+        horizon_deg=1,
+        bortle=2,
+    )
     memory_db.add(sub)
     memory_db.commit()
 
     class _Result:
         def __init__(self):
             from types import SimpleNamespace as NS
+
             self.terrain = NS(elevation_m=1.0, horizon_deg=1.0)
             self.light_pollution = NS(bortle=2.0)
             self.score = NS(visibility_score=90.0)

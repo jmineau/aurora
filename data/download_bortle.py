@@ -1,4 +1,5 @@
-"""One-time script to build the Bortle light-pollution raster (data/bortle.npy).
+"""
+One-time script to build the Bortle light-pollution raster (data/bortle.npy).
 
 Source: NASA Black Marble VNP46A4 annual nighttime lights composite.
         https://neo.gsfc.nasa.gov – 0.1° resolution, global, free.
@@ -47,7 +48,8 @@ _OUTPUT = Path(__file__).parent / "bortle.npy"
 
 
 def radiance_to_bortle(pixel: np.ndarray) -> np.ndarray:
-    """Convert pixel luminance (0–255) to approximate Bortle class (1–9).
+    """
+    Convert pixel luminance (0–255) to approximate Bortle class (1–9).
 
     The conversion uses the empirical power-law fit described in the module
     docstring.  Values are clipped to the valid Bortle range.
@@ -58,7 +60,7 @@ def radiance_to_bortle(pixel: np.ndarray) -> np.ndarray:
 
 
 def main() -> None:
-    print(f"Downloading nighttime lights image from NASA Visible Earth…")
+    print("Downloading nighttime lights image from NASA Visible Earth…")
     print(f"  URL: {_URL}")
 
     try:
@@ -70,14 +72,17 @@ def main() -> None:
         sys.exit(1)
 
     if not resp.headers.get("content-type", "").startswith("image/"):
-        print(f"Unexpected content-type {resp.headers.get('content-type')!r}; "
-              "the NASA URL may have moved.", file=sys.stderr)
+        print(
+            f"Unexpected content-type {resp.headers.get('content-type')!r}; "
+            "the NASA URL may have moved.",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     print(f"Downloaded {len(resp.content) / 1e6:.1f} MB.  Converting to Bortle scale…")
 
     img = Image.open(io.BytesIO(resp.content)).convert("L")  # grayscale
-    pixels = np.asarray(img, dtype=np.uint8)                 # (1800, 3600)
+    pixels = np.asarray(img, dtype=np.uint8)  # (1800, 3600)
 
     if pixels.shape != (1800, 3600):
         print(
@@ -93,8 +98,10 @@ def main() -> None:
 
     print(f"Saved {_OUTPUT}  ({_OUTPUT.stat().st_size / 1e6:.1f} MB)")
     print("Bortle statistics:")
-    print(f"  min={bortle_grid.min():.2f}  max={bortle_grid.max():.2f}  "
-          f"mean={bortle_grid.mean():.2f}  median={np.median(bortle_grid):.2f}")
+    print(
+        f"  min={bortle_grid.min():.2f}  max={bortle_grid.max():.2f}  "
+        f"mean={bortle_grid.mean():.2f}  median={np.median(bortle_grid):.2f}"
+    )
 
 
 if __name__ == "__main__":

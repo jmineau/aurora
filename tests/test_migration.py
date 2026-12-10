@@ -1,4 +1,5 @@
-"""Schema migration: a pre-channel database (subscriptions.phone NOT NULL) is
+"""
+Schema migration: a pre-channel database (subscriptions.phone NOT NULL) is
 rebuilt so phone becomes channel="sms", recipient=<phone>, keeping ids and the
 alert_log/observations links.
 """
@@ -24,6 +25,7 @@ def _dispose_engines():
     yield
     while _engines:
         _engines.pop().dispose()
+
 
 OLD_SCHEMA = """
 CREATE TABLE subscriptions (
@@ -101,22 +103,31 @@ def test_migrates_phone_to_sms_recipient(tmp_path):
     assert "inreach_conversations" in insp.get_table_names()
 
     with engine.connect() as conn:
-        rows = conn.execute(text(
-            "SELECT id, channel, recipient, address, threshold, active, last_alerted_at, bortle "
-            "FROM subscriptions ORDER BY id"
-        )).all()
+        rows = conn.execute(
+            text(
+                "SELECT id, channel, recipient, address, threshold, active, last_alerted_at, bortle "
+                "FROM subscriptions ORDER BY id"
+            )
+        ).all()
         assert rows[0][:6] == (3, "sms", "+15551234567", "N-Utah", 30.0, 1)
         assert rows[0][6].startswith("2026-10-02 06:00") and rows[0][7] == 4.0
         assert rows[1][:6] == (5, "sms", "+15557654321", "Fairbanks", 50.0, 0)
         # Links to the rebuilt table still resolve.
-        assert conn.execute(text(
-            "SELECT s.recipient FROM alert_log a JOIN subscriptions s ON s.id = a.subscription_id"
-        )).scalar_one() == "+15551234567"
-        assert conn.execute(text(
-            "SELECT recipient, phone FROM observations WHERE id = 20"
-        )).one() == ("+15551234567", "+15551234567")
+        assert (
+            conn.execute(
+                text(
+                    "SELECT s.recipient FROM alert_log a JOIN subscriptions s ON s.id = a.subscription_id"
+                )
+            ).scalar_one()
+            == "+15551234567"
+        )
+        assert conn.execute(
+            text("SELECT recipient, phone FROM observations WHERE id = 20")
+        ).one() == ("+15551234567", "+15551234567")
         # Foreign-key clauses still name "subscriptions", not a temp table.
-        fk = conn.execute(text("SELECT sql FROM sqlite_master WHERE name = 'alert_log'")).scalar_one()
+        fk = conn.execute(
+            text("SELECT sql FROM sqlite_master WHERE name = 'alert_log'")
+        ).scalar_one()
         assert "subscriptions_new" not in fk
 
 
@@ -132,8 +143,15 @@ def test_migration_is_idempotent_and_orm_works(tmp_path):
     db = sessionmaker(bind=engine)()
     sub = db.get(Subscription, 3)
     assert sub.channel == "sms" and sub.phone == "+15551234567"
-    db.add(Subscription(channel="inreach", recipient="0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9",
-                        address="Algonquin", lat=45.8, lon=-78.4))
+    db.add(
+        Subscription(
+            channel="inreach",
+            recipient="0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9",
+            address="Algonquin",
+            lat=45.8,
+            lon=-78.4,
+        )
+    )
     db.commit()
     added = db.query(Subscription).filter(Subscription.channel == "inreach").one()
     assert added.phone is None and added.id == 6
@@ -219,20 +237,30 @@ def test_reach_columns_are_added_in_place(tmp_path):
     assert "max_drive_minutes" in {c["name"] for c in insp.get_columns("subscriptions")}
     assert "site_id" in {c["name"] for c in insp.get_columns("alert_log")}
     assert {"grid_key", "elevation_m", "horizon_deg", "bortle", "name"} <= {
-        c["name"] for c in insp.get_columns("reach_sites")}
+        c["name"] for c in insp.get_columns("reach_sites")
+    }
 
     with engine.connect() as conn:
         # Existing rows are untouched and have reach off.
-        assert conn.execute(text(
-            "SELECT id, channel, recipient, threshold, bortle, max_drive_minutes "
-            "FROM subscriptions ORDER BY id"
-        )).all() == [(3, "sms", "+15551234567", 30.0, 4.0, None),
-                     (4, "email", "friend@example.com", 50.0, None, None)]
-        assert conn.execute(text(
-            "SELECT id, subscription_id, cloud_cover, visibility_score, alerted, site_id "
-            "FROM alert_log"
-        )).all() == [(10, 3, 12.0, 61.0, 1, None)]
-        assert conn.execute(text("SELECT alert_log_id FROM observations")).scalar_one() == 10
+        assert conn.execute(
+            text(
+                "SELECT id, channel, recipient, threshold, bortle, max_drive_minutes "
+                "FROM subscriptions ORDER BY id"
+            )
+        ).all() == [
+            (3, "sms", "+15551234567", 30.0, 4.0, None),
+            (4, "email", "friend@example.com", 50.0, None, None),
+        ]
+        assert conn.execute(
+            text(
+                "SELECT id, subscription_id, cloud_cover, visibility_score, alerted, site_id "
+                "FROM alert_log"
+            )
+        ).all() == [(10, 3, 12.0, 61.0, 1, None)]
+        assert (
+            conn.execute(text("SELECT alert_log_id FROM observations")).scalar_one()
+            == 10
+        )
 
 
 def test_reach_rows_work_through_the_orm_after_migration(tmp_path):
@@ -246,8 +274,14 @@ def test_reach_rows_work_through_the_orm_after_migration(tmp_path):
     sub = db.get(Subscription, 3)
     assert sub.max_drive_minutes is None and db.get(AlertLog, 10).site is None
     sub.max_drive_minutes = 120
-    site = ReachSite(grid_key="25:189:-380", lat=42.49, lon=-111.9, elevation_m=1500.0,
-                     horizon_deg=1.0, bortle=3.0)
+    site = ReachSite(
+        grid_key="25:189:-380",
+        lat=42.49,
+        lon=-111.9,
+        elevation_m=1500.0,
+        horizon_deg=1.0,
+        bortle=3.0,
+    )
     db.add(AlertLog(subscription_id=3, visibility_score=62.0, alerted=True, site=site))
     db.commit()
     row = db.query(AlertLog).filter(AlertLog.site_id.is_not(None)).one()

@@ -4,59 +4,83 @@ import datetime as dt
 
 import pytest
 
-from tests.test_dashboard import point_checker, web  # noqa: F401 - shared fixtures
-
 from aurora import public_api, tonight
 from aurora.aurora import AuroraChecker
 from aurora.factors.kp_outlook import KpStep
 from aurora.factors.terrain import TerrainResult
+from tests.test_dashboard import point_checker, web  # noqa: F401 - shared fixtures
 
-UTC = dt.timezone.utc
-LAT, LON = 41.7, -111.8                                   # Logan, UT (UTC-7)
-EVENING = dt.datetime(2026, 12, 10, 1, 30, tzinfo=UTC)    # 18:30 MST, dusk
-NOON = dt.datetime(2026, 12, 9, 19, 0, tzinfo=UTC)        # 12:00 MST
+UTC = dt.UTC
+LAT, LON = 41.7, -111.8  # Logan, UT (UTC-7)
+EVENING = dt.datetime(2026, 12, 10, 1, 30, tzinfo=UTC)  # 18:30 MST, dusk
+NOON = dt.datetime(2026, 12, 9, 19, 0, tzinfo=UTC)  # 12:00 MST
 FLAT = TerrainResult(elevation_m=1400.0, horizon_deg=0.0)
 
 
 def hourly(start: dt.datetime, values: dict) -> dict:
     """An Open-Meteo location with 48 hourly steps from *start*'s midnight; values are constants or lists."""
     day = start.replace(hour=0, minute=0)
-    times = [(day + dt.timedelta(hours=h)).strftime("%Y-%m-%dT%H:00") for h in range(48)]
-    return {"hourly": {"time": times} | {k: v if isinstance(v, list) else [v] * 48 for k, v in values.items()}}
+    times = [
+        (day + dt.timedelta(hours=h)).strftime("%Y-%m-%dT%H:00") for h in range(48)
+    ]
+    return {
+        "hourly": {"time": times}
+        | {k: v if isinstance(v, list) else [v] * 48 for k, v in values.items()}
+    }
 
 
 def clear(start: dt.datetime, cloud=0) -> dict:
-    return hourly(start, {"cloud_cover": cloud, "cloud_cover_low": cloud, "cloud_cover_mid": 0,
-                          "cloud_cover_high": 0, "total_column_integrated_water_vapour": 8.0})
+    return hourly(
+        start,
+        {
+            "cloud_cover": cloud,
+            "cloud_cover_low": cloud,
+            "cloud_cover_mid": 0,
+            "cloud_cover_high": 0,
+            "total_column_integrated_water_vapour": 8.0,
+        },
+    )
 
 
 def aod(start: dt.datetime) -> dict:
     return hourly(start, {"aerosol_optical_depth": 0.05})
 
 
-def steps(kp_by_hour: dict[int, float], day=dt.datetime(2026, 12, 10, tzinfo=UTC)) -> list[KpStep]:
-    return [KpStep(time=day + dt.timedelta(hours=h), kp=kp, kind="predicted") for h, kp in sorted(kp_by_hour.items())]
+def steps(
+    kp_by_hour: dict[int, float], day=dt.datetime(2026, 12, 10, tzinfo=UTC)
+) -> list[KpStep]:
+    return [
+        KpStep(time=day + dt.timedelta(hours=h), kp=kp, kind="predicted")
+        for h, kp in sorted(kp_by_hour.items())
+    ]
 
 
 def run(now=EVENING, kp=None, weather=None, terrain=FLAT):
     kp = kp or steps({0: 7.0})
     weather = weather or [clear(now), clear(now)]
-    return tonight.outlook(AuroraChecker(), LAT, LON, now, kp, weather, aod(now), terrain, 3.0)
+    return tonight.outlook(
+        AuroraChecker(), LAT, LON, now, kp, weather, aod(now), terrain, 3.0
+    )
 
 
 class TestNightHours:
     def test_from_now_until_sunrise_when_it_is_dark(self):
         hours = tonight.night_hours(LAT, LON, EVENING)
         assert hours[0] == EVENING.replace(minute=0)
-        assert 12 <= len(hours) <= 15                       # a December night at 42 N
+        assert 12 <= len(hours) <= 15  # a December night at 42 N
         assert all(b - a == dt.timedelta(hours=1) for a, b in zip(hours, hours[1:]))
 
     def test_at_noon_it_is_the_coming_night_only(self):
         hours = tonight.night_hours(LAT, LON, NOON)
-        assert hours[0] > NOON + dt.timedelta(hours=4) and hours[-1] < NOON + dt.timedelta(hours=21)
+        assert hours[0] > NOON + dt.timedelta(hours=4) and hours[
+            -1
+        ] < NOON + dt.timedelta(hours=21)
 
     def test_midnight_sun_has_no_night(self):
-        assert tonight.night_hours(78.2, 15.6, dt.datetime(2026, 6, 21, 12, tzinfo=UTC)) == []
+        assert (
+            tonight.night_hours(78.2, 15.6, dt.datetime(2026, 6, 21, 12, tzinfo=UTC))
+            == []
+        )
 
 
 def test_kp_at_picks_the_containing_step_and_holds_the_last():
@@ -75,23 +99,39 @@ class TestOutlook:
         assert max(h.score for h in quiet) < max(h.score for h in storm) / 4
 
     def test_follows_the_kp_forecast_hour_by_hour(self):
-        hours = run(kp=steps({0: 2.0, 6: 8.0}))             # storm arrives at 06 UTC
+        hours = run(kp=steps({0: 2.0, 6: 8.0}))  # storm arrives at 06 UTC
         before = [h for h in hours if h.time.hour < 6 and h.time.day == 10]
         after = [h for h in hours if 6 <= h.time.hour < 12]
         assert {h.kp for h in before} == {2.0} and {h.kp for h in after} == {8.0}
-        assert max(h.score for h in before) < min(h.score for h in after if h.dark == 1.0)
+        assert max(h.score for h in before) < min(
+            h.score for h in after if h.dark == 1.0
+        )
 
     def test_follows_the_cloud_forecast_hour_by_hour(self):
-        cover = [100] * 6 + [0] * 42                          # overcast until 06 UTC, then clear
-        cloudy = hourly(EVENING, {"cloud_cover": cover, "cloud_cover_low": cover, "cloud_cover_mid": 0,
-                                  "cloud_cover_high": 0, "total_column_integrated_water_vapour": 8.0})
+        cover = [100] * 6 + [0] * 42  # overcast until 06 UTC, then clear
+        cloudy = hourly(
+            EVENING,
+            {
+                "cloud_cover": cover,
+                "cloud_cover_low": cover,
+                "cloud_cover_mid": 0,
+                "cloud_cover_high": 0,
+                "total_column_integrated_water_vapour": 8.0,
+            },
+        )
         hours = run(weather=[cloudy, cloudy])
-        assert all(h.score == 0 and h.cloud == 100 for h in hours if h.time.hour < 6 and h.time.day == 10)
+        assert all(
+            h.score == 0 and h.cloud == 100
+            for h in hours
+            if h.time.hour < 6 and h.time.day == 10
+        )
         assert any(h.score > 20 and h.cloud == 0 for h in hours)
 
     def test_a_ridge_to_the_north_hides_a_low_aurora(self):
-        assert max(h.score for h in run(kp=steps({0: 4.0}), terrain=TerrainResult(1400.0, 12.0))) < \
-               max(h.score for h in run(kp=steps({0: 4.0})))
+        assert max(
+            h.score
+            for h in run(kp=steps({0: 4.0}), terrain=TerrainResult(1400.0, 12.0))
+        ) < max(h.score for h in run(kp=steps({0: 4.0})))
 
     def test_hours_past_the_start_of_the_kp_series_only(self):
         assert run(kp=steps({5: 7.0}))[0].time.hour == 5
@@ -102,8 +142,11 @@ def upstream(web, monkeypatch):
     calls = {"weather": 0, "terrain": 0}
 
     async def kp(client):
-        return steps({0: 7.0}, day=dt.datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-                     - dt.timedelta(days=1))
+        return steps(
+            {0: 7.0},
+            day=dt.datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+            - dt.timedelta(days=1),
+        )
 
     async def forecast(client, lat, lon):
         calls["weather"] += 1
@@ -129,8 +172,18 @@ class TestEndpoint:
         r = web.get("/api/public/tonight?lat=41.74&lon=-111.83")
         assert r.status_code == 200 and "max-age" in r.headers["cache-control"]
         d = r.json()
-        assert (d["lat"], d["lon"]) == (41.7, -111.8) and d["timezone"] == "America/Denver"
-        assert len(d["hours"]) >= 8 and set(d["hours"][0]) == {"time", "score", "kp", "aurora", "cloud", "moon", "dark"}
+        assert (d["lat"], d["lon"]) == (41.7, -111.8) and d[
+            "timezone"
+        ] == "America/Denver"
+        assert len(d["hours"]) >= 8 and set(d["hours"][0]) == {
+            "time",
+            "score",
+            "kp",
+            "aurora",
+            "cloud",
+            "moon",
+            "dark",
+        }
         best = max(d["hours"], key=lambda h: h["score"])
         assert best["score"] > 20 and d["best"] == best["time"]
         web.get("/api/public/tonight?lat=41.7&lon=-111.8")
@@ -139,6 +192,7 @@ class TestEndpoint:
     def test_no_best_hour_on_a_quiet_night(self, web, upstream, monkeypatch):
         async def quiet(client):
             return steps({0: 0.0}, day=dt.datetime(2026, 1, 1, tzinfo=UTC))
+
         monkeypatch.setattr(public_api, "fetch_kp_outlook", quiet)
         d = web.get("/api/public/tonight?lat=30&lon=-100").json()
         assert d["hours"] and d["best"] is None
@@ -151,7 +205,9 @@ class TestEndpoint:
         assert upstream["terrain"] == 1
 
     def test_shares_the_point_budget(self, web, upstream, monkeypatch):
-        monkeypatch.setattr(public_api, "_point_budget", public_api.Budget(per_minute=1, per_day=10))
+        monkeypatch.setattr(
+            public_api, "_point_budget", public_api.Budget(per_minute=1, per_day=10)
+        )
         assert web.get("/api/public/tonight?lat=41.7&lon=-111.8").status_code == 200
         r = web.get("/api/public/tonight?lat=50&lon=-100")
         assert r.status_code == 429 and "retry-after" in r.headers
@@ -159,6 +215,7 @@ class TestEndpoint:
     def test_upstream_failure_is_502_without_detail(self, web, upstream, monkeypatch):
         async def boom(client, lat, lon):
             raise RuntimeError("secret upstream detail")
+
         monkeypatch.setattr(public_api.weather, "fetch_forecast", boom)
         r = web.get("/api/public/tonight?lat=41.7&lon=-111.8")
         assert r.status_code == 502 and "secret" not in r.text

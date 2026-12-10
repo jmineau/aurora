@@ -1,4 +1,5 @@
-"""Tests for the calibration fit (aurora.calibration).
+"""
+Tests for the calibration fit (aurora.calibration).
 
 Offline: the fit/metrics are exercised on synthetic data with a known ground
 truth, and dataset assembly on an in-memory DB.
@@ -14,6 +15,7 @@ from sqlalchemy.pool import StaticPool
 
 from aurora.calibration import (
     Calibration,
+    apply_calibration,
     assemble_dataset,
     calibrate,
     coefficient_bounds,
@@ -24,9 +26,9 @@ from aurora.calibration import (
     hand_weight_prior,
     predict_proba,
     prior_strength,
+    probability_from_bundle,
     roc_auc,
 )
-from aurora.calibration import apply_calibration, probability_from_bundle
 from aurora.config import Settings
 from aurora.db import AlertLog, Base, Observation, Subscription
 from aurora.score import FACTOR_NAMES, REDUNDANT_FACTORS, FactorBundle, compute_score
@@ -54,6 +56,7 @@ def _rng():
 
 # ── Fit behaviour ──────────────────────────────────────────────────────────────
 
+
 class TestFit:
     def test_zero_data_returns_prior(self):
         """With no labels the MAP solution sits exactly at (0, prior)."""
@@ -71,7 +74,7 @@ class TestFit:
         X = rng.normal(size=(n, p))
         true_b0 = -0.5
         true_beta = np.zeros(p)
-        true_beta[0] = 3.0   # ovation strongly positive
+        true_beta[0] = 3.0  # ovation strongly positive
         true_beta[2] = -2.0  # cloud strongly negative
         probs = 1.0 / (1.0 + np.exp(-(true_b0 + X @ true_beta)))
         y = (rng.uniform(size=n) < probs).astype(float)
@@ -80,8 +83,8 @@ class TestFit:
         prior = np.zeros(p)
         b0, b = fit(X, y, prior=prior, l2=0.01)
 
-        assert b[0] > 1.0            # recovered positive ovation effect
-        assert b[2] < -0.5           # recovered negative cloud effect
+        assert b[0] > 1.0  # recovered positive ovation effect
+        assert b[2] < -0.5  # recovered negative cloud effect
         auc = roc_auc(y, predict_proba(X, b0, b))
         assert auc > 0.85
 
@@ -96,6 +99,7 @@ class TestFit:
 
 
 # ── Metrics ────────────────────────────────────────────────────────────────────
+
 
 class TestMetrics:
     def test_auc_perfect_separation(self):
@@ -132,7 +136,8 @@ class TestMetrics:
         rng = _rng()
         p = len(FACTOR_NAMES)
         X = rng.normal(size=(40, p))
-        beta = np.zeros(p); beta[0] = 2.0
+        beta = np.zeros(p)
+        beta[0] = 2.0
         y = (rng.uniform(size=40) < 1 / (1 + np.exp(-X @ beta))).astype(float)
         cv = cross_val_metrics(X, y, prior=np.zeros(p), l2=0.1, k=5)
         assert 0.0 <= cv["brier"] <= 1.0
@@ -141,11 +146,20 @@ class TestMetrics:
 
 # ── Feature construction & DB assembly ─────────────────────────────────────────
 
+
 def _snapshot(**overrides) -> AlertLog:
     base = dict(
-        ovation_prob=50.0, kp_index=5.0, cloud_cover=0.0, aod=0.05,
-        elevation_m=1000.0, horizon_deg=0.0, bortle=2.0,
-        moon_illumination=0.0, pwv_mm=5.0, visibility_score=40.0, alerted=True,
+        ovation_prob=50.0,
+        kp_index=5.0,
+        cloud_cover=0.0,
+        aod=0.05,
+        elevation_m=1000.0,
+        horizon_deg=0.0,
+        bortle=2.0,
+        moon_illumination=0.0,
+        pwv_mm=5.0,
+        visibility_score=40.0,
+        alerted=True,
     )
     base.update(overrides)
     return AlertLog(**base)
@@ -170,7 +184,9 @@ class TestFeatures:
         assert x[FACTOR_NAMES.index("ovation")] == pytest.approx(0.0)
         assert x[FACTOR_NAMES.index("kp")] == pytest.approx(0.0)
         # A present factor is unaffected.
-        assert x[FACTOR_NAMES.index("cloud")] == pytest.approx(0.0)  # clear sky (cover=0)
+        assert x[FACTOR_NAMES.index("cloud")] == pytest.approx(
+            0.0
+        )  # clear sky (cover=0)
 
     def test_hand_weight_prior_order(self):
         prior = hand_weight_prior()
@@ -184,23 +200,37 @@ class TestCalibratedScoring:
         base = {n: 0.0 for n in FACTOR_NAMES}
         base.update(coef)
         return Calibration(
-            intercept=intercept, coefficients=base, prior=base, l2=1.0,
-            n_samples=20, n_positive=10,
+            intercept=intercept,
+            coefficients=base,
+            prior=base,
+            l2=1.0,
+            n_samples=20,
+            n_positive=10,
         )
 
     def _bundle(self, **overrides):
         base = dict(
-            ovation_prob=50.0, kp_index=5.0, cloud_cover=0.0, aod=0.05,
-            elevation_m=1000.0, moon_illumination=0.1, bortle=3.0, pwv_mm=5.0,
-            horizon_deg=0.0, lat=65.0, lon=0.0,
-            when=dt.datetime(2025, 12, 21, 0, 0, tzinfo=dt.timezone.utc),  # night at 65N
+            ovation_prob=50.0,
+            kp_index=5.0,
+            cloud_cover=0.0,
+            aod=0.05,
+            elevation_m=1000.0,
+            moon_illumination=0.1,
+            bortle=3.0,
+            pwv_mm=5.0,
+            horizon_deg=0.0,
+            lat=65.0,
+            lon=0.0,
+            when=dt.datetime(2025, 12, 21, 0, 0, tzinfo=dt.UTC),  # night at 65N
         )
         base.update(overrides)
         return FactorBundle(**base)
 
     def test_zero_model_gives_half(self):
         # intercept 0, all coefficients 0 -> sigmoid(0) = 0.5 for any bundle.
-        assert probability_from_bundle(self._bundle(), self._cal()) == pytest.approx(0.5)
+        assert probability_from_bundle(self._bundle(), self._cal()) == pytest.approx(
+            0.5
+        )
 
     def test_clearer_sky_more_probable(self):
         cal = self._cal(cloud=1.0)  # positive weight on log(f_cloud); clear -> higher
@@ -210,7 +240,11 @@ class TestCalibratedScoring:
 
     def test_apply_at_night_uses_probability(self):
         cal = self._cal(intercept=5.0)  # p ~ 0.99
-        s = Settings(twilio_account_sid="AC", twilio_auth_token="t", twilio_from_number="+10000000000")
+        s = Settings(
+            twilio_account_sid="AC",
+            twilio_auth_token="t",
+            twilio_from_number="+10000000000",
+        )
         bundle = self._bundle()
         breakdown = compute_score(bundle, s)
         heuristic = breakdown.visibility_score
@@ -218,40 +252,63 @@ class TestCalibratedScoring:
         assert breakdown.is_calibrated
         assert breakdown.probability > 0.9
         assert breakdown.heuristic_score == heuristic
-        assert breakdown.visibility_score == pytest.approx(100.0 * breakdown.probability, abs=0.5)
+        assert breakdown.visibility_score == pytest.approx(
+            100.0 * breakdown.probability, abs=0.5
+        )
 
     def test_apply_in_daylight_is_gated_to_zero(self):
         cal = self._cal(intercept=5.0)  # would be ~99% at night
-        s = Settings(twilio_account_sid="AC", twilio_auth_token="t", twilio_from_number="+10000000000")
+        s = Settings(
+            twilio_account_sid="AC",
+            twilio_auth_token="t",
+            twilio_from_number="+10000000000",
+        )
         # Midday at mid-latitude -> f_dark = 0.
-        bundle = self._bundle(lat=52.0, when=dt.datetime(2025, 6, 21, 12, 0, tzinfo=dt.timezone.utc))
+        bundle = self._bundle(
+            lat=52.0, when=dt.datetime(2025, 6, 21, 12, 0, tzinfo=dt.UTC)
+        )
         breakdown = compute_score(bundle, s)
         apply_calibration(breakdown, bundle, cal)
         assert breakdown.f_dark == 0.0
-        assert breakdown.visibility_score == 0.0      # gated despite high probability
-        assert breakdown.probability > 0.9            # the raw probability is still reported
+        assert breakdown.visibility_score == 0.0  # gated despite high probability
+        assert breakdown.probability > 0.9  # the raw probability is still reported
 
 
 class TestAssembleAndCalibrate:
     def _seed(self, db, labels):
         """labels: list of (cloud_cover, saw_aurora). One sub, one snapshot each."""
-        sub = Subscription(recipient="+1", address="x", lat=64.0, lon=-147.0, threshold=30.0)
-        db.add(sub); db.commit(); db.refresh(sub)
+        sub = Subscription(
+            recipient="+1", address="x", lat=64.0, lon=-147.0, threshold=30.0
+        )
+        db.add(sub)
+        db.commit()
+        db.refresh(sub)
         for i, (cloud, saw) in enumerate(labels):
             snap = _snapshot(cloud_cover=cloud, alerted=saw)
             snap.subscription_id = sub.id
             snap.checked_at = dt.datetime(2026, 1, 1) + dt.timedelta(hours=i)
-            db.add(snap); db.commit(); db.refresh(snap)
-            db.add(Observation(
-                observed_at=snap.checked_at, saw_aurora=saw, source="manual",
-                subscription_id=sub.id, alert_log_id=snap.id,
-            ))
+            db.add(snap)
+            db.commit()
+            db.refresh(snap)
+            db.add(
+                Observation(
+                    observed_at=snap.checked_at,
+                    saw_aurora=saw,
+                    source="manual",
+                    subscription_id=sub.id,
+                    alert_log_id=snap.id,
+                )
+            )
         db.commit()
 
     def test_assemble_only_linked_observations(self, db):
         self._seed(db, [(0.0, True), (100.0, False)])
         # An unlinked observation must be ignored.
-        db.add(Observation(observed_at=dt.datetime(2026, 1, 2), saw_aurora=True, source="manual"))
+        db.add(
+            Observation(
+                observed_at=dt.datetime(2026, 1, 2), saw_aurora=True, source="manual"
+            )
+        )
         db.commit()
         X, y = assemble_dataset(db)
         assert X.shape == (2, len(FACTOR_NAMES))
@@ -285,6 +342,7 @@ class TestAssembleAndCalibrate:
 
 # ── Kp / OVATION double-count ─────────────────────────────────────────────────
 
+
 class TestKpDoubleCount:
     """The fit can down-weight or drop Kp, and never does so at zero labels."""
 
@@ -295,9 +353,9 @@ class TestKpDoubleCount:
         """Sightings driven by OVATION alone; the Kp feature just tracks OVATION."""
         rng = _rng()
         X = np.zeros((n, len(FACTOR_NAMES)))
-        X[:, self.OV] = rng.uniform(-4.0, 0.0, size=n)            # log f_ovation
+        X[:, self.OV] = rng.uniform(-4.0, 0.0, size=n)  # log f_ovation
         X[:, self.KP] = 0.5 * X[:, self.OV] + rng.normal(0, 0.1, size=n)
-        logit = 2.0 + 1.0 * X[:, self.OV]                          # Kp adds nothing
+        logit = 2.0 + 1.0 * X[:, self.OV]  # Kp adds nothing
         y = (rng.uniform(size=n) < 1 / (1 + np.exp(-logit))).astype(float)
         return X, y
 
@@ -307,8 +365,13 @@ class TestKpDoubleCount:
     def test_zero_labels_still_return_the_hand_weights(self):
         prior = hand_weight_prior(Settings(_env_file=None))
         X = np.empty((0, len(prior)))
-        b0, b = fit(X, np.empty(0), prior=prior, l2=prior_strength(1.0),
-                    bounds=coefficient_bounds())
+        b0, b = fit(
+            X,
+            np.empty(0),
+            prior=prior,
+            l2=prior_strength(1.0),
+            bounds=coefficient_bounds(),
+        )
         assert b0 == pytest.approx(0.0, abs=1e-6)
         np.testing.assert_allclose(b, prior, atol=1e-6)
 
@@ -321,9 +384,11 @@ class TestKpDoubleCount:
         X, y = self._collinear()
         prior = hand_weight_prior(Settings(_env_file=None))
         _, uniform = fit(X, y, prior=prior, l2=5.0)
-        _, loose = fit(X, y, prior=prior, l2=prior_strength(5.0), bounds=coefficient_bounds())
-        assert loose[self.KP] < prior[self.KP]            # moved off the hand weight
-        assert loose[self.KP] < uniform[self.KP]          # further than a uniform prior allows
+        _, loose = fit(
+            X, y, prior=prior, l2=prior_strength(5.0), bounds=coefficient_bounds()
+        )
+        assert loose[self.KP] < prior[self.KP]  # moved off the hand weight
+        assert loose[self.KP] < uniform[self.KP]  # further than a uniform prior allows
         assert loose[self.KP] >= 0.0
 
     def test_kp_never_goes_negative(self):
@@ -332,19 +397,27 @@ class TestKpDoubleCount:
         n = 300
         X = np.zeros((n, len(FACTOR_NAMES)))
         X[:, self.KP] = rng.uniform(-2.0, 0.0, size=n)
-        y = (X[:, self.KP] < -1.0).astype(float)          # low Kp -> "saw"
+        y = (X[:, self.KP] < -1.0).astype(float)  # low Kp -> "saw"
         prior = hand_weight_prior(Settings(_env_file=None))
         _, free = fit(X, y, prior=prior, l2=prior_strength(1.0))
-        _, boxed = fit(X, y, prior=prior, l2=prior_strength(1.0), bounds=coefficient_bounds())
+        _, boxed = fit(
+            X, y, prior=prior, l2=prior_strength(1.0), bounds=coefficient_bounds()
+        )
         assert free[self.KP] < 0.0
         assert boxed[self.KP] == pytest.approx(0.0, abs=1e-9)
 
     def test_drop_fixes_coefficient_at_zero(self):
         X, y = self._collinear()
         prior = hand_weight_prior(Settings(_env_file=None))
-        b0, b = fit(X, y, prior=prior, l2=prior_strength(1.0), bounds=coefficient_bounds(("kp",)))
+        b0, b = fit(
+            X,
+            y,
+            prior=prior,
+            l2=prior_strength(1.0),
+            bounds=coefficient_bounds(("kp",)),
+        )
         assert b[self.KP] == 0.0
-        assert b[self.OV] > 0.5                           # ovation still carries the signal
+        assert b[self.OV] > 0.5  # ovation still carries the signal
         assert roc_auc(y, predict_proba(X, b0, b)) > 0.75
 
     def test_drop_unknown_factor_raises(self):
@@ -356,20 +429,40 @@ class TestKpDoubleCount:
             sub = Subscription(recipient="+15550001", address="x", lat=64.0, lon=-21.0)
             db.add(sub)
             db.flush()
-            alert = AlertLog(subscription_id=sub.id, ovation_prob=60.0, kp_index=4.0,
-                             cloud_cover=cloud, aod=0.1, elevation_m=500.0, horizon_deg=2.0,
-                             bortle=3.0, moon_illumination=0.2, pwv_mm=10.0,
-                             visibility_score=50.0, alerted=True)
+            alert = AlertLog(
+                subscription_id=sub.id,
+                ovation_prob=60.0,
+                kp_index=4.0,
+                cloud_cover=cloud,
+                aod=0.1,
+                elevation_m=500.0,
+                horizon_deg=2.0,
+                bortle=3.0,
+                moon_illumination=0.2,
+                pwv_mm=10.0,
+                visibility_score=50.0,
+                alerted=True,
+            )
             db.add(alert)
             db.flush()
-            db.add(Observation(observed_at=dt.datetime(2026, 1, 1), saw_aurora=saw,
-                               source="test", alert_log_id=alert.id))
+            db.add(
+                Observation(
+                    observed_at=dt.datetime(2026, 1, 1),
+                    saw_aurora=saw,
+                    source="test",
+                    alert_log_id=alert.id,
+                )
+            )
         db.commit()
 
         kept = calibrate(db)
         dropped = calibrate(db, drop=("kp",))
         assert kept.coefficients["kp"] > 0
         assert dropped.coefficients["kp"] == 0.0
-        assert Calibration.load(dropped.to_json(tmp_path / "c.json")).coefficients["kp"] == 0.0
+        assert (
+            Calibration.load(dropped.to_json(tmp_path / "c.json")).coefficients["kp"]
+            == 0.0
+        )
         from aurora.calibration import _format_report
+
         assert "repeats ovation" in _format_report(dropped)

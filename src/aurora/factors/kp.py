@@ -1,4 +1,5 @@
-"""Planetary Kp geomagnetic index from NOAA SWPC.
+"""
+Planetary Kp geomagnetic index from NOAA SWPC.
 
 Kp is a global index (0–9) of geomagnetic disturbance driven by solar wind.
 High Kp extends the auroral oval equatorward and increases aurora brightness.
@@ -30,7 +31,8 @@ class KpResult:
 
 
 def _parse_latest_kp(data: list[dict]) -> float:
-    """Latest estimated Kp from the SWPC feed.
+    """
+    Latest estimated Kp from the SWPC feed.
 
     Each entry is a dict: {"time_tag", "kp_index", "estimated_kp", "kp"}.  Prefer
     the real-time estimated Kp; fall back to the integer kp_index; 0.0 if neither.
@@ -46,7 +48,7 @@ async def fetch_kp(client: httpx.AsyncClient) -> KpResult:
     """Return the most recent estimated planetary Kp index."""
     global _cache
 
-    now = dt.datetime.now(dt.timezone.utc)
+    now = dt.datetime.now(dt.UTC)
     if _cache is not None and (now - _cache[1]).total_seconds() < _CACHE_TTL_SECONDS:
         return KpResult(kp_index=_cache[0])
 

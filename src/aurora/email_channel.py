@@ -1,4 +1,5 @@
-"""Email alert channel: plain SMTP, free with any mailbox (e.g. a Gmail app password).
+"""
+Email alert channel: plain SMTP, free with any mailbox (e.g. a Gmail app password).
 
 The same compact alert line every channel gets goes out as the body of a short
 email; ``Reply-To`` is the aurora mailbox, so a Y/N reply lands where the IMAP
@@ -32,7 +33,9 @@ def normalize_address(value: str) -> str:
     """Lower-cased email address, or ValueError."""
     cleaned = (value or "").strip().lower()
     if not _ADDRESS.fullmatch(cleaned):
-        raise ValueError("Email recipient must be a plain address like name@example.com.")
+        raise ValueError(
+            "Email recipient must be a plain address like name@example.com."
+        )
     return cleaned
 
 
@@ -55,14 +58,20 @@ class EmailNotifier:
     def _connect(self) -> smtplib.SMTP:
         timeout = settings.smtp_timeout_seconds
         if settings.smtp_port == 465:
-            return smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=timeout)
+            return smtplib.SMTP_SSL(
+                settings.smtp_host, settings.smtp_port, timeout=timeout
+            )
         conn = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=timeout)
         conn.starttls()
         return conn
 
     def send(self, recipient: str, subject: str, body: str) -> str | None:
         if not self.enabled:
-            log.info("Email not configured – collect-only. Would have sent to %s: %s", recipient, body)
+            log.info(
+                "Email not configured – collect-only. Would have sent to %s: %s",
+                recipient,
+                body,
+            )
             return None
         sender = settings.smtp_from or settings.smtp_user
         msg = EmailMessage()

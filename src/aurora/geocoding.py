@@ -1,4 +1,5 @@
-"""Geocoding helper with on-disk pickle cache.
+"""
+Geocoding helper with on-disk pickle cache.
 
 Accepts plain addresses, "lat,lon" strings, or (lat, lon) tuples.
 ``reverse_place`` names a coordinate (for reach alerts; cached by the caller).
@@ -31,7 +32,8 @@ def _save_cache() -> None:
 
 
 def geocode(address: str) -> tuple[float, float]:
-    """Resolve *address* to (lat, lon).
+    """
+    Resolve *address* to (lat, lon).
 
     Accepts:
       - "lat,lon" strings          e.g. "64.2,-21.9"
@@ -40,9 +42,7 @@ def geocode(address: str) -> tuple[float, float]:
     Raises ValueError if the address cannot be geocoded.
     """
     # Bare "lat,lon" string – no API call needed.
-    match = re.fullmatch(
-        r"\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*", address
-    )
+    match = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*", address)
     if match:
         return float(match.group(1)), float(match.group(2))
 
@@ -63,13 +63,16 @@ _PLACE_KEYS = ("city", "town", "village", "hamlet", "municipality", "county")
 
 
 def reverse_place(lat: float, lon: float) -> str | None:
-    """A short place name for a coordinate, e.g. "Logan UT"; None if unknown.
+    """
+    A short place name for a coordinate, e.g. "Logan UT"; None if unknown.
 
     The town-level place containing the point (Nominatim zoom 10) plus the
     region code where OpenStreetMap has one ("US-UT" -> "UT").  One network
     call; not cached here (reach.py stores it on the ReachSite row).
     """
-    location = _geolocator.reverse((lat, lon), zoom=10, language="en", addressdetails=True)
+    location = _geolocator.reverse(
+        (lat, lon), zoom=10, language="en", addressdetails=True
+    )
     if location is None:
         return None
     address = location.raw.get("address", {})

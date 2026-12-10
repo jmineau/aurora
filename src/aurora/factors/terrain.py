@@ -1,4 +1,5 @@
-"""Site elevation and approximate horizon elevation from the Open-Meteo API.
+"""
+Site elevation and approximate horizon elevation from the Open-Meteo API.
 
 Elevation is a static factor – it doesn't change between checks.  After the
 first successful fetch the result is cached in the Subscription row in the
@@ -78,14 +79,15 @@ def raster_horizon(lat: float, lon: float) -> float | None:
 
 @dataclass
 class TerrainResult:
-    elevation_m: float    # site elevation above MSL, metres
-    horizon_deg: float    # poleward horizon obstruction angle, degrees
+    elevation_m: float  # site elevation above MSL, metres
+    horizon_deg: float  # poleward horizon obstruction angle, degrees
 
 
 def _offset_point(
     lat: float, lon: float, bearing_deg: float, distance_m: float
 ) -> tuple[float, float]:
-    """Return the lat/lon of a point *distance_m* from (lat, lon) at *bearing_deg*.
+    """
+    Return the lat/lon of a point *distance_m* from (lat, lon) at *bearing_deg*.
 
     Uses a flat-Earth approximation – sufficient for 20 km offsets.
     """
@@ -103,7 +105,8 @@ def _offset_point(
 async def fetch_terrain(
     client: httpx.AsyncClient, lat: float, lon: float
 ) -> TerrainResult:
-    """Fetch site elevation and estimate the poleward horizon at (lat, lon).
+    """
+    Fetch site elevation and estimate the poleward horizon at (lat, lon).
 
     Sends a single request with the site coordinate plus sample points marching
     toward the pole, and finds the maximum angular elevation to those samples —

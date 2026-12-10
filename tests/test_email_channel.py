@@ -1,4 +1,5 @@
-"""Email channel: address validation, SMTP send (stub server, no network),
+"""
+Email channel: address validation, SMTP send (stub server, no network),
 collect-only mode, settings validation, and Y/N replies read from the mailbox.
 """
 
@@ -18,13 +19,24 @@ ADDR = "friend@example.com"
 
 # ── Address handling ──────────────────────────────────────────────────────────
 
+
 class TestNormalize:
     def test_lowercases_and_strips(self):
         assert notify.normalize_recipient("email", "  Friend@Example.COM ") == ADDR
 
     @pytest.mark.parametrize(
-        "raw", ["", "friend", "friend@", "@example.com", "a@b", "a b@example.com",
-                "a@example.com\nBcc: x@y.com", "Name <a@example.com>", "a@@example.com"],
+        "raw",
+        [
+            "",
+            "friend",
+            "friend@",
+            "@example.com",
+            "a@b",
+            "a b@example.com",
+            "a@example.com\nBcc: x@y.com",
+            "Name <a@example.com>",
+            "a@@example.com",
+        ],
     )
     def test_rejects(self, raw):
         with pytest.raises(ValueError, match="plain address"):
@@ -35,6 +47,7 @@ class TestNormalize:
 
 
 # ── Sending ───────────────────────────────────────────────────────────────────
+
 
 class FakeSMTP:
     instances: list["FakeSMTP"] = []
@@ -75,30 +88,42 @@ def smtp(monkeypatch):
     FakeSMTP.fail_login = False
     monkeypatch.setattr(email_channel.smtplib, "SMTP", FakeSMTP)
     monkeypatch.setattr(email_channel.smtplib, "SMTP_SSL", FakeSMTPSSL)
-    cfg = Settings(smtp_host="smtp.example.com", smtp_user="aurora@example.com", smtp_password="pw")
+    cfg = Settings(
+        smtp_host="smtp.example.com", smtp_user="aurora@example.com", smtp_password="pw"
+    )
     monkeypatch.setattr(email_channel, "settings", cfg)
     return cfg
 
 
 class TestSend:
     def test_sends_alert_with_reply_to(self, smtp):
-        mid = notify.get_notifier("email").send(ADDR, "Aurora alert", "Aurora alert, N Utah: 72% chance.")
+        mid = notify.get_notifier("email").send(
+            ADDR, "Aurora alert", "Aurora alert, N Utah: 72% chance."
+        )
         conn = FakeSMTP.instances[0]
         assert (conn.host, conn.port) == ("smtp.example.com", 587)
         assert conn.started_tls and conn.logged_in == ("aurora@example.com", "pw")
         (msg,) = conn.sent
         assert msg["To"] == ADDR and msg["From"] == "aurora@example.com"
-        assert msg["Reply-To"] == "aurora@example.com" and msg["Subject"] == "Aurora alert"
+        assert (
+            msg["Reply-To"] == "aurora@example.com" and msg["Subject"] == "Aurora alert"
+        )
         assert msg.get_content().strip() == "Aurora alert, N Utah: 72% chance."
         assert mid == msg["Message-ID"] and mid.endswith("@example.com>")
 
     def test_smtp_from_overrides_user(self, smtp, monkeypatch):
-        monkeypatch.setattr(email_channel, "settings", smtp.model_copy(update={"smtp_from": "alerts@example.com"}))
+        monkeypatch.setattr(
+            email_channel,
+            "settings",
+            smtp.model_copy(update={"smtp_from": "alerts@example.com"}),
+        )
         notify.get_notifier("email").send(ADDR, "s", "b")
         assert FakeSMTP.instances[0].sent[0]["From"] == "alerts@example.com"
 
     def test_port_465_uses_implicit_tls(self, smtp, monkeypatch):
-        monkeypatch.setattr(email_channel, "settings", smtp.model_copy(update={"smtp_port": 465}))
+        monkeypatch.setattr(
+            email_channel, "settings", smtp.model_copy(update={"smtp_port": 465})
+        )
         notify.get_notifier("email").send(ADDR, "s", "b")
         conn = FakeSMTP.instances[0]
         assert isinstance(conn, FakeSMTPSSL) and not conn.started_tls
@@ -115,7 +140,11 @@ class TestSend:
 
     def test_collect_only_logs_and_returns_none(self, monkeypatch, caplog):
         monkeypatch.setattr(email_channel, "settings", Settings())
-        monkeypatch.setattr(email_channel.smtplib, "SMTP", lambda *a, **k: pytest.fail("must not connect"))
+        monkeypatch.setattr(
+            email_channel.smtplib,
+            "SMTP",
+            lambda *a, **k: pytest.fail("must not connect"),
+        )
         with caplog.at_level("INFO"):
             assert notify.get_notifier("email").send(ADDR, "s", "the body") is None
         assert "Would have sent" in caplog.text and "the body" in caplog.text
@@ -131,6 +160,7 @@ class TestSettings:
 
 
 # ── Replies ───────────────────────────────────────────────────────────────────
+
 
 class FakeImap:
     """Filters SEARCH ... FROM "<addr>" so only that sender's unseen mail matches."""
@@ -148,10 +178,17 @@ class FakeImap:
             if "garmin.com" in " ".join(str(a) for a in args):
                 return "OK", [b""]
             wanted = args[-1].strip('"')
-            uids = [u for u, frm in self.senders.items() if wanted in frm and u not in self.seen]
+            uids = [
+                u
+                for u, frm in self.senders.items()
+                if wanted in frm and u not in self.seen
+            ]
             return "OK", [b" ".join(uids)]
         if command == "FETCH":
-            return "OK", [(b"1 (UID " + args[0] + b" BODY[] {n}", self.messages[args[0]]), b")"]
+            return "OK", [
+                (b"1 (UID " + args[0] + b" BODY[] {n}", self.messages[args[0]]),
+                b")",
+            ]
         if command == "STORE":
             self.seen.add(args[0])
             return "OK", [b""]
@@ -168,7 +205,9 @@ def reply(text: str, sender: str = ADDR, date: str | None = None) -> EmailMessag
     msg["Subject"] = "Re: Aurora alert"
     if date:
         msg["Date"] = date
-    msg.set_content(f"{text}\n\nOn Sat, Aurora wrote:\n> Aurora alert, N Utah: 72% chance.")
+    msg.set_content(
+        f"{text}\n\nOn Sat, Aurora wrote:\n> Aurora alert, N Utah: 72% chance."
+    )
     return msg
 
 
@@ -183,11 +222,22 @@ def poll(memory_db, monkeypatch):
 
 
 def _email_sub(db, address=ADDR, active=True):
-    sub = Subscription(channel="email", recipient=address, address="N Utah", lat=41.7, lon=-111.8, active=active)
+    sub = Subscription(
+        channel="email",
+        recipient=address,
+        address="N Utah",
+        lat=41.7,
+        lon=-111.8,
+        active=active,
+    )
     db.add(sub)
     db.commit()
-    snap = AlertLog(subscription_id=sub.id, checked_at=utcnow() - dt.timedelta(minutes=30),
-                    visibility_score=70.0, alerted=True)
+    snap = AlertLog(
+        subscription_id=sub.id,
+        checked_at=utcnow() - dt.timedelta(minutes=30),
+        visibility_score=70.0,
+        alerted=True,
+    )
     db.add(snap)
     db.commit()
     return sub, snap
@@ -212,7 +262,9 @@ class TestEmailReplies:
     def test_reply_date_is_observed_at(self, memory_db, poll):
         _email_sub(memory_db)
         poll(FakeImap({b"3": reply("Y", date="Sat, 07 Nov 2026 03:10:00 +0000")}))
-        assert memory_db.query(Observation).one().observed_at == dt.datetime(2026, 11, 7, 3, 10)
+        assert memory_db.query(Observation).one().observed_at == dt.datetime(
+            2026, 11, 7, 3, 10
+        )
 
     def test_not_a_yes_no_is_marked_seen_without_a_label(self, memory_db, poll):
         _email_sub(memory_db)

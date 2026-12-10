@@ -1,4 +1,5 @@
-"""Application settings loaded from a .env file.
+"""
+Application settings loaded from a .env file.
 
 All factor weights are exponents in the weighted-product visibility model.
 A weight of 1.0 applies the factor linearly; higher values penalise that
@@ -170,7 +171,9 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _admin_password_strength(self) -> "Settings":
         if self.admin_password and len(self.admin_password) < 12:
-            raise ValueError("ADMIN_PASSWORD must be at least 12 characters (or blank to disable /admin).")
+            raise ValueError(
+                "ADMIN_PASSWORD must be at least 12 characters (or blank to disable /admin)."
+            )
         return self
 
     @model_validator(mode="after")
@@ -185,7 +188,9 @@ class Settings(BaseSettings):
             (self.grid_lon_max - self.grid_lon_min) / self.grid_lon_step
         )
         if n > 1000:
-            raise ValueError("The map grid is capped at 1000 cells; use a coarser step or a smaller box.")
+            raise ValueError(
+                "The map grid is capped at 1000 cells; use a coarser step or a smaller box."
+            )
         return self
 
     @property
@@ -206,7 +211,11 @@ class Settings(BaseSettings):
     def _twilio_all_or_none(self) -> "Settings":
         # A half-filled Twilio config is almost certainly a mistake; fail loudly
         # rather than silently dropping into collect-only mode.
-        creds = [self.twilio_account_sid, self.twilio_auth_token, self.twilio_from_number]
+        creds = [
+            self.twilio_account_sid,
+            self.twilio_auth_token,
+            self.twilio_from_number,
+        ]
         if any(creds) and not all(creds):
             raise ValueError(
                 "Set all three TWILIO_* variables to send SMS, or none to run collect-only."
