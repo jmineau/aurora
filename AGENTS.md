@@ -127,6 +127,10 @@ src/aurora/
     terrain.py       Open-Meteo elevation + 8-point horizon estimate
     moon.py          astral lunar illumination (local, no I/O)
     light_pollution.py  Bortle class from a bundled VIIRS raster (data/bortle.npy)
+Dockerfile, docker-compose.yml, .dockerignore   the self-hosting kit (docs/self-hosting.md):
+                   one container, state in ./data (DATABASE_URL points there), runs as
+                   the host user; the image installs the project editable so the
+                   package-relative data/ paths resolve to the mounted folder
 data/
   download_bortle.py  one-time script to build data/bortle.npy from NASA NEO
   download_elevation.py  one-time script to build data/elevation.npy (0.1°, same layout)
@@ -440,6 +444,7 @@ uv run aurora-calibrate --drop kp   # same, with Kp left out (it repeats OVATION
 uv run python data/download_bortle.py   # one-time: build the Bortle raster
 uv run python data/download_elevation.py  # one-time, optional: elevation raster for the map
 uv run python data/download_horizon.py    # one-time, optional: poleward-horizon raster (map box)
+docker compose up -d --build        # the same server in a container (docs/self-hosting.md)
 ```
 
 To look at the dashboard from a worktree without touching the live service, run

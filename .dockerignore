@@ -1,0 +1,15 @@
+.git
+.venv
+.env
+.claude
+dev
+tests
+docs
+**/__pycache__
+*.db
+*.db-wal
+*.db-shm
+geocode_cache.pkl
+data/*.npy
+data/*.json
+data/observations.csv

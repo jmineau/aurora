@@ -54,6 +54,12 @@ and cached in the database.  Dynamic factors are re-fetched every check cycle.
 
 ## Setup
 
+**With Docker** (any machine, including a Raspberry Pi): `cp .env.example .env`
+and `docker compose up -d --build`, then build the rasters. The full "run your
+own" guide, with the three raster scripts, locking the API and the ways to
+expose it, is [docs/self-hosting.md](docs/self-hosting.md). The steps below are
+for running from source.
+
 ### 1. Prerequisites
 
 - Python ≥ 3.11

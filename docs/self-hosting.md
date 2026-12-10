@@ -1,0 +1,176 @@
+# Run your own Aurora server
+
+Everything needed to run an instance for yourself or your friends: the
+dashboard, alerts by email, SMS or inReach, and the calibration data it
+collects. It runs on anything that runs Docker, including a Raspberry Pi 4 or 5
+(64-bit OS). It needs about 1 GB of disk and very little CPU.
+
+Without Docker, follow [deploy-raspberry-pi.md](deploy-raspberry-pi.md) instead
+(`uv` and a systemd service). Both end up with the same server.
+
+The code is MIT licensed (`LICENSE`). The data it downloads has its own terms:
+see [Know the limits](#6-know-the-limits).
+
+## 1. Start it
+
+```bash
+git clone https://github.com/jmineau/aurora
+cd aurora
+cp .env.example .env
+docker compose up -d --build
+```
+
+The first build takes a few minutes (longer on a Pi). Then open
+`http://<this machine>:8000/`. To use another port, put `AURORA_PORT=8002` in
+`.env`.
+
+With an unedited `.env` the server is **collect-only**: it serves the dashboard
+and logs conditions, and sends nothing. Each channel switches on when you fill
+in its lines in `.env` (see the table in the [README](../README.md#env-configuration-reference)),
+then `docker compose up -d` again.
+
+Everything the server keeps is in the `data/` folder next to
+`docker-compose.yml`: the database (`aurora.db` plus its `-wal` and `-shm`
+files), the rasters, the fitted calibration and two small caches. The container
+runs as user 1000. If `id -u` prints something else for you, add `AURORA_UID`
+and `AURORA_GID` to `.env` so the container can write there.
+
+## 2. Build the three rasters (once)
+
+The server starts without them, but light pollution is then a constant and the
+map has no fine layers. Run each once; they write into `data/`.
+
+```bash
+docker compose run --rm aurora python data/download_bortle.py
+```
+
+Light pollution (Bortle class) from NASA's night-lights image. One 4 MB
+download, 25 MB on disk. **Build this one at least.**
+
+```bash
+docker compose run --rm aurora python data/download_elevation.py
+```
+
+Ground elevation for the map's Elevation layer and for "Best spots within 3 h".
+About 250 small downloads, 13 MB on disk.
+
+```bash
+docker compose run --rm aurora python data/download_horizon.py
+```
+
+How much the terrain blocks the view toward the pole, for the Terrain layer and
+for choosing viewpoints. About 1100 downloads for the default map box, a few
+minutes, 150 MB of memory while it runs. It covers only the map box
+(`GRID_LAT_*`, `GRID_LON_*` in `.env`): run it again if you change the box.
+
+Then restart so the server loads them:
+
+```bash
+docker compose restart
+```
+
+## 3. Set your map area
+
+The dashboard's coarse grid covers North America by default. For another
+region set the box in `.env` (at most 1000 cells; each cell costs Open-Meteo
+calls every six hours), for example northern Europe:
+
+```ini
+GRID_LAT_MIN=50
+GRID_LAT_MAX=72
+GRID_LAT_STEP=2
+GRID_LON_MIN=-12
+GRID_LON_MAX=34
+GRID_LON_STEP=4
+```
+
+The oval summary in the header is for the northern hemisphere only.
+
+## 4. Lock it before anyone else can reach it
+
+Set an admin password in `.env` and restart:
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(24))"
+```
+
+```ini
+ADMIN_PASSWORD=<what that printed>
+```
+
+This turns on the admin page at `/admin` (user name `admin`) and puts the JSON
+API that creates and lists subscriptions, and `/docs`, behind the same
+password. Without it, anyone who can reach the port can read every
+subscriber's address. The dashboard (`/`, `/static/`, `/api/public/`) and the
+Twilio webhook (`/sms/inbound`) stay open.
+
+Subscribe someone (with the password set):
+
+```bash
+curl -u admin:PASSWORD -X POST http://localhost:8000/subscribe \
+  -H 'Content-Type: application/json' \
+  -d '{"channel": "email", "recipient": "you@example.com", "locations": ["Logan, Utah"], "threshold": 30}'
+```
+
+## 5. Let people in
+
+The server speaks plain HTTP on one port. The ways to reach it, compared in [service-design.md](service-design.md#exposing-the-pi):
+
+| | What you get | Notes |
+|---|---|---|
+| **Tailscale only** | Private: you and devices on your tailnet | Nothing to set up beyond Tailscale. Enough for a personal instance. |
+| **Tailscale Funnel** | A public `https://<machine>.<tailnet>.ts.net` address | Free, no custom domain, the whole port is public. See the Pi guide, step 6. |
+| **Cloudflare Tunnel** | Your own domain, with a path allowlist and edge caching | Recommended for a public site. The domain's DNS must be on Cloudflare. |
+| **A small VPS as reverse proxy** | Your own domain without Cloudflare | About $5 a month; the Pi dials out to it. |
+
+Whichever you choose:
+
+- Publish only `/`, `/static/`, `/api/public/` and `/sms/inbound`. Reach
+  `/admin` over your private network.
+- Set `ADMIN_PASSWORD` first (step 4). The proxy's path rules are the second
+  lock, not the only one.
+- With a tunnel or proxy on the same machine, put `AURORA_BIND=127.0.0.1` in
+  `.env` so the port is not also open on the local network.
+- If Twilio replies come in through it, set `TWILIO_VALIDATE_SIGNATURE=true`.
+
+Cloudflare Tunnel ingress rule for the public paths:
+
+```yaml
+ingress:
+  - hostname: aurora.example.org
+    path: ^/($|static/|api/public/|sms/inbound$)
+    service: http://localhost:8000
+  - service: http_status:404
+```
+
+## 6. Know the limits
+
+- **Weather data** comes from [Open-Meteo](https://open-meteo.com/)'s free API:
+  10,000 calls a day per IP address, for non-commercial use. A subscription
+  uses about 24 a day, the default map about 3,200 while people are looking at
+  it, each new point someone clicks 3, and each "Best spots within 3 h" search
+  about 150 (capped at 40 searches a day). A few hundred subscribers fit.
+- **Map tiles** come from OpenStreetMap's public servers, which are for light
+  use. A busy public site should use a tile provider with fitting terms.
+- **SMS costs money** per text and needs Twilio's A2P 10DLC registration in the
+  US. Email is free. inReach messages count against the device owner's plan.
+- **The score is uncalibrated** until you collect sightings and run
+  `docker compose run --rm aurora aurora-calibrate`. See
+  [collecting-observations.md](collecting-observations.md).
+
+## 7. Look after it
+
+```bash
+docker compose logs -f                 # what it is doing
+git pull && docker compose up -d --build   # update
+```
+
+Back up the `data/` folder. Copy the database with SQLite's own backup so a
+write in progress cannot spoil the copy:
+
+```bash
+docker compose exec aurora python -c "import sqlite3; s = sqlite3.connect('/app/data/aurora.db'); d = sqlite3.connect('/app/data/backup.db'); s.backup(d)"
+```
+
+Then keep `data/backup.db` somewhere else. The rasters can always be rebuilt
+(step 2).
