@@ -2,6 +2,7 @@
 
 [![Tests](https://github.com/jmineau/aurora/actions/workflows/tests.yml/badge.svg)](https://github.com/jmineau/aurora/actions/workflows/tests.yml)
 [![Code Quality](https://github.com/jmineau/aurora/actions/workflows/quality.yml/badge.svg)](https://github.com/jmineau/aurora/actions/workflows/quality.yml)
+[![Docs](https://github.com/jmineau/aurora/actions/workflows/docs.yml/badge.svg)](https://jmineau.github.io/aurora/)
 [![codecov](https://codecov.io/gh/jmineau/aurora/branch/main/graph/badge.svg)](https://codecov.io/gh/jmineau/aurora)
 [![Python 3.11–3.14](https://img.shields.io/badge/python-3.11%E2%80%933.14-blue.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
