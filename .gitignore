@@ -35,5 +35,6 @@ data/horizon.npy
 # Test and tool output
 .coverage
 coverage.xml
+junit.xml
 htmlcov/
 .pyrefly_cache/
