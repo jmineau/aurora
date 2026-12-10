@@ -302,8 +302,24 @@ Design, recommendations and the owner's open decisions:
   - [ ] Reach sites and nearby searches still use their own clock-hour caches
     and one-day requests; moving them onto `HourlyCache` would delete code and
     let a reach site reuse a forecast for 3 h.
-- [ ] **Phase 5: self-hosting kit** — Dockerfile/compose, "run your own" guide,
-  licence.
+- [~] **Phase 5: self-hosting kit** (2026-12-09). `Dockerfile`,
+  `docker-compose.yml` and [self-hosting.md](self-hosting.md): one container,
+  state in `./data`, the three raster scripts run with
+  `docker compose run --rm aurora python data/download_*.py`, the admin
+  password, the exposure options, limits and backups. `.env.example` now has
+  blank Twilio lines, so an unedited copy is collect-only (the placeholders
+  used to count as "configured"). Still open:
+  - [x] Licence: MIT, added on `main` on 2026-12-09 (`fa89ac4`, after this
+    branch was cut; the branch gets the file when it is merged).
+  - [ ] Instance settings from the design doc (`INSTANCE_NAME`, contact
+    address on the page) are not built; the map box is already a setting.
+  - [ ] No published image: self-hosters build locally (a few minutes on a Pi).
+  - [ ] **The image has never been built to the end.** A test build on the Pi
+    was stopped during dependency install because it loaded the machine
+    (SD-card I/O); it had pulled the base image and resolved the lock, and
+    was building `timezonefinder` from source, which may need a C compiler
+    the slim image lacks. Build it once on a machine that can take the load
+    and fix the Dockerfile if that step fails.
 - [x] **Fine map for people on the ground** (2026-12-09). The coarse cells could
   not answer "where within 3 h should I go". Now: every factor is a map layer;
   the light-pollution layer is the raster itself (`/api/public/lightpollution.png`,

@@ -1,0 +1,27 @@
+# Run your own Aurora server: see docs/self-hosting.md.
+#
+#   cp .env.example .env      # then edit it; blank lines mean "off"
+#   docker compose up -d --build
+#
+# Everything the server keeps (database, rasters, calibration) is in ./data.
+services:
+  aurora:
+    build: .
+    image: aurora
+    restart: unless-stopped
+    # The host user that owns ./data; set AURORA_UID/AURORA_GID if yours is not 1000.
+    user: "${AURORA_UID:-1000}:${AURORA_GID:-1000}"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Fixed inside the container, whatever .env says; change the host port below.
+      HOST: 0.0.0.0
+      PORT: "8000"
+      DATABASE_URL: sqlite:////app/data/aurora.db
+    ports:
+      # Host side: all interfaces by default.  Use AURORA_BIND=127.0.0.1 when a
+      # tunnel or reverse proxy on the same machine is the only way in.
+      - "${AURORA_BIND:-0.0.0.0}:${AURORA_PORT:-8000}:8000"
+    volumes:
+      - ./data:/app/data
