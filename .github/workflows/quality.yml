@@ -1,0 +1,53 @@
+name: Code Quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    env:
+      UV_NO_SYNC: "1"  # `just` recipes run in the environment synced below
+      RUFF_OUTPUT_FORMAT: github  # annotate the PR diff
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "0.13.6"
+          python-version: "3.11"
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Lint and format check
+        run: uv run just lint
+
+      - name: Type check
+        if: ${{ !cancelled() }}
+        run: uv run just type-check
+
+      - name: Import contracts
+        if: ${{ !cancelled() }}
+        run: uv run just imports
+
+      # The hooks that read files (YAML, TOML, workflows, the lockfile) otherwise run
+      # only on a contributor's machine; ruff and pyrefly ran above.
+      - name: Pre-commit hooks
+        if: ${{ !cancelled() }}
+        env:
+          SKIP: ruff-check,ruff-format,pyrefly
+        run: uv run just pre-commit

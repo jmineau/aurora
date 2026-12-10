@@ -215,6 +215,15 @@ turning the hand-tuned weights into fitted coefficients (logistic regression on
 ## Conventions
 
 - **Python ≥ 3.11**, `uv` for env/deps. Package layout is `src/`-based.
+- **Tooling** (from `jmineau/python-template`, without its PyPI and docs parts):
+  ruff (lint + format, NumPy docstrings; missing docstrings are allowed), pyrefly
+  against `pyrefly-baseline.json` (old SQLAlchemy `Column` typing; shrink it with
+  `just type-baseline` after fixing errors, never grow it), import-linter
+  contracts in `pyproject.toml` for the layer rules under **Extensibility**, and
+  pytest with warnings as errors. `just` recipes are what CI runs
+  (`.github/workflows/`: Tests on Python 3.11–3.14 plus a Docker build, Code
+  Quality, a monthly `uv.lock` upgrade). `zip()` takes an explicit `strict=`:
+  `False` only where a length comes from an upstream API.
 - Each factor module exposes a `fetch_*()` returning a small frozen-ish
   `@dataclass` `*Result`. Keep network I/O inside `fetch_*`; keep pure math
   (transmittance conversion) in `score.py` so it stays unit-testable without HTTP.
@@ -436,8 +445,10 @@ on one instead of home. How it fits together:
 ## Commands
 
 ```bash
-uv sync --extra dev                 # install deps + pytest
-uv run pytest -q                    # run tests (no network; all pure/local)
+uv sync                             # install deps + the dev tools (dependency group `dev`)
+uv run just test                    # run tests in parallel (no network; all pure/local)
+uv run just quality-check           # lint + type check + import contracts + tests, as CI
+uv run just format                  # ruff: fix lint and format
 uv run aurora-server                # start the server (needs a real .env)
 uv run aurora-calibrate             # fit the model from logged observations, print a report
 uv run aurora-calibrate --drop kp   # same, with Kp left out (it repeats OVATION)

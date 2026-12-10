@@ -17,7 +17,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 
 git clone https://github.com/jmineau/aurora
 cd aurora
-uv sync                      # numpy/scipy/pillow have ARM wheels — no compiling
+uv sync --no-dev             # numpy/scipy/pillow have ARM wheels — no compiling
 ```
 
 ## 2. Configure
@@ -62,7 +62,7 @@ Wants=network-online.target
 Type=simple
 User=pi
 WorkingDirectory=/home/pi/aurora
-ExecStart=/home/pi/.local/bin/uv run aurora-server
+ExecStart=/home/pi/.local/bin/uv run --no-dev aurora-server
 Restart=on-failure
 RestartSec=10
 
@@ -131,7 +131,7 @@ sudo systemctl status aurora
 journalctl -u aurora --since "1 hour ago"
 
 # update to latest code
-cd /home/pi/aurora && git pull && uv sync && sudo systemctl restart aurora
+cd /home/pi/aurora && git pull && uv sync --no-dev && sudo systemctl restart aurora
 
 # after fitting a calibration, the running server picks it up on restart
 uv run aurora-calibrate && sudo systemctl restart aurora

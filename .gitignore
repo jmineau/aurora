@@ -28,3 +28,9 @@ data/observations.csv
 data/grid_elevation.json
 data/elevation.npy
 data/horizon.npy
+
+# Test and tool output
+.coverage
+coverage.xml
+htmlcov/
+.pyrefly_cache/
