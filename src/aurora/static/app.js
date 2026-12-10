@@ -505,6 +505,10 @@
     row(dl, "Terrain", Math.round(p.horizon_deg) + "° horizon", f.horiz);
     row(dl, "Elevation", Math.round(p.elevation_m) + " m", f.elev);
     body.appendChild(dl);
+    var night = el("div", "tonight");
+    night.appendChild(el("p", "hint", "Loading tonight's outlook…"));
+    body.appendChild(night);
+    loadTonight(p, night);
     body.appendChild(el("p", "fine", "Bars show each factor from 0 to 1: a full bar means no penalty. " +
       (p.calibrated ? "The score is a fitted probability." : "The score is a heuristic index, not yet a calibrated probability.")));
     var actions = el("div", "actions");
@@ -526,6 +530,56 @@
     actions.appendChild(share);
     actions.appendChild(clear);
     body.appendChild(actions);
+  }
+
+  // ── Tonight: hourly outlook for the coming night ───────────────────────────
+  function hourText(iso, tz) {
+    var opts = { hour: "numeric" };
+    if (tz) opts.timeZone = tz;
+    try { return new Date(iso).toLocaleTimeString([], opts); }
+    catch (e) { return new Date(iso).toLocaleTimeString([], { hour: "numeric" }); }
+  }
+
+  function showTonight(t, box) {
+    box.textContent = "";
+    box.appendChild(el("h3", "sec", "Tonight, hour by hour"));
+    if (!t.hours.length) {
+      box.appendChild(el("p", "hint", "The sun does not set here in the next 24 hours."));
+      return;
+    }
+    box.appendChild(el("p", "why", t.best
+      ? "Best around " + hourText(t.best, t.timezone) + "."
+      : "No hour scores above 1 tonight."));
+    var top = Math.max.apply(null, t.hours.map(function (h) { return h.score; }));
+    var chart = el("ol", "night");
+    t.hours.forEach(function (h) {
+      var li = el("li", h.time === t.best ? "best" : null);
+      li.title = hourText(h.time, t.timezone) + ": " + h.score + (t.calibrated ? "%" : " / 100") +
+        " · Kp " + h.kp.toFixed(1) + " · aurora in view " + h.aurora + "% · cloud " + h.cloud +
+        "% · moonlight " + h.moon + "%" + (h.dark < 1 ? " · twilight" : "");
+      li.appendChild(el("b", null, String(h.score)));
+      var bar = el("i");
+      // Bars share the night's own scale (at least 0–10) so a quiet night is still readable.
+      bar.style.height = Math.max(2, Math.round(h.score / Math.max(top, 10) * 40)) + "px";
+      li.appendChild(bar);
+      li.appendChild(el("span", null, hourText(h.time, t.timezone).replace(/\s/g, "").toLowerCase()));
+      chart.appendChild(li);
+    });
+    box.appendChild(chart);
+    box.appendChild(el("p", "fine", "Local time at the point. An outlook from NOAA's 3-hourly Kp forecast and " +
+      "the hourly cloud forecast: rougher than the score above, which uses the live aurora map."));
+  }
+
+  function loadTonight(p, box) {
+    var token = state.point;
+    getJSON("/api/public/tonight?lat=" + p.lat + "&lon=" + p.lon).then(function (t) {
+      if (state.point === token) showTonight(t, box);
+    }).catch(function (err) {
+      if (state.point !== token) return;
+      box.textContent = "";
+      box.appendChild(el("p", "hint", err.status === 429
+        ? "Tonight's outlook is busy. Try again in a minute." : "No outlook for tonight: " + err.message));
+    });
   }
 
   // ── Nearby: the fine grid within a 3 h drive ───────────────────────────────

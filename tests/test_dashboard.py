@@ -11,7 +11,7 @@ import json
 import httpx
 import pytest
 
-from aurora import admin, grid, public_api
+from aurora import admin, grid, public_api, tonight
 from aurora.config import Settings, settings
 from aurora.db import AlertLog, InReachConversation, Subscription
 from aurora.factors import kp_outlook
@@ -593,7 +593,7 @@ class TestPublicLeaksNothing:
         """The structural guarantee behind the two tests above."""
         import inspect
 
-        for module in (public_api, grid, kp_outlook):
+        for module in (public_api, grid, kp_outlook, tonight):
             src = inspect.getsource(module)
             assert "aurora.db" not in src and "get_db" not in src and "Session" not in src, module.__name__
 

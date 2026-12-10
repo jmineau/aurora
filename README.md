@@ -286,7 +286,11 @@ looking at the map the server does no grid work. Its cloud and aerosol forecast
 is fetched from Open-Meteo in batches, paced to stay inside the free tier's
 per-minute limit, and reused for six hours. **The first
 request after a restart answers "the map is being prepared" for about a
-minute** while that happens (the page retries by itself). Point checks and
+minute** while that happens (the page retries by itself). A checked point also shows **tonight, hour by hour**: an outlook for the coming
+night from NOAA's 3-hourly Kp forecast and the hourly cloud forecast, with the
+best hour named. It is rougher than the live score (there is no forecast of the
+OVATION map, so a Kp-driven oval model stands in) and alerts do not use it.
+Point checks and
 place searches are cached and have a per-minute and per-day budget for the
 whole server (constants in `public_api.py`).
 

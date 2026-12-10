@@ -25,22 +25,25 @@ class AODResult:
     aod: float  # aerosol optical depth at 550 nm (dimensionless)
 
 
-async def fetch_aod(
-    client: httpx.AsyncClient, lat: float, lon: float
-) -> AODResult:
-    """Fetch the current-hour AOD at (lat, lon)."""
+async def fetch_aod_forecast(client: httpx.AsyncClient, lat: float, lon: float) -> dict:
+    """Two days of hourly AOD at (lat, lon): the raw Open-Meteo location, for ``_parse_aod``."""
     params = {
         "latitude": lat,
         "longitude": lon,
         "hourly": "aerosol_optical_depth",
-        "forecast_days": 1,
+        "forecast_days": 2,
         "timezone": "UTC",
     }
     resp = await client.get(_URL, params=params, timeout=20.0)
     resp.raise_for_status()
-    data = resp.json()
+    return resp.json()
 
-    return _parse_aod(data, dt.datetime.now(dt.timezone.utc))
+
+async def fetch_aod(
+    client: httpx.AsyncClient, lat: float, lon: float
+) -> AODResult:
+    """Fetch the current-hour AOD at (lat, lon)."""
+    return _parse_aod(await fetch_aod_forecast(client, lat, lon), dt.datetime.now(dt.timezone.utc))
 
 
 _DEFAULT_AOD = 0.1  # low background value when CAMS has no data for this cell/time
