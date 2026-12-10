@@ -3,9 +3,27 @@ rebuilt so phone becomes channel="sms", recipient=<phone>, keeping ids and the
 alert_log/observations links.
 """
 
-from sqlalchemy import create_engine, inspect, text
+import pytest
+import sqlalchemy
+from sqlalchemy import inspect, text
 
 from aurora.db import init_db
+
+_engines = []
+
+
+def create_engine(url):
+    """An engine that _dispose_engines closes after the test."""
+    engine = sqlalchemy.create_engine(url)
+    _engines.append(engine)
+    return engine
+
+
+@pytest.fixture(autouse=True)
+def _dispose_engines():
+    yield
+    while _engines:
+        _engines.pop().dispose()
 
 OLD_SCHEMA = """
 CREATE TABLE subscriptions (

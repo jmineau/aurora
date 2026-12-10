@@ -59,6 +59,7 @@ def memory_db():
         yield session
     finally:
         session.close()
+        engine.dispose()
 
 
 @pytest.fixture()

@@ -29,8 +29,20 @@ aurora-server = "aurora.main:start"
 aurora-calibrate = "aurora.calibration:main"
 aurora-import = "aurora.backfill:main"
 
-[project.optional-dependencies]
-dev = ["pytest>=8.0.0", "pytest-asyncio>=0.23.0", "httpx>=0.27.0"]
+[dependency-groups]
+# Dev tools; `uv sync` installs them by default, `uv sync --no-dev` (the Docker
+# image) leaves them out.
+dev = [
+    "import-linter>=2.0",  # `just imports`
+    "pre-commit>=4.0",
+    "pyrefly>=1.3",
+    "pytest>=9.0",
+    "pytest-asyncio>=0.23.0",
+    "pytest-cov>=6.0",
+    "pytest-xdist>=3.6",
+    "ruff>=0.16",
+    "rust-just>=1.40",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -39,5 +51,121 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/aurora"]
 
-[tool.pytest.ini_options]
+[tool.coverage.run]
+source = ["aurora"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
+    "raise NotImplementedError",
+    "def __repr__",
+]
+
+# The layer rules from AGENTS.md ("Extensibility"), checked by `just imports`.
+[tool.importlinter]
+root_package = "aurora"
+include_external_packages = true  # so a contract can name fastapi, twilio, ...
+exclude_type_checking_imports = true
+
+[[tool.importlinter.contracts]]
+name = "The scoring core does no delivery, web or database work"
+type = "forbidden"
+source_modules = ["aurora.score", "aurora.geometry", "aurora.factors"]
+forbidden_modules = [
+    "fastapi",
+    "twilio",
+    "sqlalchemy",
+    "aurora.db",
+    "aurora.main",
+    "aurora.notify",
+    "aurora.sms",
+    "aurora.email_channel",
+    "aurora.inreach",
+    "aurora.inbox",
+]
+
+# Only direct imports: grid reaches the database through calibration and
+# public_api through reach, both of which read rows but return none of them.
+# tests/test_dashboard.py checks the public responses themselves.
+[[tool.importlinter.contracts]]
+name = "Public modules never import the database"
+type = "forbidden"
+source_modules = ["aurora.public_api", "aurora.grid", "aurora.tonight", "aurora.factors.kp_outlook"]
+forbidden_modules = ["aurora.db"]
+allow_indirect_imports = true
+
+[tool.pyrefly]
+project-includes = ["src"]
+python-version = "3.11"  # the oldest Python requires-python allows
+
+[tool.pytest]
+minversion = "9.0"
+testpaths = ["tests"]
+strict = true  # strict markers, config, xfail and parametrize ids
 asyncio_mode = "auto"
+# A plain run skips the markers below, as `just test` and CI do; `pytest -m network`
+# runs them. Tests must stay offline (AGENTS.md), so nothing is marked network yet.
+addopts = ["-ra", "-m", "not network and not slow"]
+log_level = "INFO"  # show captured logs for failing tests
+# Warnings are errors, so deprecations surface early. Ignore a specific
+# third-party warning with e.g. "ignore:some message:DeprecationWarning:pkg".
+filterwarnings = [
+    "error",
+    # Starlette's TestClient asks for the httpx2 fork; the tests' httpx works as before.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+    # timezonefinder leaves its bundled data files open.
+    "ignore:unclosed file .*timezonefinder:ResourceWarning",
+]
+markers = [
+    "network: needs live network access; excluded from default runs",
+    "slow: expensive in time, bandwidth or disk; excluded from default runs",
+]
+
+[tool.ruff]
+# target-version comes from project.requires-python
+
+[tool.ruff.format]
+docstring-code-format = true
+exclude = ["README.md", "AGENTS.md"]  # keep their hand-aligned examples
+
+[tool.ruff.lint]
+select = [
+    "E",  # pycodestyle
+    "F",  # Pyflakes
+    "UP",  # pyupgrade
+    "B",  # flake8-bugbear
+    "SIM",  # flake8-simplify
+    "I",  # isort
+    "D",  # pydocstyle, NumPy convention (below)
+    "D213",  # docstring summary on the second line
+    "NPY",  # NumPy-specific, incl. NumPy 2 deprecations
+    "RUF100",  # unused noqa
+]
+ignore = [
+    "E501",  # line too long, handled by formatter
+    # A service, not a library: no public API to document, so missing
+    # docstrings are not errors. The style rules still apply to those written.
+    "D100", "D101", "D102", "D103", "D104", "D105", "D106", "D107",
+    "D200",  # One-line docstring should fit on one line with quotes
+    "D212",  # Multi-line docstring summary should start at the first line
+    "D400",  # First line should end with a period, question mark, or exclamation point
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D401"]  # a fixture's docstring names what it provides
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's dependency markers are meant to be called in defaults.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Form", "fastapi.Body", "fastapi.Header", "fastapi.Security"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.isort]
+known-first-party = ["aurora"]
+
+[tool.uv]
+required-version = ">=0.12"

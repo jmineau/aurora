@@ -31,6 +31,7 @@ def db():
         yield session
     finally:
         session.close()
+        engine.dispose()
 
 
 def _sub(db, phone="+15551234567") -> Subscription:
