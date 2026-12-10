@@ -221,7 +221,9 @@ turning the hand-tuned weights into fitted coefficients (logistic regression on
   contracts in `pyproject.toml` for the layer rules under **Extensibility**, and
   pytest with warnings as errors. `just` recipes are what CI runs
   (`.github/workflows/`: Tests on Python 3.11–3.14 plus a Docker build, Code
-  Quality, a monthly `uv.lock` upgrade). `zip()` takes an explicit `strict=`:
+  Quality, a monthly `uv.lock` upgrade). The 3.11 job uploads coverage and test
+  results to Codecov (`CODECOV_TOKEN` secret; `codecov.yml` makes its checks
+  informational, never blocking). `zip()` takes an explicit `strict=`:
   `False` only where a length comes from an upstream API.
 - Each factor module exposes a `fetch_*()` returning a small frozen-ish
   `@dataclass` `*Result`. Keep network I/O inside `fetch_*`; keep pure math
