@@ -415,3 +415,9 @@ before each trip.
 **OpenTopography** _(optional – reserved for a future higher-resolution horizon calculation)_
 1. Register at https://portal.opentopography.org/requestApiKey
 2. Add `OPENTOPOGRAPHY_API_KEY=<your key>` to `.env`
+
+## License
+
+MIT, see [LICENSE](LICENSE). You are welcome to run your own copy. If you
+host it publicly, please credit the project with a link back to
+https://github.com/jmineau/aurora.
