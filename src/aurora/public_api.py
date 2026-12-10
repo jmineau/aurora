@@ -5,6 +5,7 @@
     GET /api/public/grid          coarse visibility grid for the map
     GET /api/public/oval          the OVATION auroral oval, thinned
     GET /api/public/point         full score at one point (click readout)
+    GET /api/public/tonight       hourly outlook for the coming night at one point
     GET /api/public/nearby        ~25 km grid within a 3 h drive of a point
     GET /api/public/lightpollution.png   the Bortle raster as a map overlay
     GET /api/public/elevation.png        the elevation raster as a map overlay
@@ -43,10 +44,12 @@ from pydantic import BaseModel
 from aurora import grid as grid_module
 from aurora import nearby as nearby_module
 from aurora import reach
+from aurora import tonight as tonight_module
 from aurora.config import settings
-from aurora.factors import light_pollution, terrain
+from aurora.factors import aod, light_pollution, terrain, weather
 from aurora.factors.kp_outlook import fetch_kp_outlook
 from aurora.geocoding import geocode
+from aurora.messages import site_timezone
 from aurora.score import FACTOR_NAMES
 
 log = logging.getLogger(__name__)
@@ -161,6 +164,32 @@ class PointOut(BaseModel):
     factors: dict[str, float]
     forecast_time: dt.datetime
     checked_at: dt.datetime
+
+
+class TonightHourOut(BaseModel):
+    time: dt.datetime
+    """Start of the hour (UTC)."""
+    score: int
+    kp: float
+    """NOAA's forecast Kp for the 3-hour step containing this hour."""
+    aurora: int
+    """Modelled aurora visible above the horizon at that Kp, percent."""
+    cloud: int
+    moon: int
+    dark: float
+
+
+class TonightOut(BaseModel):
+    lat: float
+    lon: float
+    computed_at: dt.datetime
+    calibrated: bool
+    timezone: str | None
+    """IANA zone at the point, for showing local hours."""
+    hours: list[TonightHourOut]
+    """The coming night, hour by hour; empty when the sun does not set."""
+    best: dt.datetime | None
+    """The hour with the highest score; null when no hour scores at least 1."""
 
 
 class NearbySiteOut(BaseModel):
@@ -362,6 +391,7 @@ _nearby_budget = Budget(per_minute=2, per_day=40)
 def reset_caches() -> None:
     """Forget cached responses and the budgets (tests)."""
     _point_cache.clear()
+    _tonight_cache.clear()
     _locate_cache.clear()
     _nearby_cache.clear()
     nearby_module.reset_caches()
@@ -416,6 +446,65 @@ async def point(
     while len(_point_cache) > _POINT_CACHE_MAX:
         _point_cache.popitem(last=False)
     _cache(response, 300)
+    return out
+
+
+# ── Tonight: hourly outlook at one point ──────────────────────────────────────
+# Three Open-Meteo coordinates per uncached point (plus five for the terrain if
+# the point was not checked first), so it draws on the point budget.
+
+_TONIGHT_TTL_S = 1800.0
+_tonight_cache: collections.OrderedDict[tuple[float, float], tuple[float, TonightOut]] = collections.OrderedDict()
+
+
+@api.get("/tonight", response_model=TonightOut, summary="Hourly outlook for the coming night (rounded to 0.1°).")
+async def tonight(
+    request: Request,
+    response: Response,
+    lat: float = Query(ge=-90, le=90),
+    lon: float = Query(ge=-180, le=180),
+):
+    key = (round(lat, 1), round(lon, 1))
+    mono = time.monotonic()
+    hit = _tonight_cache.get(key)
+    if hit is not None and mono - hit[0] < _TONIGHT_TTL_S:
+        _cache(response, 600)
+        return hit[1]
+
+    wait = _point_budget.take(mono)
+    if wait is not None:
+        raise _too_many(wait, "point checks")
+    checker = request.app.state.checker
+    now = dt.datetime.now(dt.timezone.utc)
+    try:
+        async with httpx.AsyncClient() as client:
+            checked = _point_cache.get(key)   # the page checks the point first: reuse its terrain
+            site = (
+                terrain.TerrainResult(elevation_m=checked[1].elevation_m, horizon_deg=checked[1].horizon_deg)
+                if checked is not None else await terrain.fetch_terrain(client, *key)
+            )
+            hours = tonight_module.outlook(
+                checker, *key, now,
+                await fetch_kp_outlook(client),
+                await weather.fetch_forecast(client, *key),
+                await aod.fetch_aod_forecast(client, *key),
+                site, light_pollution.fetch_light_pollution(*key).bortle,
+            )
+    except Exception as exc:
+        log.warning("Public tonight outlook failed at %s: %s", key, exc)
+        raise HTTPException(status_code=502, detail="Upstream data is unavailable for this point.") from exc
+
+    top = max(hours, key=lambda h: h.score, default=None)
+    out = TonightOut(
+        lat=key[0], lon=key[1], computed_at=now, calibrated=checker.calibration is not None,
+        timezone=site_timezone(*key),
+        hours=[TonightHourOut(**vars(h)) for h in hours],
+        best=top.time if top is not None and top.score >= 1 else None,
+    )
+    _tonight_cache[key] = (mono, out)
+    while len(_tonight_cache) > _POINT_CACHE_MAX:
+        _tonight_cache.popitem(last=False)
+    _cache(response, 600)
     return out
 
 

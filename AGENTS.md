@@ -69,7 +69,11 @@ Key domain facts that the code must respect:
 - The system is currently a **nowcast**, not a forecast: it scores conditions
   *now* and only alerts when it is *currently* dark at the site. Lead time is
   therefore short. Any move toward "aurora forecast for tonight" is a real feature
-  change, not a bug fix.
+  change, not a bug fix. The one exception is display-only: the dashboard's
+  hourly outlook for a point (`tonight.py`, `/api/public/tonight`). It has no
+  OVATION forecast to use, so it drives the backfill's Kp oval model
+  (`space_weather.modeled_poleward_profile`) with NOAA's 3-hourly Kp forecast;
+  everything after that is the normal `assemble` path. Alerts never use it.
 
 ## Repository layout
 
@@ -79,6 +83,8 @@ src/aurora/
   aurora.py        AuroraChecker – check() fetches all factors, assemble() scores
                    already-fetched ones (no I/O); both return CheckResult
   reach.py         "worth the drive": site grid, batched cloud/AOD, best_site()
+  tonight.py       dashboard "tonight, hour by hour" at a point: NOAA Kp forecast through
+                   the Kp oval model + hourly cloud/AOD forecast, scored via assemble(); no DB
   nearby.py        dashboard "best spots within 3 h": the reach lattice around a clicked
                    point, scored via assemble(); no DB; one cloud coordinate per site
   score.py         compute_score() = P(present) × P(visible|present); f_* conversions,
@@ -143,6 +149,7 @@ tests/
   test_reach.py    grid, drive rule, batched fetches (MockTransport), site choice,
                    reach alert text, cycle wiring, reply labels the site
   test_api_channels.py  /subscribe validation, /pairings, /health, SMS keywords
+  test_tonight.py  night hours, Kp step lookup, hourly outlook follows Kp and cloud, endpoint
   test_dashboard.py  grid maths, public endpoints, budgets, no-leak checks, admin auth + masking
   conftest.py      stubs Twilio env vars before import; pins INREACH_BASE_URL to a
                    dead local port; memory_db + api fixtures

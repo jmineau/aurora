@@ -194,8 +194,20 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
   data exists for both paths. Caveats: water vapour hardly absorbs at 557.7 nm,
   so `f_pwv` is a humidity/haze proxy (weight 0.3) whose worth the fit should
   decide; every `AlertLog` row before this change holds the constant 20.
-- [ ] **Nowcast, not forecast.** Alerts only fire during *current* darkness → little
+- [~] **Nowcast, not forecast.** Alerts only fire during *current* darkness → little
   lead time. Decide whether "will it be good tonight?" is a target product.
+  - [x] **Dashboard outlook** (2026-12-09): a checked point shows the coming
+    night hour by hour with the best hour named (`tonight.py`,
+    `/api/public/tonight`): NOAA's 3-hourly Kp forecast through the backfill's
+    Kp oval model, the hourly cloud/PWV/AOD forecast, moon and darkness per
+    hour, then the usual `assemble` path. Costs 3 Open-Meteo coordinates per
+    uncached point (30 min cache, point budget).
+  - [ ] Its limits: Kp forecasts are good to about one unit and 3 hours; the
+    oval model has no local-time structure and its boundary constants are
+    approximate, so the first hour can disagree with the live OVATION score.
+    Nothing verifies the outlook yet: log outlook vs. the later nowcast to
+    measure it before any "tonight" *alert* is built on it.
+  - [ ] Alerts are still nowcast-only.
 
 ---
 

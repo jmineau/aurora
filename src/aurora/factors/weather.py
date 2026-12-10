@@ -121,15 +121,25 @@ def _combine(data, target: dt.datetime) -> WeatherResult:
     return result
 
 
+async def fetch_forecast(client: httpx.AsyncClient, lat: float, lon: float) -> list[dict]:
+    """Two days of hourly cloud and PWV at the overhead and the poleward point.
+
+    Raw Open-Meteo locations ``[overhead, poleward]``; ``_combine(locs, when)``
+    reads any hour from them (the current one, or tonight's: tonight.py).
+    """
+    params = _two_point_params(lat, lon)
+    params |= {"forecast_days": 2, "timezone": "UTC"}
+    resp = await client.get(_URL, params=params, timeout=20.0)
+    resp.raise_for_status()
+    data = resp.json()
+    return data if isinstance(data, list) else [data]
+
+
 async def fetch_weather(
     client: httpx.AsyncClient, lat: float, lon: float
 ) -> WeatherResult:
     """Fetch overhead + poleward cloud and PWV for the current hour at (lat, lon)."""
-    params = _two_point_params(lat, lon)
-    params |= {"forecast_days": 1, "timezone": "UTC"}
-    resp = await client.get(_URL, params=params, timeout=20.0)
-    resp.raise_for_status()
-    return _combine(resp.json(), dt.datetime.now(dt.timezone.utc))
+    return _combine(await fetch_forecast(client, lat, lon), dt.datetime.now(dt.timezone.utc))
 
 
 async def fetch_weather_archive(
