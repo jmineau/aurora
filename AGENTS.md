@@ -84,7 +84,7 @@ src/aurora/
                    already-fetched ones (no I/O); both return CheckResult
   openmeteo.py     shared by every Open-Meteo caller: the rate limiter (get/pace, 500
                    coordinates a minute per host), HourlyCache (per-coordinate hourly
-                   forecasts kept 3 h, fetched in batches of 100), client() with connect retries
+                   forecasts kept 1 h, fetched in batches of 100), client() with connect retries
   reach.py         "worth the drive": site grid, batched cloud/AOD, best_site()
   tonight.py       dashboard "tonight, hour by hour" at a point: NOAA Kp forecast through
                    the Kp oval model + hourly cloud/AOD forecast, scored via assemble(); no DB
@@ -229,7 +229,7 @@ turning the hand-tuned weights into fitted coefficients (logistic regression on
   alert checks, reach, the map grid, point checks and nearby searches share one
   per-minute allowance. Cloud/PWV and AOD for a location are hourly forecasts
   held in an `openmeteo.HourlyCache` (three days fetched, reused for
-  `FORECAST_TTL_S` = 3 h, read at the current hour by `weather._combine` /
+  `FORECAST_TTL_S` = 1 h, read at the current hour by `weather._combine` /
   `aod._parse_aod`). `check_all_subscriptions` first calls
   `checker.prefetch(all locations)`: one batched request per 50 locations for
   cloud and per 100 for AOD, only for forecasts that have expired; the

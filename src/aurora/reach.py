@@ -220,9 +220,6 @@ async def fill_static(client: httpx.AsyncClient, sites: list[ReachSite]) -> None
 _conditions_cache: dict[int, tuple[str, WeatherResult, AODResult]] = {}
 
 
-_locations = openmeteo.locations
-
-
 async def _fetch_weather_batch(
     client: httpx.AsyncClient, sites: list[ReachSite], now: dt.datetime
 ) -> list[WeatherResult]:
@@ -245,7 +242,7 @@ async def _fetch_weather_batch(
         },
         2 * len(sites),
     )
-    locs = _locations(resp.json())
+    locs = openmeteo.locations(resp.json())
     if len(locs) != 2 * len(sites):
         raise ValueError(f"expected {2 * len(sites)} weather locations, got {len(locs)}")
     # The same parse as the single-site path: (overhead, poleward) per site.
@@ -267,7 +264,7 @@ async def _fetch_aod_batch(
         },
         len(sites),
     )
-    locs = _locations(resp.json())
+    locs = openmeteo.locations(resp.json())
     if len(locs) != len(sites):
         raise ValueError(f"expected {len(sites)} AOD locations, got {len(locs)}")
     return [aod_module._parse_aod(loc, now) for loc in locs]

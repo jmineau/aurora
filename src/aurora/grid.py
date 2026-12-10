@@ -61,7 +61,6 @@ log = logging.getLogger(__name__)
 _FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 _AIR_QUALITY_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
 _ELEVATION_URL = "https://api.open-meteo.com/v1/elevation"
-_CHUNK = openmeteo.CHUNK    # coordinates per Open-Meteo request
 _DEFAULT_PWV_MM = 20.0      # same fallback as factors/weather.py
 _DEFAULT_AOD = 0.1          # same fallback as factors/aod.py
 _OVAL_STEP_DEG = 2
@@ -182,11 +181,11 @@ def _at_hour(times: list[str], series: list[float | None], when: dt.datetime, de
 async def _fetch_hourly(
     client: httpx.AsyncClient, url: str, variable: str, points: list[tuple[float, float]]
 ) -> tuple[list[str], list[list[float | None]]]:
-    """One hourly variable for many points, in requests of ``_CHUNK`` coordinates."""
+    """One hourly variable for many points, in requests of ``openmeteo.CHUNK`` coordinates."""
     times: list[str] = []
     series: list[list[float | None]] = []
-    for start in range(0, len(points), _CHUNK):
-        chunk = points[start:start + _CHUNK]
+    for start in range(0, len(points), openmeteo.CHUNK):
+        chunk = points[start:start + openmeteo.CHUNK]
         params = {
             "latitude": ",".join(f"{la:.3f}" for la, _ in chunk),
             "longitude": ",".join(f"{lo:.3f}" for _, lo in chunk),
@@ -216,8 +215,8 @@ async def fetch_cell_weather(client: httpx.AsyncClient, points: list[tuple[float
 async def fetch_cell_elevation(client: httpx.AsyncClient, points: list[tuple[float, float]]) -> list[float]:
     """Elevation (m) of every cell centre.  Static: fetched once, then kept on disk."""
     out: list[float] = []
-    for start in range(0, len(points), _CHUNK):
-        chunk = points[start:start + _CHUNK]
+    for start in range(0, len(points), openmeteo.CHUNK):
+        chunk = points[start:start + openmeteo.CHUNK]
         params = {
             "latitude": ",".join(f"{la:.3f}" for la, _ in chunk),
             "longitude": ",".join(f"{lo:.3f}" for _, lo in chunk),
