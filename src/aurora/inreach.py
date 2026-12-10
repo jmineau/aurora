@@ -66,7 +66,7 @@ _LINK_RE = re.compile(
 
 def normalize_token(value: str) -> str:
     """
-    The extId token from a bare token or any Garmin reply-link URL.
+    Return the extId token from a bare token or any Garmin reply-link URL.
 
     Tokens are case-sensitive and returned unchanged.  A conversation key (a
     UUID) passes too.  Raises ValueError for anything else.
@@ -202,7 +202,7 @@ def record_page(
 
 
 def find_conversation(db: Session, value: str) -> InReachConversation | None:
-    """A stored conversation by key or by its latest token."""
+    """Return a stored conversation by key or by its latest token."""
     q = db.query(InReachConversation)
     return (
         q.filter(InReachConversation.conversation_key == value).first()

@@ -99,7 +99,7 @@ _RASTER_STEP = 0.1
 
 def viewpoint(p: reach.GridPoint) -> tuple[float, float]:
     """
-    The best place to stand inside lattice cell *p*, from the rasters (no I/O).
+    Return the best place to stand inside lattice cell *p*, from the rasters (no I/O).
 
     Candidates are the 0.1° raster cells within half a lattice step of the node.
     Lowest poleward horizon wins (all horizons under 2° count as clear), then
@@ -197,8 +197,10 @@ def _with_poleward(
     points: list[reach.GridPoint], overhead: list[WeatherResult]
 ) -> list[WeatherResult]:
     """
-    Each site's weather with the poleward sample taken from the nearest site
-    to the point 60 km toward the geomagnetic pole (itself, at the edge).
+    Each site's weather, with the poleward sample taken from the nearest site poleward.
+
+    That site is the nearest one to the point 60 km toward the geomagnetic pole
+    (the site itself, at the edge).
     """
     out = []
     for p, w in zip(points, overhead, strict=True):
@@ -230,7 +232,7 @@ async def sites_near(
     lon: float,
     now: dt.datetime | None = None,
 ) -> list[Site]:
-    """The best viewpoint of every lattice cell within DRIVE_MINUTES of (lat, lon), scored for *now*."""
+    """Return the best viewpoint of every lattice cell within DRIVE_MINUTES of (lat, lon), scored for *now*."""
     now = now or dt.datetime.now(dt.UTC)
     hour = now.strftime("%Y-%m-%dT%H")
     nodes = reach.grid_points(lat, lon, reach.radius_km(DRIVE_MINUTES), reach.GRID_KM)

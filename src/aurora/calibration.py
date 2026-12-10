@@ -127,7 +127,7 @@ def _impute(fn, value: float | None) -> float:
 
 def _raw_transmittances(row: AlertLog) -> dict[str, float]:
     """
-    The nine [0, 1] transmittances for a logged snapshot (same math as scoring).
+    Return the nine [0, 1] transmittances for a logged snapshot (same math as scoring).
 
     Missing factors (NULL on backfilled rows) are imputed to a neutral 1.0.
     """
@@ -158,7 +158,7 @@ def features_from_snapshot(row: AlertLog) -> np.ndarray:
 
 
 def hand_weight_prior(cfg: Settings = settings) -> np.ndarray:
-    """The current hand-tuned weights, ordered by FACTOR_NAMES — the prior mean."""
+    """Return the current hand-tuned weights, ordered by FACTOR_NAMES — the prior mean."""
     return np.array(
         [getattr(cfg, f"weight_{name}") for name in FACTOR_NAMES], dtype=float
     )

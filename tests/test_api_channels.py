@@ -1,6 +1,8 @@
 """
-API surface for channels: /subscribe validation, /pairings, /health, and the
-SMS webhook's carrier keywords (STOP/START/HELP) alongside Y/N replies.
+API surface for channels.
+
+/subscribe validation, /pairings, /health, and the SMS webhook's carrier keywords
+(STOP/START/HELP) alongside Y/N replies.
 """
 
 import pytest

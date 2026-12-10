@@ -47,7 +47,7 @@ _PAGE_HEADERS = _NO_STORE | {"Content-Security-Policy": CONTENT_SECURITY_POLICY}
 
 
 def is_admin(credentials: HTTPBasicCredentials | None) -> bool:
-    """True for valid admin credentials (user ``admin``, ADMIN_PASSWORD)."""
+    """Return True for valid admin credentials (user ``admin``, ADMIN_PASSWORD)."""
     return bool(
         settings.admin_enabled
         and credentials is not None

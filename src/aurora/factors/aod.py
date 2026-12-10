@@ -33,8 +33,9 @@ _forecasts = openmeteo.HourlyCache(_URL, "aerosol_optical_depth")
 
 async def fetch_aod_forecast(client: httpx.AsyncClient, lat: float, lon: float) -> dict:
     """
-    Hourly AOD for the next days at (lat, lon): the raw Open-Meteo location,
-    for ``_parse_aod``.  Served from the shared cache for a few hours.
+    Hourly AOD for the next days at (lat, lon): the raw Open-Meteo location.
+
+    The input of ``_parse_aod``.  Served from the shared cache for a few hours.
     """
     return (await _forecasts.get(client, [(lat, lon)]))[0]
 

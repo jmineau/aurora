@@ -64,7 +64,7 @@ _PLACE_KEYS = ("city", "town", "village", "hamlet", "municipality", "county")
 
 def reverse_place(lat: float, lon: float) -> str | None:
     """
-    A short place name for a coordinate, e.g. "Logan UT"; None if unknown.
+    Return a short place name for a coordinate, e.g. "Logan UT"; None if unknown.
 
     The town-level place containing the point (Nominatim zoom 10) plus the
     region code where OpenStreetMap has one ("US-UT" -> "UT").  One network

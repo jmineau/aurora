@@ -38,9 +38,10 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 @pytest.fixture(autouse=True)
 def _offline_open_meteo(monkeypatch):
     """
-    Tests are offline: a real HTTP transport fails at once (MockTransport is
-    unaffected), and the shared Open-Meteo limiter and forecast cache start
-    empty with no per-minute cap (the pacing test sets its own).
+    Tests are offline: a real HTTP transport fails at once.
+
+    MockTransport is unaffected.  The shared Open-Meteo limiter and forecast cache
+    start empty with no per-minute cap (the pacing test sets its own).
     """
     import httpx
 

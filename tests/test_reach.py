@@ -1,7 +1,8 @@
 """
-Reach ("worth the drive") alerts: the grid, drive time and threshold rule,
-batched Open-Meteo fetches, site choice, the alert text, the check-cycle wiring
-and reply labelling.
+Reach ("worth the drive") alerts.
+
+The grid, drive time and threshold rule, batched Open-Meteo fetches, site choice,
+the alert text, the check-cycle wiring and reply labelling.
 
 Offline: Open-Meteo is an ``httpx.MockTransport``, OVATION is a synthetic grid
 placed in the module cache, and the reverse geocoder is stubbed.
@@ -187,8 +188,10 @@ class TestReachAlertText:
 
 class FakeOpenMeteo:
     """
-    Answers the three endpoints reach uses; cloud is 90 % south of
-    CLEAR_NORTH_OF and 0 % north of it; terrain is a flat 1500 m plateau.
+    Answers the three endpoints reach uses.
+
+    Cloud is 90 % south of CLEAR_NORTH_OF and 0 % north of it; terrain is a flat
+    1500 m plateau.
     """
 
     def __init__(self):
@@ -592,8 +595,10 @@ class _Recorder:
 @pytest.fixture()
 def cycle(world, monkeypatch):
     """
-    main.check_all_subscriptions on the world above: home scored by the real
-    assemble path, reach through the fake Open-Meteo, sends recorded.
+    main.check_all_subscriptions on the world above.
+
+    Home scored by the real assemble path, reach through the fake Open-Meteo, sends
+    recorded.
     """
     import aurora.main as main
 

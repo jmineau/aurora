@@ -138,7 +138,7 @@ def notifier_class(channel: str) -> type:
 
 
 def get_notifier(channel: str) -> Notifier:
-    """The (shared) notifier for *channel*."""
+    """Return the (shared) notifier for *channel*."""
     if channel not in _instances:
         _instances[channel] = notifier_class(channel)()
     return _instances[channel]

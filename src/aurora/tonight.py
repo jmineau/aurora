@@ -50,8 +50,9 @@ class Hour:
 
 def night_hours(lat: float, lon: float, now: dt.datetime) -> list[dt.datetime]:
     """
-    Whole hours of the coming night: from now if it is dark, else from dusk,
-    until the sun is up again.  Empty when the sun does not set in 24 h.
+    Whole hours of the coming night, until the sun is up again.
+
+    From now if it is dark, else from dusk.  Empty when the sun does not set in 24 h.
     """
     start = now.replace(minute=0, second=0, microsecond=0)
     hours: list[dt.datetime] = []

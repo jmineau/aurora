@@ -1,7 +1,9 @@
 """
-The check cycle's alert decision: threshold, per-subscription cooldown and the
-per-recipient send cap.  No network: the checker and the delivery call site are
-replaced, and scores are set per location.
+The check cycle's alert decision.
+
+Threshold, per-subscription cooldown and the per-recipient send cap.  No network:
+the checker and the delivery call site are replaced, and scores are set per
+location.
 """
 
 import datetime as dt

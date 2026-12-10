@@ -94,7 +94,7 @@ def _time_window(d: dict, tz_name: str | None) -> str:
 
 def format_alert(address: str, d: dict, tz_name: str | None = None) -> str:
     """
-    The compact alert (<= 160 chars, ASCII and GSM-7 only) for every channel.
+    Format the compact alert (<= 160 chars, ASCII and GSM-7 only) for every channel.
 
     Priority when trimming: place name, chance (score/100 when uncalibrated),
     Kp, overhead cloud, moon, time window; the Y/N prompt always stays.
@@ -163,7 +163,7 @@ def format_reach_alert(
     coords: tuple[float, float] | None = None,
 ) -> str:
     """
-    The compact "worth the drive" alert (<= 160 chars, ASCII and GSM-7 only).
+    Format the compact "worth the drive" alert (<= 160 chars, ASCII and GSM-7 only).
 
     *site*/*d* are the suggested site and its check payload, *home*/*home_d* the
     subscription's own place and payload.  Always kept: the site's name and

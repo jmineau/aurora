@@ -1,6 +1,8 @@
 """
-Email channel: address validation, SMTP send (stub server, no network),
-collect-only mode, settings validation, and Y/N replies read from the mailbox.
+Email channel.
+
+Address validation, SMTP send (stub server, no network), collect-only mode,
+settings validation, and Y/N replies read from the mailbox.
 """
 
 import datetime as dt

@@ -129,7 +129,7 @@ _forecasts = openmeteo.HourlyCache(_URL, _HOURLY_VARS)
 
 
 def _two_points(lat: float, lon: float) -> list[tuple[float, float]]:
-    """The overhead point and the point poleward of it."""
+    """Return the overhead point and the point poleward of it."""
     bearing = geometry.geomagnetic_pole_bearing(lat, lon)
     return [(lat, lon), geometry.destination_point(lat, lon, bearing, _CLOUD_SAMPLE_M)]
 
@@ -151,8 +151,9 @@ async def prefetch(
     client: httpx.AsyncClient, points: list[tuple[float, float]]
 ) -> None:
     """
-    Fetch the forecasts of many (lat, lon) in one batch, so the per-point
-    ``fetch_weather`` calls that follow are cache reads.
+    Fetch the forecasts of many (lat, lon) in one batch.
+
+    The per-point ``fetch_weather`` calls that follow are then cache reads.
     """
     await _forecasts.get(
         client, [c for lat, lon in points for c in _two_points(lat, lon)]

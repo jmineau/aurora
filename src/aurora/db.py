@@ -63,7 +63,7 @@ log = logging.getLogger(__name__)
 
 def utcnow() -> dt.datetime:
     """
-    Current UTC time as a naive datetime.
+    Return the current UTC time as a naive datetime.
 
     All timestamps in the DB are naive UTC (SQLite has no timezone support, so
     mixing aware/naive values would raise on comparison). Use this everywhere a
@@ -317,8 +317,9 @@ def _migrate_observation_recipient(bind: Engine) -> None:
 
 def _migrate_reach(bind: Engine) -> None:
     """
-    Add the reach columns: subscriptions.max_drive_minutes and
-    alert_log.site_id (NULL for existing rows).
+    Add the reach columns.
+
+    subscriptions.max_drive_minutes and alert_log.site_id (NULL for existing rows).
     """
     added = []
     for table, column, ddl in (

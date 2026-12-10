@@ -112,9 +112,10 @@ def _nearest_snapshot(
 
 def _replied_alert_snapshot(db: Session, sub_ids: list[int]) -> AlertLog | None:
     """
-    The snapshot of the alert a Y/N reply answers, within _REPLY_WINDOW: the
-    newest alerted snapshot over all of the recipient's subscriptions (the
-    per-recipient cap sends, and flags, one per cycle).
+    Return the snapshot of the alert a Y/N reply answers, within _REPLY_WINDOW.
+
+    It is the newest alerted snapshot over all of the recipient's subscriptions
+    (the per-recipient cap sends, and flags, one per cycle).
     """
     if not sub_ids:
         return None
