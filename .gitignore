@@ -26,6 +26,8 @@ data/observations.csv
 
 # Claude Code local worktrees / state
 .claude/worktrees/
+# Each developer's own agent instructions (they point at AGENTS.md)
+CLAUDE.local.md
 
 # Map-grid cell elevations (fetched once from Open-Meteo, see grid.py)
 data/grid_elevation.json
