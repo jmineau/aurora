@@ -302,11 +302,20 @@ python3 -c "import secrets; print(secrets.token_urlsafe(24))"
 ADMIN_PASSWORD=...
 ```
 
-The dashboard is safe to show to anyone, but **the rest of the API is not yet
-safe to expose to the internet** (`/subscribe`, `/subscriptions/…` and
-`/pairings` have no authentication). Read
-[docs/service-design.md](docs/service-design.md) before putting a public
-address in front of the server.
+**Setting `ADMIN_PASSWORD` also locks the JSON API below.** `/subscribe`,
+`/unsubscribe/…`, `/subscriptions/…`, `/pairings`, `/check`, `/report`, `/docs`
+and `/openapi.json` then need the same admin credentials
+(`curl -u admin:... `), and `/health` answers only `{"status": "ok"}` without
+them. Without a password they are open to anyone who can reach the port, which
+is only acceptable on a private network. `/`, `/static/`, `/api/public/` and
+the Twilio webhook `/sms/inbound` are always open. **Set `ADMIN_PASSWORD`
+before putting a public address in front of the server**, and read
+[docs/service-design.md](docs/service-design.md).
+
+The two pages send a Content-Security-Policy (own files, Leaflet from unpkg,
+OpenStreetMap tiles; no inline script). The database runs in SQLite WAL mode,
+so `aurora.db-wal` and `aurora.db-shm` sit next to `aurora.db`: back up with
+`sqlite3 aurora.db ".backup copy.db"` or copy all three files.
 
 ## Email alerts
 
@@ -382,7 +391,7 @@ before each trip.
 | `IMAP_FOLDER` | `INBOX` | Folder to read Garmin mail and email-subscriber replies from |
 | `IMAP_POLL_SECONDS` | `120` | How often the mailbox is checked |
 | `NTFY_URL` | _(blank)_ | ntfy topic URL; a failed alert posts a one-line notice here |
-| `ADMIN_PASSWORD` | _(blank)_ | Turns on the admin page at `/admin` (HTTP Basic auth). At least 12 characters. Blank = admin URLs answer 404 |
+| `ADMIN_PASSWORD` | _(blank)_ | Turns on the admin page at `/admin` (HTTP Basic auth) and puts the JSON API and `/docs` behind the same credentials. At least 12 characters. Blank = admin URLs answer 404 and the JSON API is open |
 | `GRID_LAT_MIN` / `GRID_LAT_MAX` / `GRID_LAT_STEP` | `27.5` / `70` / `2.5` | Latitude range and cell height of the map grid |
 | `GRID_LON_MIN` / `GRID_LON_MAX` / `GRID_LON_STEP` | `-167.5` / `-52.5` / `5` | Longitude range and cell width. The grid is capped at 1,000 cells; each cell costs Open-Meteo calls |
 | `HOST` | `0.0.0.0` | Server bind address |

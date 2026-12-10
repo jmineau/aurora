@@ -5,6 +5,7 @@ httpx.MockTransport for the batched fetchers), and the geocoder is stubbed.
 """
 
 import datetime as dt
+import re
 import json
 
 import httpx
@@ -536,6 +537,18 @@ class TestPage:
         for path in ("/static/app.js", "/static/style.css", "/static/admin.js"):
             assert web.get(path).status_code == 200
 
+    def test_csp_and_no_inline_script_or_style(self, web):
+        """The policy has no 'unsafe-inline', so the pages must not need it."""
+        r = web.get("/")
+        csp = r.headers["content-security-policy"]
+        assert "default-src 'self'" in csp and "unsafe" not in csp and "frame-ancestors 'none'" in csp
+        for name in ("index.html", "admin.html"):
+            html = (public_api.STATIC_DIR / name).read_text()
+            assert "<script>" not in html and "<style" not in html and " style=" not in html
+            assert not re.search(r"\son\w+=", html)
+            assert "/static/theme.js" in html
+        assert web.get("/static/theme.js").status_code == 200
+
     def test_page_scripts_never_use_innerhtml(self, web):
         """Untrusted text (inReach messages, place names) must go in via textContent."""
         for path in ("/static/app.js", "/static/admin.js"):
@@ -637,6 +650,7 @@ class TestAdminAuth:
         r = web.get("/admin", auth=("admin", ADMIN_PW))
         assert r.status_code == 200 and "/static/admin.js" in r.text
         assert r.headers["cache-control"] == "no-store"
+        assert r.headers["content-security-policy"] == public_api.CONTENT_SECURITY_POLICY
 
     def test_overview_masks_recipients_and_tokens(self, web, seeded):
         r = web.get("/api/admin/overview", auth=("admin", ADMIN_PW))
@@ -670,6 +684,70 @@ class TestAdminAuth:
         seeded.commit()
         d = web.get("/api/admin/overview", auth=("admin", ADMIN_PW)).json()
         assert d["counts"]["snapshots"] == 2 and len(d["recent_alerts"]) == 1
+
+
+# ── Legacy JSON API: admin-only once ADMIN_PASSWORD is set ────────────────────
+
+LEGACY = [
+    ("post", "/subscribe"), ("delete", f"/unsubscribe/{PHONE}"), ("get", f"/subscriptions/{PHONE}"),
+    ("get", "/pairings"), ("get", "/check?lat=41&lon=-111"), ("post", "/report"),
+    ("get", "/docs"), ("get", "/openapi.json"),
+]
+OPEN = ["/", "/static/app.js", "/api/public/kp-outlook", "/health"]
+
+
+class TestLegacyLocked:
+    @pytest.fixture(autouse=True)
+    def _enable(self, monkeypatch):
+        monkeypatch.setattr(settings, "admin_password", ADMIN_PW)
+
+        async def no_outlook(client):
+            return []
+        monkeypatch.setattr(public_api, "fetch_kp_outlook", no_outlook)
+
+    @pytest.mark.parametrize("method,path", LEGACY)
+    def test_needs_admin_credentials(self, web, seeded, method, path):
+        for auth in (None, ("admin", "wrong password here")):
+            r = web.request(method, path, auth=auth)
+            assert r.status_code == 401, path
+            for secret in SECRETS:
+                assert secret not in r.text
+
+    def test_works_with_credentials(self, web, seeded):
+        auth = ("admin", ADMIN_PW)
+        assert web.get(f"/subscriptions/{PHONE}", auth=auth).json()[0]["address"] == "Logan, UT"
+        assert web.get("/pairings", auth=auth).json()[0]["token"] == PENDING_TOKEN
+        assert "/subscribe" in web.get("/openapi.json", auth=auth).json()["paths"]
+        assert web.get("/docs", auth=auth).status_code == 200
+
+    @pytest.mark.parametrize("path", OPEN)
+    def test_public_paths_stay_open(self, web, path):
+        assert web.get(path).status_code == 200
+
+    def test_twilio_webhook_stays_open(self, web, monkeypatch):
+        import aurora.main as main
+        monkeypatch.setattr(main, "validate_twilio_signature", lambda *a: True)
+        assert web.post("/sms/inbound", data={"From": PHONE, "Body": "HELP"}).status_code == 200
+
+    def test_health_says_little_to_strangers(self, web):
+        assert web.get("/health").json() == {"status": "ok"}
+        assert "channels" in web.get("/health", auth=("admin", ADMIN_PW)).json()
+
+    def test_every_route_is_public_admin_or_legacy(self):
+        """A new route on the app itself is unguarded: make that a decision, not an accident."""
+        import aurora.main as main
+        bare = {r.path for r in main.app.routes if getattr(r, "dependant", None) is not None
+                and not any(c.call in (admin.require_admin, admin.require_admin_if_enabled)
+                            for c in r.dependant.dependencies)}
+        assert {p for p in bare if not p.startswith("/api/public/")} == {"/", "/health", "/sms/inbound"}
+
+
+class TestLegacyOpenWithoutPassword:
+    def test_private_instance_is_unchanged(self, web, seeded):
+        assert settings.admin_password == ""
+        assert web.get(f"/subscriptions/{PHONE}").status_code == 200
+        assert web.get("/openapi.json").status_code == 200
+        assert "channels" in web.get("/health").json()
 
 
 class TestSettings:

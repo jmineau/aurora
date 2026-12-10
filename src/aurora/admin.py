@@ -29,28 +29,49 @@ from sqlalchemy.orm import Session
 from aurora import notify
 from aurora.config import settings
 from aurora.db import AlertLog, InReachConversation, Observation, Subscription, get_db
-from aurora.public_api import STATIC_DIR, CalibrationOut, calibration_out
+from aurora.public_api import CONTENT_SECURITY_POLICY, STATIC_DIR, CalibrationOut, calibration_out
 
 _basic = HTTPBasic(auto_error=False, realm="aurora admin")
 _NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY"}
+_PAGE_HEADERS = _NO_STORE | {"Content-Security-Policy": CONTENT_SECURITY_POLICY}
+
+
+def is_admin(credentials: HTTPBasicCredentials | None) -> bool:
+    """True for valid admin credentials (user ``admin``, ADMIN_PASSWORD)."""
+    return bool(
+        settings.admin_enabled
+        and credentials is not None
+        # Compare both, always, in constant time: no early exit on the username.
+        and secrets.compare_digest(credentials.username.encode(), b"admin")
+        & secrets.compare_digest(credentials.password.encode(), settings.admin_password.encode())
+    )
+
+
+def _require_credentials(credentials: HTTPBasicCredentials | None) -> None:
+    if not is_admin(credentials):
+        raise HTTPException(
+            status_code=401,
+            detail="Admin credentials required.",
+            headers={"WWW-Authenticate": 'Basic realm="aurora admin", charset="UTF-8"'},
+        )
 
 
 def require_admin(credentials: HTTPBasicCredentials | None = Depends(_basic)) -> None:
     """404 when the admin page is not configured, 401 without valid credentials."""
     if not settings.admin_enabled:
         raise HTTPException(status_code=404, detail="Not Found")
-    ok = (
-        credentials is not None
-        # Compare both, always, in constant time: no early exit on the username.
-        and secrets.compare_digest(credentials.username.encode(), b"admin")
-        & secrets.compare_digest(credentials.password.encode(), settings.admin_password.encode())
-    )
-    if not ok:
-        raise HTTPException(
-            status_code=401,
-            detail="Admin credentials required.",
-            headers={"WWW-Authenticate": 'Basic realm="aurora admin", charset="UTF-8"'},
-        )
+    _require_credentials(credentials)
+
+
+def require_admin_if_enabled(credentials: HTTPBasicCredentials | None = Depends(_basic)) -> None:
+    """For the legacy JSON API and the OpenAPI pages (main.py).
+
+    With ADMIN_PASSWORD set they need admin credentials; without it they stay
+    open, as on a private tailnet.  An instance reachable from the internet
+    must set ADMIN_PASSWORD (docs/service-design.md).
+    """
+    if settings.admin_enabled:
+        _require_credentials(credentials)
 
 
 router = APIRouter(dependencies=[Depends(require_admin)])
@@ -133,7 +154,7 @@ class AdminOverviewOut(BaseModel):
 
 @router.get("/admin", include_in_schema=False)
 def admin_page():
-    return FileResponse(STATIC_DIR / "admin.html", headers=_NO_STORE)
+    return FileResponse(STATIC_DIR / "admin.html", headers=_PAGE_HEADERS)
 
 
 def _mask_sender(sender: str | None) -> str | None:

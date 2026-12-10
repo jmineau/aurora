@@ -244,3 +244,10 @@ def test_phone_era_database_also_gets_reach_columns(tmp_path):
     insp = inspect(engine)
     assert "max_drive_minutes" in {c["name"] for c in insp.get_columns("subscriptions")}
     assert "site_id" in {c["name"] for c in insp.get_columns("alert_log")}
+
+
+def test_init_db_switches_a_file_database_to_wal(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'wal.db'}")
+    init_db(engine)
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("PRAGMA journal_mode").scalar() == "wal"

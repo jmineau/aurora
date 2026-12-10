@@ -252,17 +252,20 @@ Design, recommendations and the owner's open decisions:
   (pages, assets and every endpoint against live NOAA/Open-Meteo data) and its
   scripts pass a syntax check, but nobody has looked at the rendered map, the
   layout on a phone or the dark theme. Do that first; expect small CSS fixes.
-- [ ] **Phase 1 blocker: lock the legacy endpoints before any public exposure.**
-  `POST /subscribe`, `DELETE /unsubscribe/{recipient}`,
-  `GET /subscriptions/{recipient}`, `GET /pairings` (returns inReach tokens),
-  `GET /check` (uncached upstream calls), `POST /report`, `/docs` and
-  `/openapi.json` have no authentication. Put them behind `admin.require_admin`
-  when the server is public, and route only `/`, `/static/`, `/api/public/` and
-  `/sms/inbound` through the tunnel.
-- [ ] **Phase 1: go public read-only** — Cloudflare Tunnel with a path allowlist,
-  edge cache rule for `/api/public/*`, `--proxy-headers`, a Content-Security-Policy
-  (needs a browser to verify), SQLite WAL, `TWILIO_VALIDATE_SIGNATURE=true`.
-  Needs the owner (DNS, sudo).
+- [x] **Phase 1 blocker: lock the legacy endpoints** (2026-12-09). With
+  `ADMIN_PASSWORD` set, `POST /subscribe`, `DELETE /unsubscribe/{recipient}`,
+  `GET /subscriptions/{recipient}`, `GET /pairings`, `GET /check`,
+  `POST /report`, `/docs` and `/openapi.json` need admin credentials
+  (`admin.require_admin_if_enabled` on the `legacy` router) and `/health`
+  shrinks to `{"status": "ok"}`. Without a password nothing changes. The
+  switch is `ADMIN_PASSWORD`, not the `PUBLIC_BASE_URL` the design doc
+  suggested: one setting fewer. `/redoc` is gone.
+- [~] **Phase 1: go public read-only.** Done in the app (2026-12-09): the
+  Content-Security-Policy on both pages (**not yet checked in a browser**: a
+  blocked resource shows in the console), SQLite WAL. Still to do, needs the
+  owner (DNS, sudo): Cloudflare Tunnel with a path allowlist, edge cache rule
+  for `/api/public/*`, `--proxy-headers`, `TWILIO_VALIDATE_SIGNATURE=true`,
+  and `ADMIN_PASSWORD` in the live `.env`.
 - [ ] **Phase 2: admin actions** (create/deactivate subscriptions, finish inReach
   pairing by row id, test send, reload calibration) with a CSRF header check and
   an audit log; `AlertLog` gets `delivery_status`/`delivery_error` so the admin

@@ -229,7 +229,9 @@ because anything that can reach `localhost:8002` bypasses the tunnel's rules.
 The existing API was built for a private network. These are **required before
 exposure**, and are phase 1:
 
-1. **Put the legacy endpoints behind the admin dependency**: `POST /subscribe`,
+1. *(Done 2026-12-09, switched by `ADMIN_PASSWORD` rather than a new
+   `PUBLIC_BASE_URL`; items 4 and 5 are done too.)*
+   **Put the legacy endpoints behind the admin dependency**: `POST /subscribe`,
    `DELETE /unsubscribe/{recipient}`, `GET /subscriptions/{recipient}`,
    `GET /pairings` (returns inReach tokens), `GET /check` (uncached upstream
    calls), `POST /report`, and the OpenAPI pages. Suggested switch: a

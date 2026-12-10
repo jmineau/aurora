@@ -105,7 +105,7 @@ src/aurora/
                    Open-Meteo fetches, cached background build; scored by compute_score
   public_api.py    public read-only JSON (/api/public/*) + the dashboard page; NO db access
   admin.py         /admin + /api/admin/overview behind HTTP Basic auth; 404 unless ADMIN_PASSWORD
-  static/          index.html, app.js, admin.html, admin.js, style.css (no build step)
+  static/          index.html, app.js, admin.html, admin.js, theme.js, style.css (no build step)
   factors/         one module per factor, each exposing fetch_*() -> *Result dataclass
     ovation.py       NOAA SWPC OVATION Prime grid (cached, interpolated)
     kp.py            NOAA SWPC 1-min planetary Kp
@@ -223,7 +223,8 @@ turning the hand-tuned weights into fitted coefficients (logistic regression on
   (idempotent; check the columns first). SQLite can't drop NOT NULL or columns
   in place: rebuild the table as `_migrate_subscription_channel` does; a new
   nullable column is a plain `ALTER TABLE ... ADD COLUMN` (`_migrate_reach`). Test it
-  from a raw old-schema DDL (`tests/test_migration.py`).
+  from a raw old-schema DDL (`tests/test_migration.py`). `init_db` puts SQLite
+  in WAL mode (`aurora.db-wal`/`-shm` appear beside the file).
 - **Never send to Garmin from development or tests.** Each delivered inReach
   message costs the owner money. Use `InReachNotifier(transport=httpx.MockTransport(...))`.
 
@@ -319,9 +320,19 @@ Keep the layers separated as they are today:
     cross-site requests).
   - The pages build the DOM with `textContent` only (inReach messages and place
     names are untrusted); a test rejects `innerHTML`.
-  - The legacy endpoints (`/subscribe`, `/subscriptions/{recipient}`, `/pairings`,
-    `/check`, …) are still unauthenticated and must not be exposed publicly as
-    they are — see the roadmap.
+  - The legacy endpoints (`/subscribe`, `/unsubscribe/…`, `/subscriptions/…`,
+    `/pairings`, `/check`, `/report`) and the OpenAPI pages (`/docs`,
+    `/openapi.json`) hang off the `legacy` router in `main.py`, whose dependency
+    `admin.require_admin_if_enabled` asks for admin credentials **when
+    `ADMIN_PASSWORD` is set** and lets everyone in when it is not (private
+    tailnet). `/health` then answers only `{"status": "ok"}` to strangers.
+    A test lists the only unguarded routes (`/`, `/health`, `/sms/inbound`,
+    `/api/public/*`): a new route goes on `legacy`, `admin.router` or the
+    public `api` router, never on `app` itself.
+  - Both pages are served with `public_api.CONTENT_SECURITY_POLICY` (no
+    `'unsafe-inline'`): no inline `<script>`, `<style>`, `style=` or `on…=`
+    in the HTML (tested); the theme is set by `static/theme.js`. A new
+    external host (tiles, CDN) must be added to the policy.
 
 - **Data sources / factors — the pattern to copy.** Each factor is a self-contained
   module exposing `async fetch_*(client, lat, lon) -> *Result`, with its [0,1]

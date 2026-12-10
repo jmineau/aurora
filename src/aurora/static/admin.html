@@ -7,18 +7,9 @@
 <meta name="robots" content="noindex">
 <title>Aurora admin</title>
 <link rel="stylesheet" href="/static/style.css">
-<script>
-  (function () {
-    var t = null;
-    try { t = localStorage.getItem("aurora-theme"); } catch (e) {}
-    if (t !== "light" && t !== "dark") {
-      t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    }
-    document.documentElement.dataset.theme = t;
-  })();
-</script>
+<script src="/static/theme.js"></script>
 </head>
-<body style="display:block">
+<body class="admin-page">
 <header class="bar">
   <h1 id="title">Aurora admin</h1>
   <div class="bar-end">
