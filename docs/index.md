@@ -31,55 +31,17 @@ with email alerts.
 
 Where to start:
 
-- **[Use it](dashboard.md)**: the dashboard, alerts and replies.
-- **[Run your own](self-hosting.md)**: Docker or a Pi, configuration, channels.
-- **[How it works](scoring-model.md)**: the visibility model and calibration.
+- **[Use it](use-it.md)**: the dashboard, alerts and replies.
+- **[Run your own](run-your-own.md)**: Docker or a Pi, configuration, channels.
+- **[How it works](how-it-works.md)**: the visibility model and calibration.
+- **[HTTP API](http-api.md)** and **[Development](development.md)**.
 
 ```{toctree}
-:caption: Use it
-:maxdepth: 2
 :hidden:
 
-dashboard
-alerts
-collecting-observations
-```
-
-```{toctree}
-:caption: Run your own
-:maxdepth: 2
-:hidden:
-
-self-hosting
-deploy-raspberry-pi
-configuration
-channels
-admin
-```
-
-```{toctree}
-:caption: How it works
-:maxdepth: 2
-:hidden:
-
-scoring-model
-calibration
-```
-
-```{toctree}
-:caption: Reference
-:maxdepth: 2
-:hidden:
-
+use-it
+run-your-own
+how-it-works
 http-api
-```
-
-```{toctree}
-:caption: Development
-:maxdepth: 2
-:hidden:
-
 development
-service-design
-roadmap
 ```

@@ -488,10 +488,12 @@ APIs. Mock or test the pure conversion functions instead.
 
 `docs/` is the user-facing site at https://jmineau.github.io/aurora/: Markdown
 pages (MyST) built by Sphinx with the PyData theme, one version (main), no
-Python API pages (a service, not a library). The toctree in `docs/index.md`
-groups them: Use it (dashboard, alerts, observations), Run your own
-(self-hosting, Pi, configuration, channels, admin), How it works (model,
-calibration), Reference (HTTP API), Development (+ roadmap, service design).
+Python API pages (a service, not a library). The theme puts every entry of
+the root toctree in the top bar, so `docs/index.md` lists only five section
+pages (`use-it.md`, `run-your-own.md`, `how-it-works.md`, `http-api.md`,
+`development.md`) and each section page's toctree lists its pages by absolute
+name (`/dashboard`), which stay flat in `docs/`. A new page goes in a section's
+toctree, never the root one.
 The README is a short summary that links there; detailed user docs belong in
 `docs/`, not the README. Build with `uv run just docs` (warnings are errors,
 as in CI). The Documentation workflow builds every PR and deploys `main` to
