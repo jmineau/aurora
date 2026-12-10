@@ -2,7 +2,7 @@
 # Multi-arch base (amd64 and arm64, so it builds on a Raspberry Pi as it is).
 # Pinned to the uv that CI uses (pyproject.toml requires >=0.12); Dependabot moves it.
 # Astral stopped the bookworm images at uv 0.9.30, hence trixie (Debian 13).
-FROM ghcr.io/astral-sh/uv:0.13.6-python3.14-trixie-slim
+FROM ghcr.io/astral-sh/uv:0.13.14-python3.14-trixie-slim
 
 WORKDIR /app
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH"
