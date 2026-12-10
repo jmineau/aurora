@@ -332,6 +332,12 @@ Design, recommendations and the owner's open decisions:
   cached (not just the JSON) and the grid fill is vectorized (`ovation.py`).
 - [x] **Datetime hygiene.** All DB timestamps standardized on a naive-UTC helper
   (`db.utcnow`); deprecated `datetime.utcnow()` removed (matters on Python 3.14).
+- [x] **Checks lost to connect timeouts** (2026-12-09). The Pi's journal showed
+  84 failed cycles from 20 Nov to 9 Dec, 78 of them a connect timeout or DNS
+  failure reaching Open-Meteo; a failed check logs no snapshot. The checker's
+  HTTP client now retries connection set-up twice (`aurora.py`). Still open:
+  a truncated NOAA JSON body (6 cycles) fails the cycle rather than reusing the
+  previous Kp/OVATION.
 - [x] **Configurable bind address.** `HOST` / `PORT` settings (default
   `0.0.0.0:8000`) instead of a hardcoded port — 8000 collides with Pi-hole's web UI.
 

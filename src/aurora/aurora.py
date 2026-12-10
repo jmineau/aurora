@@ -158,7 +158,9 @@ class AuroraChecker:
         need_terrain = elevation_m is None or horizon_deg is None
         need_lp = bortle is None
 
-        async with httpx.AsyncClient() as client:
+        # Retry failed connects: on the Pi ~1 cycle in 30 was lost to a connect
+        # timeout to Open-Meteo.  Only connection set-up is retried, never a read.
+        async with httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(retries=2)) as client:
             # Build the coroutine list dynamically based on what's cached.
             coros = [
                 fetch_ovation(client, lat, lon),
