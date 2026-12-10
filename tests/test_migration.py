@@ -1,7 +1,8 @@
 """
-Schema migration: a pre-channel database (subscriptions.phone NOT NULL) is
-rebuilt so phone becomes channel="sms", recipient=<phone>, keeping ids and the
-alert_log/observations links.
+Schema migration from a pre-channel database.
+
+A pre-channel database (subscriptions.phone NOT NULL) is rebuilt so phone becomes
+channel="sms", recipient=<phone>, keeping ids and the alert_log/observations links.
 """
 
 import pytest

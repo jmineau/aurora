@@ -36,8 +36,9 @@ _ROWS, _COLS = 1800, 3600
 
 def mercator_to_grid(mosaic: np.ndarray) -> np.ndarray:
     """
-    Resample a square whole-world Web Mercator array (row 0 = 85.05°N,
-    col 0 = 180°W) to the (1800, 3600) 0.1° grid, nearest pixel.
+    Resample a whole-world Web Mercator array to the (1800, 3600) 0.1° grid.
+
+    The array is square (row 0 = 85.05°N, col 0 = 180°W); nearest pixel.
     """
     size = mosaic.shape[0]
     lat = 90.0 - 0.1 * np.arange(_ROWS)

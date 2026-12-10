@@ -86,8 +86,10 @@ scheduler = AsyncIOScheduler()
 @dataclass
 class _Scored:
     """
-    One subscription's result for the cycle; *pick* is a reach site that is
-    worth the drive (reach.py), in which case the alert is about that site.
+    One subscription's result for the cycle.
+
+    *pick* is a reach site that is worth the drive (reach.py), in which case the
+    alert is about that site.
     """
 
     sub: Subscription
@@ -224,7 +226,7 @@ def _snapshot(
     alerted: bool,
     pick: reach.ReachPick | None = None,
 ) -> AlertLog:
-    """The AlertLog row for a scored point (the home point, or a reach site)."""
+    """Build the AlertLog row for a scored point (the home point, or a reach site)."""
     return AlertLog(
         subscription_id=sub.id,
         # Log the geometry-aware probability — the feature the score
@@ -257,8 +259,9 @@ def _recipient_capped(
     db: Session, sub: Subscription, now: dt.datetime
 ) -> dt.datetime | None:
     """
-    The recipient's last alert time (over all its subscriptions, active or
-    not) if the per-recipient gap has not passed since, else None.
+    Return the recipient's last alert time while the per-recipient gap lasts, else None.
+
+    The last alert time is taken over all its subscriptions, active or not.
     """
     last_sent = (
         db.query(func.max(Subscription.last_alerted_at))
@@ -275,7 +278,7 @@ async def _reach_pick(
     db: Session, sub: Subscription, result: CheckResult
 ) -> reach.ReachPick | None:
     """
-    The reach site worth driving to for *sub*, if any.
+    Return the reach site worth driving to for *sub*, if any.
 
     Skipped when no alert could go out anyway (cooldown, recipient cap), so a
     blocked subscription costs no site scoring or weather requests.  A reach
@@ -345,7 +348,7 @@ async def _send_alert(
     sub: Subscription, d: dict, pick: reach.ReachPick | None = None
 ) -> notify.Delivery:
     """
-    The one delivery call site: the compact alert, sent via the channel's Notifier.
+    Send the compact alert via the channel's Notifier: the one delivery call site.
 
     *d* is the home point's check payload.  With a reach *pick* the alert is
     about the site instead: its name, coordinates, drive time and chance, then
@@ -373,7 +376,7 @@ async def _send_alert(
 
 
 def _format_alert(address: str, d: dict, tz_name: str | None = None) -> str:
-    """The alert body for every channel: one 160-char GSM-7/ASCII line."""
+    """Return the alert body for every channel: one 160-char GSM-7/ASCII line."""
     return messages.format_alert(address, d, tz_name)
 
 
@@ -660,7 +663,7 @@ def subscribe(req: SubscribeRequest, db: Session = Depends(get_db)):
 
 def _recipient_key(db: Session, recipient: str) -> str:
     """
-    A recipient in its stored form.
+    Return a recipient in its stored form.
 
     A pasted Garmin reply link becomes its token, and a known inReach token
     becomes its conversation key; an email address is lower-cased; anything else
@@ -847,7 +850,7 @@ async def sms_inbound(request: Request, From: str = Form(""), Body: str = Form("
 
 
 def _twiml(message: str | None) -> Response:
-    """A TwiML reply with an optional message (escaped)."""
+    """Return a TwiML reply with an optional message (escaped)."""
     body = f"<Message>{xml_escape(message)}</Message>" if message else ""
     return Response(
         content=f"<Response>{body}</Response>", media_type="application/xml"

@@ -202,7 +202,7 @@ def process_message(
 
 
 def _sent_at(msg: email.message.Message):
-    """The email's Date header as a datetime, or None (→ now)."""
+    """Return the email's Date header as a datetime, or None (→ now)."""
     try:
         return (
             email.utils.parsedate_to_datetime(str(msg["Date"])) if msg["Date"] else None

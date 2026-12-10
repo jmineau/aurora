@@ -44,8 +44,9 @@ _caches: list[HourlyCache] = []
 
 def client() -> httpx.AsyncClient:
     """
-    An HTTP client that retries failed connects (never a read): on the Pi
-    about one check in thirty was lost to a connect timeout.
+    Return an HTTP client that retries failed connects (never a read).
+
+    On the Pi about one check in thirty was lost to a connect timeout.
     """
     return httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(retries=2))
 
@@ -65,7 +66,7 @@ async def pace(host: str, cost: int) -> None:
 async def get(
     client: httpx.AsyncClient, url: str, params: dict, cost: int
 ) -> httpx.Response:
-    """A paced GET; *cost* is the number of coordinates in the request."""
+    """Send a paced GET; *cost* is the number of coordinates in the request."""
     await pace(httpx.URL(url).host, cost)
     resp = await client.get(url, params=params, timeout=30.0)
     resp.raise_for_status()
@@ -101,7 +102,7 @@ class HourlyCache:
         self, client: httpx.AsyncClient, coords: list[tuple[float, float]]
     ) -> list[dict]:
         """
-        The raw Open-Meteo location for each coordinate, in order.
+        Return the raw Open-Meteo location for each coordinate, in order.
 
         Only coordinates with no forecast, or one older than FORECAST_TTL_S, are
         requested (CHUNK per request).  If that request fails and an older

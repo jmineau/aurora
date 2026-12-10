@@ -1,7 +1,8 @@
 """
-Notifier interface: registry dispatch, SMS recipient validation, deliver()
-failure reporting, and the check-loop call site.  InReachNotifier's HTTP flow is
-in test_inreach.py.
+Notifier interface.
+
+Registry dispatch, SMS recipient validation, deliver() failure reporting, and the
+check-loop call site.  InReachNotifier's HTTP flow is in test_inreach.py.
 """
 
 import httpx

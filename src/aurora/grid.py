@@ -133,7 +133,7 @@ class SpaceWeather:
 
 
 async def space_weather(client: httpx.AsyncClient) -> SpaceWeather:
-    """Current OVATION grid and Kp, through the factor modules' TTL caches."""
+    """Return the current OVATION grid and Kp, through the factor modules' TTL caches."""
     # fetch_ovation refreshes the module cache when it is older than 15 min; the
     # fitted interpolator is then read from that cache rather than re-downloaded.
     # shortcut: reads ovation's private cache; give ovation.py a public accessor when it is next touched.
@@ -163,7 +163,7 @@ def oval_cells(
     interp, step: int = _OVAL_STEP_DEG, min_prob: float = _OVAL_MIN_PROB
 ) -> list[tuple[float, float, int]]:
     """
-    The OVATION grid thinned to *step*° cells with probability ≥ *min_prob*.
+    Return the OVATION grid thinned to *step*° cells with probability ≥ *min_prob*.
 
     Returns ``(lat, lon, probability)`` with lon in [−180, 180).  Each value is
     the maximum over its step×step block, so thinning never hides a peak.
@@ -507,7 +507,7 @@ async def _build(spec: GridSpec, calibration: Calibration | None) -> None:
 
 async def get_grid(calibration: Calibration | None = None) -> GridSnapshot:
     """
-    The current grid, at most GRID_TTL_S old when upstream is healthy.
+    Return the current grid, at most GRID_TTL_S old when upstream is healthy.
 
     Starts a background build when the cached grid has expired and waits briefly
     for it.  An older grid is returned in the meantime, marked ``stale`` if the

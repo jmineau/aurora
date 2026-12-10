@@ -283,7 +283,7 @@ def calibration_out(request: Request) -> CalibrationOut:
 
 
 def limiting_factor(factors: dict[str, float]) -> str:
-    """The factor whose weighted transmittance f^w is lowest ("daylight" if the sun is up)."""
+    """Return the factor whose weighted transmittance f^w is lowest ("daylight" if the sun is up)."""
     if factors.get("dark", 1.0) <= 0.0:
         return "daylight"
     weighted = {

@@ -69,9 +69,11 @@ def horizon_grid(
     lon_max: float,
 ) -> np.ndarray:
     """
-    The (1800, 3600) horizon raster (tenths of a degree, -1 = no data) from a
-    Web Mercator elevation mosaic *dem* whose top-left pixel is (x0, y0) in a
-    world *world_px* pixels wide.  Cells whose centre is inside the box are filled.
+    Return the (1800, 3600) horizon raster (tenths of a degree, -1 = no data).
+
+    Built from a Web Mercator elevation mosaic *dem* whose top-left pixel is
+    (x0, y0) in a world *world_px* pixels wide.  Cells whose centre is inside the
+    box are filled.
     """
     out = np.full((_ROWS, _COLS), -1, dtype=np.int16)
     h, w = dem.shape

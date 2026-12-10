@@ -1,8 +1,9 @@
 """
-Mailbox processing: each Garmin email's token is resolved (fake resolver, no
-network) to its conversation; Y/N replies become observations, the newest
-token/guid is stored, unknown conversations are pending pairings.  IMAP is a
-stub server.
+Mailbox processing.
+
+Each Garmin email's token is resolved (fake resolver, no network) to its
+conversation; Y/N replies become observations, the newest token/guid is stored,
+unknown conversations are pending pairings.  IMAP is a stub server.
 """
 
 import datetime as dt

@@ -1,6 +1,8 @@
 """
-The compact alert sent on every channel: at most 160 characters, GSM-7 basic
-and ASCII only (one SMS segment, one inReach message), Y/N prompt always kept.
+The compact alert sent on every channel.
+
+At most 160 characters, GSM-7 basic and ASCII only (one SMS segment, one inReach
+message), Y/N prompt always kept.
 """
 
 import pytest

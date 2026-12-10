@@ -35,7 +35,7 @@ _raster: np.ndarray | None = None
 
 
 def load_raster() -> np.ndarray | None:
-    """The elevation raster (metres, row 0 = 90°N, col 0 = 180°W), or None if not built."""
+    """Return the elevation raster (metres, row 0 = 90°N, col 0 = 180°W), or None if not built."""
     global _raster
     if _raster is None and _RASTER_PATH.exists():
         _raster = np.load(_RASTER_PATH)
@@ -59,7 +59,7 @@ _horizon: np.ndarray | None = None
 
 
 def load_horizon_raster() -> np.ndarray | None:
-    """The horizon raster in degrees (negative = no data), or None if not built."""
+    """Return the horizon raster in degrees (negative = no data), or None if not built."""
     global _horizon
     if _horizon is None and _HORIZON_PATH.exists():
         _horizon = np.load(_HORIZON_PATH).astype(np.float32) / 10.0

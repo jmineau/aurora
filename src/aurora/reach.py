@@ -103,8 +103,9 @@ def radius_km(max_drive_minutes: float) -> float:
 
 def drive_penalty(minutes: float) -> float:
     """
-    Score points a site must gain to justify *minutes* of driving: the
-    threshold at a site rises by REACH_PENALTY_PER_HOUR per hour of driving.
+    Score points a site must gain to justify *minutes* of driving.
+
+    The threshold at a site rises by REACH_PENALTY_PER_HOUR per hour of driving.
     """
     return settings.reach_penalty_per_hour * minutes / 60.0
 
@@ -184,8 +185,10 @@ def grid_points(
 
 def ensure_sites(db: Session, points: list[GridPoint]) -> list[ReachSite]:
     """
-    The ReachSite rows for *points*, creating the missing ones (with Bortle,
-    a local raster read).  Elevation and horizon are filled by fill_static.
+    Return the ReachSite rows for *points*, creating the missing ones.
+
+    New rows get their Bortle class (a local raster read).  Elevation and horizon
+    are filled by fill_static.
     """
     if not points:
         return []
@@ -327,8 +330,9 @@ async def fetch_conditions(
     client: httpx.AsyncClient, sites: list[ReachSite], now: dt.datetime
 ) -> dict[int, tuple[WeatherResult, AODResult]]:
     """
-    Cloud and AOD for *sites* (by site id), fetching only what the hour's
-    cache lacks.  Sites whose batch failed are missing from the result.
+    Cloud and AOD for *sites* (by site id), fetching only what the hour's cache lacks.
+
+    Sites whose batch failed are missing from the result.
     """
     bucket = now.strftime("%Y-%m-%dT%H")
     for site_id in [k for k, v in _conditions_cache.items() if v[0] != bucket]:
@@ -369,7 +373,7 @@ class ReachPick:
 
 
 def _clear_sky() -> tuple[WeatherResult, AODResult]:
-    """The best conditions a site could have: no cloud, no aerosol."""
+    """Return the best conditions a site could have: no cloud, no aerosol."""
     return (
         WeatherResult(
             cloud_cover=0.0,
@@ -392,7 +396,7 @@ async def best_site(
     client: httpx.AsyncClient | None = None,
 ) -> ReachPick | None:
     """
-    The site most worth driving to for *sub* right now, or None.
+    Return the site most worth driving to for *sub* right now, or None.
 
     None means "alert on the home point as usual (if it qualifies)": reach is
     off, it is daylight at home, or no site's worth (score minus the drive
@@ -487,9 +491,11 @@ async def best_site(
 
 def site_label(pick: ReachPick) -> str:
     """
-    A short name for the picked site: the reverse-geocoded place (looked up
-    once, then cached on the row when the caller commits), else distance and direction from home
-    ("85km NNE").  Blocking (Nominatim): call it off the event loop.
+    Return a short name for the picked site.
+
+    It is the reverse-geocoded place (looked up once, then cached on the row when
+    the caller commits), else distance and direction from home ("85km NNE").
+    Blocking (Nominatim): call it off the event loop.
     """
     site = pick.site
     if site.name is None:
