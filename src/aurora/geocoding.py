@@ -10,8 +10,10 @@ don't hit the API.
 import pickle
 import re
 from pathlib import Path
+from typing import cast
 
 from geopy.geocoders import Nominatim
+from geopy.location import Location
 
 _CACHE_FILE = Path("geocode_cache.pkl")
 _cache: dict[str, tuple[float, float]] = {}
@@ -49,7 +51,7 @@ def geocode(address: str) -> tuple[float, float]:
     if address in _cache:
         return _cache[address]
 
-    location = _geolocator.geocode(address)
+    location = cast("Location | None", _geolocator.geocode(address))
     if location is None:
         raise ValueError(f"Could not geocode address: {address!r}")
 
@@ -70,8 +72,9 @@ def reverse_place(lat: float, lon: float) -> str | None:
     region code where OpenStreetMap has one ("US-UT" -> "UT").  One network
     call; not cached here (reach.py stores it on the ReachSite row).
     """
-    location = _geolocator.reverse(
-        (lat, lon), zoom=10, language="en", addressdetails=True
+    location = cast(
+        "Location | None",
+        _geolocator.reverse((lat, lon), zoom=10, language="en", addressdetails=True),
     )
     if location is None:
         return None

@@ -34,6 +34,7 @@ import datetime as dt
 import logging
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from typing import cast
 from xml.sax.saxutils import escape as xml_escape
 
 import uvicorn
@@ -631,7 +632,8 @@ def subscribe(req: SubscribeRequest, db: Session = Depends(get_db)):
     # resolved to its (stable) conversation key.
     try:
         recipient = notify.get_notifier(req.channel).register_recipient(
-            db, req.recipient
+            db,
+            cast(str, req.recipient),  # set by validate_recipient
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

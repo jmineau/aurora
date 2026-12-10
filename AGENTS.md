@@ -217,8 +217,7 @@ turning the hand-tuned weights into fitted coefficients (logistic regression on
 - **Python ≥ 3.11**, `uv` for env/deps. Package layout is `src/`-based.
 - **Tooling** (from `jmineau/python-template`, without its PyPI and docs parts):
   ruff (lint + format, NumPy docstrings; missing docstrings are allowed), pyrefly
-  against `pyrefly-baseline.json` (old SQLAlchemy `Column` typing; shrink it with
-  `just type-baseline` after fixing errors, never grow it), import-linter
+  (no baseline: fix new errors; DB models are typed with `Mapped[...]`), import-linter
   contracts in `pyproject.toml` for the layer rules under **Extensibility**, and
   pytest with warnings as errors. `just` recipes are what CI runs
   (`.github/workflows/`: Tests on Python 3.11–3.14 plus a Docker build, Code
@@ -261,6 +260,9 @@ turning the hand-tuned weights into fitted coefficients (logistic regression on
 - Reach sites follow the same static/dynamic split: `ReachSite` rows cache
   elevation, horizon and Bortle; cloud and AOD are fetched in batches and kept
   for the clock hour (`reach._conditions_cache`). See **Reach** below.
+- **Model types**: columns are `Mapped[T] = mapped_column(...)`. `T | None` is a
+  nullable column; a plain `T` with `nullable=True` is one the database allows to
+  be NULL but whose default means the code always has a value.
 - **Schema changes**: there is no Alembic. `create_all` only creates missing
   tables, so a change to an existing table needs a step in `db._migrate`
   (idempotent; check the columns first). SQLite can't drop NOT NULL or columns

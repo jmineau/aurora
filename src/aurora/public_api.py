@@ -291,7 +291,7 @@ def limiting_factor(factors: dict[str, float]) -> str:
         for name in FACTOR_NAMES
         if name in factors
     }
-    return min(weighted, key=weighted.get) if weighted else "unknown"
+    return min(weighted, key=weighted.__getitem__) if weighted else "unknown"
 
 
 def _cache(response: Response, seconds: int) -> None:

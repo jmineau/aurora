@@ -33,21 +33,28 @@ change to an existing table (``create_all`` only creates missing tables).
 
 import datetime as dt
 import logging
+from typing import cast
 
 from sqlalchemy import (
     Boolean,
-    Column,
     DateTime,
     Float,
     ForeignKey,
     Integer,
     MetaData,
     String,
+    Table,
     create_engine,
     inspect,
 )
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import DeclarativeBase, relationship, sessionmaker
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    mapped_column,
+    relationship,
+    sessionmaker,
+)
 from sqlalchemy.schema import CreateTable
 
 from aurora.config import settings
@@ -79,30 +86,34 @@ class Base(DeclarativeBase):
 class Subscription(Base):
     __tablename__ = "subscriptions"
 
-    id = Column(Integer, primary_key=True, index=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     # Delivery channel (a key of notify._REGISTRY) and that channel's address.
-    channel = Column(String, nullable=False, default="sms", server_default="sms")
-    recipient = Column(String, nullable=False, index=True)
-    address = Column(String, nullable=False)
-    lat = Column(Float, nullable=False)
-    lon = Column(Float, nullable=False)
+    channel: Mapped[str] = mapped_column(String, default="sms", server_default="sms")
+    recipient: Mapped[str] = mapped_column(String, index=True)
+    address: Mapped[str] = mapped_column(String)
+    lat: Mapped[float] = mapped_column(Float)
+    lon: Mapped[float] = mapped_column(Float)
     # Minimum composite visibility score (0–100) that triggers an alert.
-    threshold = Column(Float, default=30.0)
-    active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=utcnow)
-    last_alerted_at = Column(DateTime, nullable=True)
+    threshold: Mapped[float] = mapped_column(Float, default=30.0, nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime, default=utcnow, nullable=True
+    )
+    last_alerted_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 
     # Static atmospheric factors cached after the first check.
-    elevation_m = Column(Float, nullable=True)
-    horizon_deg = Column(Float, nullable=True)
-    bortle = Column(Float, nullable=True)
+    elevation_m: Mapped[float | None] = mapped_column(Float)
+    horizon_deg: Mapped[float | None] = mapped_column(Float)
+    bortle: Mapped[float | None] = mapped_column(Float)
 
     # Reach ("worth the drive"): lat/lon is the home point; when set, sites
     # within this many minutes' drive are scored too (reach.py).  NULL = off.
-    max_drive_minutes = Column(Integer, nullable=True)
+    max_drive_minutes: Mapped[int | None] = mapped_column(Integer)
 
-    alerts = relationship("AlertLog", back_populates="subscription")
-    observations = relationship("Observation", back_populates="subscription")
+    alerts: Mapped[list["AlertLog"]] = relationship(back_populates="subscription")
+    observations: Mapped[list["Observation"]] = relationship(
+        back_populates="subscription"
+    )
 
     @property
     def phone(self) -> str | None:
@@ -115,35 +126,39 @@ class AlertLog(Base):
 
     __tablename__ = "alert_log"
 
-    id = Column(Integer, primary_key=True, index=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     # Nullable: backfilled snapshots reconstruct conditions for an ad-hoc sighting
     # that has no subscription behind it.
-    subscription_id = Column(Integer, ForeignKey("subscriptions.id"), nullable=True)
-    checked_at = Column(DateTime, default=utcnow)
+    subscription_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("subscriptions.id")
+    )
+    checked_at: Mapped[dt.datetime] = mapped_column(
+        DateTime, default=utcnow, nullable=True
+    )
     # Raw factor values
-    ovation_prob = Column(Float)
-    kp_index = Column(Float)
-    cloud_cover = Column(Float)
-    aod = Column(Float)
-    elevation_m = Column(Float)
-    horizon_deg = Column(Float)
-    bortle = Column(Float)
-    moon_illumination = Column(Float)
-    pwv_mm = Column(Float)
+    ovation_prob: Mapped[float | None] = mapped_column(Float)
+    kp_index: Mapped[float | None] = mapped_column(Float)
+    cloud_cover: Mapped[float | None] = mapped_column(Float)
+    aod: Mapped[float | None] = mapped_column(Float)
+    elevation_m: Mapped[float | None] = mapped_column(Float)
+    horizon_deg: Mapped[float | None] = mapped_column(Float)
+    bortle: Mapped[float | None] = mapped_column(Float)
+    moon_illumination: Mapped[float | None] = mapped_column(Float)
+    pwv_mm: Mapped[float | None] = mapped_column(Float)
     # Final score and outcome
-    visibility_score = Column(Float)
-    alerted = Column(Boolean, default=False)
+    visibility_score: Mapped[float | None] = mapped_column(Float)
+    alerted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
     # True for snapshots reconstructed from reanalysis by the backfill importer
     # (space-weather factors ovation_prob/kp_index are NULL on these).
-    backfilled = Column(Boolean, default=False)
+    backfilled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
     # Reach alerts: the factors above are those at this site, not at the
     # subscription's home point (which has its own snapshot in the same cycle).
     # NULL = home snapshot.
-    site_id = Column(Integer, ForeignKey("reach_sites.id"), nullable=True)
+    site_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("reach_sites.id"))
 
-    subscription = relationship("Subscription", back_populates="alerts")
-    observations = relationship("Observation", back_populates="alert_log")
-    site = relationship("ReachSite")
+    subscription: Mapped["Subscription | None"] = relationship(back_populates="alerts")
+    observations: Mapped[list["Observation"]] = relationship(back_populates="alert_log")
+    site: Mapped["ReachSite | None"] = relationship()
 
 
 class ReachSite(Base):
@@ -158,14 +173,14 @@ class ReachSite(Base):
 
     __tablename__ = "reach_sites"
 
-    id = Column(Integer, primary_key=True)
-    grid_key = Column(String, nullable=False, unique=True, index=True)
-    lat = Column(Float, nullable=False)
-    lon = Column(Float, nullable=False)
-    elevation_m = Column(Float, nullable=True)
-    horizon_deg = Column(Float, nullable=True)
-    bortle = Column(Float, nullable=True)
-    name = Column(String, nullable=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    grid_key: Mapped[str] = mapped_column(String, unique=True, index=True)
+    lat: Mapped[float] = mapped_column(Float)
+    lon: Mapped[float] = mapped_column(Float)
+    elevation_m: Mapped[float | None] = mapped_column(Float)
+    horizon_deg: Mapped[float | None] = mapped_column(Float)
+    bortle: Mapped[float | None] = mapped_column(Float)
+    name: Mapped[str | None] = mapped_column(String)
 
 
 class Observation(Base):
@@ -186,33 +201,41 @@ class Observation(Base):
 
     __tablename__ = "observations"
 
-    id = Column(Integer, primary_key=True, index=True)
-    created_at = Column(DateTime, default=utcnow)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime, default=utcnow, nullable=True
+    )
 
     # What was observed.
-    observed_at = Column(DateTime, nullable=False)
-    saw_aurora = Column(Boolean, nullable=False)
+    observed_at: Mapped[dt.datetime] = mapped_column(DateTime)
+    saw_aurora: Mapped[bool] = mapped_column(Boolean)
     # Optional ordinal strength: 0 nothing, 1 camera-only/faint, 2 visible glow,
     # 3 structured/bright.  Enables a graded model later; None if unspecified.
-    intensity = Column(Integer, nullable=True)
+    intensity: Mapped[int | None] = mapped_column(Integer)
     # How the label arrived: "sms_reply", "inreach_reply", "report_api", or "manual".
-    source = Column(String, nullable=False, default="report_api")
-    note = Column(String, nullable=True)
+    source: Mapped[str] = mapped_column(String, default="report_api")
+    note: Mapped[str | None] = mapped_column(String)
 
     # Who/where.  phone and lat/lon are kept even when a subscription is linked,
     # so ad-hoc reports (no subscription) are still usable.
-    phone = Column(String, nullable=True, index=True)
+    phone: Mapped[str | None] = mapped_column(String, index=True)
     # Channel-neutral sender (phone number or inReach token); used for linking.
-    recipient = Column(String, nullable=True, index=True)
-    lat = Column(Float, nullable=True)
-    lon = Column(Float, nullable=True)
+    recipient: Mapped[str | None] = mapped_column(String, index=True)
+    lat: Mapped[float | None] = mapped_column(Float)
+    lon: Mapped[float | None] = mapped_column(Float)
 
     # Links to the feature snapshot and originating subscription.
-    subscription_id = Column(Integer, ForeignKey("subscriptions.id"), nullable=True)
-    alert_log_id = Column(Integer, ForeignKey("alert_log.id"), nullable=True)
+    subscription_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("subscriptions.id")
+    )
+    alert_log_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("alert_log.id")
+    )
 
-    subscription = relationship("Subscription", back_populates="observations")
-    alert_log = relationship("AlertLog", back_populates="observations")
+    subscription: Mapped["Subscription | None"] = relationship(
+        back_populates="observations"
+    )
+    alert_log: Mapped["AlertLog | None"] = relationship(back_populates="observations")
 
 
 class InReachConversation(Base):
@@ -230,26 +253,32 @@ class InReachConversation(Base):
 
     __tablename__ = "inreach_conversations"
 
-    id = Column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
     # ConversationId, or "legacy:<Guid>" for an old-style page without one.
-    conversation_key = Column(String, nullable=False, unique=True, index=True)
-    messenger = Column(Boolean, nullable=False, default=True)  # page's isGSR56C flag
-    conversation_id = Column(String, nullable=True)
-    messenger_account_id = Column(String, nullable=True)
-    sender_messenger_account_id = Column(String, nullable=True)
-    reply_address = Column(String, nullable=True)
-    page_url = Column(
-        String, nullable=True
+    conversation_key: Mapped[str] = mapped_column(String, unique=True, index=True)
+    messenger: Mapped[bool] = mapped_column(
+        Boolean, default=True
+    )  # page's isGSR56C flag
+    conversation_id: Mapped[str | None] = mapped_column(String)
+    messenger_account_id: Mapped[str | None] = mapped_column(String)
+    sender_messenger_account_id: Mapped[str | None] = mapped_column(String)
+    reply_address: Mapped[str | None] = mapped_column(String)
+    page_url: Mapped[str | None] = mapped_column(
+        String
     )  # the reply page; Origin/Referer for the POST
-    latest_token = Column(String, nullable=False, index=True)
-    latest_message_guid = Column(String, nullable=False)
-    message_id = Column(String, nullable=False, default="0")
-    resolved_at = Column(DateTime, nullable=True)
+    latest_token: Mapped[str] = mapped_column(String, index=True)
+    latest_message_guid: Mapped[str] = mapped_column(String)
+    message_id: Mapped[str] = mapped_column(String, default="0")
+    resolved_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
     # From the email: shown at GET /pairings.
-    sender = Column(String, nullable=True)
-    last_message = Column(String, nullable=True)
-    first_seen_at = Column(DateTime, default=utcnow)
-    last_seen_at = Column(DateTime, default=utcnow)
+    sender: Mapped[str | None] = mapped_column(String)
+    last_message: Mapped[str | None] = mapped_column(String)
+    first_seen_at: Mapped[dt.datetime] = mapped_column(
+        DateTime, default=utcnow, nullable=True
+    )
+    last_seen_at: Mapped[dt.datetime] = mapped_column(
+        DateTime, default=utcnow, nullable=True
+    )
 
 
 # ── Schema migrations (SQLite, idempotent) ────────────────────────────────────
@@ -273,7 +302,7 @@ def _migrate_subscription_channel(bind: Engine) -> None:
     cols = _columns(bind, "subscriptions")
     if cols is None or "recipient" in cols:
         return
-    table = Subscription.__table__
+    table = cast(Table, Subscription.__table__)
     new = table.to_metadata(MetaData(), name="subscriptions_new")
     keep = [c.name for c in table.columns if c.name in cols]
     with bind.connect() as conn:

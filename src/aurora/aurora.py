@@ -17,6 +17,8 @@ import datetime as dt
 import logging
 from dataclasses import dataclass
 
+import httpx
+
 from aurora import calibration as cal_module
 from aurora import geometry, openmeteo
 from aurora.calibration import Calibration
@@ -182,38 +184,21 @@ class AuroraChecker:
         """
         when = dt.datetime.now(dt.UTC)
 
-        need_terrain = elevation_m is None or horizon_deg is None
-        need_lp = bortle is None
+        async def terrain_here(client: httpx.AsyncClient) -> TerrainResult:
+            if elevation_m is not None and horizon_deg is not None:
+                return TerrainResult(elevation_m=elevation_m, horizon_deg=horizon_deg)
+            return await fetch_terrain(client, lat, lon)
 
         async with openmeteo.client() as client:
-            # Build the coroutine list dynamically based on what's cached.
-            coros = [
+            ovation, kp, weather, aod, terrain = await asyncio.gather(
                 fetch_ovation(client, lat, lon),
                 fetch_kp(client),
                 fetch_weather(client, lat, lon),
                 fetch_aod(client, lat, lon),
-            ]
-            if need_terrain:
-                coros.append(fetch_terrain(client, lat, lon))
-
-            results = await asyncio.gather(*coros)
-
-        ovation: OVATIONResult = results[0]
-        kp: KpResult = results[1]
-        weather: WeatherResult = results[2]
-        aod: AODResult = results[3]
-
-        if need_terrain:
-            terrain: TerrainResult = results[4]
-        else:
-            terrain = TerrainResult(
-                elevation_m=elevation_m,  # type: ignore[arg-type]
-                horizon_deg=horizon_deg,  # type: ignore[arg-type]
+                terrain_here(client),
             )
 
-        lp: LightPollutionResult | None = (
-            None if need_lp else LightPollutionResult(bortle=bortle)  # type: ignore[arg-type]
-        )
+        lp = None if bortle is None else LightPollutionResult(bortle=bortle)
         return self.assemble(lat, lon, when, ovation, kp, weather, aod, terrain, lp)
 
     def assemble(
@@ -236,18 +221,12 @@ class AuroraChecker:
         geometry, ``compute_score`` and calibration path.  *lp* None reads the
         Bortle raster.  Sets the geometry fields on *ovation* in place.
         """
-        need_lp = lp is None
-        bortle = None if lp is None else lp.bortle
-
         # Moon is a local calculation – no I/O.  Altitude-gated by (lat, lon).
         moon: MoonResult = fetch_moon(when, lat, lon)
 
         # Bortle raster lookup is a fast in-process read.
-        lp = (
-            fetch_light_pollution(lat, lon)
-            if need_lp
-            else LightPollutionResult(bortle=bortle)  # type: ignore[arg-type]
-        )
+        if lp is None:
+            lp = fetch_light_pollution(lat, lon)
 
         # Project the poleward OVATION oval onto the observer's sky: the aurora
         # they can see is the probability at the nearest poleward point whose
