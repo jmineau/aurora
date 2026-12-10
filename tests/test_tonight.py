@@ -1,6 +1,7 @@
 """The hourly "tonight" outlook: pure scoring and the public endpoint (no network)."""
 
 import datetime as dt
+from itertools import pairwise
 
 import pytest
 
@@ -68,7 +69,10 @@ class TestNightHours:
         hours = tonight.night_hours(LAT, LON, EVENING)
         assert hours[0] == EVENING.replace(minute=0)
         assert 12 <= len(hours) <= 15  # a December night at 42 N
-        assert all(b - a == dt.timedelta(hours=1) for a, b in zip(hours, hours[1:]))
+        assert all(
+            b - a == dt.timedelta(hours=1)
+            for a, b in pairwise(hours)
+        )
 
     def test_at_noon_it_is_the_coming_night_only(self):
         hours = tonight.night_hours(LAT, LON, NOON)

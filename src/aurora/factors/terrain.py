@@ -130,7 +130,9 @@ async def fetch_terrain(
 
     # Angular elevation to each poleward sample point (negative = below site).
     max_horizon = 0.0
-    for sample_elev, distance_m in zip(elevations[1:], _SAMPLE_DISTANCES_M):
+    for sample_elev, distance_m in zip(
+        elevations[1:], _SAMPLE_DISTANCES_M, strict=False
+    ):
         angle_deg = math.degrees(math.atan2(sample_elev - site_elev, distance_m))
         if angle_deg > max_horizon:
             max_horizon = angle_deg

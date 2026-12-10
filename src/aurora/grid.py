@@ -36,6 +36,7 @@ Nothing here imports FastAPI or the database.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as dt
 import json
 import logging
@@ -422,10 +423,8 @@ def reset_caches() -> None:
     """Forget everything cached in memory (tests; also after changing the grid settings)."""
     global _grid_cache, _weather_cache, _static_cache, _build_task, _last_failure
     if _build_task is not None and not _build_task.done():
-        try:
+        with contextlib.suppress(RuntimeError):  # its event loop is already closed
             _build_task.cancel()
-        except RuntimeError:  # its event loop is already closed
-            pass
     _grid_cache = _weather_cache = _static_cache = _build_task = None
     _last_failure = None
     openmeteo._spent.clear()
@@ -543,13 +542,11 @@ async def get_grid(calibration: Calibration | None = None) -> GridSnapshot:
         _build_task = asyncio.create_task(_build(spec, calibration))
         building = True
     if building:
-        try:
-            # shield: a client that gives up must not cancel the build for everyone else.
+        # shield: a client that gives up must not cancel the build for everyone else.
+        with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(
                 asyncio.shield(_build_task), _WAIT_REFRESH_S if g else _WAIT_COLD_S
             )
-        except TimeoutError:
-            pass
 
     g = current()
     if g is None:

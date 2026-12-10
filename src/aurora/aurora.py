@@ -21,8 +21,6 @@ from aurora import calibration as cal_module
 from aurora import geometry, openmeteo
 from aurora.calibration import Calibration
 from aurora.config import settings
-
-log = logging.getLogger(__name__)
 from aurora.factors import aod as aod_module
 from aurora.factors import weather as weather_module
 from aurora.factors.aod import AODResult, fetch_aod
@@ -38,6 +36,8 @@ from aurora.score import (
     compute_score,
     sightline_cloud_cover,
 )
+
+log = logging.getLogger(__name__)
 
 
 @dataclass

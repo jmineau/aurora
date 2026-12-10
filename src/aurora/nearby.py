@@ -201,7 +201,7 @@ def _with_poleward(
     to the point 60 km toward the geomagnetic pole (itself, at the edge).
     """
     out = []
-    for p, w in zip(points, overhead):
+    for p, w in zip(points, overhead, strict=True):
         bearing = geometry.geomagnetic_pole_bearing(p.lat, p.lon)
         plat, plon = geometry.destination_point(
             p.lat, p.lon, bearing, weather_module._CLOUD_SAMPLE_M
@@ -239,7 +239,7 @@ async def sites_near(
     # From here on each cell is its viewpoint: same key, the viewpoint's coordinates.
     points = [
         dataclasses.replace(n, lat=v[0], lon=v[1])
-        for n, v in zip(nodes, map(viewpoint, nodes))
+        for n, v in zip(nodes, map(viewpoint, nodes), strict=True)
     ]
     sw = await grid.space_weather(client)
 
@@ -254,14 +254,16 @@ async def sites_near(
         metres = await grid.fetch_cell_elevation(
             client, [(p.lat, p.lon) for p in missing]
         )
-        _elevation.update((p.key, m) for p, m in zip(missing, metres))
+        _elevation.update((p.key, m) for p, m in zip(missing, metres, strict=False))
 
     for key in [k for k, v in _weather.items() if v[0] != hour]:
         del _weather[key]
     missing = [p for p in points if p.key not in _weather]
     if missing:
         fetched = await fetch_weather(client, missing, now)
-        _weather.update((p.key, (hour, w)) for p, w in zip(missing, fetched))
+        _weather.update(
+            (p.key, (hour, w)) for p, w in zip(missing, fetched, strict=False)
+        )
     weather = _with_poleward(points, [_weather[p.key][1] for p in points])
 
     for key in [k for k, v in _aod.items() if v[0] != hour]:
@@ -272,7 +274,7 @@ async def sites_near(
 
     distances = geometry.sample_distances()
     sites = []
-    for node, p, w in zip(nodes, points, weather):
+    for node, p, w in zip(nodes, points, weather, strict=True):
         ovation = OVATIONResult(
             probability=0.0,
             observation_time=sw.observation_time,

@@ -81,7 +81,7 @@ def sample_poleward_profile(
     points = [geometry.destination_point(lat, lon, bearing, d) for d in distances]
     query = np.array([[plon % 360.0, plat] for plat, plon in points])
     probs = np.clip(interp(query), 0.0, 100.0)
-    return list(zip(distances, (float(p) for p in probs)))
+    return list(zip(distances, (float(p) for p in probs), strict=True))
 
 
 async def fetch_ovation(

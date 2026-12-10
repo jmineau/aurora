@@ -6,6 +6,7 @@ OVATION poleward-profile sampler using a synthetic interpolator (no network).
 """
 
 import math
+from itertools import pairwise
 
 import numpy as np
 import pytest
@@ -21,7 +22,7 @@ class TestElevationAngle:
 
     def test_decreases_with_distance(self):
         angles = [geometry.elevation_angle(d) for d in (0, 100e3, 300e3, 600e3, 900e3)]
-        assert all(a > b for a, b in zip(angles, angles[1:]))
+        assert all(a > b for a, b in pairwise(angles))
 
     def test_zero_at_geometric_horizon(self):
         d_max = geometry.max_visible_distance()
@@ -108,7 +109,7 @@ class TestPoleward:
         dists = geometry.sample_distances(110e3, step_m=100e3)
         assert dists[0] == 0.0
         assert dists[-1] == pytest.approx(geometry.max_visible_distance(110e3))
-        assert all(b >= a for a, b in zip(dists, dists[1:]))
+        assert all(b >= a for a, b in pairwise(dists))
 
 
 class TestVisibleAurora:
@@ -170,7 +171,7 @@ class TestLineOfSightCloud:
     def test_monotonic_in_elevation(self):
         # overhead=100, poleward=0: higher aurora -> more overhead cloud counts.
         vals = [geometry.line_of_sight_cloud(100.0, 0.0, e) for e in (0, 15, 45, 90)]
-        assert all(b >= a for a, b in zip(vals, vals[1:]))
+        assert all(b >= a for a, b in pairwise(vals))
         assert vals[0] == pytest.approx(0.0) and vals[-1] == pytest.approx(100.0)
 
 
@@ -187,7 +188,7 @@ class TestLowElevationAttenuation:
 
     def test_monotonic_below_reference(self):
         vals = [geometry.low_elevation_attenuation(e) for e in (0.5, 1, 2, 3, 5, 8, 10)]
-        assert all(b > a for a, b in zip(vals, vals[1:]))
+        assert all(b > a for a, b in pairwise(vals))
         assert 0.0 < vals[0] < 0.1
         assert geometry.low_elevation_attenuation(5.0) == pytest.approx(0.57, abs=0.02)
 
@@ -225,7 +226,7 @@ class TestTerrainGate:
             geometry.visible_aurora(profile, horizon_deg=h)[0]
             for h in (0, 2, 5, 10, 20)
         ]
-        assert all(b <= a for a, b in zip(probs, probs[1:]))
+        assert all(b <= a for a, b in pairwise(probs))
         assert probs[0] == pytest.approx(80.0)  # overhead aurora ignores the ridge
 
 

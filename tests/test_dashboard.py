@@ -82,6 +82,7 @@ def web(api, monkeypatch, tmp_path):
             SPEC.lon_max,
             SPEC.lon_step,
         ),
+        strict=True,
     ):
         monkeypatch.setattr(settings, name, value)
 
@@ -1216,14 +1217,14 @@ class TestNearby:
         ]
         out = nearby._with_poleward(points, overhead)
         edge = next(
-            w for p, w in zip(points, out) if 41.6 < p.lat < 42.0
+            w for p, w in zip(points, out, strict=True) if 41.6 < p.lat < 42.0
         )  # last row under the deck
         assert (
             edge.cloud_cover == 90.0
             and edge.cloud_cover_poleward == 0.0
             and edge.low_cloud_poleward == 0.0
         )
-        south = min(zip(points, out), key=lambda pw: pw[0].lat)[1]
+        south = min(zip(points, out, strict=True), key=lambda pw: pw[0].lat)[1]
         assert south.cloud_cover_poleward == 90.0
 
     def test_cached_then_budgeted(self, near, monkeypatch):

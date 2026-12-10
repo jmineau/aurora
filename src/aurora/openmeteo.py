@@ -141,7 +141,9 @@ class HourlyCache:
                     exc,
                 )
                 continue
-            self._data.update((k, (now, loc)) for k, loc in zip(chunk, locs))
+            self._data.update(
+                (k, (now, loc)) for k, loc in zip(chunk, locs, strict=False)
+            )
         out = [self._data[k][1] for k in keys]
         if (
             len(self._data) > _CACHE_MAX

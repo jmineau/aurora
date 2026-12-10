@@ -93,7 +93,7 @@ def parse_csv(path: Path) -> list[ObsRow]:
         return rows
 
     for record in reader:
-        rec = dict(zip(header, record))
+        rec = dict(zip(header, record, strict=False))
         saw_str = (rec.get("saw") or "").strip().lower()
         when = (rec.get("observed_at_local") or "").strip()
         notes = (rec.get("notes") or "").strip()

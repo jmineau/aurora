@@ -75,7 +75,7 @@ def _select_kp(payload: dict, when: dt.datetime) -> float | None:
     values = payload.get("Kp", [])
     target = when.strftime("%Y-%m-%dT%H:%M:%SZ")
     chosen = None
-    for t, v in zip(times, values):
+    for t, v in zip(times, values, strict=False):
         if t <= target:
             chosen = v
         else:

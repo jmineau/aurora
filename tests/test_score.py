@@ -194,7 +194,6 @@ class TestWeights:
 
     def test_zero_weight_disables_factor(self):
         """Setting weight=0 for a factor should make that factor irrelevant."""
-        s_with = _default_settings(weight_moon=1.0)
         s_without = _default_settings(weight_moon=0.0)
         full_moon = _bundle(moon_illumination=1.0)
         new_moon = _bundle(moon_illumination=0.0)

@@ -156,6 +156,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D401"]  # a fixture's docstring names what it provides
+"tests/test_tonight.py" = ["F811"]  # uses fixtures imported from test_dashboard
 
 [tool.ruff.lint.flake8-bugbear]
 # FastAPI's dependency markers are meant to be called in defaults.

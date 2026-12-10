@@ -31,6 +31,7 @@ subscriber's address, and a leading Y/N becomes an ``Observation`` with
 
 from __future__ import annotations
 
+import contextlib
 import email
 import email.message
 import email.policy
@@ -324,10 +325,8 @@ def poll_once(
             conn.uid("STORE", uid, "+FLAGS", r"(\Seen)")
         _poll_email_replies(conn, session_factory, results)
     finally:
-        try:
+        with contextlib.suppress(Exception):
             conn.logout()
-        except Exception:
-            pass
     return results
 
 
