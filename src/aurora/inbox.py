@@ -1,4 +1,5 @@
-"""The aurora mailbox: inReach pairing requests and Y/N replies over IMAP.
+"""
+The aurora mailbox: inReach pairing requests and Y/N replies over IMAP.
 
 An inReach has no address we can push to, but every message it (or the Garmin
 Messenger app) sends to an email address arrives with a reply link carrying a
@@ -44,8 +45,8 @@ from dataclasses import dataclass
 import httpx
 from sqlalchemy.orm import Session
 
-from aurora.config import settings
 from aurora import notify
+from aurora.config import settings
 from aurora.db import SessionLocal, Subscription
 from aurora.feedback import parse_reply, record_observation
 from aurora.inreach import (
@@ -76,6 +77,7 @@ class InboxResult:
 
 # ── Parsing (pure) ────────────────────────────────────────────────────────────
 
+
 def message_text(msg: email.message.Message) -> str:
     """Plain-text body of an email (HTML stripped if there is no text part)."""
     if isinstance(msg, email.message.EmailMessage):
@@ -86,7 +88,12 @@ def message_text(msg: email.message.Message) -> str:
         subtype = part.get_content_subtype()
     else:  # compat32 Message
         part = next(
-            (p for p in msg.walk() if p.get_content_type() in ("text/plain", "text/html")), None
+            (
+                p
+                for p in msg.walk()
+                if p.get_content_type() in ("text/plain", "text/html")
+            ),
+            None,
         )
         if part is None:
             return ""
@@ -95,7 +102,9 @@ def message_text(msg: email.message.Message) -> str:
         subtype = part.get_content_subtype()
     if subtype == "html":
         # Keep hrefs visible so the reply link survives tag stripping.
-        content = re.sub(r"""<a\s[^>]*href=["']([^"']+)["'][^>]*>""", r" \1 ", content, flags=re.I)
+        content = re.sub(
+            r"""<a\s[^>]*href=["']([^"']+)["'][^>]*>""", r" \1 ", content, flags=re.I
+        )
         content = re.sub(r"<(br|/p|/div)[^>]*>", "\n", content, flags=re.I)
         content = html.unescape(re.sub(r"<[^>]+>", " ", content))
     return content.strip()
@@ -103,12 +112,14 @@ def message_text(msg: email.message.Message) -> str:
 
 # ── Processing one message ────────────────────────────────────────────────────
 
+
 def process_message(
     db: Session,
     msg: email.message.Message,
     resolve: Callable[[str], ReplyPage] | None = None,
 ) -> InboxResult:
-    """Turn one Garmin email into an observation, a pairing, or nothing.
+    """
+    Turn one Garmin email into an observation, a pairing, or nothing.
 
     *resolve* reads Garmin's reply page for a token (default: the inReach
     notifier's).  Network errors propagate, so the mail stays unseen and is
@@ -118,7 +129,10 @@ def process_message(
     token = extract_token(text)
     subject = str(msg.get("Subject", ""))[:120]
     if token is None:
-        log.info("Mail from Garmin without an inReach reply link (subject %r); skipping.", subject)
+        log.info(
+            "Mail from Garmin without an inReach reply link (subject %r); skipping.",
+            subject,
+        )
         return InboxResult("ignored")
 
     first_line = text.splitlines()[0][:160] if text else ""
@@ -128,17 +142,32 @@ def process_message(
     except NotifierError as exc:
         conv = find_conversation(db, token)
         if conv is None:
-            log.warning("inReach token %s could not be resolved (%s); skipping this mail.", token, exc)
+            log.warning(
+                "inReach token %s could not be resolved (%s); skipping this mail.",
+                token,
+                exc,
+            )
             return InboxResult("ignored", token)
-        log.warning("inReach token %s did not resolve (%s); matched a stored conversation.", token, exc)
+        log.warning(
+            "inReach token %s did not resolve (%s); matched a stored conversation.",
+            token,
+            exc,
+        )
     else:
-        conv = record_page(db, page, token, sender=subject or None, last_message=first_line or None)
+        conv = record_page(
+            db, page, token, sender=subject or None, last_message=first_line or None
+        )
     db.commit()
     key = conv.conversation_key
 
-    subs = db.query(Subscription).filter(
-        Subscription.channel == InReachNotifier.channel, Subscription.recipient == key
-    ).all()
+    subs = (
+        db.query(Subscription)
+        .filter(
+            Subscription.channel == InReachNotifier.channel,
+            Subscription.recipient == key,
+        )
+        .all()
+    )
     saw = parse_reply(text)
 
     if subs and saw is not None:
@@ -154,12 +183,19 @@ def process_message(
         return InboxResult("observation", key, saw)
 
     if any(s.active for s in subs):
-        log.info("Message in paired inReach conversation %s (not a Y/N reply): %r", key, first_line)
+        log.info(
+            "Message in paired inReach conversation %s (not a Y/N reply): %r",
+            key,
+            first_line,
+        )
         return InboxResult("message", key)
 
     log.info(
         "inReach pairing request: conversation %s, token %s (%s). "
-        "Subscribe with channel=inreach and that token.", key, token, subject,
+        "Subscribe with channel=inreach and that token.",
+        key,
+        token,
+        subject,
     )
     return InboxResult("pairing", key)
 
@@ -167,12 +203,15 @@ def process_message(
 def _sent_at(msg: email.message.Message):
     """The email's Date header as a datetime, or None (→ now)."""
     try:
-        return email.utils.parsedate_to_datetime(str(msg["Date"])) if msg["Date"] else None
+        return (
+            email.utils.parsedate_to_datetime(str(msg["Date"])) if msg["Date"] else None
+        )
     except (TypeError, ValueError):
         return None
 
 
 # ── IMAP polling ──────────────────────────────────────────────────────────────
+
 
 def _connect() -> imaplib.IMAP4:
     conn = imaplib.IMAP4_SSL(settings.imap_host, settings.imap_port, timeout=30)
@@ -189,7 +228,8 @@ def _poll_email_replies(
     db = session_factory()
     try:
         addresses = [
-            r for (r,) in db.query(Subscription.recipient)
+            r
+            for (r,) in db.query(Subscription.recipient)
             .filter(Subscription.channel == "email", Subscription.active.is_(True))
             .distinct()
         ]
@@ -212,14 +252,23 @@ def _poll_email_replies(
             db = session_factory()
             try:
                 if saw is None:
-                    log.info("Email from subscriber %s is not a Y/N reply; ignoring.", address)
+                    log.info(
+                        "Email from subscriber %s is not a Y/N reply; ignoring.",
+                        address,
+                    )
                     results.append(InboxResult("message", address))
                 else:
                     record_observation(
-                        db, saw_aurora=saw, observed_at=_sent_at(msg), recipient=address,
-                        source=EMAIL_SOURCE, link="reply",
+                        db,
+                        saw_aurora=saw,
+                        observed_at=_sent_at(msg),
+                        recipient=address,
+                        source=EMAIL_SOURCE,
+                        link="reply",
                     )
-                    log.info("Email reply from %s recorded: saw_aurora=%s", address, saw)
+                    log.info(
+                        "Email reply from %s recorded: saw_aurora=%s", address, saw
+                    )
                     results.append(InboxResult("observation", address, saw))
             except Exception:
                 log.exception("Could not process mail %s; leaving it unseen.", uid)
@@ -235,7 +284,8 @@ def poll_once(
     session_factory: Callable[[], Session] = SessionLocal,
     resolve: Callable[[str], ReplyPage] | None = None,
 ) -> list[InboxResult]:
-    """Process every unseen Garmin message in IMAP_FOLDER once.
+    """
+    Process every unseen Garmin message in IMAP_FOLDER once.
 
     A message is marked seen only after it was processed; one that raised stays
     unseen and is tried again on the next poll.
@@ -260,7 +310,9 @@ def poll_once(
                 results.append(process_message(db, msg, resolve))
             except httpx.TransportError as exc:
                 # Garmin unreachable: the rest would fail too.  Retry next poll.
-                log.warning("Garmin reply page unreachable (%s); leaving mail unseen.", exc)
+                log.warning(
+                    "Garmin reply page unreachable (%s); leaving mail unseen.", exc
+                )
                 db.rollback()
                 break
             except Exception:
@@ -274,7 +326,7 @@ def poll_once(
     finally:
         try:
             conn.logout()
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
     return results
 

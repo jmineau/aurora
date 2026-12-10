@@ -1,4 +1,5 @@
-"""One-time script to build the poleward-horizon raster (data/horizon.npy).
+"""
+One-time script to build the poleward-horizon raster (data/horizon.npy).
 
 The horizon that matters for aurora is the terrain toward the geomagnetic pole
 (factors/terrain.py): a ridge to the north hides a low display.  A full point
@@ -45,8 +46,8 @@ _OUTPUT = Path(__file__).parent / "horizon.npy"
 _ZOOM = 7
 _TILE = 256
 _ROWS, _COLS = 1800, 3600
-_MARGIN_DEG = 0.5          # beyond the map box, so the 20 km sample stays inside the mosaic
-_LATTICE = 8               # points per cell side
+_MARGIN_DEG = 0.5  # beyond the map box, so the 20 km sample stays inside the mosaic
+_LATTICE = 8  # points per cell side
 _EARTH_CIRCUMFERENCE_M = 40_075_016.686
 
 
@@ -58,15 +59,25 @@ def _mercator_xy(lat, lon, world_px: float):
 
 
 def horizon_grid(
-    dem: np.ndarray, x0: int, y0: int, world_px: int,
-    lat_min: float, lat_max: float, lon_min: float, lon_max: float,
+    dem: np.ndarray,
+    x0: int,
+    y0: int,
+    world_px: int,
+    lat_min: float,
+    lat_max: float,
+    lon_min: float,
+    lon_max: float,
 ) -> np.ndarray:
-    """The (1800, 3600) horizon raster (tenths of a degree, -1 = no data) from a
+    """
+    The (1800, 3600) horizon raster (tenths of a degree, -1 = no data) from a
     Web Mercator elevation mosaic *dem* whose top-left pixel is (x0, y0) in a
-    world *world_px* pixels wide.  Cells whose centre is inside the box are filled."""
+    world *world_px* pixels wide.  Cells whose centre is inside the box are filled.
+    """
     out = np.full((_ROWS, _COLS), -1, dtype=np.int16)
     h, w = dem.shape
-    offs = (np.arange(_LATTICE) + 0.5) / _LATTICE * 0.1 - 0.05      # lattice offsets within a cell, degrees
+    offs = (
+        np.arange(_LATTICE) + 0.5
+    ) / _LATTICE * 0.1 - 0.05  # lattice offsets within a cell, degrees
     cols = np.arange(_COLS)
     lon_c = -180.0 + 0.1 * cols
     use = cols[(lon_c >= lon_min) & (lon_c <= lon_max)]
@@ -76,13 +87,19 @@ def horizon_grid(
         lat_c = 90.0 - 0.1 * row
         if not lat_min <= lat_c <= lat_max:
             continue
-        mpp = _EARTH_CIRCUMFERENCE_M * math.cos(math.radians(lat_c)) / world_px   # metres per pixel here
-        bearing = np.radians([geometry.geomagnetic_pole_bearing(lat_c, lo) for lo in lon_c[use]])
-        px, _ = _mercator_xy(lat_c, lon_c[use][:, None] + offs[None, :], world_px)   # (cells, L)
-        _, py = _mercator_xy(lat_c + offs, 0.0, world_px)                            # (L,)
-        ix = np.clip((px - x0).astype(int), 0, w - 1)[:, None, :]                    # (cells, 1, L)
-        iy = np.clip((py - y0).astype(int), 0, h - 1)[None, :, None]                 # (1, L, 1)
-        site = dem[iy, ix]                                                           # (cells, L, L)
+        mpp = (
+            _EARTH_CIRCUMFERENCE_M * math.cos(math.radians(lat_c)) / world_px
+        )  # metres per pixel here
+        bearing = np.radians(
+            [geometry.geomagnetic_pole_bearing(lat_c, lo) for lo in lon_c[use]]
+        )
+        px, _ = _mercator_xy(
+            lat_c, lon_c[use][:, None] + offs[None, :], world_px
+        )  # (cells, L)
+        _, py = _mercator_xy(lat_c + offs, 0.0, world_px)  # (L,)
+        ix = np.clip((px - x0).astype(int), 0, w - 1)[:, None, :]  # (cells, 1, L)
+        iy = np.clip((py - y0).astype(int), 0, h - 1)[None, :, None]  # (1, L, 1)
+        site = dem[iy, ix]  # (cells, L, L)
         best = np.zeros(site.shape, dtype=np.float32)
         for d in _SAMPLE_DISTANCES_M:
             dx = np.round(d * np.sin(bearing) / mpp).astype(int)[:, None, None]
@@ -96,19 +113,31 @@ def horizon_grid(
 def main() -> int:
     lat_min, lat_max = settings.grid_lat_min, settings.grid_lat_max
     lon_min, lon_max = settings.grid_lon_min, settings.grid_lon_max
-    n = 2 ** _ZOOM
+    n = 2**_ZOOM
     world_px = n * _TILE
     (xa, xb), (yb, ya) = (
         _mercator_xy(lat, lon, world_px)[i]
-        for i, (lat, lon) in enumerate((
-            (0.0, np.array([lon_min - _MARGIN_DEG, lon_max + _MARGIN_DEG])),
-            (np.array([max(lat_min - _MARGIN_DEG, -85.0), min(lat_max + _MARGIN_DEG, 85.0)]), 0.0),
-        ))
+        for i, (lat, lon) in enumerate(
+            (
+                (0.0, np.array([lon_min - _MARGIN_DEG, lon_max + _MARGIN_DEG])),
+                (
+                    np.array(
+                        [
+                            max(lat_min - _MARGIN_DEG, -85.0),
+                            min(lat_max + _MARGIN_DEG, 85.0),
+                        ]
+                    ),
+                    0.0,
+                ),
+            )
+        )
     )
     tx0, tx1 = max(int(xa // _TILE), 0), min(int(xb // _TILE), n - 1)
     ty0, ty1 = max(int(ya // _TILE), 0), min(int(yb // _TILE), n - 1)
     total = (tx1 - tx0 + 1) * (ty1 - ty0 + 1)
-    print(f"Map box {lat_min}..{lat_max} N, {lon_min}..{lon_max} E: {total} tiles at zoom {_ZOOM}.")
+    print(
+        f"Map box {lat_min}..{lat_max} N, {lon_min}..{lon_max} E: {total} tiles at zoom {_ZOOM}."
+    )
 
     dem = np.zeros(((ty1 - ty0 + 1) * _TILE, (tx1 - tx0 + 1) * _TILE), dtype=np.float32)
     with httpx.Client(timeout=60.0, transport=httpx.HTTPTransport(retries=3)) as client:
@@ -120,17 +149,29 @@ def main() -> int:
                 except httpx.HTTPError as exc:
                     print(f"Download failed for tile {tx},{ty}: {exc}", file=sys.stderr)
                     return 1
-                rgb = np.asarray(Image.open(io.BytesIO(resp.content)).convert("RGB"), dtype=np.float32)
+                rgb = np.asarray(
+                    Image.open(io.BytesIO(resp.content)).convert("RGB"),
+                    dtype=np.float32,
+                )
                 # Terrarium encoding: metres = R * 256 + G + B / 256 - 32768.  Sea floor counts as sea level.
-                metres = rgb[..., 0] * 256.0 + rgb[..., 1] + rgb[..., 2] / 256.0 - 32768.0
-                dem[(ty - ty0) * _TILE:(ty - ty0 + 1) * _TILE, (tx - tx0) * _TILE:(tx - tx0 + 1) * _TILE] = np.maximum(metres, 0.0)
+                metres = (
+                    rgb[..., 0] * 256.0 + rgb[..., 1] + rgb[..., 2] / 256.0 - 32768.0
+                )
+                dem[
+                    (ty - ty0) * _TILE : (ty - ty0 + 1) * _TILE,
+                    (tx - tx0) * _TILE : (tx - tx0 + 1) * _TILE,
+                ] = np.maximum(metres, 0.0)
             print(f"  tile rows {ty - ty0 + 1}/{ty1 - ty0 + 1}", flush=True)
 
-    out = horizon_grid(dem, tx0 * _TILE, ty0 * _TILE, world_px, lat_min, lat_max, lon_min, lon_max)
+    out = horizon_grid(
+        dem, tx0 * _TILE, ty0 * _TILE, world_px, lat_min, lat_max, lon_min, lon_max
+    )
     np.save(_OUTPUT, out)
     filled = out[out >= 0]
-    print(f"Wrote {_OUTPUT}: {filled.size} cells, median {np.median(filled) / 10:.1f} deg, "
-          f"highest {filled.max() / 10:.1f} deg.")
+    print(
+        f"Wrote {_OUTPUT}: {filled.size} cells, median {np.median(filled) / 10:.1f} deg, "
+        f"highest {filled.max() / 10:.1f} deg."
+    )
     return 0
 
 

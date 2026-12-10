@@ -1,4 +1,5 @@
-"""One-time script to build the ground-elevation raster (data/elevation.npy).
+"""
+One-time script to build the ground-elevation raster (data/elevation.npy).
 
 Source: the Mapzen "terrarium" terrain tiles on the AWS Open Data registry
 (https://registry.opendata.aws/terrain-tiles/; SRTM, GMTED2010, ETOPO1 and
@@ -34,8 +35,10 @@ _ROWS, _COLS = 1800, 3600
 
 
 def mercator_to_grid(mosaic: np.ndarray) -> np.ndarray:
-    """Resample a square whole-world Web Mercator array (row 0 = 85.05°N,
-    col 0 = 180°W) to the (1800, 3600) 0.1° grid, nearest pixel."""
+    """
+    Resample a square whole-world Web Mercator array (row 0 = 85.05°N,
+    col 0 = 180°W) to the (1800, 3600) 0.1° grid, nearest pixel.
+    """
     size = mosaic.shape[0]
     lat = 90.0 - 0.1 * np.arange(_ROWS)
     lon = -180.0 + 0.1 * np.arange(_COLS)
@@ -50,7 +53,7 @@ def mercator_to_grid(mosaic: np.ndarray) -> np.ndarray:
 
 
 def main() -> int:
-    n = 2 ** _ZOOM
+    n = 2**_ZOOM
     mosaic = np.zeros((n * _TILE, n * _TILE), dtype=np.float32)
     with httpx.Client(timeout=60.0, transport=httpx.HTTPTransport(retries=3)) as client:
         for ty in range(n):
@@ -61,14 +64,23 @@ def main() -> int:
                 except httpx.HTTPError as exc:
                     print(f"Download failed for tile {tx},{ty}: {exc}", file=sys.stderr)
                     return 1
-                rgb = np.asarray(Image.open(io.BytesIO(resp.content)).convert("RGB"), dtype=np.float32)
+                rgb = np.asarray(
+                    Image.open(io.BytesIO(resp.content)).convert("RGB"),
+                    dtype=np.float32,
+                )
                 # Terrarium encoding: metres = R * 256 + G + B / 256 - 32768.
-                metres = rgb[..., 0] * 256.0 + rgb[..., 1] + rgb[..., 2] / 256.0 - 32768.0
-                mosaic[ty * _TILE:(ty + 1) * _TILE, tx * _TILE:(tx + 1) * _TILE] = metres
+                metres = (
+                    rgb[..., 0] * 256.0 + rgb[..., 1] + rgb[..., 2] / 256.0 - 32768.0
+                )
+                mosaic[ty * _TILE : (ty + 1) * _TILE, tx * _TILE : (tx + 1) * _TILE] = (
+                    metres
+                )
             print(f"  tile rows {ty + 1}/{n}", flush=True)
     out = np.clip(np.round(mercator_to_grid(mosaic)), 0, 9000).astype(np.int16)
     np.save(_OUTPUT, out)
-    print(f"Wrote {_OUTPUT} ({_OUTPUT.stat().st_size / 1e6:.0f} MB); highest cell {int(out.max())} m.")
+    print(
+        f"Wrote {_OUTPUT} ({_OUTPUT.stat().st_size / 1e6:.0f} MB); highest cell {int(out.max())} m."
+    )
     return 0
 
 

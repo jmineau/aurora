@@ -1,4 +1,5 @@
-"""Alert text, built from the channel-neutral ``CheckResult.to_dict()`` payload.
+"""
+Alert text, built from the channel-neutral ``CheckResult.to_dict()`` payload.
 
 Pure formatting (no I/O, no delivery).  Every channel gets the same compact
 alert: one line of at most ``MAX_CHARS`` characters drawn from the
@@ -65,11 +66,12 @@ def _when(raw: str | None) -> dt.datetime | None:
     if not raw:
         return None
     when = dt.datetime.fromisoformat(raw)
-    return when if when.tzinfo else when.replace(tzinfo=dt.timezone.utc)
+    return when if when.tzinfo else when.replace(tzinfo=dt.UTC)
 
 
 def _time_window(d: dict, tz_name: str | None) -> str:
-    """'01:10-01:40 MST': from the check to the OVATION forecast's valid time.
+    """
+    '01:10-01:40 MST': from the check to the OVATION forecast's valid time.
 
     This is a nowcast, so the window is short; with no later forecast time it is
     just the check time.  Falls back to UTC ('08:10Z') if the zone is unknown.
@@ -77,7 +79,7 @@ def _time_window(d: dict, tz_name: str | None) -> str:
     start, end = _when(d.get("checked_at")), _when(d.get("forecast_time"))
     if start is None:
         return ""
-    zone: dt.tzinfo = dt.timezone.utc
+    zone: dt.tzinfo = dt.UTC
     if tz_name:
         try:
             zone = ZoneInfo(tz_name)
@@ -91,7 +93,8 @@ def _time_window(d: dict, tz_name: str | None) -> str:
 
 
 def format_alert(address: str, d: dict, tz_name: str | None = None) -> str:
-    """The compact alert (<= 160 chars, ASCII and GSM-7 only) for every channel.
+    """
+    The compact alert (<= 160 chars, ASCII and GSM-7 only) for every channel.
 
     Priority when trimming: place name, chance (score/100 when uncalibrated),
     Kp, overhead cloud, moon, time window; the Y/N prompt always stays.
@@ -159,7 +162,8 @@ def format_reach_alert(
     tz_name: str | None = None,
     coords: tuple[float, float] | None = None,
 ) -> str:
-    """The compact "worth the drive" alert (<= 160 chars, ASCII and GSM-7 only).
+    """
+    The compact "worth the drive" alert (<= 160 chars, ASCII and GSM-7 only).
 
     *site*/*d* are the suggested site and its check payload, *home*/*home_d* the
     subscription's own place and payload.  Always kept: the site's name and
@@ -170,8 +174,13 @@ def format_reach_alert(
     site, home = to_compact_text(site), to_compact_text(home)
     where = f"{coords[0]:.2f},{coords[1]:.2f}" if coords else ""
     kp = f"Kp {d['kp_index']:.1f}" if d.get("kp_index") is not None else ""
-    parts = {"site": site, "where": where, "home": home or "Home", "kp": kp,
-             "window": _time_window(d, tz_name)}
+    parts = {
+        "site": site,
+        "where": where,
+        "home": home or "Home",
+        "kp": kp,
+        "window": _time_window(d, tz_name),
+    }
     middle = f" ({format_drive(drive_minutes)}) {_short_chance(d)}. "
 
     def build() -> str:
@@ -186,7 +195,11 @@ def format_reach_alert(
         lambda: parts.update(window=""),
         lambda: parts.update(kp=""),
         lambda: parts.update(home=parts["home"][:12].rstrip(" ,.")),
-        lambda: parts.update(site=parts["site"][: max(0, len(parts["site"]) - (len(build()) - MAX_CHARS))].rstrip(" ,.")),
+        lambda: parts.update(
+            site=parts["site"][
+                : max(0, len(parts["site"]) - (len(build()) - MAX_CHARS))
+            ].rstrip(" ,.")
+        ),
     )
     for step in steps:
         if len(build()) <= MAX_CHARS:
@@ -203,5 +216,6 @@ def site_timezone(lat: float, lon: float) -> str | None:
     global _tf
     if _tf is None:
         from timezonefinder import TimezoneFinder
+
         _tf = TimezoneFinder()
     return _tf.timezone_at(lat=lat, lng=lon)

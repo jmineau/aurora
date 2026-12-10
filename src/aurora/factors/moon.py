@@ -1,4 +1,5 @@
-"""Lunar sky-brightness factor (illumination gated by altitude).
+"""
+Lunar sky-brightness factor (illumination gated by altitude).
 
 A bright moon only washes out the sky when it is **above the horizon**. The
 illuminated fraction alone is misleading: a 90%-lit moon that has set contributes
@@ -31,16 +32,19 @@ from astral.moon import phase as moon_phase
 
 @dataclass
 class MoonResult:
-    illumination: float               # raw illuminated fraction, 0 (new) – 1 (full)
-    phase_days: float                 # days since new moon, 0–29.53
-    altitude_deg: float | None = None  # moon elevation above the horizon (None if no location)
+    illumination: float  # raw illuminated fraction, 0 (new) – 1 (full)
+    phase_days: float  # days since new moon, 0–29.53
+    altitude_deg: float | None = (
+        None  # moon elevation above the horizon (None if no location)
+    )
     effective_illumination: float = 0.0  # altitude-gated moonlight – the scoring input
 
 
 def fetch_moon(
     when: dt.datetime, lat: float | None = None, lon: float | None = None
 ) -> MoonResult:
-    """Return lunar illumination, phase, altitude, and effective moonlight at *when*.
+    """
+    Return lunar illumination, phase, altitude, and effective moonlight at *when*.
 
     If *lat*/*lon* are given, the effective illumination is gated by the moon's
     altitude at that location (0 when below the horizon).  Without them, the
@@ -60,7 +64,7 @@ def fetch_moon(
 
     # astral expects an aware datetime; treat a naive one as UTC.
     if when.tzinfo is None:
-        when = when.replace(tzinfo=dt.timezone.utc)
+        when = when.replace(tzinfo=dt.UTC)
     altitude = moon_elevation(Observer(latitude=lat, longitude=lon), when)
     ramp = max(0.0, math.sin(math.radians(altitude)))
 

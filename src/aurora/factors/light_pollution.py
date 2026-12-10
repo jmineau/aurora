@@ -1,4 +1,5 @@
-"""Light pollution lookup from a pre-processed Bortle-class raster.
+"""
+Light pollution lookup from a pre-processed Bortle-class raster.
 
 The raster is stored as a numpy array at data/bortle.npy (generated once by
 data/download_bortle.py).  Grid resolution is 0.1° with shape (1800, 3600)
@@ -51,7 +52,8 @@ class LightPollutionResult:
 
 
 def fetch_light_pollution(lat: float, lon: float) -> LightPollutionResult:
-    """Return the Bortle class at (lat, lon) from the pre-built raster.
+    """
+    Return the Bortle class at (lat, lon) from the pre-built raster.
 
     Grid layout (matches download_bortle.py output):
       axis 0 – latitude  index 0 = 90°N, index 1799 = 90°S  (step −0.1°)

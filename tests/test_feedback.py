@@ -1,4 +1,5 @@
-"""Tests for calibration ground-truth capture (aurora.feedback + db.Observation).
+"""
+Tests for calibration ground-truth capture (aurora.feedback + db.Observation).
 
 All offline: an in-memory SQLite DB is built per test and the linking logic and
 SMS reply parser are exercised directly.  The /report endpoint is covered with a
@@ -35,7 +36,14 @@ def db():
 
 
 def _sub(db, phone="+15551234567") -> Subscription:
-    sub = Subscription(channel="sms", recipient=phone, address="Fairbanks, AK", lat=64.8, lon=-147.7, threshold=30.0)
+    sub = Subscription(
+        channel="sms",
+        recipient=phone,
+        address="Fairbanks, AK",
+        lat=64.8,
+        lon=-147.7,
+        threshold=30.0,
+    )
     db.add(sub)
     db.commit()
     db.refresh(sub)
@@ -66,6 +74,7 @@ def _snapshot(db, sub, *, checked_at, alerted, score=50.0) -> AlertLog:
 
 # ── Reply parser ──────────────────────────────────────────────────────────────
 
+
 class TestParseReply:
     @pytest.mark.parametrize("body", ["Y", "yes", "Yeah!", "  SAW it ", "seen", "1"])
     def test_affirmative(self, body):
@@ -82,12 +91,15 @@ class TestParseReply:
 
 # ── Linking strategies ────────────────────────────────────────────────────────
 
+
 class TestLinking:
     def test_reply_links_to_latest_alerted_snapshot(self, db):
         sub = _sub(db)
-        now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+        now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
         # An older alerted snapshot and a newer non-alerted one.
-        old_alert = _snapshot(db, sub, checked_at=now - dt.timedelta(hours=2), alerted=True)
+        old_alert = _snapshot(
+            db, sub, checked_at=now - dt.timedelta(hours=2), alerted=True
+        )
         _snapshot(db, sub, checked_at=now - dt.timedelta(minutes=10), alerted=False)
 
         obs = record_observation(db, saw_aurora=True, phone=sub.phone, link="reply")
@@ -101,13 +113,25 @@ class TestLinking:
         """Two locations, one recipient: the cap alerted only the second one."""
         home = _sub(db)
         cabin = _sub(db)
-        now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+        now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
         cycle = now - dt.timedelta(minutes=30)
         sent = _snapshot(db, cabin, checked_at=cycle, alerted=True, score=80.0)
         # Held back by the cap, and logged a moment later in the same cycle.
-        _snapshot(db, home, checked_at=cycle + dt.timedelta(seconds=2), alerted=False, score=60.0)
+        _snapshot(
+            db,
+            home,
+            checked_at=cycle + dt.timedelta(seconds=2),
+            alerted=False,
+            score=60.0,
+        )
         # A later cycle with no alert at either location.
-        _snapshot(db, home, checked_at=now - dt.timedelta(minutes=15), alerted=False, score=65.0)
+        _snapshot(
+            db,
+            home,
+            checked_at=now - dt.timedelta(minutes=15),
+            alerted=False,
+            score=65.0,
+        )
 
         obs = record_observation(db, saw_aurora=True, phone=home.phone, link="reply")
         assert obs.alert_log_id == sent.id
@@ -115,9 +139,13 @@ class TestLinking:
 
     def test_reply_prefers_a_newer_alert_over_a_better_older_one(self, db):
         a, b = _sub(db), _sub(db)
-        now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
-        _snapshot(db, a, checked_at=now - dt.timedelta(hours=8), alerted=True, score=90.0)
-        newer = _snapshot(db, b, checked_at=now - dt.timedelta(hours=1), alerted=True, score=40.0)
+        now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
+        _snapshot(
+            db, a, checked_at=now - dt.timedelta(hours=8), alerted=True, score=90.0
+        )
+        newer = _snapshot(
+            db, b, checked_at=now - dt.timedelta(hours=1), alerted=True, score=40.0
+        )
 
         obs = record_observation(db, saw_aurora=True, phone=a.phone, link="reply")
         assert obs.alert_log_id == newer.id
@@ -125,8 +153,14 @@ class TestLinking:
     def test_reply_ignores_another_recipients_alert(self, db):
         mine = _sub(db)
         theirs = _sub(db, phone="+15557654321")
-        now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
-        _snapshot(db, theirs, checked_at=now - dt.timedelta(minutes=5), alerted=True, score=90.0)
+        now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
+        _snapshot(
+            db,
+            theirs,
+            checked_at=now - dt.timedelta(minutes=5),
+            alerted=True,
+            score=90.0,
+        )
 
         obs = record_observation(db, saw_aurora=True, phone=mine.phone, link="reply")
         assert obs.alert_log_id is None
@@ -135,7 +169,9 @@ class TestLinking:
         sub = _sub(db)
         base = dt.datetime(2026, 1, 15, 6, 0)
         far = _snapshot(db, sub, checked_at=base - dt.timedelta(hours=2), alerted=False)
-        near = _snapshot(db, sub, checked_at=base + dt.timedelta(minutes=20), alerted=False)
+        near = _snapshot(
+            db, sub, checked_at=base + dt.timedelta(minutes=20), alerted=False
+        )
 
         obs = record_observation(
             db, saw_aurora=True, phone=sub.phone, observed_at=base, link="nearest"
@@ -155,7 +191,7 @@ class TestLinking:
 
     def test_reply_ignores_alerts_older_than_window(self, db):
         sub = _sub(db)
-        now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+        now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
         _snapshot(db, sub, checked_at=now - dt.timedelta(days=3), alerted=True)
 
         obs = record_observation(db, saw_aurora=True, phone=sub.phone, link="reply")
@@ -163,7 +199,12 @@ class TestLinking:
 
     def test_adhoc_report_without_subscription_is_stored(self, db):
         obs = record_observation(
-            db, saw_aurora=True, lat=61.2, lon=-149.9, link="nearest", source="report_api"
+            db,
+            saw_aurora=True,
+            lat=61.2,
+            lon=-149.9,
+            link="nearest",
+            source="report_api",
         )
         assert obs.id is not None
         assert obs.alert_log_id is None
@@ -171,12 +212,15 @@ class TestLinking:
 
     def test_aware_datetime_is_normalised_to_naive(self, db):
         sub = _sub(db)
-        aware = dt.datetime(2026, 1, 15, 6, 0, tzinfo=dt.timezone.utc)
-        obs = record_observation(db, saw_aurora=True, phone=sub.phone, observed_at=aware)
+        aware = dt.datetime(2026, 1, 15, 6, 0, tzinfo=dt.UTC)
+        obs = record_observation(
+            db, saw_aurora=True, phone=sub.phone, observed_at=aware
+        )
         assert obs.observed_at.tzinfo is None
 
 
 # ── /report endpoint ──────────────────────────────────────────────────────────
+
 
 class TestReportEndpoint:
     def test_report_creates_observation(self, db, monkeypatch):
@@ -200,7 +244,11 @@ class TestReportEndpoint:
             with TestClient(main.app) as client:
                 resp = client.post(
                     "/report",
-                    json={"saw_aurora": True, "location": "64.8,-147.7", "intensity": 2},
+                    json={
+                        "saw_aurora": True,
+                        "location": "64.8,-147.7",
+                        "intensity": 2,
+                    },
                 )
             assert resp.status_code == 201
             body = resp.json()

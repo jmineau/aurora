@@ -1,4 +1,5 @@
-"""Garmin inReach channel, delivered through Garmin's legacy email-reply page.
+"""
+Garmin inReach channel, delivered through Garmin's legacy email-reply page.
 
 Garmin gives an inReach no address we can push to, but every email from the
 device (or the Garmin Messenger app) carries a reply link whose ``extId`` is a
@@ -64,7 +65,8 @@ _LINK_RE = re.compile(
 
 
 def normalize_token(value: str) -> str:
-    """The extId token from a bare token or any Garmin reply-link URL.
+    """
+    The extId token from a bare token or any Garmin reply-link URL.
 
     Tokens are case-sensitive and returned unchanged.  A conversation key (a
     UUID) passes too.  Raises ValueError for anything else.
@@ -114,7 +116,9 @@ class ReplyPage:
 
 
 _INPUT_RE = re.compile(r"<input\b[^>]*>", re.IGNORECASE)
-_ATTR_RE = re.compile(r"""\b(name|id|value)\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
+_ATTR_RE = re.compile(
+    r"""\b(name|id|value)\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE
+)
 _INIT_RE = re.compile(
     r"""replyCommon\.init\(\s*(['"])(.*?)\1\s*,\s*(['"])(.*?)\3\s*,\s*(['"])(.*?)\5""",
     re.DOTALL,
@@ -126,20 +130,25 @@ _REQUIRED = {
 
 
 def parse_reply_page(page_html: str, url: str) -> ReplyPage:
-    """Read the hidden inputs and ``replyCommon.init(...)`` from a txtmsg page.
+    """
+    Read the hidden inputs and ``replyCommon.init(...)`` from a txtmsg page.
 
     Raises NotifierError("page format changed ...") when the pieces we rely on
     are missing: an expired token, or a redesign on Garmin's side.
     """
     fields: dict[str, str] = {}
     for tag in _INPUT_RE.findall(page_html or ""):
-        attrs = {k.lower(): html.unescape(a if a else b) for k, a, b in _ATTR_RE.findall(tag)}
+        attrs = {
+            k.lower(): html.unescape(a if a else b) for k, a, b in _ATTR_RE.findall(tag)
+        }
         key = attrs.get("name") or attrs.get("id")
         if key and "value" in attrs:
             fields[key] = attrs["value"]
     init = _INIT_RE.search(page_html or "")
     if init is None:
-        raise NotifierError("Garmin reply page format changed (or token expired): no replyCommon.init(...)")
+        raise NotifierError(
+            "Garmin reply page format changed (or token expired): no replyCommon.init(...)"
+        )
     messenger = init.group(6).strip().lower() == "true"
     missing = [k for k in _REQUIRED[messenger] if not fields.get(k)]
     if missing:
@@ -164,7 +173,11 @@ def record_page(
 ) -> InReachConversation:
     """Create or refresh the conversation row from a freshly read page (no commit)."""
     key = page.conversation_key
-    conv = db.query(InReachConversation).filter(InReachConversation.conversation_key == key).first()
+    conv = (
+        db.query(InReachConversation)
+        .filter(InReachConversation.conversation_key == key)
+        .first()
+    )
     if conv is None:
         conv = InReachConversation(conversation_key=key, first_seen_at=utcnow())
         db.add(conv)
@@ -197,7 +210,9 @@ def find_conversation(db: Session, value: str) -> InReachConversation | None:
     )
 
 
-def reply_payload(conv: InReachConversation, reply_address: str, text: str) -> tuple[str, dict]:
+def reply_payload(
+    conv: InReachConversation, reply_address: str, text: str
+) -> tuple[str, dict]:
     """(path, JSON body) for the conversation type, as the page's own script builds it."""
     if conv.messenger:
         return MESSENGER_POST, {
@@ -217,6 +232,7 @@ def reply_payload(conv: InReachConversation, reply_address: str, text: str) -> t
 
 
 # ── Notifier ──────────────────────────────────────────────────────────────────
+
 
 class InReachNotifier:
     """Garmin inReach: recipient is an ``InReachConversation.conversation_key``."""
@@ -265,13 +281,19 @@ class InReachNotifier:
             resp = client.get(url, params={"extId": token})
         if resp.status_code != 200:
             log.warning(
-                "inReach reply page failed: HTTP %d, body: %s", resp.status_code, resp.text[:500]
+                "inReach reply page failed: HTTP %d, body: %s",
+                resp.status_code,
+                resp.text[:500],
             )
             raise NotifierError(f"Garmin reply page returned HTTP {resp.status_code}")
         try:
             return parse_reply_page(resp.text, str(resp.url))
         except NotifierError:
-            log.warning("inReach reply page for token %s not understood, body: %s", token, resp.text[:500])
+            log.warning(
+                "inReach reply page for token %s not understood, body: %s",
+                token,
+                resp.text[:500],
+            )
             raise
 
     def register_recipient(self, db: Session, recipient: str) -> str:
@@ -296,13 +318,17 @@ class InReachNotifier:
             log.warning(
                 "inReach token %s for conversation %s did not resolve (%s); token expired? "
                 "Using the stored ids from the newest message seen.",
-                conv.latest_token, conv.conversation_key, exc,
+                conv.latest_token,
+                conv.conversation_key,
+                exc,
             )
             return
         if page.conversation_key != conv.conversation_key:
             log.warning(
                 "inReach token %s now resolves to conversation %s, not %s; keeping stored ids.",
-                conv.latest_token, page.conversation_key, conv.conversation_key,
+                conv.latest_token,
+                page.conversation_key,
+                conv.conversation_key,
             )
             return
         record_page(db, page, conv.latest_token)
@@ -311,18 +337,26 @@ class InReachNotifier:
 
     def _post(self, conv: InReachConversation, text: str) -> httpx.Response:
         reply_address = conv.reply_address or settings.inreach_reply_address
-        if conv.reply_address and settings.inreach_reply_address and (
-            conv.reply_address.lower() != settings.inreach_reply_address.lower()
+        if (
+            conv.reply_address
+            and settings.inreach_reply_address
+            and (conv.reply_address.lower() != settings.inreach_reply_address.lower())
         ):
             log.warning(
                 "inReach conversation replies as %s, not INREACH_REPLY_ADDRESS %s; using the page's.",
-                conv.reply_address, settings.inreach_reply_address,
+                conv.reply_address,
+                settings.inreach_reply_address,
             )
         path, payload = reply_payload(conv, reply_address, text)
         page_url = conv.page_url or ""
         parts = urllib.parse.urlsplit(page_url)
         if not (parts.scheme and parts.netloc):
-            page_url = settings.inreach_base_url.rstrip("/") + TXTMSG_PAGE + "?extId=" + conv.latest_token
+            page_url = (
+                settings.inreach_base_url.rstrip("/")
+                + TXTMSG_PAGE
+                + "?extId="
+                + conv.latest_token
+            )
             parts = urllib.parse.urlsplit(page_url)
         origin = f"{parts.scheme}://{parts.netloc}"
         headers = {
@@ -331,22 +365,33 @@ class InReachNotifier:
             "Origin": origin,
             "Referer": page_url,
         }
-        return self._http().post(origin + path, json=payload, headers=headers, follow_redirects=False)
+        return self._http().post(
+            origin + path, json=payload, headers=headers, follow_redirects=False
+        )
 
     def send(self, recipient: str, subject: str, body: str) -> str | None:
         # Defensive: never put more than one satellite message's worth of
         # ASCII on the wire, whoever built the body.
         text = messages.to_compact_text(body)
         if not self.enabled:
-            log.info("inReach disabled (collect-only); would have sent to %s:\n%s", recipient, text)
+            log.info(
+                "inReach disabled (collect-only); would have sent to %s:\n%s",
+                recipient,
+                text,
+            )
             return None
 
         with self._session_factory() as db:
             conv = find_conversation(db, recipient)
             if conv is None:
-                raise NotifierError(f"No inReach conversation {recipient!r}; pair the device first.")
+                raise NotifierError(
+                    f"No inReach conversation {recipient!r}; pair the device first."
+                )
             try:
-                if conv.resolved_at is None or utcnow() - conv.resolved_at >= RESOLVE_TTL:
+                if (
+                    conv.resolved_at is None
+                    or utcnow() - conv.resolved_at >= RESOLVE_TTL
+                ):
                     self._refresh(db, conv)
                 try:
                     resp: httpx.Response | None = self._post(conv, text)
@@ -358,7 +403,8 @@ class InReachNotifier:
                     if resp is not None:
                         log.warning(
                             "inReach send failed: HTTP %d, body: %s; re-resolving and retrying once.",
-                            resp.status_code, resp.text[:500],
+                            resp.status_code,
+                            resp.text[:500],
                         )
                     self._refresh(db, conv)
                     resp = self._post(conv, text)

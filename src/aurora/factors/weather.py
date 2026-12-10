@@ -1,4 +1,5 @@
-"""Cloud cover and precipitable water vapour from the Open-Meteo Forecast API.
+"""
+Cloud cover and precipitable water vapour from the Open-Meteo Forecast API.
 
 Both variables are fetched in a single request since they share the same
 endpoint.  Low/mid/high cloud layers are included so the alert SMS can
@@ -41,7 +42,8 @@ _DEFAULT_PWV_MM = 20.0  # typical mid-latitude column
 
 
 def _extract_pwv(hourly: dict, idx: int) -> float:
-    """PWV (mm) at hour *idx*, or a mid-latitude default if unavailable.
+    """
+    PWV (mm) at hour *idx*, or a mid-latitude default if unavailable.
 
     Guards against a missing/short/null series rather than indexing blindly.
     """
@@ -53,12 +55,14 @@ def _extract_pwv(hourly: dict, idx: int) -> float:
 
 @dataclass
 class WeatherResult:
-    cloud_cover: float           # total cloud cover overhead, 0–100 %
-    low_cloud: float             # low-level cloud cover, 0–100 %
-    mid_cloud: float             # mid-level cloud cover, 0–100 %
-    high_cloud: float            # high-level cloud cover, 0–100 %
-    pwv_mm: float                # precipitable water vapour, mm
-    cloud_cover_poleward: float = 0.0  # total cloud toward the poleward horizon, 0–100 %
+    cloud_cover: float  # total cloud cover overhead, 0–100 %
+    low_cloud: float  # low-level cloud cover, 0–100 %
+    mid_cloud: float  # mid-level cloud cover, 0–100 %
+    high_cloud: float  # high-level cloud cover, 0–100 %
+    pwv_mm: float  # precipitable water vapour, mm
+    cloud_cover_poleward: float = (
+        0.0  # total cloud toward the poleward horizon, 0–100 %
+    )
     # Layer covers at the poleward point (None: scoring falls back to the total).
     low_cloud_poleward: float | None = None
     mid_cloud_poleward: float | None = None
@@ -130,8 +134,11 @@ def _two_points(lat: float, lon: float) -> list[tuple[float, float]]:
     return [(lat, lon), geometry.destination_point(lat, lon, bearing, _CLOUD_SAMPLE_M)]
 
 
-async def fetch_forecast(client: httpx.AsyncClient, lat: float, lon: float) -> list[dict]:
-    """Hourly cloud and PWV for the next days at the overhead and the poleward point.
+async def fetch_forecast(
+    client: httpx.AsyncClient, lat: float, lon: float
+) -> list[dict]:
+    """
+    Hourly cloud and PWV for the next days at the overhead and the poleward point.
 
     Raw Open-Meteo locations ``[overhead, poleward]``; ``_combine(locs, when)``
     reads any hour from them (the current one, or tonight's: tonight.py).
@@ -140,23 +147,30 @@ async def fetch_forecast(client: httpx.AsyncClient, lat: float, lon: float) -> l
     return await _forecasts.get(client, _two_points(lat, lon))
 
 
-async def prefetch(client: httpx.AsyncClient, points: list[tuple[float, float]]) -> None:
-    """Fetch the forecasts of many (lat, lon) in one batch, so the per-point
-    ``fetch_weather`` calls that follow are cache reads."""
-    await _forecasts.get(client, [c for lat, lon in points for c in _two_points(lat, lon)])
+async def prefetch(
+    client: httpx.AsyncClient, points: list[tuple[float, float]]
+) -> None:
+    """
+    Fetch the forecasts of many (lat, lon) in one batch, so the per-point
+    ``fetch_weather`` calls that follow are cache reads.
+    """
+    await _forecasts.get(
+        client, [c for lat, lon in points for c in _two_points(lat, lon)]
+    )
 
 
 async def fetch_weather(
     client: httpx.AsyncClient, lat: float, lon: float
 ) -> WeatherResult:
     """Fetch overhead + poleward cloud and PWV for the current hour at (lat, lon)."""
-    return _combine(await fetch_forecast(client, lat, lon), dt.datetime.now(dt.timezone.utc))
+    return _combine(await fetch_forecast(client, lat, lon), dt.datetime.now(dt.UTC))
 
 
 async def fetch_weather_archive(
     client: httpx.AsyncClient, lat: float, lon: float, when: dt.datetime
 ) -> WeatherResult:
-    """Reconstruct overhead + poleward cloud / PWV at (lat, lon) for a past *when*.
+    """
+    Reconstruct overhead + poleward cloud / PWV at (lat, lon) for a past *when*.
 
     Uses the Open-Meteo ERA5 archive.  For backfilling ground-truth observations.
     """

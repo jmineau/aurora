@@ -1,4 +1,5 @@
-"""Public, read-only JSON for the dashboard, plus the page itself.
+"""
+Public, read-only JSON for the dashboard, plus the page itself.
 
     GET /                         the dashboard (static HTML)
     GET /api/public/conditions    Kp, OVATION summary, calibration status
@@ -60,23 +61,26 @@ STATIC_DIR = Path(__file__).parent / "static"
 # unpkg (pinned by SRI in the markup) and OpenStreetMap tiles.  No inline script
 # or style attribute is allowed, so the pages must not grow one (tested).
 # Leaflet positions elements through the CSSOM, which style-src does not govern.
-CONTENT_SECURITY_POLICY = "; ".join((
-    "default-src 'self'",
-    "script-src 'self' https://unpkg.com",
-    "style-src 'self' https://unpkg.com",
-    "img-src 'self' data: https://tile.openstreetmap.org https://unpkg.com",
-    "connect-src 'self'",
-    "object-src 'none'",
-    "base-uri 'none'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-))
+CONTENT_SECURITY_POLICY = "; ".join(
+    (
+        "default-src 'self'",
+        "script-src 'self' https://unpkg.com",
+        "style-src 'self' https://unpkg.com",
+        "img-src 'self' data: https://tile.openstreetmap.org https://unpkg.com",
+        "connect-src 'self'",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    )
+)
 
 router = APIRouter()
 api = APIRouter(prefix="/api/public", tags=["public"])
 
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
+
 
 class KpOut(BaseModel):
     value: float
@@ -246,6 +250,7 @@ class LocateOut(BaseModel):
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+
 def kp_level(kp: float) -> str:
     """NOAA's wording for a Kp value (G-scale from Kp 5)."""
     if kp >= 9:
@@ -269,7 +274,12 @@ def calibration_out(request: Request) -> CalibrationOut:
     cal = request.app.state.checker.calibration
     if cal is None:
         return CalibrationOut(active=False)
-    return CalibrationOut(active=True, n_samples=cal.n_samples, n_positive=cal.n_positive, trained_at=cal.trained_at)
+    return CalibrationOut(
+        active=True,
+        n_samples=cal.n_samples,
+        n_positive=cal.n_positive,
+        trained_at=cal.trained_at,
+    )
 
 
 def limiting_factor(factors: dict[str, float]) -> str:
@@ -278,7 +288,8 @@ def limiting_factor(factors: dict[str, float]) -> str:
         return "daylight"
     weighted = {
         name: factors[name] ** getattr(settings, f"weight_{name}")
-        for name in FACTOR_NAMES if name in factors
+        for name in FACTOR_NAMES
+        if name in factors
     }
     return min(weighted, key=weighted.get) if weighted else "unknown"
 
@@ -289,27 +300,39 @@ def _cache(response: Response, seconds: int) -> None:
 
 # ── Conditions ────────────────────────────────────────────────────────────────
 
-@api.get("/conditions", response_model=ConditionsOut, summary="Current space weather and model status.")
+
+@api.get(
+    "/conditions",
+    response_model=ConditionsOut,
+    summary="Current space weather and model status.",
+)
 async def conditions(request: Request, response: Response):
     try:
         async with httpx.AsyncClient() as client:
-            sw = await grid_module.space_weather(client)  # NOAA, behind 15 min / 5 min caches
+            sw = await grid_module.space_weather(
+                client
+            )  # NOAA, behind 15 min / 5 min caches
     except Exception as exc:
-        raise HTTPException(status_code=503, detail="Space-weather data is unavailable right now.") from exc
+        raise HTTPException(
+            status_code=503, detail="Space-weather data is unavailable right now."
+        ) from exc
     north_max, north_edge = grid_module.ovation_summary(sw.interp)
     _cache(response, 60)
     return ConditionsOut(
-        updated_at=dt.datetime.now(dt.timezone.utc),
+        updated_at=dt.datetime.now(dt.UTC),
         kp=KpOut(value=round(sw.kp, 2), level=kp_level(sw.kp)),
         ovation=OvationOut(
-            observation_time=sw.observation_time, forecast_time=sw.forecast_time,
-            north_max_pct=round(north_max, 1), north_edge_lat=north_edge,
+            observation_time=sw.observation_time,
+            forecast_time=sw.forecast_time,
+            north_max_pct=round(north_max, 1),
+            north_edge_lat=north_edge,
         ),
         calibration=calibration_out(request),
     )
 
 
 # ── Grid and oval ─────────────────────────────────────────────────────────────
+
 
 @api.get("/grid", response_model=GridOut, summary="Coarse visibility grid for the map.")
 async def visibility_grid(request: Request, response: Response):
@@ -321,26 +344,48 @@ async def visibility_grid(request: Request, response: Response):
             log.warning("Grid unavailable: %s", exc)
         raise HTTPException(
             status_code=503,
-            detail=("The map is being prepared. It will appear in about a minute."
-                    if warming else "The visibility grid is unavailable right now."),
+            detail=(
+                "The map is being prepared. It will appear in about a minute."
+                if warming
+                else "The visibility grid is unavailable right now."
+            ),
             headers={"Retry-After": "30" if warming else "120"},
         ) from exc
     _cache(response, 60)
     return GridOut(
-        computed_at=g.computed_at, weather_at=g.weather_at, forecast_time=g.forecast_time,
-        stale=g.stale, calibrated=g.calibrated,
-        lat_step=g.spec.lat_step, lon_step=g.spec.lon_step, lats=g.lats, lons=g.lons,
-        score=g.score, aurora=g.aurora, cloud=g.cloud, dark=g.dark, bortle=g.bortle, moon=g.moon, aod=g.aod, elevation=g.elevation,
+        computed_at=g.computed_at,
+        weather_at=g.weather_at,
+        forecast_time=g.forecast_time,
+        stale=g.stale,
+        calibrated=g.calibrated,
+        lat_step=g.spec.lat_step,
+        lon_step=g.spec.lon_step,
+        lats=g.lats,
+        lons=g.lons,
+        score=g.score,
+        aurora=g.aurora,
+        cloud=g.cloud,
+        dark=g.dark,
+        bortle=g.bortle,
+        moon=g.moon,
+        aod=g.aod,
+        elevation=g.elevation,
     )
 
 
-@api.get("/oval", response_model=OvalOut, summary="The OVATION auroral oval, thinned to 2° cells.")
+@api.get(
+    "/oval",
+    response_model=OvalOut,
+    summary="The OVATION auroral oval, thinned to 2° cells.",
+)
 async def oval(response: Response):
     try:
         async with httpx.AsyncClient() as client:
             sw = await grid_module.space_weather(client)
     except Exception as exc:
-        raise HTTPException(status_code=503, detail="OVATION data is unavailable right now.") from exc
+        raise HTTPException(
+            status_code=503, detail="OVATION data is unavailable right now."
+        ) from exc
     _cache(response, 300)
     return OvalOut(
         forecast_time=sw.forecast_time,
@@ -355,10 +400,14 @@ async def oval(response: Response):
 
 _POINT_TTL_S = 600.0
 _POINT_CACHE_MAX = 500
-_point_cache: collections.OrderedDict[tuple[float, float], tuple[float, PointOut]] = collections.OrderedDict()
+_point_cache: collections.OrderedDict[tuple[float, float], tuple[float, PointOut]] = (
+    collections.OrderedDict()
+)
+
 
 class Budget:
-    """A whole-server cap on upstream work: at most N a minute and M a day.
+    """
+    A whole-server cap on upstream work: at most N a minute and M a day.
 
     Shared by every visitor on purpose: it protects this server's allowance with
     the upstream APIs, which a per-visitor limit would not (visitors are cheap
@@ -411,7 +460,11 @@ def _too_many(wait: int, what: str) -> HTTPException:
     )
 
 
-@api.get("/point", response_model=PointOut, summary="Visibility score at one point (rounded to 0.1°).")
+@api.get(
+    "/point",
+    response_model=PointOut,
+    summary="Visibility score at one point (rounded to 0.1°).",
+)
 async def point(
     request: Request,
     response: Response,
@@ -432,19 +485,30 @@ async def point(
         result = await request.app.state.checker.check(*key)
     except Exception as exc:
         log.warning("Public point check failed at %s: %s", key, exc)
-        raise HTTPException(status_code=502, detail="Upstream data is unavailable for this point.") from exc
+        raise HTTPException(
+            status_code=502, detail="Upstream data is unavailable for this point."
+        ) from exc
 
     d = result.to_dict()
     out = PointOut(
-        lat=key[0], lon=key[1],
-        visibility_score=d["visibility_score"], calibrated=d["calibrated"],
+        lat=key[0],
+        lon=key[1],
+        visibility_score=d["visibility_score"],
+        calibrated=d["calibrated"],
         limiting_factor=limiting_factor(d["factors"]),
-        kp_index=d["kp_index"], ovation_probability=d["ovation_probability"],
+        kp_index=d["kp_index"],
+        ovation_probability=d["ovation_probability"],
         aurora_elevation_deg=d["aurora_elevation_deg"],
-        cloud_cover_pct=d["cloud_cover_pct"], cloud_poleward_pct=d["cloud_poleward_pct"],
-        aod_550nm=d["aod_550nm"], moon_effective=d["moon_effective"], bortle=d["bortle"],
-        elevation_m=d["elevation_m"], horizon_deg=d["horizon_deg"], factors=d["factors"],
-        forecast_time=d["forecast_time"], checked_at=d["checked_at"],
+        cloud_cover_pct=d["cloud_cover_pct"],
+        cloud_poleward_pct=d["cloud_poleward_pct"],
+        aod_550nm=d["aod_550nm"],
+        moon_effective=d["moon_effective"],
+        bortle=d["bortle"],
+        elevation_m=d["elevation_m"],
+        horizon_deg=d["horizon_deg"],
+        factors=d["factors"],
+        forecast_time=d["forecast_time"],
+        checked_at=d["checked_at"],
     )
     _point_cache[key] = (now, out)
     while len(_point_cache) > _POINT_CACHE_MAX:
@@ -458,10 +522,16 @@ async def point(
 # the point was not checked first), so it draws on the point budget.
 
 _TONIGHT_TTL_S = 1800.0
-_tonight_cache: collections.OrderedDict[tuple[float, float], tuple[float, TonightOut]] = collections.OrderedDict()
+_tonight_cache: collections.OrderedDict[
+    tuple[float, float], tuple[float, TonightOut]
+] = collections.OrderedDict()
 
 
-@api.get("/tonight", response_model=TonightOut, summary="Hourly outlook for the coming night (rounded to 0.1°).")
+@api.get(
+    "/tonight",
+    response_model=TonightOut,
+    summary="Hourly outlook for the coming night (rounded to 0.1°).",
+)
 async def tonight(
     request: Request,
     response: Response,
@@ -479,14 +549,19 @@ async def tonight(
     if wait is not None:
         raise _too_many(wait, "point checks")
     checker = request.app.state.checker
-    now = dt.datetime.now(dt.timezone.utc)
+    now = dt.datetime.now(dt.UTC)
     try:
         async with httpx.AsyncClient() as client:
-            checked = _point_cache.get(key)   # the page checks the point first: reuse its terrain
+            checked = _point_cache.get(
+                key
+            )  # the page checks the point first: reuse its terrain
 
             async def site():
                 if checked is not None:
-                    return terrain.TerrainResult(elevation_m=checked[1].elevation_m, horizon_deg=checked[1].horizon_deg)
+                    return terrain.TerrainResult(
+                        elevation_m=checked[1].elevation_m,
+                        horizon_deg=checked[1].horizon_deg,
+                    )
                 return await terrain.fetch_terrain(client, *key)
 
             kp_steps, weather_locs, aod_loc, site_terrain = await asyncio.gather(
@@ -496,16 +571,27 @@ async def tonight(
                 site(),
             )
             hours = tonight_module.outlook(
-                checker, *key, now, kp_steps, weather_locs, aod_loc,
-                site_terrain, light_pollution.fetch_light_pollution(*key).bortle,
+                checker,
+                *key,
+                now,
+                kp_steps,
+                weather_locs,
+                aod_loc,
+                site_terrain,
+                light_pollution.fetch_light_pollution(*key).bortle,
             )
     except Exception as exc:
         log.warning("Public tonight outlook failed at %s: %s", key, exc)
-        raise HTTPException(status_code=502, detail="Upstream data is unavailable for this point.") from exc
+        raise HTTPException(
+            status_code=502, detail="Upstream data is unavailable for this point."
+        ) from exc
 
     top = max(hours, key=lambda h: h.score, default=None)
     out = TonightOut(
-        lat=key[0], lon=key[1], computed_at=now, calibrated=checker.calibration is not None,
+        lat=key[0],
+        lon=key[1],
+        computed_at=now,
+        calibrated=checker.calibration is not None,
         timezone=site_timezone(*key),
         hours=[TonightHourOut(**vars(h)) for h in hours],
         best=top.time if top is not None and top.score >= 1 else None,
@@ -521,10 +607,16 @@ async def tonight(
 
 _NEARBY_TTL_S = 600.0
 _NEARBY_CACHE_MAX = 50
-_nearby_cache: collections.OrderedDict[tuple[float, float], tuple[float, NearbyOut]] = collections.OrderedDict()
+_nearby_cache: collections.OrderedDict[tuple[float, float], tuple[float, NearbyOut]] = (
+    collections.OrderedDict()
+)
 
 
-@api.get("/nearby", response_model=NearbyOut, summary="A ~25 km grid within a 3 h drive of a point (rounded to 0.1°).")
+@api.get(
+    "/nearby",
+    response_model=NearbyOut,
+    summary="A ~25 km grid within a 3 h drive of a point (rounded to 0.1°).",
+)
 async def nearby(
     request: Request,
     response: Response,
@@ -547,12 +639,17 @@ async def nearby(
             sites = await nearby_module.sites_near(client, checker, *key)
     except Exception as exc:
         log.warning("Public nearby search failed at %s: %s", key, exc)
-        raise HTTPException(status_code=502, detail="Upstream data is unavailable for this area.") from exc
+        raise HTTPException(
+            status_code=502, detail="Upstream data is unavailable for this area."
+        ) from exc
 
     out = NearbyOut(
-        lat=key[0], lon=key[1], computed_at=dt.datetime.now(dt.timezone.utc),
+        lat=key[0],
+        lon=key[1],
+        computed_at=dt.datetime.now(dt.UTC),
         calibrated=checker.calibration is not None,
-        spacing_km=reach.GRID_KM, drive_minutes=nearby_module.DRIVE_MINUTES,
+        spacing_km=reach.GRID_KM,
+        drive_minutes=nearby_module.DRIVE_MINUTES,
         sites=[NearbySiteOut(**vars(s)) for s in sites],
     )
     _nearby_cache[key] = (now, out)
@@ -569,18 +666,30 @@ async def nearby(
 _RASTER_MAX_LAT = 75.0
 # Bins and colours of the page's layers: keep in step with LAYERS in app.js.
 _RASTERS = {
-    "bortle": (light_pollution._load_grid, (3, 4, 5, 6, 7), {
-        "light": ("#fee6ce", "#fdd0a2", "#fdae6b", "#e6550d", "#a63603"),
-        "dark": ("#5a2a08", "#84400f", "#b35c18", "#e08a3c", "#fbc98f"),
-    }),
-    "elevation": (terrain.load_raster, (250, 500, 1000, 1500, 2500), {
-        "light": ("#d9f0ea", "#a8dccf", "#6cc0ae", "#2f9384", "#0b5f55"),
-        "dark": ("#0c3d37", "#14605a", "#23877c", "#55b8aa", "#a8e6da"),
-    }),
-    "horizon": (terrain.load_horizon_raster, (0.5, 1, 2, 4, 7), {
-        "light": ("#f3d9e6", "#e5b3cf", "#d184b2", "#b0508f", "#7a2a63"),
-        "dark": ("#4a1a3c", "#6e2a5a", "#96447e", "#c275a8", "#e8b5d6"),
-    }),
+    "bortle": (
+        light_pollution._load_grid,
+        (3, 4, 5, 6, 7),
+        {
+            "light": ("#fee6ce", "#fdd0a2", "#fdae6b", "#e6550d", "#a63603"),
+            "dark": ("#5a2a08", "#84400f", "#b35c18", "#e08a3c", "#fbc98f"),
+        },
+    ),
+    "elevation": (
+        terrain.load_raster,
+        (250, 500, 1000, 1500, 2500),
+        {
+            "light": ("#d9f0ea", "#a8dccf", "#6cc0ae", "#2f9384", "#0b5f55"),
+            "dark": ("#0c3d37", "#14605a", "#23877c", "#55b8aa", "#a8e6da"),
+        },
+    ),
+    "horizon": (
+        terrain.load_horizon_raster,
+        (0.5, 1, 2, 4, 7),
+        {
+            "light": ("#f3d9e6", "#e5b3cf", "#d184b2", "#b0508f", "#7a2a63"),
+            "dark": ("#4a1a3c", "#6e2a5a", "#96447e", "#c275a8", "#e8b5d6"),
+        },
+    ),
 }
 
 
@@ -593,16 +702,20 @@ def _raster_png(name: str, theme: str) -> bytes | None:
     if raster is None:
         return None
     height, width = raster.shape
-    y_max = float(np.arcsinh(np.tan(np.radians(_RASTER_MAX_LAT))))        # Mercator y of the top edge
-    rows = int(round(width * y_max / np.pi))                             # square Mercator pixels
+    y_max = float(
+        np.arcsinh(np.tan(np.radians(_RASTER_MAX_LAT)))
+    )  # Mercator y of the top edge
+    rows = int(round(width * y_max / np.pi))  # square Mercator pixels
     y = np.linspace(y_max, -y_max, rows)
     lat = np.degrees(np.arctan(np.sinh(y)))
     idx = np.clip(np.round((90.0 - lat) / 180.0 * height).astype(int), 0, height - 1)
-    steps = np.digitize(raster[idx, :], bins).astype(np.uint8)           # 0 = under the first bin
+    steps = np.digitize(raster[idx, :], bins).astype(
+        np.uint8
+    )  # 0 = under the first bin
     img = Image.fromarray(steps, mode="P")
     palette = [0, 0, 0]
     for colour in ramps[theme]:
-        palette += [int(colour[i:i + 2], 16) for i in (1, 3, 5)]
+        palette += [int(colour[i : i + 2], 16) for i in (1, 3, 5)]
     img.putpalette(palette)
     buf = io.BytesIO()
     img.save(buf, format="PNG", transparency=0, optimize=True)
@@ -613,23 +726,39 @@ async def _raster_response(name: str, theme: str) -> Response:
     png = await asyncio.to_thread(_raster_png, name, theme)
     if png is None:
         raise HTTPException(status_code=404, detail="This server has no such raster.")
-    return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+    return Response(
+        content=png,
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
-@api.get("/lightpollution.png", summary="The Bortle raster as a Web Mercator overlay (±75° latitude).",
-         response_class=Response, responses={200: {"content": {"image/png": {}}}})
+@api.get(
+    "/lightpollution.png",
+    summary="The Bortle raster as a Web Mercator overlay (±75° latitude).",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}}}},
+)
 async def light_pollution_png(theme: str = Query("light", pattern="^(light|dark)$")):
     return await _raster_response("bortle", theme)
 
 
-@api.get("/horizon.png", summary="The poleward-horizon raster as a Web Mercator overlay (map box only).",
-         response_class=Response, responses={200: {"content": {"image/png": {}}}})
+@api.get(
+    "/horizon.png",
+    summary="The poleward-horizon raster as a Web Mercator overlay (map box only).",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}}}},
+)
 async def horizon_png(theme: str = Query("light", pattern="^(light|dark)$")):
     return await _raster_response("horizon", theme)
 
 
-@api.get("/elevation.png", summary="The elevation raster as a Web Mercator overlay (±75° latitude).",
-         response_class=Response, responses={200: {"content": {"image/png": {}}}})
+@api.get(
+    "/elevation.png",
+    summary="The elevation raster as a Web Mercator overlay (±75° latitude).",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}}}},
+)
 async def elevation_png(theme: str = Query("light", pattern="^(light|dark)$")):
     return await _raster_response("elevation", theme)
 
@@ -639,18 +768,28 @@ async def elevation_png(theme: str = Query("light", pattern="^(light|dark)$")):
 _OUTLOOK_PAST = dt.timedelta(days=3)
 
 
-@api.get("/kp-outlook", response_model=KpOutlookOut, summary="Observed and predicted 3-hourly Kp (NOAA).")
+@api.get(
+    "/kp-outlook",
+    response_model=KpOutlookOut,
+    summary="Observed and predicted 3-hourly Kp (NOAA).",
+)
 async def kp_outlook(response: Response):
     try:
         async with httpx.AsyncClient() as client:
             steps = await fetch_kp_outlook(client)  # cached 30 min
     except Exception as exc:
-        raise HTTPException(status_code=503, detail="The Kp forecast is unavailable right now.") from exc
-    now = dt.datetime.now(dt.timezone.utc)
+        raise HTTPException(
+            status_code=503, detail="The Kp forecast is unavailable right now."
+        ) from exc
+    now = dt.datetime.now(dt.UTC)
     _cache(response, 600)
     return KpOutlookOut(
         now=now,
-        steps=[KpStepOut(time=s.time, kp=s.kp, kind=s.kind) for s in steps if s.time >= now - _OUTLOOK_PAST],
+        steps=[
+            KpStepOut(time=s.time, kp=s.kp, kind=s.kind)
+            for s in steps
+            if s.time >= now - _OUTLOOK_PAST
+        ],
     )
 
 
@@ -659,7 +798,9 @@ async def kp_outlook(response: Response):
 # calls this on submit ("lat, lon" input never reaches the server), answers are
 # remembered, and lookups have their own budget.
 
-_locate_cache: dict[str, LocateOut] = {}   # grows by at most the daily budget, like geocode's own cache
+_locate_cache: dict[
+    str, LocateOut
+] = {}  # grows by at most the daily budget, like geocode's own cache
 
 
 @api.get("/locate", response_model=LocateOut, summary="Coordinates of a place name.")
@@ -671,12 +812,18 @@ async def locate(response: Response, q: str = Query(min_length=2, max_length=80)
         if wait is not None:
             raise _too_many(wait, "place searches")
         try:
-            lat, lon = await asyncio.to_thread(geocode, query)  # blocking HTTP + disk cache
+            lat, lon = await asyncio.to_thread(
+                geocode, query
+            )  # blocking HTTP + disk cache
         except ValueError:
-            raise HTTPException(status_code=404, detail="No place found by that name.") from None
+            raise HTTPException(
+                status_code=404, detail="No place found by that name."
+            ) from None
         except Exception as exc:
             log.warning("Public geocode failed: %s", exc)
-            raise HTTPException(status_code=502, detail="The place search is unavailable right now.") from exc
+            raise HTTPException(
+                status_code=502, detail="The place search is unavailable right now."
+            ) from exc
         hit = _locate_cache[query] = LocateOut(lat=lat, lon=lon)
     _cache(response, 3600)
     return hit
@@ -687,12 +834,14 @@ router.include_router(api)
 
 # ── The page ──────────────────────────────────────────────────────────────────
 
+
 @router.get("/", include_in_schema=False)
 def dashboard():
     return FileResponse(
         STATIC_DIR / "index.html",
         headers={
-            "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-cache",
+            "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": CONTENT_SECURITY_POLICY,
         },
     )

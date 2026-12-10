@@ -1,4 +1,5 @@
-"""Recording and linking ground-truth aurora observations for calibration.
+"""
+Recording and linking ground-truth aurora observations for calibration.
 
 An :class:`~aurora.db.Observation` is a labelled data point: did a user actually
 see the aurora at a place and time?  To be useful for the calibration fit, each
@@ -42,7 +43,8 @@ _NO = {"n", "no", "nope", "nada", "nothing", "clouds", "cloudy", "0"}
 
 
 def parse_reply(body: str) -> bool | None:
-    """Interpret an inbound SMS body as saw-aurora yes/no.
+    """
+    Interpret an inbound SMS body as saw-aurora yes/no.
 
     Returns True for an affirmative, False for a negative, None if the message
     can't be classified (caller should ask the user to reply Y or N).
@@ -65,7 +67,7 @@ def _naive_utc(when: dt.datetime | None) -> dt.datetime:
     if when is None:
         return utcnow()
     if when.tzinfo is not None:
-        when = when.astimezone(dt.timezone.utc).replace(tzinfo=None)
+        when = when.astimezone(dt.UTC).replace(tzinfo=None)
     return when
 
 
@@ -76,7 +78,10 @@ def _subscription_ids(
         return [subscription_id]
     if recipient is not None:
         return [
-            s.id for s in db.query(Subscription).filter(Subscription.recipient == recipient).all()
+            s.id
+            for s in db.query(Subscription)
+            .filter(Subscription.recipient == recipient)
+            .all()
         ]
     return []
 
@@ -106,9 +111,11 @@ def _nearest_snapshot(
 
 
 def _replied_alert_snapshot(db: Session, sub_ids: list[int]) -> AlertLog | None:
-    """The snapshot of the alert a Y/N reply answers, within _REPLY_WINDOW: the
+    """
+    The snapshot of the alert a Y/N reply answers, within _REPLY_WINDOW: the
     newest alerted snapshot over all of the recipient's subscriptions (the
-    per-recipient cap sends, and flags, one per cycle)."""
+    per-recipient cap sends, and flags, one per cycle).
+    """
     if not sub_ids:
         return None
     cutoff = utcnow() - _REPLY_WINDOW
@@ -139,7 +146,8 @@ def record_observation(
     note: str | None = None,
     link: str = "nearest",
 ) -> Observation:
-    """Persist an observation, linking it to the best AlertLog snapshot.
+    """
+    Persist an observation, linking it to the best AlertLog snapshot.
 
     *recipient* is the subscriber's channel address (phone number or inReach
     token); *phone* is accepted as a synonym for SMS callers and is also stored
@@ -151,7 +159,9 @@ def record_observation(
     """
     observed_at = _naive_utc(observed_at)
     recipient = recipient or phone
-    sub_ids = _subscription_ids(db, subscription_id=subscription_id, recipient=recipient)
+    sub_ids = _subscription_ids(
+        db, subscription_id=subscription_id, recipient=recipient
+    )
 
     if link == "reply":
         snapshot = _replied_alert_snapshot(db, sub_ids)
@@ -160,7 +170,13 @@ def record_observation(
 
     # A reply to a reach alert labels the site that was suggested: the linked
     # snapshot carries that site's factors, and the observation its position.
-    if link == "reply" and snapshot is not None and snapshot.site is not None and lat is None and lon is None:
+    if (
+        link == "reply"
+        and snapshot is not None
+        and snapshot.site is not None
+        and lat is None
+        and lon is None
+    ):
         lat, lon = snapshot.site.lat, snapshot.site.lon
 
     obs = Observation(
@@ -173,7 +189,8 @@ def record_observation(
         recipient=recipient,
         lat=lat,
         lon=lon,
-        subscription_id=subscription_id or (snapshot.subscription_id if snapshot else None),
+        subscription_id=subscription_id
+        or (snapshot.subscription_id if snapshot else None),
         alert_log_id=snapshot.id if snapshot else None,
     )
     db.add(obs)

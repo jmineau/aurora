@@ -1,4 +1,5 @@
-"""Hourly outlook for the coming night at one point (dashboard only).
+"""
+Hourly outlook for the coming night at one point (dashboard only).
 
 Everything else in the server is a nowcast.  This answers "will it be worth
 going out tonight, and when?" with the same scoring path as an alert
@@ -38,18 +39,20 @@ _HOURS_AHEAD = 24
 
 @dataclass
 class Hour:
-    time: dt.datetime   # start of the hour, UTC
+    time: dt.datetime  # start of the hour, UTC
     score: int
     kp: float
-    aurora: int         # modelled probability visible above the horizon, percent
-    cloud: int          # total cover overhead, percent
-    moon: int           # altitude-gated moonlight, percent
+    aurora: int  # modelled probability visible above the horizon, percent
+    cloud: int  # total cover overhead, percent
+    moon: int  # altitude-gated moonlight, percent
     dark: float
 
 
 def night_hours(lat: float, lon: float, now: dt.datetime) -> list[dt.datetime]:
-    """Whole hours of the coming night: from now if it is dark, else from dusk,
-    until the sun is up again.  Empty when the sun does not set in 24 h."""
+    """
+    Whole hours of the coming night: from now if it is dark, else from dusk,
+    until the sun is up again.  Empty when the sun does not set in 24 h.
+    """
     start = now.replace(minute=0, second=0, microsecond=0)
     hours: list[dt.datetime] = []
     for k in range(_HOURS_AHEAD + 1):
@@ -86,21 +89,34 @@ def outlook(
         if kp is None:
             continue
         ovation = OVATIONResult(
-            probability=0.0, observation_time=now, forecast_time=t,
-            poleward_profile=space_weather.modeled_poleward_profile(lat, lon, kp, distances),
+            probability=0.0,
+            observation_time=now,
+            forecast_time=t,
+            poleward_profile=space_weather.modeled_poleward_profile(
+                lat, lon, kp, distances
+            ),
         )
         weather = weather_module._combine(weather_locs, t)
         r = checker.assemble(
-            lat, lon, t, ovation, KpResult(kp_index=kp), weather,
-            aod_module._parse_aod(aod_loc, t), terrain, LightPollutionResult(bortle=bortle),
+            lat,
+            lon,
+            t,
+            ovation,
+            KpResult(kp_index=kp),
+            weather,
+            aod_module._parse_aod(aod_loc, t),
+            terrain,
+            LightPollutionResult(bortle=bortle),
         )
-        hours.append(Hour(
-            time=t,
-            score=int(round(r.score.visibility_score)),
-            kp=round(kp, 1),
-            aurora=int(round(r.ovation.visible_probability or 0.0)),
-            cloud=int(round(weather.cloud_cover)),
-            moon=int(round(r.moon.effective_illumination * 100)),
-            dark=round(r.score.f_dark, 2),
-        ))
+        hours.append(
+            Hour(
+                time=t,
+                score=int(round(r.score.visibility_score)),
+                kp=round(kp, 1),
+                aurora=int(round(r.ovation.visible_probability or 0.0)),
+                cloud=int(round(weather.cloud_cover)),
+                moon=int(round(r.moon.effective_illumination * 100)),
+                dark=round(r.score.f_dark, 2),
+            )
+        )
     return hours

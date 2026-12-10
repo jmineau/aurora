@@ -1,4 +1,5 @@
-"""Historical space-weather reconstruction for backfill (Kp-driven oval model).
+"""
+Historical space-weather reconstruction for backfill (Kp-driven oval model).
 
 The live OVATION product (NOAA SWPC) is a nowcast and isn't archived, and the
 research reconstructions (OvationPyme, driven by OMNI solar wind) don't install
@@ -38,7 +39,8 @@ _OVAL_WIDTH_DEG = 2.0  # softness of the equatorward edge
 
 
 def oval_probability(maglat: float, kp: float) -> float:
-    """Auroral-presence probability (0–100) at geomagnetic *maglat* for a given Kp.
+    """
+    Auroral-presence probability (0–100) at geomagnetic *maglat* for a given Kp.
 
     A logistic in (|maglat| − equatorward_boundary(kp)): ~50% at the boundary,
     rising poleward into the oval.  (Poleward of the oval into the polar cap the
@@ -52,7 +54,8 @@ def oval_probability(maglat: float, kp: float) -> float:
 def modeled_poleward_profile(
     lat: float, lon: float, kp: float, distances: list[float]
 ) -> list[tuple[float, float]]:
-    """Oval-model presence probability at each poleward ground point.
+    """
+    Oval-model presence probability at each poleward ground point.
 
     Same shape as ovation.sample_poleward_profile, so it feeds the identical
     geometry.visible_aurora reduction.
@@ -82,12 +85,15 @@ def _select_kp(payload: dict, when: dt.datetime) -> float | None:
     return float(chosen) if chosen is not None else None
 
 
-async def fetch_kp_archive(client: httpx.AsyncClient, when: dt.datetime) -> float | None:
-    """Definitive Kp for the 3-hour window containing *when* (UTC), from GFZ.
+async def fetch_kp_archive(
+    client: httpx.AsyncClient, when: dt.datetime
+) -> float | None:
+    """
+    Definitive Kp for the 3-hour window containing *when* (UTC), from GFZ.
 
     Returns None if the archive is unreachable or has no data for the date.
     """
-    when = when if when.tzinfo is None else when.astimezone(dt.timezone.utc).replace(tzinfo=None)
+    when = when if when.tzinfo is None else when.astimezone(dt.UTC).replace(tzinfo=None)
     day = when.date()
     params = {
         "start": f"{day}T00:00:00Z",
@@ -95,7 +101,9 @@ async def fetch_kp_archive(client: httpx.AsyncClient, when: dt.datetime) -> floa
         "index": "Kp",
     }
     try:
-        resp = await client.get(_GFZ_KP_URL, params=params, timeout=25.0, follow_redirects=True)
+        resp = await client.get(
+            _GFZ_KP_URL, params=params, timeout=25.0, follow_redirects=True
+        )
         resp.raise_for_status()
         return _select_kp(resp.json(), when)
     except (httpx.HTTPError, ValueError, KeyError):

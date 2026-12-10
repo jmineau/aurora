@@ -1,4 +1,5 @@
-"""Reach ("worth the drive") alerts: the grid, drive time and threshold rule,
+"""
+Reach ("worth the drive") alerts: the grid, drive time and threshold rule,
 batched Open-Meteo fetches, site choice, the alert text, the check-cycle wiring
 and reply labelling.
 
@@ -23,18 +24,21 @@ from aurora.factors.terrain import TerrainResult
 from aurora.factors.weather import WeatherResult
 from aurora.feedback import record_observation
 
-HOME = (41.7, -111.8)          # N Utah
-NIGHT = dt.datetime(2026, 1, 15, 8, 0, tzinfo=dt.timezone.utc)   # 01:00 MST
-NOON = dt.datetime(2026, 1, 15, 19, 0, tzinfo=dt.timezone.utc)   # 12:00 MST
-CLEAR_NORTH_OF = 42.4          # the fake cloud deck ends here
+HOME = (41.7, -111.8)  # N Utah
+NIGHT = dt.datetime(2026, 1, 15, 8, 0, tzinfo=dt.UTC)  # 01:00 MST
+NOON = dt.datetime(2026, 1, 15, 19, 0, tzinfo=dt.UTC)  # 12:00 MST
+CLEAR_NORTH_OF = 42.4  # the fake cloud deck ends here
 PHONE = "+15551234567"
 
 
 # ── Pure: distance, drive time, threshold rule, grid ──────────────────────────
 
+
 class TestDriveRule:
     def test_haversine(self):
-        assert reach.haversine_km(41.0, -111.8, 42.0, -111.8) == pytest.approx(111.2, abs=0.2)
+        assert reach.haversine_km(41.0, -111.8, 42.0, -111.8) == pytest.approx(
+            111.2, abs=0.2
+        )
         assert reach.haversine_km(*HOME, *HOME) == 0.0
 
     def test_drive_time_is_straight_line_times_1_4(self):
@@ -49,7 +53,9 @@ class TestDriveRule:
         monkeypatch.setattr(reach.settings, "reach_penalty_per_hour", 4.0)
         assert reach.drive_penalty(90.0) == 6.0
 
-    @pytest.mark.parametrize("bearing,name", [(0, "N"), (20, "NNE"), (90, "E"), (225, "SW"), (350, "N")])
+    @pytest.mark.parametrize(
+        "bearing,name", [(0, "N"), (20, "NNE"), (90, "E"), (225, "SW"), (350, "N")]
+    )
     def test_compass(self, bearing, name):
         assert reach.compass(bearing) == name
 
@@ -64,31 +70,43 @@ class TestGrid:
         here = min(pts, key=lambda p: reach.haversine_km(*HOME, p.lat, p.lon))
         _, row, col = here.key.split(":")
         east = by_key[f"25:{row}:{int(col) + 1}"]
-        assert reach.haversine_km(here.lat, here.lon, east.lat, east.lon) == pytest.approx(25.0, abs=0.2)
+        assert reach.haversine_km(
+            here.lat, here.lon, east.lat, east.lon
+        ) == pytest.approx(25.0, abs=0.2)
         # Rows are 25 km apart in latitude (their columns do not line up).
         lats = sorted({p.lat for p in pts})
         assert lats[1] - lats[0] == pytest.approx(25.0 / 111.195, abs=1e-4)
 
     def test_lattice_is_global_so_neighbours_share_sites(self):
         a = {p.key for p in reach.grid_points(*HOME, 100.0, 25.0)}
-        b = {p.key for p in reach.grid_points(HOME[0] + 0.3, HOME[1] + 0.2, 100.0, 25.0)}
+        b = {
+            p.key for p in reach.grid_points(HOME[0] + 0.3, HOME[1] + 0.2, 100.0, 25.0)
+        }
         assert len(a & b) > len(a) / 2
         assert len({p.key for p in reach.grid_points(*HOME, 100.0, 25.0)}) == len(a)
 
     def test_keys_differ_by_spacing_and_empty_radius(self):
         assert not {p.key for p in reach.grid_points(*HOME, 60.0, 25.0)} & {
-            p.key for p in reach.grid_points(*HOME, 60.0, 30.0)}
+            p.key for p in reach.grid_points(*HOME, 60.0, 30.0)
+        }
         assert reach.grid_points(*HOME, 0.0, 25.0) == []
 
     def test_southern_hemisphere_and_high_latitude(self):
         assert reach.grid_points(-45.0, 170.0, 60.0, 25.0)
-        assert reach.grid_points(69.6, 18.9, 60.0, 25.0)  # Tromso: wider longitude steps
+        assert reach.grid_points(
+            69.6, 18.9, 60.0, 25.0
+        )  # Tromso: wider longitude steps
 
 
 # ── Alert text ────────────────────────────────────────────────────────────────
 
-SITE_D = {"visibility_score": 62.0, "calibrated": True, "kp_index": 6.3,
-          "forecast_time": "2026-11-06T08:40:00+00:00", "checked_at": "2026-11-06T08:10:00+00:00"}
+SITE_D = {
+    "visibility_score": 62.0,
+    "calibrated": True,
+    "kp_index": 6.3,
+    "forecast_time": "2026-11-06T08:40:00+00:00",
+    "checked_at": "2026-11-06T08:10:00+00:00",
+}
 HOME_D = {"visibility_score": 15.2, "calibrated": True}
 
 
@@ -102,7 +120,8 @@ def _one_line(text: str) -> None:
 class TestReachAlertText:
     def test_example_line(self):
         text = messages.format_reach_alert(
-            "Logan UT", SITE_D, "SLC", HOME_D, 80.0, "America/Denver", (41.924, -111.81))
+            "Logan UT", SITE_D, "SLC", HOME_D, 80.0, "America/Denver", (41.924, -111.81)
+        )
         assert text == (
             "Aurora: Logan UT 41.92,-111.81 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. "
             "Saw it? Reply Y or N"
@@ -111,46 +130,69 @@ class TestReachAlertText:
 
     def test_uncalibrated_scores_are_not_called_percent(self):
         text = messages.format_reach_alert(
-            "85km NNE", {**SITE_D, "calibrated": False}, "N Utah",
-            {**HOME_D, "calibrated": False}, 45.0, None, (42.49, -111.5))
-        assert text.startswith("Aurora: 85km NNE 42.49,-111.50 (45min) 62/100. N Utah 15/100. Kp 6.3")
+            "85km NNE",
+            {**SITE_D, "calibrated": False},
+            "N Utah",
+            {**HOME_D, "calibrated": False},
+            45.0,
+            None,
+            (42.49, -111.5),
+        )
+        assert text.startswith(
+            "Aurora: 85km NNE 42.49,-111.50 (45min) 62/100. N Utah 15/100. Kp 6.3"
+        )
         _one_line(text)
 
-    @pytest.mark.parametrize("minutes,label", [(3, "5min"), (44, "45min"), (60, "1h00"), (82, "1h20"), (178, "3h00")])
+    @pytest.mark.parametrize(
+        "minutes,label",
+        [(3, "5min"), (44, "45min"), (60, "1h00"), (82, "1h20"), (178, "3h00")],
+    )
     def test_drive_time(self, minutes, label):
         assert messages.format_drive(minutes) == label
 
     def test_long_names_are_trimmed_but_the_essentials_stay(self):
         text = messages.format_reach_alert(
-            "Municipality of the District of Saint-Louis-du-Ha! Ha! " * 2, SITE_D,
-            "Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch, Wales", HOME_D,
-            200.0, "America/Denver", (48.0, -68.98))
+            "Municipality of the District of Saint-Louis-du-Ha! Ha! " * 2,
+            SITE_D,
+            "Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch, Wales",
+            HOME_D,
+            200.0,
+            "America/Denver",
+            (48.0, -68.98),
+        )
         _one_line(text)
         assert text.startswith("Aurora: Municipality of the")
         assert "(3h20) 62%." in text and " 15%." in text
 
     def test_non_ascii_names(self):
         text = messages.format_reach_alert(
-            "Tromsø", SITE_D, "Bodø", HOME_D, 30.0, "Europe/Oslo", (69.65, 18.96))
+            "Tromsø", SITE_D, "Bodø", HOME_D, 30.0, "Europe/Oslo", (69.65, 18.96)
+        )
         _one_line(text)
         assert "Troms 69.65,18.96 (30min)" in text
 
     def test_no_name_falls_back_to_coordinates(self):
-        text = messages.format_reach_alert("", SITE_D, "", HOME_D, 30.0, None, (42.5, -111.5))
+        text = messages.format_reach_alert(
+            "", SITE_D, "", HOME_D, 30.0, None, (42.5, -111.5)
+        )
         assert text.startswith("Aurora: 42.50,-111.50 (30min) 62%. Home 15%.")
         assert "48.00,-68.98" in messages.format_reach_alert(
-            "x" * 300, SITE_D, "y" * 300, HOME_D, 30.0, "America/Denver", (48.0, -68.98))
+            "x" * 300, SITE_D, "y" * 300, HOME_D, 30.0, "America/Denver", (48.0, -68.98)
+        )
         _one_line(text)
 
 
 # ── Fake Open-Meteo + synthetic OVATION ───────────────────────────────────────
 
+
 class FakeOpenMeteo:
-    """Answers the three endpoints reach uses; cloud is 90 % south of
-    CLEAR_NORTH_OF and 0 % north of it; terrain is a flat 1500 m plateau."""
+    """
+    Answers the three endpoints reach uses; cloud is 90 % south of
+    CLEAR_NORTH_OF and 0 % north of it; terrain is a flat 1500 m plateau.
+    """
 
     def __init__(self):
-        self.calls: list[tuple[str, int]] = []   # (endpoint, number of coordinates)
+        self.calls: list[tuple[str, int]] = []  # (endpoint, number of coordinates)
         self.fail: set[str] = set()
         self.cloud = lambda lat, lon: 90.0 if lat < CLEAR_NORTH_OF else 0.0
         self.elevation = lambda lat, lon: 1500.0
@@ -164,19 +206,32 @@ class FakeOpenMeteo:
         if endpoint in self.fail:
             return httpx.Response(500, text="boom")
         if endpoint == "elevation":
-            return httpx.Response(200, json={"elevation": [self.elevation(a, o) for a, o in zip(lats, lons)]})
+            return httpx.Response(
+                200,
+                json={"elevation": [self.elevation(a, o) for a, o in zip(lats, lons)]},
+            )
         hours = [f"2026-01-15T{h:02d}:00" for h in range(24)]
         if endpoint == "forecast":
-            locs = [{"hourly": {
-                "time": hours,
-                "cloud_cover": [self.cloud(a, o)] * 24,
-                # The deck is low stratus: the layer model reads the layers, not the total.
-                "cloud_cover_low": [self.cloud(a, o)] * 24, "cloud_cover_mid": [0.0] * 24,
-                "cloud_cover_high": [0.0] * 24, "precipitation": [0.0] * 24,
-            }} for a, o in zip(lats, lons)]
+            locs = [
+                {
+                    "hourly": {
+                        "time": hours,
+                        "cloud_cover": [self.cloud(a, o)] * 24,
+                        # The deck is low stratus: the layer model reads the layers, not the total.
+                        "cloud_cover_low": [self.cloud(a, o)] * 24,
+                        "cloud_cover_mid": [0.0] * 24,
+                        "cloud_cover_high": [0.0] * 24,
+                        "precipitation": [0.0] * 24,
+                    }
+                }
+                for a, o in zip(lats, lons)
+            ]
         else:
             assert endpoint == "air-quality"
-            locs = [{"hourly": {"time": hours, "aerosol_optical_depth": [0.05] * 24}} for _ in lats]
+            locs = [
+                {"hourly": {"time": hours, "aerosol_optical_depth": [0.05] * 24}}
+                for _ in lats
+            ]
         return httpx.Response(200, json=locs if len(locs) > 1 else locs[0])
 
     def count(self, endpoint: str) -> int:
@@ -188,11 +243,16 @@ class FakeOpenMeteo:
 
 def _set_ovation(monkeypatch, probability: float) -> None:
     """An oval of *probability* poleward of 47 N, in the module cache (no NOAA call)."""
-    coords = [[lon, lat, probability if lat >= 47 else 0.0]
-              for lon in range(360) for lat in range(-90, 91)]
+    coords = [
+        [lon, lat, probability if lat >= 47 else 0.0]
+        for lon in range(360)
+        for lat in range(-90, 91)
+    ]
     interp = ovation_module._build_interpolator({"coordinates": coords})
-    now = dt.datetime.now(dt.timezone.utc)
-    monkeypatch.setattr(ovation_module, "_cache", (interp, NIGHT, NIGHT + dt.timedelta(minutes=30), now))
+    now = dt.datetime.now(dt.UTC)
+    monkeypatch.setattr(
+        ovation_module, "_cache", (interp, NIGHT, NIGHT + dt.timedelta(minutes=30), now)
+    )
 
 
 @pytest.fixture()
@@ -200,7 +260,11 @@ def world(memory_db, monkeypatch):
     """A storm night in N Utah with home under cloud and clear sky to the north."""
     _set_ovation(monkeypatch, 70.0)
     monkeypatch.setattr(reach, "_conditions_cache", {})
-    monkeypatch.setattr(reach, "fetch_light_pollution", lambda lat, lon: LightPollutionResult(bortle=3.0))
+    monkeypatch.setattr(
+        reach,
+        "fetch_light_pollution",
+        lambda lat, lon: LightPollutionResult(bortle=3.0),
+    )
     checker = AuroraChecker()
     checker.calibration = None
     meteo = FakeOpenMeteo()
@@ -211,28 +275,51 @@ def world(memory_db, monkeypatch):
             ov = await ovation_module.fetch_ovation(client, *HOME)
         cloud = meteo.cloud(*HOME) if cloud is None else cloud
         return checker.assemble(
-            *HOME, when, ov, KpResult(kp_index=6.0),
-            WeatherResult(cloud, cloud, 0.0, 0.0, 20.0, cloud), AODResult(0.05),
-            TerrainResult(elevation_m=1500.0, horizon_deg=0.0), LightPollutionResult(bortle=3.0),
+            *HOME,
+            when,
+            ov,
+            KpResult(kp_index=6.0),
+            WeatherResult(cloud, cloud, 0.0, 0.0, 20.0, cloud),
+            AODResult(0.05),
+            TerrainResult(elevation_m=1500.0, horizon_deg=0.0),
+            LightPollutionResult(bortle=3.0),
         )
 
     def add_sub(**kw):
         kw = {"threshold": 25.0, "max_drive_minutes": 180, **kw}
-        sub = Subscription(channel="sms", recipient=PHONE, address="N Utah", lat=HOME[0], lon=HOME[1],
-                           elevation_m=1500.0, horizon_deg=0.0, bortle=3.0, **kw)
+        sub = Subscription(
+            channel="sms",
+            recipient=PHONE,
+            address="N Utah",
+            lat=HOME[0],
+            lon=HOME[1],
+            elevation_m=1500.0,
+            horizon_deg=0.0,
+            bortle=3.0,
+            **kw,
+        )
         memory_db.add(sub)
         memory_db.commit()
         return sub
 
     async def best(sub, home, **kw):
         async with meteo.client() as client:
-            return await reach.best_site(memory_db, checker, sub, home, client=client, **kw)
+            return await reach.best_site(
+                memory_db, checker, sub, home, client=client, **kw
+            )
 
-    return NS(db=memory_db, checker=checker, meteo=meteo, home_result=home_result,
-              add_sub=add_sub, best=best)
+    return NS(
+        db=memory_db,
+        checker=checker,
+        meteo=meteo,
+        home_result=home_result,
+        add_sub=add_sub,
+        best=best,
+    )
 
 
 # ── Static factors and per-cycle conditions (batched) ─────────────────────────
+
 
 class TestSiteData:
     async def test_static_factors_are_fetched_once_in_batches(self, world):
@@ -258,7 +345,9 @@ class TestSiteData:
     async def test_poleward_ridge_raises_the_horizon(self, world):
         site = reach.ensure_sites(world.db, reach.grid_points(*HOME, 20.0, 25.0))[0]
         # 350 m higher everywhere but the site itself: atan(350 / 2000 m) = 9.9 deg.
-        world.meteo.elevation = lambda lat, lon: 1500.0 if abs(lat - site.lat) < 1e-4 else 1850.0
+        world.meteo.elevation = lambda lat, lon: (
+            1500.0 if abs(lat - site.lat) < 1e-4 else 1850.0
+        )
         async with world.meteo.client() as client:
             await reach.fill_static(client, [site])
         assert site.elevation_m == 1500.0
@@ -273,29 +362,43 @@ class TestSiteData:
 
     async def test_conditions_are_batched_and_cached_for_the_hour(self, world):
         sites = reach.ensure_sites(world.db, reach.grid_points(*HOME, 100.0, 25.0))
-        now = dt.datetime(2026, 1, 15, 8, 10, tzinfo=dt.timezone.utc)
+        now = dt.datetime(2026, 1, 15, 8, 10, tzinfo=dt.UTC)
         async with world.meteo.client() as client:
             got = await reach.fetch_conditions(client, sites, now)
             assert set(got) == {s.id for s in sites}
             n = len(sites)
             # 50 sites per request: two points (overhead + poleward) each for cloud, one for AOD.
-            assert world.meteo.count("forecast") == world.meteo.count("air-quality") == -(-n // 50)
+            assert (
+                world.meteo.count("forecast")
+                == world.meteo.count("air-quality")
+                == -(-n // 50)
+            )
             assert sum(c for e, c in world.meteo.calls if e == "forecast") == 2 * n
 
             south = min(sites, key=lambda s: s.lat)
             north = max(sites, key=lambda s: s.lat)
-            assert got[south.id][0].cloud_cover == 90.0 and got[north.id][0].cloud_cover == 0.0
+            assert (
+                got[south.id][0].cloud_cover == 90.0
+                and got[north.id][0].cloud_cover == 0.0
+            )
             assert got[north.id][0].cloud_cover_poleward == 0.0
             assert got[north.id][1].aod == 0.05
             # A site just south of the cloud edge: cloudy overhead, clear toward the pole.
-            edge = max((s for s in sites if s.lat < CLEAR_NORTH_OF), key=lambda s: s.lat)
-            assert got[edge.id][0].cloud_cover == 90.0 and got[edge.id][0].cloud_cover_poleward == 0.0
+            edge = max(
+                (s for s in sites if s.lat < CLEAR_NORTH_OF), key=lambda s: s.lat
+            )
+            assert (
+                got[edge.id][0].cloud_cover == 90.0
+                and got[edge.id][0].cloud_cover_poleward == 0.0
+            )
 
             calls = len(world.meteo.calls)
             await reach.fetch_conditions(client, sites, now + dt.timedelta(minutes=30))
-            assert len(world.meteo.calls) == calls           # same clock hour: cache
+            assert len(world.meteo.calls) == calls  # same clock hour: cache
             await reach.fetch_conditions(client, sites[:3], now + dt.timedelta(hours=1))
-            assert len(world.meteo.calls) == calls + 2       # next hour: refetch (only what is asked)
+            assert (
+                len(world.meteo.calls) == calls + 2
+            )  # next hour: refetch (only what is asked)
 
     async def test_failed_weather_batch_leaves_those_sites_out(self, world):
         sites = reach.ensure_sites(world.db, reach.grid_points(*HOME, 40.0, 25.0))
@@ -306,6 +409,7 @@ class TestSiteData:
 
 
 # ── Choosing the site ─────────────────────────────────────────────────────────
+
 
 class TestBestSite:
     async def test_picks_the_nearest_clear_site_when_home_is_cloudy(self, world):
@@ -324,21 +428,31 @@ class TestBestSite:
         assert pick.result.score.visibility_score > home.score.visibility_score
         assert pick.drive_minutes == pytest.approx(pick.distance_km * 1.4 / 80 * 60)
         assert pick.drive_minutes <= sub.max_drive_minutes
-        assert pick.worth == pytest.approx(pick.result.score.visibility_score - 10 * pick.drive_minutes / 60)
+        assert pick.worth == pytest.approx(
+            pick.result.score.visibility_score - 10 * pick.drive_minutes / 60
+        )
         assert pick.worth >= sub.threshold
         assert reach.compass(pick.bearing_deg) in {"N", "NNE", "NNW"}
         # Scored through the same path as a home point (geometry + compute_score).
         # The 70 % oval, dimmed for its low elevation (geometry.low_elevation_attenuation).
         assert 50.0 < pick.result.ovation.visible_probability < 70.0
-        assert pick.result.terrain.elevation_m == 1500.0 and pick.result.light_pollution.bortle == 3.0
+        assert (
+            pick.result.terrain.elevation_m == 1500.0
+            and pick.result.light_pollution.bortle == 3.0
+        )
         # Static factors are cached on the rows.
-        assert world.db.query(ReachSite).filter(ReachSite.elevation_m.is_(None)).count() == 0
+        assert (
+            world.db.query(ReachSite).filter(ReachSite.elevation_m.is_(None)).count()
+            == 0
+        )
 
     async def test_quiet_night_costs_no_weather_requests(self, world, monkeypatch):
         _set_ovation(monkeypatch, 2.0)
         sub = world.add_sub()
         assert await world.best(sub, await world.home_result()) is None
-        assert world.meteo.count("forecast") == 0 and world.meteo.count("air-quality") == 0
+        assert (
+            world.meteo.count("forecast") == 0 and world.meteo.count("air-quality") == 0
+        )
 
     async def test_static_factors_are_not_refetched_next_cycle(self, world):
         sub = world.add_sub()
@@ -348,10 +462,12 @@ class TestBestSite:
         weather_calls = world.meteo.count("forecast")
         assert await world.best(sub, home) is not None
         assert world.meteo.count("elevation") == elevation_calls
-        assert world.meteo.count("forecast") == weather_calls   # hour cache
+        assert world.meteo.count("forecast") == weather_calls  # hour cache
 
     async def test_no_pick_when_home_is_as_good(self, world):
-        world.meteo.cloud = lambda lat, lon: 0.0   # clear everywhere: nothing gained by driving
+        world.meteo.cloud = lambda lat, lon: (
+            0.0
+        )  # clear everywhere: nothing gained by driving
         sub = world.add_sub()
         home = await world.home_result()
         assert home.score.visibility_score >= sub.threshold
@@ -370,8 +486,13 @@ class TestBestSite:
         world.meteo.cloud = lambda lat, lon: 90.0 if lat < 43.0 else 0.0
         home = await world.home_result()
         # The nearest site with a clear poleward view is now ~1.5 h away.
-        assert await world.best(world.add_sub(max_drive_minutes=60, threshold=15.0), home) is None
-        pick = await world.best(world.add_sub(max_drive_minutes=180, threshold=15.0), home)
+        assert (
+            await world.best(world.add_sub(max_drive_minutes=60, threshold=15.0), home)
+            is None
+        )
+        pick = await world.best(
+            world.add_sub(max_drive_minutes=180, threshold=15.0), home
+        )
         assert 60 < pick.drive_minutes <= 180
 
     async def test_reach_off_or_daylight(self, world):
@@ -382,7 +503,9 @@ class TestBestSite:
         assert await world.best(world.add_sub(), day) is None
         assert world.meteo.calls == []
 
-    async def test_weather_fetch_is_capped_to_the_best_candidates(self, world, monkeypatch):
+    async def test_weather_fetch_is_capped_to_the_best_candidates(
+        self, world, monkeypatch
+    ):
         sub = world.add_sub()
         monkeypatch.setattr(reach, "WEATHER_SITES", 7)
         await world.best(sub, await world.home_result())
@@ -396,12 +519,20 @@ class TestBestSite:
 class TestSiteLabel:
     def _pick(self, world):
         site = reach.ensure_sites(world.db, reach.grid_points(*HOME, 20.0, 25.0))[0]
-        return reach.ReachPick(site=site, result=None, distance_km=85.4, bearing_deg=20.0,
-                               drive_minutes=90.0, worth=40.0)
+        return reach.ReachPick(
+            site=site,
+            result=None,
+            distance_km=85.4,
+            bearing_deg=20.0,
+            drive_minutes=90.0,
+            worth=40.0,
+        )
 
     def test_reverse_geocoded_once_then_cached(self, world, monkeypatch):
         calls = []
-        monkeypatch.setattr(geocoding, "reverse_place", lambda lat, lon: calls.append(1) or "Logan UT")
+        monkeypatch.setattr(
+            geocoding, "reverse_place", lambda lat, lon: calls.append(1) or "Logan UT"
+        )
         pick = self._pick(world)
         assert reach.site_label(pick) == "Logan UT"
         assert reach.site_label(pick) == "Logan UT"
@@ -414,15 +545,21 @@ class TestSiteLabel:
         monkeypatch.setattr(geocoding, "reverse_place", _down)
         pick = self._pick(world)
         assert reach.site_label(pick) == "85km NNE"
-        assert pick.site.name is None   # retried next time
+        assert pick.site.name is None  # retried next time
 
         monkeypatch.setattr(geocoding, "reverse_place", lambda lat, lon: None)
         assert reach.site_label(pick) == "85km NNE"
-        assert pick.site.name == ""     # nothing there: don't ask again
+        assert pick.site.name == ""  # nothing there: don't ask again
 
     def test_reverse_place_formats_town_and_region(self, monkeypatch):
-        raw = {"address": {"town": "Logan", "county": "Cache County", "state": "Utah",
-                           "ISO3166-2-lvl4": "US-UT"}}
+        raw = {
+            "address": {
+                "town": "Logan",
+                "county": "Cache County",
+                "state": "Utah",
+                "ISO3166-2-lvl4": "US-UT",
+            }
+        }
         fake = NS(reverse=lambda *a, **k: NS(raw=raw))
         monkeypatch.setattr(geocoding, "_geolocator", fake)
         assert geocoding.reverse_place(41.74, -111.83) == "Logan UT"
@@ -435,6 +572,7 @@ class TestSiteLabel:
 
 
 # ── The check cycle ───────────────────────────────────────────────────────────
+
 
 class _Recorder:
     enabled = True
@@ -449,8 +587,10 @@ class _Recorder:
 
 @pytest.fixture()
 def cycle(world, monkeypatch):
-    """main.check_all_subscriptions on the world above: home scored by the real
-    assemble path, reach through the fake Open-Meteo, sends recorded."""
+    """
+    main.check_all_subscriptions on the world above: home scored by the real
+    assemble path, reach through the fake Open-Meteo, sends recorded.
+    """
     import aurora.main as main
 
     rec = _Recorder()
@@ -484,7 +624,7 @@ class TestCycle:
         sub = cycle.add_sub()
         await cycle.run()
 
-        (recipient, body), = cycle.sent
+        ((recipient, body),) = cycle.sent
         assert recipient == PHONE
         _one_line(body)
         # Site name, coordinates, drive time and score; then the home score.
@@ -492,7 +632,11 @@ class TestCycle:
         assert "(1h35) 42/100. N Utah 1/100. Kp 6.0" in body
 
         home_row, site_row = cycle.db.query(AlertLog).order_by(AlertLog.id).all()
-        assert (home_row.site_id, home_row.alerted, home_row.cloud_cover) == (None, False, 90.0)
+        assert (home_row.site_id, home_row.alerted, home_row.cloud_cover) == (
+            None,
+            False,
+            90.0,
+        )
         assert site_row.alerted is True and site_row.subscription_id == sub.id
         assert site_row.site.name == "Preston ID" and site_row.site.lat > HOME[0]
         assert site_row.visibility_score == pytest.approx(42.0, abs=0.5)
@@ -508,14 +652,18 @@ class TestCycle:
     async def test_reply_labels_the_site(self, cycle):
         sub = cycle.add_sub()
         await cycle.run()
-        obs = record_observation(cycle.db, saw_aurora=True, recipient=PHONE, source="sms_reply", link="reply")
+        obs = record_observation(
+            cycle.db, saw_aurora=True, recipient=PHONE, source="sms_reply", link="reply"
+        )
 
         site_row = cycle.db.query(AlertLog).filter(AlertLog.site_id.is_not(None)).one()
         assert obs.alert_log_id == site_row.id and obs.subscription_id == sub.id
         assert (obs.lat, obs.lon) == (site_row.site.lat, site_row.site.lon)
 
         # An unsolicited report still links to the home snapshot, not the site's.
-        report = record_observation(cycle.db, saw_aurora=False, recipient=PHONE, link="nearest")
+        report = record_observation(
+            cycle.db, saw_aurora=False, recipient=PHONE, link="nearest"
+        )
         assert report.alert_log.site_id is None and report.lat is None
         assert cycle.db.query(Observation).count() == 2
 
@@ -523,27 +671,31 @@ class TestCycle:
         cycle.meteo.cloud = lambda lat, lon: 0.0
         cycle.add_sub()
         await cycle.run()
-        (_, body), = cycle.sent
+        ((_, body),) = cycle.sent
         assert body.startswith("Aurora alert, N Utah: score 37/100.")
-        row, = cycle.db.query(AlertLog).all()
+        (row,) = cycle.db.query(AlertLog).all()
         assert row.alerted is True and row.site_id is None
 
     async def test_subscription_without_reach_is_unchanged(self, cycle):
         cycle.add_sub(max_drive_minutes=None)
         await cycle.run()
         assert cycle.sent == [] and cycle.meteo.calls == []
-        row, = cycle.db.query(AlertLog).all()
+        (row,) = cycle.db.query(AlertLog).all()
         assert row.alerted is False
 
     async def test_recipient_cap_covers_reach_alerts(self, cycle):
         reach_sub = cycle.add_sub()
-        cycle.add_sub(max_drive_minutes=None, threshold=0.5)  # qualifies at home with a score of ~1
+        cycle.add_sub(
+            max_drive_minutes=None, threshold=0.5
+        )  # qualifies at home with a score of ~1
         await cycle.run()
         # One message: the reach site (worth ~27) beats the cloudy home alert (~1).
-        (_, body), = cycle.sent
+        ((_, body),) = cycle.sent
         assert body.startswith("Aurora: Preston ID")
         alerted = [r for r in cycle.db.query(AlertLog) if r.alerted]
-        assert [(r.subscription_id, r.site_id is not None) for r in alerted] == [(reach_sub.id, True)]
+        assert [(r.subscription_id, r.site_id is not None) for r in alerted] == [
+            (reach_sub.id, True)
+        ]
 
     async def test_reach_failure_does_not_stop_the_home_check(self, cycle, monkeypatch):
         async def _boom(*a, **k):
@@ -558,23 +710,41 @@ class TestCycle:
 
 # ── API ───────────────────────────────────────────────────────────────────────
 
+
 class TestSubscribeApi:
     def test_subscribe_with_max_drive_minutes(self, api):
-        resp = api.post("/subscribe", json={
-            "phone": PHONE, "locations": ["41.7,-111.8"], "threshold": 30, "max_drive_minutes": 120})
+        resp = api.post(
+            "/subscribe",
+            json={
+                "phone": PHONE,
+                "locations": ["41.7,-111.8"],
+                "threshold": 30,
+                "max_drive_minutes": 120,
+            },
+        )
         assert resp.status_code == 201
         assert resp.json()[0]["max_drive_minutes"] == 120
         assert api.get(f"/subscriptions/{PHONE}").json()[0]["max_drive_minutes"] == 120
 
     def test_default_is_no_reach(self, api):
-        resp = api.post("/subscribe", json={"phone": PHONE, "locations": ["41.7,-111.8"]})
+        resp = api.post(
+            "/subscribe", json={"phone": PHONE, "locations": ["41.7,-111.8"]}
+        )
         assert resp.json()[0]["max_drive_minutes"] is None
-        resp = api.post("/subscribe", json={
-            "phone": PHONE, "locations": ["41.7,-111.8"], "max_drive_minutes": 0})
+        resp = api.post(
+            "/subscribe",
+            json={"phone": PHONE, "locations": ["41.7,-111.8"], "max_drive_minutes": 0},
+        )
         assert resp.json()[0]["max_drive_minutes"] is None
 
     @pytest.mark.parametrize("minutes", [-10, 241, 100000])
     def test_out_of_range(self, api, minutes):
-        resp = api.post("/subscribe", json={
-            "phone": PHONE, "locations": ["41.7,-111.8"], "max_drive_minutes": minutes})
+        resp = api.post(
+            "/subscribe",
+            json={
+                "phone": PHONE,
+                "locations": ["41.7,-111.8"],
+                "max_drive_minutes": minutes,
+            },
+        )
         assert resp.status_code == 422

@@ -1,4 +1,5 @@
-"""NOAA SWPC OVATION Prime aurora probability model.
+"""
+NOAA SWPC OVATION Prime aurora probability model.
 
 OVATION ingests real-time solar wind data from DSCOVR and produces a 1°×1°
 global grid of aurora probability (0–100) updated every ~30 minutes.
@@ -28,28 +29,31 @@ _URL = "https://services.swpc.noaa.gov/json/ovation_aurora_latest.json"
 _CACHE_TTL_SECONDS = 15 * 60  # re-fetch after 15 minutes
 
 # Cached fitted model: (interpolator, observation_time, forecast_time, fetched_at).
-_cache: tuple[RegularGridInterpolator, dt.datetime, dt.datetime, dt.datetime] | None = None
+_cache: tuple[RegularGridInterpolator, dt.datetime, dt.datetime, dt.datetime] | None = (
+    None
+)
 
 
 @dataclass
 class OVATIONResult:
-    probability: float            # OVATION probability directly overhead, 0–100
+    probability: float  # OVATION probability directly overhead, 0–100
     observation_time: dt.datetime
     forecast_time: dt.datetime
     # Poleward samples: list of (ground_distance_m, probability).
     poleward_profile: list[tuple[float, float]] = field(default_factory=list)
     # Geometry-aware fields, filled in by the checker once terrain is known.
-    visible_probability: float | None = None   # best prob above the horizon, 0–100
+    visible_probability: float | None = None  # best prob above the horizon, 0–100
     visible_elevation_deg: float | None = None  # elevation it appears at
 
 
 def _build_interpolator(data: dict) -> RegularGridInterpolator:
-    """Build a bilinear interpolator over the OVATION probability grid.
+    """
+    Build a bilinear interpolator over the OVATION probability grid.
 
     The coordinate list is [[lon (0–359), lat (−90–90), probability], ...].
     """
     coords = np.asarray(data["coordinates"], dtype=np.float64)  # (N, 3)
-    grid_lons = np.arange(0, 360, dtype=np.float64)   # 360 values
+    grid_lons = np.arange(0, 360, dtype=np.float64)  # 360 values
     grid_lats = np.arange(-90, 91, dtype=np.float64)  # 181 values
     prob_grid = np.zeros((360, 181), dtype=np.float64)
 
@@ -86,14 +90,18 @@ async def fetch_ovation(
     """Fetch the latest OVATION grid and sample it overhead and poleward at (lat, lon)."""
     global _cache
 
-    now = dt.datetime.now(dt.timezone.utc)
+    now = dt.datetime.now(dt.UTC)
     if _cache is None or (now - _cache[3]).total_seconds() > _CACHE_TTL_SECONDS:
         resp = await client.get(_URL, timeout=20.0)
         resp.raise_for_status()
         data = resp.json()
         interp = _build_interpolator(data)
-        obs_time = dt.datetime.fromisoformat(data["Observation Time"].replace("Z", "+00:00"))
-        fcast_time = dt.datetime.fromisoformat(data["Forecast Time"].replace("Z", "+00:00"))
+        obs_time = dt.datetime.fromisoformat(
+            data["Observation Time"].replace("Z", "+00:00")
+        )
+        fcast_time = dt.datetime.fromisoformat(
+            data["Forecast Time"].replace("Z", "+00:00")
+        )
         _cache = (interp, obs_time, fcast_time, now)
 
     interp, obs_time, fcast_time, _ = _cache

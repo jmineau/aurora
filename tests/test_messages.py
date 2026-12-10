@@ -1,4 +1,5 @@
-"""The compact alert sent on every channel: at most 160 characters, GSM-7 basic
+"""
+The compact alert sent on every channel: at most 160 characters, GSM-7 basic
 and ASCII only (one SMS segment, one inReach message), Y/N prompt always kept.
 """
 
@@ -66,7 +67,10 @@ def test_unknown_timezone_and_stale_forecast():
 
 
 def test_long_unicode_place_is_cut_first_prompt_kept():
-    place = "Parc national de la Jacques-Cartier, Québec — « réserve faunique » [north] " * 4
+    place = (
+        "Parc national de la Jacques-Cartier, Québec — « réserve faunique » [north] "
+        * 4
+    )
     text = messages.format_alert(place, D, "America/Toronto")
     _ok(text)
     assert text.startswith("Aurora alert, Parc national de la Jacques-Cartier, Quebec")
@@ -75,7 +79,9 @@ def test_long_unicode_place_is_cut_first_prompt_kept():
         assert piece in text
 
 
-@pytest.mark.parametrize("missing", ["kp_index", "cloud_cover_pct", "moon_illumination", "checked_at"])
+@pytest.mark.parametrize(
+    "missing", ["kp_index", "cloud_cover_pct", "moon_illumination", "checked_at"]
+)
 def test_missing_fields_are_skipped(missing):
     d = {k: v for k, v in D.items() if k != missing}
     _ok(messages.format_alert("x", d, "America/Denver"))
@@ -87,7 +93,9 @@ def test_hard_cap(n):
 
 
 def test_to_compact_text():
-    out = messages.to_compact_text("Kp 6 — at 15°\n“bright” 🌌 Montréal… {x} [y] ~|^`\\")
+    out = messages.to_compact_text(
+        "Kp 6 — at 15°\n“bright” 🌌 Montréal… {x} [y] ~|^`\\"
+    )
     assert out == 'Kp 6 - at 15deg "bright" Montreal... x y'
     assert all(c in messages.GSM7_BASIC for c in out)
 
@@ -95,4 +103,6 @@ def test_to_compact_text():
 def test_main_format_alert_is_the_compact_formatter():
     import aurora.main as main
 
-    assert main._format_alert("x", D, "America/Denver") == messages.format_alert("x", D, "America/Denver")
+    assert main._format_alert("x", D, "America/Denver") == messages.format_alert(
+        "x", D, "America/Denver"
+    )

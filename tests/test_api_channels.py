@@ -1,4 +1,5 @@
-"""API surface for channels: /subscribe validation, /pairings, /health, and the
+"""
+API surface for channels: /subscribe validation, /pairings, /health, and the
 SMS webhook's carrier keywords (STOP/START/HELP) alongside Y/N replies.
 """
 
@@ -8,7 +9,18 @@ from aurora import inreach, notify
 from aurora.config import Settings
 from aurora.db import InReachConversation, Observation, Subscription
 
-from .garmin_fake import BASE, CONV, GUID2, OTHER_CONV, OTHER_GUID, OTHER_TOKEN, TOKEN1, TOKEN2, FakeGarmin, message_page
+from .garmin_fake import (
+    BASE,
+    CONV,
+    GUID2,
+    OTHER_CONV,
+    OTHER_GUID,
+    OTHER_TOKEN,
+    TOKEN1,
+    TOKEN2,
+    FakeGarmin,
+    message_page,
+)
 
 TOKEN = TOKEN1
 KEY = CONV["ConversationId"]
@@ -19,35 +31,55 @@ LOC = ["41.7,-111.8"]  # "lat,lon" skips geocoding (no network)
 def garmin(monkeypatch, memory_db):
     """Route the inReach notifier at a fake Garmin (pairing reads its page)."""
     g = FakeGarmin()
-    monkeypatch.setattr(inreach, "settings", Settings(_env_file=None, inreach_base_url=BASE))
+    monkeypatch.setattr(
+        inreach, "settings", Settings(_env_file=None, inreach_base_url=BASE)
+    )
     monkeypatch.setitem(
-        notify._instances, "inreach",
-        inreach.InReachNotifier(transport=g.transport(), session_factory=lambda: memory_db),
+        notify._instances,
+        "inreach",
+        inreach.InReachNotifier(
+            transport=g.transport(), session_factory=lambda: memory_db
+        ),
     )
     return g
 
 
 class TestSubscribe:
     def test_legacy_phone_body_defaults_to_sms(self, api):
-        resp = api.post("/subscribe", json={"phone": "+1 555-123-4567", "locations": LOC})
+        resp = api.post(
+            "/subscribe", json={"phone": "+1 555-123-4567", "locations": LOC}
+        )
         assert resp.status_code == 201, resp.text
         (sub,) = resp.json()
         assert sub["channel"] == "sms"
         assert sub["recipient"] == sub["phone"] == "+15551234567"
 
     def test_explicit_sms_recipient(self, api):
-        resp = api.post("/subscribe", json={"channel": "sms", "recipient": "+447911123456", "locations": LOC})
+        resp = api.post(
+            "/subscribe",
+            json={"channel": "sms", "recipient": "+447911123456", "locations": LOC},
+        )
         assert resp.status_code == 201
         assert resp.json()[0]["recipient"] == "+447911123456"
 
-    def test_inreach_token_from_pasted_link_resolves_conversation(self, api, garmin, memory_db):
+    def test_inreach_token_from_pasted_link_resolves_conversation(
+        self, api, garmin, memory_db
+    ):
         resp = api.post(
             "/subscribe",
-            json={"channel": "InReach", "recipient": f"https://inreachlink.com/{TOKEN}", "locations": LOC},
+            json={
+                "channel": "InReach",
+                "recipient": f"https://inreachlink.com/{TOKEN}",
+                "locations": LOC,
+            },
         )
         assert resp.status_code == 201, resp.text
         (sub,) = resp.json()
-        assert sub["channel"] == "inreach" and sub["recipient"] == KEY and sub["phone"] is None
+        assert (
+            sub["channel"] == "inreach"
+            and sub["recipient"] == KEY
+            and sub["phone"] is None
+        )
         assert len(garmin.gets) == 1
         assert api.get("/pairings").json() == []  # pairing finished
 
@@ -55,12 +87,22 @@ class TestSubscribe:
         page = inreach.parse_reply_page(message_page(GUID2), f"{BASE}/x")
         inreach.record_page(memory_db, page, TOKEN2)
         memory_db.commit()
-        resp = api.post("/subscribe", json={"channel": "inreach", "recipient": TOKEN2, "locations": LOC})
+        resp = api.post(
+            "/subscribe",
+            json={"channel": "inreach", "recipient": TOKEN2, "locations": LOC},
+        )
         assert resp.status_code == 201 and resp.json()[0]["recipient"] == KEY
         assert garmin.gets == []
 
     def test_inreach_unresolvable_token_is_422(self, api, garmin):
-        resp = api.post("/subscribe", json={"channel": "inreach", "recipient": "Expired_token_000000", "locations": LOC})
+        resp = api.post(
+            "/subscribe",
+            json={
+                "channel": "inreach",
+                "recipient": "Expired_token_000000",
+                "locations": LOC,
+            },
+        )
         assert resp.status_code == 422
         assert "GET /pairings" in resp.text
 
@@ -79,23 +121,42 @@ class TestSubscribe:
         ],
     )
     def test_rejected(self, api, body):
-        assert api.post("/subscribe", json={**body, "locations": LOC}).status_code == 422
+        assert (
+            api.post("/subscribe", json={**body, "locations": LOC}).status_code == 422
+        )
 
     def test_email_subscribe_list_and_unsubscribe(self, api):
-        resp = api.post("/subscribe", json={"channel": "email", "recipient": "Friend@Example.com", "locations": LOC})
+        resp = api.post(
+            "/subscribe",
+            json={
+                "channel": "email",
+                "recipient": "Friend@Example.com",
+                "locations": LOC,
+            },
+        )
         assert resp.status_code == 201
-        assert resp.json()[0]["channel"] == "email" and resp.json()[0]["recipient"] == "friend@example.com"
+        assert (
+            resp.json()[0]["channel"] == "email"
+            and resp.json()[0]["recipient"] == "friend@example.com"
+        )
         assert resp.json()[0]["phone"] is None
         assert len(api.get("/subscriptions/friend@example.com").json()) == 1
-        assert len(api.get("/subscriptions/FRIEND@example.com").json()) == 1  # case-insensitive
+        assert (
+            len(api.get("/subscriptions/FRIEND@example.com").json()) == 1
+        )  # case-insensitive
         assert api.delete("/unsubscribe/friend@example.com").status_code == 204
         assert api.get("/subscriptions/friend@example.com").json() == []
 
     def test_list_and_unsubscribe_by_token_or_key(self, api, garmin):
-        api.post("/subscribe", json={"channel": "inreach", "recipient": TOKEN, "locations": LOC})
+        api.post(
+            "/subscribe",
+            json={"channel": "inreach", "recipient": TOKEN, "locations": LOC},
+        )
         assert len(api.get(f"/subscriptions/{TOKEN}").json()) == 1
         assert len(api.get(f"/subscriptions/{KEY}").json()) == 1
-        assert api.get(f"/subscriptions/{TOKEN.upper()}").json() == []  # tokens are case-sensitive
+        assert (
+            api.get(f"/subscriptions/{TOKEN.upper()}").json() == []
+        )  # tokens are case-sensitive
         assert api.delete(f"/unsubscribe/{TOKEN}").status_code == 204
         assert api.get(f"/subscriptions/{KEY}").json() == []
 
@@ -105,12 +166,22 @@ class TestSubscribe:
 
 
 def test_pairings_lists_unsubscribed_conversations(api, garmin, memory_db):
-    for token, guid, conv in ((TOKEN, "11111111-2222-4333-8444-000000000001", CONV),
-                              (OTHER_TOKEN, OTHER_GUID, OTHER_CONV)):
+    for token, guid, conv in (
+        (TOKEN, "11111111-2222-4333-8444-000000000001", CONV),
+        (OTHER_TOKEN, OTHER_GUID, OTHER_CONV),
+    ):
         page = inreach.parse_reply_page(message_page(guid, conv), f"{BASE}/x")
-        inreach.record_page(memory_db, page, token, sender="inReach message from James", last_message="hi")
+        inreach.record_page(
+            memory_db,
+            page,
+            token,
+            sender="inReach message from James",
+            last_message="hi",
+        )
     memory_db.commit()
-    api.post("/subscribe", json={"channel": "inreach", "recipient": TOKEN, "locations": LOC})
+    api.post(
+        "/subscribe", json={"channel": "inreach", "recipient": TOKEN, "locations": LOC}
+    )
     (p,) = api.get("/pairings").json()
     assert p["conversation_key"] == OTHER_CONV["ConversationId"]
     assert p["token"] == OTHER_TOKEN and p["last_message"] == "hi"
@@ -132,8 +203,16 @@ PHONE = "+15551234567"
 
 def _sms_subs(db, n=2, active=True):
     for i in range(n):
-        db.add(Subscription(channel="sms", recipient=PHONE, address=f"site{i}", lat=41.7, lon=-111.8,
-                            active=active))
+        db.add(
+            Subscription(
+                channel="sms",
+                recipient=PHONE,
+                address=f"site{i}",
+                lat=41.7,
+                lon=-111.8,
+                active=active,
+            )
+        )
     db.commit()
 
 
@@ -142,7 +221,9 @@ def _inbound(api, body):
 
 
 class TestSmsInbound:
-    @pytest.mark.parametrize("word", ["STOP", "stop", "StopAll", "UNSUBSCRIBE", "cancel", "END", "quit."])
+    @pytest.mark.parametrize(
+        "word", ["STOP", "stop", "StopAll", "UNSUBSCRIBE", "cancel", "END", "quit."]
+    )
     def test_stop_deactivates_without_deleting(self, api, memory_db, word):
         _sms_subs(memory_db)
         resp = _inbound(api, word)

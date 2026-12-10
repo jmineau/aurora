@@ -1,4 +1,5 @@
-"""Aurora Alert Server – FastAPI application entry point.
+"""
+Aurora Alert Server – FastAPI application entry point.
 
 Endpoints
 ---------
@@ -37,7 +38,16 @@ from xml.sax.saxutils import escape as xml_escape
 
 import uvicorn
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import APIRouter, Depends, FastAPI, Form, HTTPException, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    FastAPI,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+    status,
+)
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.security import HTTPBasicCredentials
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -47,7 +57,14 @@ from sqlalchemy.orm import Session
 from aurora import admin, inbox, messages, notify, public_api, reach
 from aurora.aurora import AuroraChecker, CheckResult
 from aurora.config import settings
-from aurora.db import AlertLog, InReachConversation, Subscription, get_db, init_db, utcnow
+from aurora.db import (
+    AlertLog,
+    InReachConversation,
+    Subscription,
+    get_db,
+    init_db,
+    utcnow,
+)
 from aurora.feedback import parse_reply, record_observation
 from aurora.geocoding import geocode, init_cache
 from aurora.inreach import find_conversation
@@ -65,10 +82,13 @@ scheduler = AsyncIOScheduler()
 
 # ── Scheduled job ─────────────────────────────────────────────────────────────
 
+
 @dataclass
 class _Scored:
-    """One subscription's result for the cycle; *pick* is a reach site that is
-    worth the drive (reach.py), in which case the alert is about that site."""
+    """
+    One subscription's result for the cycle; *pick* is a reach site that is
+    worth the drive (reach.py), in which case the alert is about that site.
+    """
 
     sub: Subscription
     result: CheckResult
@@ -77,16 +97,24 @@ class _Scored:
     @property
     def qualifies(self) -> bool:
         # A pick already meets the threshold after its drive penalty.
-        return self.pick is not None or self.result.score.visibility_score >= self.sub.threshold
+        return (
+            self.pick is not None
+            or self.result.score.visibility_score >= self.sub.threshold
+        )
 
     @property
     def worth(self) -> float:
         """What ranks a recipient's candidates: the score, less any drive penalty."""
-        return self.pick.worth if self.pick is not None else self.result.score.visibility_score
+        return (
+            self.pick.worth
+            if self.pick is not None
+            else self.result.score.visibility_score
+        )
 
 
 async def check_all_subscriptions() -> None:
-    """Check aurora conditions for every active subscription.
+    """
+    Check aurora conditions for every active subscription.
 
     Called by APScheduler every CHECK_INTERVAL_MINUTES, in three passes:
 
@@ -112,7 +140,9 @@ async def check_all_subscriptions() -> None:
             # has expired; the checks below then read the cache.
             await checker.prefetch([(sub.lat, sub.lon) for sub in subs])
         except Exception as exc:
-            log.warning("Batched forecast fetch failed (%s); each check fetches its own.", exc)
+            log.warning(
+                "Batched forecast fetch failed (%s); each check fetches its own.", exc
+            )
 
         scored: list[_Scored] = []
         for sub in subs:
@@ -135,7 +165,9 @@ async def check_all_subscriptions() -> None:
                     db.commit()
                 scored.append(_Scored(sub, result, await _reach_pick(db, sub, result)))
             except Exception:
-                log.exception("Error processing subscription id=%d (%s)", sub.id, sub.address)
+                log.exception(
+                    "Error processing subscription id=%d (%s)", sub.id, sub.address
+                )
                 db.rollback()
 
         winners = _select_alerts(db, scored, utcnow())
@@ -152,7 +184,9 @@ async def check_all_subscriptions() -> None:
                     sub.threshold,
                     should_alert,
                     f"  reach site={pick.site.grid_key} score={pick.result.score.visibility_score:.1f}"
-                    f" drive={pick.drive_minutes:.0f}min" if pick else "",
+                    f" drive={pick.drive_minutes:.0f}min"
+                    if pick
+                    else "",
                 )
 
                 # The home snapshot is logged every cycle.  ``alerted`` marks the
@@ -172,7 +206,9 @@ async def check_all_subscriptions() -> None:
                 db.commit()
 
             except Exception:
-                log.exception("Error processing subscription id=%d (%s)", sub.id, sub.address)
+                log.exception(
+                    "Error processing subscription id=%d (%s)", sub.id, sub.address
+                )
                 db.rollback()
 
     finally:
@@ -182,7 +218,11 @@ async def check_all_subscriptions() -> None:
 
 
 def _snapshot(
-    sub: Subscription, result: CheckResult, *, alerted: bool, pick: reach.ReachPick | None = None
+    sub: Subscription,
+    result: CheckResult,
+    *,
+    alerted: bool,
+    pick: reach.ReachPick | None = None,
 ) -> AlertLog:
     """The AlertLog row for a scored point (the home point, or a reach site)."""
     return AlertLog(
@@ -213,20 +253,29 @@ def _on_cooldown(sub: Subscription, now: dt.datetime) -> bool:
     return sub.last_alerted_at is not None and now - sub.last_alerted_at < cooldown
 
 
-def _recipient_capped(db: Session, sub: Subscription, now: dt.datetime) -> dt.datetime | None:
-    """The recipient's last alert time (over all its subscriptions, active or
-    not) if the per-recipient gap has not passed since, else None."""
+def _recipient_capped(
+    db: Session, sub: Subscription, now: dt.datetime
+) -> dt.datetime | None:
+    """
+    The recipient's last alert time (over all its subscriptions, active or
+    not) if the per-recipient gap has not passed since, else None.
+    """
     last_sent = (
         db.query(func.max(Subscription.last_alerted_at))
-        .filter(Subscription.channel == sub.channel, Subscription.recipient == sub.recipient)
+        .filter(
+            Subscription.channel == sub.channel, Subscription.recipient == sub.recipient
+        )
         .scalar()
     )
     gap = dt.timedelta(hours=settings.recipient_alert_gap_hours)
     return last_sent if last_sent is not None and now - last_sent < gap else None
 
 
-async def _reach_pick(db: Session, sub: Subscription, result: CheckResult) -> reach.ReachPick | None:
-    """The reach site worth driving to for *sub*, if any.
+async def _reach_pick(
+    db: Session, sub: Subscription, result: CheckResult
+) -> reach.ReachPick | None:
+    """
+    The reach site worth driving to for *sub*, if any.
 
     Skipped when no alert could go out anyway (cooldown, recipient cap), so a
     blocked subscription costs no site scoring or weather requests.  A reach
@@ -240,13 +289,16 @@ async def _reach_pick(db: Session, sub: Subscription, result: CheckResult) -> re
     try:
         return await reach.best_site(db, checker, sub, result)
     except Exception:
-        log.exception("Reach scoring failed for subscription id=%d (%s)", sub.id, sub.address)
+        log.exception(
+            "Reach scoring failed for subscription id=%d (%s)", sub.id, sub.address
+        )
         db.rollback()
         return None
 
 
 def _select_alerts(db: Session, scored: list[_Scored], now: dt.datetime) -> set[int]:
-    """Ids of the subscriptions to alert this cycle.
+    """
+    Ids of the subscriptions to alert this cycle.
 
     A subscription is a candidate when its score meets its threshold (or it has
     a reach site worth the drive) and its own cooldown
@@ -261,7 +313,9 @@ def _select_alerts(db: Session, scored: list[_Scored], now: dt.datetime) -> set[
     candidates: dict[tuple[str, str], list[_Scored]] = {}
     for entry in scored:
         if entry.qualifies and not _on_cooldown(entry.sub, now):
-            candidates.setdefault((entry.sub.channel, entry.sub.recipient), []).append(entry)
+            candidates.setdefault((entry.sub.channel, entry.sub.recipient), []).append(
+                entry
+            )
 
     winners: set[int] = set()
     for (channel, _), cands in candidates.items():
@@ -270,7 +324,10 @@ def _select_alerts(db: Session, scored: list[_Scored], now: dt.datetime) -> set[
         if last_sent is not None:
             log.info(
                 "Recipient cap: %d %s subscription(s) held back (sub ids %s); last alert %s UTC.",
-                len(cands), channel, ids, last_sent.strftime("%H:%M"),
+                len(cands),
+                channel,
+                ids,
+                last_sent.strftime("%H:%M"),
             )
             continue
         best = max(cands, key=lambda c: (c.worth, -c.sub.id)).sub
@@ -278,7 +335,8 @@ def _select_alerts(db: Session, scored: list[_Scored], now: dt.datetime) -> set[
         if len(cands) > 1:
             log.info(
                 "Recipient cap: alerting sub=%d only; held back sub ids %s.",
-                best.id, [i for i in ids if i != best.id],
+                best.id,
+                [i for i in ids if i != best.id],
             )
     return winners
 
@@ -286,7 +344,8 @@ def _select_alerts(db: Session, scored: list[_Scored], now: dt.datetime) -> set[
 async def _send_alert(
     sub: Subscription, d: dict, pick: reach.ReachPick | None = None
 ) -> notify.Delivery:
-    """The one delivery call site: the compact alert, sent via the channel's Notifier.
+    """
+    The one delivery call site: the compact alert, sent via the channel's Notifier.
 
     *d* is the home point's check payload.  With a reach *pick* the alert is
     about the site instead: its name, coordinates, drive time and chance, then
@@ -299,8 +358,13 @@ async def _send_alert(
         # Naming the site may call the geocoder (once per site): off the loop.
         label = await asyncio.to_thread(reach.site_label, pick)
         body = messages.format_reach_alert(
-            label, pick.result.to_dict(), sub.address, d, pick.drive_minutes,
-            messages.site_timezone(site.lat, site.lon), (site.lat, site.lon),
+            label,
+            pick.result.to_dict(),
+            sub.address,
+            d,
+            pick.drive_minutes,
+            messages.site_timezone(site.lat, site.lon),
+            (site.lat, site.lon),
         )
     # Sends are blocking HTTP calls; keep them off the event loop.
     return await asyncio.to_thread(
@@ -314,6 +378,7 @@ def _format_alert(address: str, d: dict, tz_name: str | None = None) -> str:
 
 
 # ── App lifespan (startup / shutdown) ─────────────────────────────────────────
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -344,9 +409,16 @@ async def lifespan(app: FastAPI):
     )
     for channel, enabled in notify.enabled_channels().items():
         if not enabled:
-            log.warning("Channel %r not configured – collect-only: alerts are logged, not sent.", channel)
+            log.warning(
+                "Channel %r not configured – collect-only: alerts are logged, not sent.",
+                channel,
+            )
     if settings.imap_enabled:
-        log.info("Polling mailbox %s every %d s.", settings.imap_user, settings.imap_poll_seconds)
+        log.info(
+            "Polling mailbox %s every %d s.",
+            settings.imap_user,
+            settings.imap_poll_seconds,
+        )
     yield
     scheduler.shutdown(wait=False)
     log.info("Scheduler stopped.")
@@ -385,8 +457,10 @@ public_api.mount_static(app)
 
 # ── Request / response schemas ────────────────────────────────────────────────
 
+
 class SubscribeRequest(BaseModel):
-    """Body for POST /subscribe.
+    """
+    Body for POST /subscribe.
 
     SMS (the default): ``{"phone": "+12125551234", ...}`` or
     ``{"channel": "sms", "recipient": "+12125551234", ...}``.
@@ -418,7 +492,9 @@ class SubscribeRequest(BaseModel):
         if v is None or v == 0:
             return None
         if not 0 < v <= reach.MAX_DRIVE_MINUTES:
-            raise ValueError(f"max_drive_minutes must be between 0 and {reach.MAX_DRIVE_MINUTES}.")
+            raise ValueError(
+                f"max_drive_minutes must be between 0 and {reach.MAX_DRIVE_MINUTES}."
+            )
         return v
 
     @field_validator("channel")
@@ -521,7 +597,8 @@ class ObservationOut(BaseModel):
 
 
 class PendingPairingOut(BaseModel):
-    """An inReach conversation with the aurora mailbox that no subscription uses yet.
+    """
+    An inReach conversation with the aurora mailbox that no subscription uses yet.
 
     Subscribe with ``channel="inreach"`` and ``recipient`` = ``token`` (or
     ``conversation_key``).
@@ -539,6 +616,7 @@ class PendingPairingOut(BaseModel):
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
+
 @legacy.post(
     "/subscribe",
     response_model=list[SubscriptionOut],
@@ -549,7 +627,9 @@ def subscribe(req: SubscribeRequest, db: Session = Depends(get_db)):
     # The stored recipient may differ from what was typed: an inReach token is
     # resolved to its (stable) conversation key.
     try:
-        recipient = notify.get_notifier(req.channel).register_recipient(db, req.recipient)
+        recipient = notify.get_notifier(req.channel).register_recipient(
+            db, req.recipient
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
@@ -579,7 +659,8 @@ def subscribe(req: SubscribeRequest, db: Session = Depends(get_db)):
 
 
 def _recipient_key(db: Session, recipient: str) -> str:
-    """A recipient in its stored form.
+    """
+    A recipient in its stored form.
 
     A pasted Garmin reply link becomes its token, and a known inReach token
     becomes its conversation key; an email address is lower-cased; anything else
@@ -600,7 +681,10 @@ def _recipient_key(db: Session, recipient: str) -> str:
 def unsubscribe(recipient: str, db: Session = Depends(get_db)):
     subs = (
         db.query(Subscription)
-        .filter(Subscription.recipient == _recipient_key(db, recipient), Subscription.active.is_(True))
+        .filter(
+            Subscription.recipient == _recipient_key(db, recipient),
+            Subscription.active.is_(True),
+        )
         .all()
     )
     if not subs:
@@ -621,7 +705,10 @@ def unsubscribe(recipient: str, db: Session = Depends(get_db)):
 def get_subscriptions(recipient: str, db: Session = Depends(get_db)):
     return (
         db.query(Subscription)
-        .filter(Subscription.recipient == _recipient_key(db, recipient), Subscription.active.is_(True))
+        .filter(
+            Subscription.recipient == _recipient_key(db, recipient),
+            Subscription.active.is_(True),
+        )
         .all()
     )
 
@@ -649,7 +736,8 @@ async def check_conditions(lat: float, lon: float):
     summary="Report whether the aurora was actually visible (ground truth for calibration).",
 )
 def report_observation(req: ReportRequest, db: Session = Depends(get_db)):
-    """Record a ground-truth sighting used to calibrate the model.
+    """
+    Record a ground-truth sighting used to calibrate the model.
 
     Provide *phone* or *recipient* (to link to a subscriber's check snapshots)
     and/or *location*.  The observation is linked to the nearest logged snapshot so it
@@ -684,7 +772,8 @@ def report_observation(req: ReportRequest, db: Session = Depends(get_db)):
     include_in_schema=False,
 )
 async def sms_inbound(request: Request, From: str = Form(""), Body: str = Form("")):
-    """Handle a subscriber's SMS: carrier keywords, then Y/N replies as labels.
+    """
+    Handle a subscriber's SMS: carrier keywords, then Y/N replies as labels.
 
     Twilio POSTs form-encoded data here.  STOP-type keywords deactivate (never
     delete) every SMS subscription for the number, START/UNSTOP reactivate them
@@ -701,21 +790,29 @@ async def sms_inbound(request: Request, From: str = Form(""), Body: str = Form("
     keyword = sms_keyword(Body)
     db = next(get_db())
     try:
-        subs = db.query(Subscription).filter(
-            Subscription.channel == "sms", Subscription.recipient == From
-        ).all()
+        subs = (
+            db.query(Subscription)
+            .filter(Subscription.channel == "sms", Subscription.recipient == From)
+            .all()
+        )
         if keyword == "stop":
             for sub in subs:
                 sub.active = False
             db.commit()
-            log.info("SMS opt-out from %s: %d subscription(s) deactivated.", From, len(subs))
+            log.info(
+                "SMS opt-out from %s: %d subscription(s) deactivated.", From, len(subs)
+            )
             # Twilio sends its own STOP confirmation; reply with nothing.
             return _twiml(None)
-        if keyword == "start" or (keyword == "yes" and subs and not any(s.active for s in subs)):
+        if keyword == "start" or (
+            keyword == "yes" and subs and not any(s.active for s in subs)
+        ):
             for sub in subs:
                 sub.active = True
             db.commit()
-            log.info("SMS opt-in from %s: %d subscription(s) reactivated.", From, len(subs))
+            log.info(
+                "SMS opt-in from %s: %d subscription(s) reactivated.", From, len(subs)
+            )
             return _twiml(None)
         if keyword == "help":
             return _twiml(
@@ -741,14 +838,18 @@ async def sms_inbound(request: Request, From: str = Form(""), Body: str = Form("
 
     # GSM-7 only: every confirmation is billed as an outbound SMS segment.
     return _twiml(
-        "Thanks - logged that you saw it!" if saw else "Thanks - logged. Better luck next time!"
+        "Thanks - logged that you saw it!"
+        if saw
+        else "Thanks - logged. Better luck next time!"
     )
 
 
 def _twiml(message: str | None) -> Response:
     """A TwiML reply with an optional message (escaped)."""
     body = f"<Message>{xml_escape(message)}</Message>" if message else ""
-    return Response(content=f"<Response>{body}</Response>", media_type="application/xml")
+    return Response(
+        content=f"<Response>{body}</Response>", media_type="application/xml"
+    )
 
 
 @legacy.get(
@@ -757,9 +858,9 @@ def _twiml(message: str | None) -> Response:
     summary="inReach conversations with the aurora mailbox that await /subscribe.",
 )
 def list_pairings(db: Session = Depends(get_db)):
-    subscribed = (
-        db.query(Subscription.recipient)
-        .filter(Subscription.channel == notify.InReachNotifier.channel, Subscription.active.is_(True))
+    subscribed = db.query(Subscription.recipient).filter(
+        Subscription.channel == notify.InReachNotifier.channel,
+        Subscription.active.is_(True),
     )
     return (
         db.query(InReachConversation)
@@ -798,14 +899,20 @@ def health(credentials: HTTPBasicCredentials | None = Depends(admin._basic)):
         "mailbox_enabled": settings.imap_enabled,
         "ntfy_enabled": bool(settings.ntfy_url),
         "calibration": (
-            {"active": True, "n_samples": cal.n_samples, "n_positive": cal.n_positive,
-             "trained_at": cal.trained_at}
-            if cal is not None else {"active": False}
+            {
+                "active": True,
+                "n_samples": cal.n_samples,
+                "n_positive": cal.n_positive,
+                "trained_at": cal.trained_at,
+            }
+            if cal is not None
+            else {"active": False}
         ),
     }
 
 
 # ── CLI entry point ────────────────────────────────────────────────────────────
+
 
 def start() -> None:
     """Entry point for the `aurora-server` console script."""

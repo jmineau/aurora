@@ -1,4 +1,5 @@
-"""Tests for the observation backfill importer (aurora.backfill).
+"""
+Tests for the observation backfill importer (aurora.backfill).
 
 Offline: CSV parsing and timezone->UTC resolution (timezonefinder is local data,
 no network). The reconstruction fetchers hit the network and are covered by a
@@ -22,12 +23,14 @@ class TestParseCsv:
     def test_parses_rows_and_types(self, tmp_path):
         csv = (
             "observed_at_local,lat,lon,place,saw,intensity,notes\n"
-            "2026-07-03 23:00,41.68,-112.71,\"N Utah\",y,3,strong\n"
-            "2026-01-13 22:00,,,\"Fairbanks, AK\",n,0,nothing\n"
+            '2026-07-03 23:00,41.68,-112.71,"N Utah",y,3,strong\n'
+            '2026-01-13 22:00,,,"Fairbanks, AK",n,0,nothing\n'
         )
         rows = parse_csv(_write(tmp_path, csv))
         assert len(rows) == 2
-        assert rows[0] == ObsRow("2026-07-03 23:00", 41.68, -112.71, "N Utah", True, 3, "strong")
+        assert rows[0] == ObsRow(
+            "2026-07-03 23:00", 41.68, -112.71, "N Utah", True, 3, "strong"
+        )
         # Blank lat/lon -> None, place kept for geocoding.
         assert rows[1].lat is None and rows[1].place == "Fairbanks, AK"
         assert rows[1].saw is False
@@ -51,7 +54,7 @@ class TestParseCsv:
             "observed_at_local,lat,lon,place,saw,intensity,notes\n"
             "2026-07-03 23:00,41.68,-112.71,,y,3,EXAMPLE row - delete me\n"
             ",,,,,,\n"
-            "2026-07-04 22:00,41.68,-112.71,,maybe,,\n"     # unparseable saw -> skip
+            "2026-07-04 22:00,41.68,-112.71,,maybe,,\n"  # unparseable saw -> skip
             "2026-07-05 22:00,41.68,-112.71,,y,2,real\n"
         )
         rows = parse_csv(_write(tmp_path, csv))
@@ -74,6 +77,7 @@ class TestResolveUtc:
 
 
 # ── reconstruct_factors (all fetches stubbed — no network) ────────────────────
+
 
 def _stub_fetches(monkeypatch, weather, *, kp=7.3, horizon=2.0):
     import aurora.backfill as bf
@@ -138,7 +142,8 @@ class TestLiveAndBackfillAgree:
         import asyncio
 
         import aurora.aurora as live
-        from aurora import geometry, space_weather as sw
+        from aurora import geometry
+        from aurora import space_weather as sw
         from aurora.factors.aod import AODResult
         from aurora.factors.kp import KpResult
         from aurora.factors.ovation import OVATIONResult
@@ -152,7 +157,7 @@ class TestLiveAndBackfillAgree:
         back = _reconstruct(weather, monkeypatch, kp=kp, horizon=horizon)
 
         profile = sw.modeled_poleward_profile(*UTAH, kp, geometry.sample_distances())
-        now = dt.datetime.now(dt.timezone.utc)
+        now = dt.datetime.now(dt.UTC)
 
         async def _ovation(client, lat, lon):
             return OVATIONResult(profile[0][1], now, now, poleward_profile=profile)
@@ -174,7 +179,9 @@ class TestLiveAndBackfillAgree:
         monkeypatch.setattr(live, "fetch_weather", _weather)
         monkeypatch.setattr(live, "fetch_aod", _aod)
         monkeypatch.setattr(live, "fetch_terrain", _terrain)
-        monkeypatch.setattr(live.Calibration, "load", classmethod(lambda cls, *a, **k: None))
+        monkeypatch.setattr(
+            live.Calibration, "load", classmethod(lambda cls, *a, **k: None)
+        )
 
         result = asyncio.run(live.AuroraChecker().check(*UTAH))
 

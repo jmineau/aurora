@@ -1,4 +1,5 @@
-"""Twilio SMS wrapper.
+"""
+Twilio SMS wrapper.
 
 The client is created lazily on first use so the server starts even if
 Twilio credentials haven't been validated yet.  With no Twilio credentials
@@ -17,7 +18,9 @@ log = logging.getLogger(__name__)
 # Carrier/Twilio keywords, matched against the whole message (case-insensitive).
 # Twilio also enforces STOP itself and blocks sends to a stopped number; acting
 # on them here keeps our subscription records honest.
-OPT_OUT_KEYWORDS = frozenset({"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"})
+OPT_OUT_KEYWORDS = frozenset(
+    {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"}
+)
 OPT_IN_KEYWORDS = frozenset({"START", "UNSTOP"})
 # "YES" is also an opt-in keyword, but it is our "saw it" reply too: it only
 # resubscribes a number whose subscriptions are all stopped (see main.sms_inbound).
@@ -38,6 +41,7 @@ def sms_keyword(body: str | None) -> str | None:
         return "help"
     return None
 
+
 _client: Client | None = None
 
 
@@ -49,7 +53,8 @@ def _get_client() -> Client:
 
 
 def send_sms(to: str, message: str) -> str | None:
-    """Send an SMS via Twilio and return the Twilio message SID.
+    """
+    Send an SMS via Twilio and return the Twilio message SID.
 
     Returns None without sending when Twilio isn't configured (collect-only).
     """
@@ -66,7 +71,8 @@ def send_sms(to: str, message: str) -> str | None:
 
 
 def validate_twilio_signature(url: str, params: dict, signature: str) -> bool:
-    """Verify an inbound webhook really came from Twilio.
+    """
+    Verify an inbound webhook really came from Twilio.
 
     *url* is the full public URL Twilio POSTed to, *params* the form fields, and
     *signature* the ``X-Twilio-Signature`` header.  Returns True when validation

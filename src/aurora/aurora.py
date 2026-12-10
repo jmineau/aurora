@@ -1,4 +1,5 @@
-"""AuroraChecker – orchestrates all factor fetches and returns a scored result.
+"""
+AuroraChecker – orchestrates all factor fetches and returns a scored result.
 
 Static factors (elevation, horizon, Bortle) are expensive to fetch but
 never change.  The checker accepts them as optional keyword arguments; if
@@ -31,7 +32,12 @@ from aurora.factors.moon import MoonResult, fetch_moon
 from aurora.factors.ovation import OVATIONResult, fetch_ovation
 from aurora.factors.terrain import TerrainResult, fetch_terrain
 from aurora.factors.weather import WeatherResult, fetch_weather
-from aurora.score import FactorBundle, ScoreBreakdown, compute_score, sightline_cloud_cover
+from aurora.score import (
+    FactorBundle,
+    ScoreBreakdown,
+    compute_score,
+    sightline_cloud_cover,
+)
 
 
 @dataclass
@@ -59,11 +65,13 @@ class CheckResult:
             "calibrated": self.score.is_calibrated,
             "probability": (
                 round(self.score.probability, 3)
-                if self.score.probability is not None else None
+                if self.score.probability is not None
+                else None
             ),
             "heuristic_score": (
                 round(self.score.heuristic_score, 1)
-                if self.score.heuristic_score is not None else None
+                if self.score.heuristic_score is not None
+                else None
             ),
             # Geometry-aware probability that drives the score (poleward, above the
             # horizon); overhead probability kept for reference.
@@ -93,7 +101,8 @@ class CheckResult:
             "moon_illumination": round(self.moon.illumination, 2),
             "moon_altitude_deg": (
                 round(self.moon.altitude_deg, 1)
-                if self.moon.altitude_deg is not None else None
+                if self.moon.altitude_deg is not None
+                else None
             ),
             "moon_effective": round(self.moon.effective_illumination, 2),
             "forecast_time": self.ovation.forecast_time.isoformat(),
@@ -114,7 +123,8 @@ class CheckResult:
 
 
 class AuroraChecker:
-    """Fetch all atmospheric factors and compute the visibility score.
+    """
+    Fetch all atmospheric factors and compute the visibility score.
 
     Usage::
 
@@ -140,7 +150,8 @@ class AuroraChecker:
         self.calibration = Calibration.load()
 
     async def prefetch(self, points: list[tuple[float, float]]) -> None:
-        """Fetch the cloud and AOD forecasts of many points in one batch.
+        """
+        Fetch the cloud and AOD forecasts of many points in one batch.
 
         The check cycle calls this once with every subscription's location; the
         ``check`` calls that follow then read the shared forecast cache
@@ -162,13 +173,14 @@ class AuroraChecker:
         horizon_deg: float | None = None,
         bortle: float | None = None,
     ) -> CheckResult:
-        """Run a full aurora visibility check at (lat, lon).
+        """
+        Run a full aurora visibility check at (lat, lon).
 
         If *elevation_m*, *horizon_deg*, or *bortle* are supplied they are
         used directly, avoiding the corresponding API calls.  Pass None to
         force a fresh fetch (e.g. on first check for a new subscription).
         """
-        when = dt.datetime.now(dt.timezone.utc)
+        when = dt.datetime.now(dt.UTC)
 
         need_terrain = elevation_m is None or horizon_deg is None
         need_lp = bortle is None
@@ -216,7 +228,8 @@ class AuroraChecker:
         terrain: TerrainResult,
         lp: LightPollutionResult | None = None,
     ) -> CheckResult:
-        """Score already-fetched factors at (lat, lon): no network I/O.
+        """
+        Score already-fetched factors at (lat, lon): no network I/O.
 
         The second half of :meth:`check`, split out so callers that fetch in
         bulk (the reach grid, ``reach.py``) score through exactly the same
@@ -231,7 +244,8 @@ class AuroraChecker:
 
         # Bortle raster lookup is a fast in-process read.
         lp = (
-            fetch_light_pollution(lat, lon) if need_lp
+            fetch_light_pollution(lat, lon)
+            if need_lp
             else LightPollutionResult(bortle=bortle)  # type: ignore[arg-type]
         )
 

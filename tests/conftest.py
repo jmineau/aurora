@@ -1,4 +1,5 @@
-"""Pytest configuration: set required env vars before any aurora module is imported.
+"""
+Pytest configuration: set required env vars before any aurora module is imported.
 
 The Settings class validates Twilio credentials at instantiation.  In tests
 we supply stub values here so the import succeeds without a real .env file.
@@ -14,8 +15,18 @@ os.environ.setdefault("TWILIO_FROM_NUMBER", "+10000000000")
 # unsetting: Settings also reads the real .env, and an env var beats the file, so
 # a developer's live SMTP/IMAP credentials never reach a test.
 os.environ["INREACH_BASE_URL"] = "http://127.0.0.1:9"
-for _var in ("INREACH_REPLY_ADDRESS", "IMAP_HOST", "IMAP_USER", "IMAP_PASSWORD", "NTFY_URL",
-             "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "ADMIN_PASSWORD"):
+for _var in (
+    "INREACH_REPLY_ADDRESS",
+    "IMAP_HOST",
+    "IMAP_USER",
+    "IMAP_PASSWORD",
+    "NTFY_URL",
+    "SMTP_HOST",
+    "SMTP_USER",
+    "SMTP_PASSWORD",
+    "SMTP_FROM",
+    "ADMIN_PASSWORD",
+):
     os.environ[_var] = ""
 
 import pytest  # noqa: E402
@@ -26,9 +37,11 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def _offline_open_meteo(monkeypatch):
-    """Tests are offline: a real HTTP transport fails at once (MockTransport is
+    """
+    Tests are offline: a real HTTP transport fails at once (MockTransport is
     unaffected), and the shared Open-Meteo limiter and forecast cache start
-    empty with no per-minute cap (the pacing test sets its own)."""
+    empty with no per-minute cap (the pacing test sets its own).
+    """
     import httpx
 
     from aurora import openmeteo

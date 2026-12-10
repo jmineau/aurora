@@ -1,4 +1,5 @@
-"""Mailbox processing: each Garmin email's token is resolved (fake resolver, no
+"""
+Mailbox processing: each Garmin email's token is resolved (fake resolver, no
 network) to its conversation; Y/N replies become observations, the newest
 token/guid is stored, unknown conversations are pending pairings.  IMAP is a
 stub server.
@@ -15,7 +16,16 @@ from aurora.db import AlertLog, InReachConversation, Observation, Subscription, 
 from aurora.notify_base import NotifierError
 
 from .garmin_fake import (
-    BASE, CONV, GUID1, GUID2, OTHER_CONV, OTHER_GUID, OTHER_TOKEN, TOKEN1, TOKEN2, message_page,
+    BASE,
+    CONV,
+    GUID1,
+    GUID2,
+    OTHER_CONV,
+    OTHER_GUID,
+    OTHER_TOKEN,
+    TOKEN1,
+    TOKEN2,
+    message_page,
 )
 
 KEY = CONV["ConversationId"]
@@ -39,8 +49,12 @@ class FakeResolver:
         if self.error:
             raise self.error
         if token not in self.pages:
-            raise NotifierError("Garmin reply page format changed (or token expired): missing Guid")
-        return inreach.parse_reply_page(self.pages[token], f"{BASE}/textmessage/txtmsg?extId={token}")
+            raise NotifierError(
+                "Garmin reply page format changed (or token expired): missing Guid"
+            )
+        return inreach.parse_reply_page(
+            self.pages[token], f"{BASE}/textmessage/txtmsg?extId={token}"
+        )
 
 
 @pytest.fixture
@@ -48,7 +62,9 @@ def resolver():
     return FakeResolver()
 
 
-def garmin_mail(text: str, token: str = TOKEN1, *, html: bool = False, date: str | None = None) -> EmailMessage:
+def garmin_mail(
+    text: str, token: str = TOKEN1, *, html: bool = False, date: str | None = None
+) -> EmailMessage:
     """An email shaped like the ones an inReach / Garmin Messenger sends."""
     msg = EmailMessage()
     msg["From"] = "no.reply.inreach@garmin.com"
@@ -57,7 +73,7 @@ def garmin_mail(text: str, token: str = TOKEN1, *, html: bool = False, date: str
         msg["Date"] = date
     if html:
         msg.set_content(
-            f"<html><body><p>{text}</p><p><a href=\"https://messenger.garmin.com/r?extId={token}&amp;a=1\">"
+            f'<html><body><p>{text}</p><p><a href="https://messenger.garmin.com/r?extId={token}&amp;a=1">'
             "reply</a></p></body></html>",
             subtype="html",
         )
@@ -70,16 +86,26 @@ def garmin_mail(text: str, token: str = TOKEN1, *, html: bool = False, date: str
 
 
 def _sub(db, key=KEY, active=True):
-    sub = Subscription(channel="inreach", recipient=key, address="Algonquin", lat=45.8, lon=-78.4,
-                       active=active)
+    sub = Subscription(
+        channel="inreach",
+        recipient=key,
+        address="Algonquin",
+        lat=45.8,
+        lon=-78.4,
+        active=active,
+    )
     db.add(sub)
     db.commit()
     return sub
 
 
 def _alert(db, sub, minutes_ago=30):
-    row = AlertLog(subscription_id=sub.id, checked_at=utcnow() - dt.timedelta(minutes=minutes_ago),
-                   visibility_score=70.0, alerted=True)
+    row = AlertLog(
+        subscription_id=sub.id,
+        checked_at=utcnow() - dt.timedelta(minutes=minutes_ago),
+        visibility_score=70.0,
+        alerted=True,
+    )
     db.add(row)
     db.commit()
     return row
@@ -123,7 +149,12 @@ class TestProcessMessage:
 
     def test_every_message_updates_newest_token(self, memory_db, resolver):
         _sub(memory_db)
-        assert inbox.process_message(memory_db, garmin_mail("camp at km 12", TOKEN2), resolver).action == "message"
+        assert (
+            inbox.process_message(
+                memory_db, garmin_mail("camp at km 12", TOKEN2), resolver
+            ).action
+            == "message"
+        )
         conv = _conv(memory_db)
         assert conv.latest_token == TOKEN2 and conv.latest_message_guid == GUID2
         assert conv.last_message == "camp at km 12"
@@ -131,25 +162,48 @@ class TestProcessMessage:
 
     def test_email_date_is_observed_at(self, memory_db, resolver):
         _alert(memory_db, _sub(memory_db))
-        inbox.process_message(memory_db, garmin_mail("n", date="Fri, 06 Nov 2026 03:00:00 -0500"), resolver)
-        assert memory_db.query(Observation).one().observed_at == dt.datetime(2026, 11, 6, 8, 0)
+        inbox.process_message(
+            memory_db,
+            garmin_mail("n", date="Fri, 06 Nov 2026 03:00:00 -0500"),
+            resolver,
+        )
+        assert memory_db.query(Observation).one().observed_at == dt.datetime(
+            2026, 11, 6, 8, 0
+        )
 
     def test_html_reply(self, memory_db, resolver):
         _alert(memory_db, _sub(memory_db))
-        assert inbox.process_message(memory_db, garmin_mail("Y", html=True), resolver).action == "observation"
+        assert (
+            inbox.process_message(
+                memory_db, garmin_mail("Y", html=True), resolver
+            ).action
+            == "observation"
+        )
 
     def test_unknown_conversation_becomes_pairing(self, memory_db, resolver, caplog):
         caplog.set_level("INFO")
-        res = inbox.process_message(memory_db, garmin_mail("Hi from the canoe", OTHER_TOKEN), resolver)
+        res = inbox.process_message(
+            memory_db, garmin_mail("Hi from the canoe", OTHER_TOKEN), resolver
+        )
         assert res == inbox.InboxResult("pairing", OTHER_KEY)
         conv = _conv(memory_db, OTHER_KEY)
-        assert conv.latest_token == OTHER_TOKEN and conv.last_message == "Hi from the canoe"
+        assert (
+            conv.latest_token == OTHER_TOKEN
+            and conv.last_message == "Hi from the canoe"
+        )
         assert conv.sender == "inReach message from James"
         assert OTHER_TOKEN in caplog.text and OTHER_KEY in caplog.text
         assert memory_db.query(Observation).count() == 0
 
-    def test_y_from_unpaired_conversation_is_a_pairing_not_a_label(self, memory_db, resolver):
-        assert inbox.process_message(memory_db, garmin_mail("Yes pair me", OTHER_TOKEN), resolver).action == "pairing"
+    def test_y_from_unpaired_conversation_is_a_pairing_not_a_label(
+        self, memory_db, resolver
+    ):
+        assert (
+            inbox.process_message(
+                memory_db, garmin_mail("Yes pair me", OTHER_TOKEN), resolver
+            ).action
+            == "pairing"
+        )
         assert memory_db.query(Observation).count() == 0
 
     def test_repeat_pairing_keeps_one_row(self, memory_db, resolver):
@@ -160,7 +214,10 @@ class TestProcessMessage:
 
     def test_inactive_subscription_can_re_pair(self, memory_db, resolver):
         _sub(memory_db, active=False)
-        assert inbox.process_message(memory_db, garmin_mail("back again"), resolver).action == "pairing"
+        assert (
+            inbox.process_message(memory_db, garmin_mail("back again"), resolver).action
+            == "pairing"
+        )
 
     def test_expired_token_matches_stored_token(self, memory_db, resolver, caplog):
         sub = _sub(memory_db)
@@ -172,7 +229,9 @@ class TestProcessMessage:
         assert "matched a stored conversation" in caplog.text
 
     def test_unresolvable_unknown_token_is_skipped(self, memory_db, resolver):
-        res = inbox.process_message(memory_db, garmin_mail("Y", "Unknown_token_00000000"), resolver)
+        res = inbox.process_message(
+            memory_db, garmin_mail("Y", "Unknown_token_00000000"), resolver
+        )
         assert res == inbox.InboxResult("ignored", "Unknown_token_00000000")
         assert memory_db.query(InReachConversation).count() == 0
 
@@ -185,11 +244,14 @@ class TestProcessMessage:
         msg = EmailMessage()
         msg["Subject"] = "Your Garmin invoice"
         msg.set_content("Thanks for your purchase")
-        assert inbox.process_message(memory_db, msg, resolver) == inbox.InboxResult("ignored")
+        assert inbox.process_message(memory_db, msg, resolver) == inbox.InboxResult(
+            "ignored"
+        )
         assert resolver.calls == []
 
 
 # ── IMAP polling with a stub server ───────────────────────────────────────────
+
 
 class FakeImap:
     def __init__(self, messages: dict[bytes, EmailMessage], fail_select=False):
@@ -225,20 +287,37 @@ class FakeImap:
 
 class TestPollOnce:
     def _poll(self, imap, db, resolver):
-        return inbox.poll_once(connect=lambda: imap, session_factory=lambda: db, resolve=resolver)
+        return inbox.poll_once(
+            connect=lambda: imap, session_factory=lambda: db, resolve=resolver
+        )
 
     def test_processes_and_marks_seen(self, memory_db, monkeypatch, resolver):
         _alert(memory_db, _sub(memory_db))
         monkeypatch.setattr(memory_db, "close", lambda: None)
-        imap = FakeImap({b"7": garmin_mail("Y"), b"8": garmin_mail("hello", OTHER_TOKEN)})
-        assert [r.action for r in self._poll(imap, memory_db, resolver)] == ["observation", "pairing"]
+        imap = FakeImap(
+            {b"7": garmin_mail("Y"), b"8": garmin_mail("hello", OTHER_TOKEN)}
+        )
+        assert [r.action for r in self._poll(imap, memory_db, resolver)] == [
+            "observation",
+            "pairing",
+        ]
         assert imap.seen == {b"7", b"8"}
         assert imap.logged_out
-        assert imap.searches[0] == (None, "UNSEEN", "OR", "FROM", '"garmin.com"', "BODY", '"inreachlink.com"')
+        assert imap.searches[0] == (
+            None,
+            "UNSEEN",
+            "OR",
+            "FROM",
+            '"garmin.com"',
+            "BODY",
+            '"inreachlink.com"',
+        )
         assert self._poll(imap, memory_db, resolver) == []  # nothing new
         assert memory_db.query(Observation).count() == 1
 
-    def test_garmin_unreachable_leaves_mail_unseen(self, memory_db, monkeypatch, resolver, caplog):
+    def test_garmin_unreachable_leaves_mail_unseen(
+        self, memory_db, monkeypatch, resolver, caplog
+    ):
         monkeypatch.setattr(memory_db, "close", lambda: None)
         resolver.error = httpx.ConnectError("down")
         imap = FakeImap({b"1": garmin_mail("Y"), b"2": garmin_mail("N")})
@@ -247,7 +326,9 @@ class TestPollOnce:
         assert len(resolver.calls) == 1  # stopped after the first failure
         assert "unreachable" in caplog.text
 
-    def test_processing_error_leaves_mail_unseen(self, memory_db, monkeypatch, resolver):
+    def test_processing_error_leaves_mail_unseen(
+        self, memory_db, monkeypatch, resolver
+    ):
         monkeypatch.setattr(memory_db, "close", lambda: None)
 
         def _boom(db, msg, resolve=None):
