@@ -1,0 +1,114 @@
+# The visibility model
+
+The score answers one question: **if you go outside now and look toward the
+pole, how likely are you to see the aurora?** Seeing it takes two things: the
+aurora has to be there, and the sky between you and it has to let you see it.
+The model keeps those apart:
+
+$$
+P(\text{see}) = P(\text{aurora present}) \times P(\text{visible} \mid \text{present})
+$$
+
+$$
+P(\text{present}) = f_\text{ovation}^{\,w} \cdot f_\text{kp}^{\,w}
+\qquad
+P(\text{visible} \mid \text{present}) = f_\text{dark} \prod_i f_i^{\,w_i}
+$$
+
+and the score is $100 \times P(\text{see})$. Each factor $f$ is a number in
+$[0, 1]$, most of them a transmittance, and each is raised to a weight $w$ set
+in [configuration](configuration.md#model). Until the model is
+[calibrated](calibration.md), the score is a relative index built from these
+hand-set weights, not a measured probability.
+
+## The factors
+
+| Factor | Source | Conversion | Meaning |
+|---|---|---|---|
+| $f_\text{dark}$ | Sun position (`astral`, local) | 0 with the sun up, 1 below −18°, linear between | Hard gate, never weighted: no score in daylight |
+| $f_\text{ovation}$ | NOAA SWPC OVATION Prime | $p/100$ | Probability that aurora is present where you can see it (see [Viewing geometry](#viewing-geometry)) |
+| $f_\text{kp}$ | NOAA SWPC 1-minute Kp | $0.1 + 0.9\,\mathrm{Kp}/5$, capped at 1 | Geomagnetic activity: brighter, more equatorward aurora |
+| $f_\text{cloud}$ | Open-Meteo forecast, low/mid/high layers | $1 - \text{cover}/100$ | Cloud transmission along the sight line (see [Clouds](#clouds)) |
+| $f_\text{aod}$ | CAMS aerosol optical depth via Open-Meteo | $e^{-2\tau}$ | Haze and smoke, Beer–Lambert at airmass ≈ 2 (30° up) |
+| $f_\text{pwv}$ | Open-Meteo total column water vapour | $e^{-\text{pwv}/40\,\text{mm}}$ | A humidity proxy for haze and thin cloud. Water vapour does not absorb at the auroral lines, so its weight is small |
+| $f_\text{elev}$ | Open-Meteo elevation | $0.5 + 0.5(1 - e^{-z/1500\,\text{m}})$ | Higher sites sit above more of the haze and low cloud |
+| $f_\text{moon}$ | Moon phase and altitude (`astral`, local) | $1 - 0.8\,m$, with $m$ = illuminated fraction × sin(altitude) | Moonlight brightens the sky background; 0 when the moon is down |
+| $f_\text{lp}$ | NASA Black Marble night lights → Bortle class | $(10 - B)/9$, at least 0.05 | Light pollution |
+| $f_\text{horiz}$ | Open-Meteo elevation toward the pole | $1 - h/20°$ | Terrain blocking the poleward sky. Weight 0 by default, because the horizon already acts in the viewing geometry |
+
+Elevation, horizon and Bortle class do not change, so they are fetched once per
+place and stored. Everything else is fetched every cycle (cloud and aerosol
+from an hourly forecast kept for an hour).
+
+## Viewing geometry
+
+The aurora glows at about 100–400 km altitude, so it is visible from hundreds of
+kilometres away, low on the poleward horizon. A viewer in Washington State
+during a storm sees an oval that is physically over northern British Columbia.
+Sampling OVATION directly overhead therefore badly under-predicts what
+mid-latitude viewers see.
+
+So the model walks **poleward** from the observer (toward the geomagnetic pole,
+since the oval is organised around it) and, for each point, works out how high
+in the sky aurora emitting at 110 km (`AURORA_EMISSION_KM`, the green line) over
+that point would appear. Points below the terrain horizon are dropped. Each
+remaining point's OVATION probability is scaled by clear-air extinction on its
+sight line, relative to a sight line 10° up:
+
+$$
+\exp\!\big(-0.12\,[X(\text{elev}) - X(10°)]\big)
+$$
+
+where $X$ is the relative airmass (Kasten & Young 1989) and 0.12 is the
+clear-air optical depth at 557.7 nm (Rayleigh plus ozone). That leaves 57 % at
+5° and 9 % at 1°: an arc on the very horizon is there, but too dim to count
+for much. The best point wins, and its value is $f_\text{ovation}$.
+
+Approximations: a centred dipole instead of corrected geomagnetic coordinates,
+a spherical Earth, the observer at sea level, the green line only, and no limb
+brightening of the emitting layer (which partly offsets the extinction).
+
+## Clouds
+
+Cloud layers are not equally opaque: low and mid decks block the aurora, cirrus
+only dims it. Each layer's cloudy fraction transmits $e^{-\tau m}$, with
+$\tau$ = 10 (low), 4 (mid) and 0.4 (high) and $m$ the slant airmass toward the
+aurora (at most 4). Layers overlap at random:
+
+$$
+T = \prod_\ell \big[1 - c_\ell\,(1 - e^{-\tau_\ell m})\big]
+$$
+
+This is computed for the sky overhead and for the sky toward the pole, then
+blended by where the aurora appears: weight $\sin(\text{elev})$ on the overhead
+value, the rest on the poleward one. The result, as an "effective opaque
+cover", is what $f_\text{cloud}$ uses. The alert text still reports plain
+overhead cloud cover, because that is what people recognise.
+
+## Kp and OVATION overlap
+
+OVATION is driven by the same solar wind that drives Kp, so multiplying both
+counts the geomagnetic driver twice. The hand model keeps Kp's weight at 0.5,
+and the calibration fit is free to shrink it further or drop it.
+
+## Why a product
+
+Taking logs turns the score into a linear model:
+
+$$
+\log(\text{score}/100) = \log f_\text{dark} + \sum_i w_i \log f_i
+$$
+
+So the weights are coefficients of a linear model in the log-transmittances,
+and they can be fitted from observations by logistic regression instead of set
+by hand. That is what [calibration](calibration.md) does.
+
+## What it does not do (yet)
+
+- **It is a nowcast.** Alerts use conditions now, and only where it is dark
+  now. The dashboard's hourly outlook for tonight is the one forecast, and it
+  stands in a Kp-driven oval model for OVATION.
+- Drive times for [worth the drive](alerts.md#worth-the-drive) are straight
+  lines, not roads.
+- The full list of known limitations and planned physics is the
+  [roadmap](roadmap.md).

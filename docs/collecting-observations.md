@@ -5,8 +5,8 @@ wasn't. A log of only sightings can't calibrate anything; the single most useful
 thing you can do is **record the blank nights too**. A "clear sky, looked north,
 saw nothing" entry is as valuable as a photo.
 
-Fill in [`observations_template.csv`](observations_template.csv) — one row per
-time you (or Mom) actually looked at the sky. Delete the three EXAMPLE rows first.
+Fill in [`data/observations_template.csv`](https://github.com/jmineau/aurora/blob/main/data/observations_template.csv) — one row per
+time someone actually looked at the sky. Delete the three EXAMPLE rows first.
 
 ## Columns
 

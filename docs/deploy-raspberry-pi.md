@@ -121,7 +121,7 @@ to `https://<pi>.<tailnet>.ts.net/sms/inbound` (POST). Keep
 
 Don't want any public exposure yet? Skip this. You can still log sightings by
 POSTing to `/report` over the tailnet, or by adding rows to
-`data/observations.csv` (see [collecting-observations.md](collecting-observations.md)).
+`data/observations.csv` (see [Collecting observations](collecting-observations.md)).
 
 ## 7. Operating it
 
@@ -139,4 +139,6 @@ uv run aurora-calibrate && sudo systemctl restart aurora
 
 The SQLite DB, `geocode_cache.pkl`, and `data/observations.csv` are your data —
 back them up (e.g. periodic copy to another tailnet machine). They're gitignored,
-so `git pull` never touches them.
+so `git pull` never touches them. The database runs in SQLite WAL mode, so
+`aurora.db-wal` and `aurora.db-shm` sit next to it: copy it with
+`sqlite3 aurora.db ".backup copy.db"`, or copy all three files together.

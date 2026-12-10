@@ -5,7 +5,7 @@ dashboard, alerts by email, SMS or inReach, and the calibration data it
 collects. It runs on anything that runs Docker, including a Raspberry Pi 4 or 5
 (64-bit OS). It needs about 1 GB of disk and very little CPU.
 
-Without Docker, follow [deploy-raspberry-pi.md](deploy-raspberry-pi.md) instead
+Without Docker, follow [the Raspberry Pi guide](deploy-raspberry-pi.md) instead
 (`uv` and a systemd service). Both end up with the same server.
 
 The code is MIT licensed (`LICENSE`). The data it downloads has its own terms:
@@ -26,7 +26,7 @@ The first build takes a few minutes (longer on a Pi). Then open
 
 With an unedited `.env` the server is **collect-only**: it serves the dashboard
 and logs conditions, and sends nothing. Each channel switches on when you fill
-in its lines in `.env` (see the table in the [README](../README.md#env-configuration-reference)),
+in its lines in `.env` (see [Configuration](configuration.md)),
 then `docker compose up -d` again.
 
 Everything the server keeps is in the `data/` folder next to
@@ -114,7 +114,7 @@ curl -u admin:PASSWORD -X POST http://localhost:8000/subscribe \
 
 ## 5. Let people in
 
-The server speaks plain HTTP on one port. The ways to reach it, compared in [service-design.md](service-design.md#exposing-the-pi):
+The server speaks plain HTTP on one port. The ways to reach it, compared in [Service design](service-design.md#exposing-the-pi):
 
 | | What you get | Notes |
 |---|---|---|
@@ -156,7 +156,7 @@ ingress:
   US. Email is free. inReach messages count against the device owner's plan.
 - **The score is uncalibrated** until you collect sightings and run
   `docker compose run --rm aurora aurora-calibrate`. See
-  [collecting-observations.md](collecting-observations.md).
+  [Collecting observations](collecting-observations.md).
 
 ## 7. Look after it
 

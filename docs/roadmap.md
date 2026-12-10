@@ -12,7 +12,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 - [~] **Calibration loop (ground truth → fitted probabilities).** Replace
   hand-tuned weights with a fitted, calibrated `P(visible)`. See the full design
-  in [AGENTS.md](../AGENTS.md#calibration-the-headline-feature--design-in-progress).
+  in [AGENTS.md](https://github.com/jmineau/aurora/blob/main/AGENTS.md#calibration-the-headline-feature--design-in-progress).
   The machinery is complete end-to-end (capture → fit → load → calibrated score);
   it now just needs **real labels** to improve on the prior. Sub-tasks:
   - [x] `Observation` table: `(lat, lon, observed_at, saw_aurora, intensity?, source)`,
@@ -214,7 +214,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 ## Extensibility (deferred — do when the need arrives, not before)
 
 Design principle and the clean seams are documented in
-[AGENTS.md](../AGENTS.md#extensibility--design-for-future-upgrades). Keep the code
+[AGENTS.md](https://github.com/jmineau/aurora/blob/main/AGENTS.md#extensibility--design-for-future-upgrades). Keep the code
 robust to these without building them yet:
 
 - [x] **Channel-agnostic notifications.** `notify.py`: `Notifier` interface
@@ -403,6 +403,9 @@ Design, recommendations and the owner's open decisions:
   `mapped_column` (same schema); `just type-check` now runs without a baseline.
 - [ ] **Releases for self-hosters.** No version tags or changelog yet: a
   self-hoster tracks `main`. Tag releases (and publish the image) once others run it.
+- [x] **Documentation site** (2026-12-10). Sphinx + MyST pages in `docs/`,
+  published to GitHub Pages (https://jmineau.github.io/aurora/) by the
+  Documentation workflow; the README's detailed sections moved there.
 - [x] **Configurable bind address.** `HOST` / `PORT` settings (default
   `0.0.0.0:8000`) instead of a hardcoded port — 8000 collides with Pi-hole's web UI.
 
