@@ -7,13 +7,13 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONUNBUFFERED=1 PATH="/app/.venv/
 
 # Dependencies first, so editing the source does not reinstall them.
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-install-project
+RUN uv sync --frozen --no-dev --no-install-project
 
 # The project is installed editable: the code finds its rasters and the fitted
 # calibration in /app/data, which compose mounts from the host.
 COPY src ./src
 COPY data ./data
-RUN uv sync --frozen
+RUN uv sync --frozen --no-dev
 
 # State (database, geocode cache, rasters) lives in /app/data.  World-writable
 # so the container can run as whichever host user owns the mounted folder.

@@ -1,0 +1,9 @@
+# zizmor (https://docs.zizmor.sh) audits the workflows; it runs as a pre-commit hook.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # Pin actions to version tags rather than commit hashes, which Dependabot
+        # moves monthly (.github/dependabot.yml). Hash pins are the stricter
+        # supply-chain defense; delete this rule to require them.
+        "*": ref-pin

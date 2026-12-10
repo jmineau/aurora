@@ -76,7 +76,7 @@ for running from source.
 ```bash
 git clone https://github.com/jmineau/aurora
 cd aurora
-uv sync --extra dev        # installs all deps + pytest
+uv sync                    # installs all deps + the dev tools (pytest, ruff, ...)
 ```
 
 ### 3. Configure
@@ -133,8 +133,12 @@ To run it continuously (e.g. on a Raspberry Pi over Tailscale), see
 ### 6. Run tests
 
 ```bash
-uv run pytest -v
+uv run just test           # the test suite (offline), in parallel
+uv run just quality-check  # lint, type check, import contracts and tests, as CI runs them
+uv run pre-commit install  # once: lint and format on every commit
 ```
+
+`uv run just` lists the other tasks.
 
 ## API
 
