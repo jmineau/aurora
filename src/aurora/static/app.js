@@ -165,6 +165,8 @@
     return min < 60 ? min + " min" : Math.floor(min / 60) + "h" + ("0" + min % 60).slice(-2);
   }
 
+  function spotText(s) { return s.spot_lat.toFixed(1) + ", " + s.spot_lon.toFixed(1); }
+
   function drawNear() {
     var n = state.near, layer = LAYERS[state.layer];
     nearLayer.clearLayers();
@@ -184,7 +186,7 @@
         box.appendChild(head);
         box.appendChild(el("div", null, "Cloud " + s.cloud + "% · Bortle " + s.bortle.toFixed(1) + " · " + s.elevation +
           " m · horizon " + s.horizon.toFixed(1) + "°"));
-        box.appendChild(el("div", null, "Click for a full check"));
+        box.appendChild(el("div", null, "Best viewpoint in this cell: " + spotText(s)));
         return box;
       }, { sticky: true, className: "cell-tip", direction: "top" });
       rect.addTo(nearLayer);
@@ -602,9 +604,9 @@
       var li = el("li"), b = el("button", "spot");
       b.type = "button";
       b.appendChild(el("b", null, String(s.score)));
-      b.appendChild(el("span", null, driveText(s.drive_minutes) + " " + s.bearing + " · cloud " + s.cloud +
-        "% · Bortle " + Math.round(s.bortle)));
-      b.addEventListener("click", function () { selectPoint(s.lat, s.lon, false); });
+      b.appendChild(el("span", null, spotText(s) + " · " + driveText(s.drive_minutes) + " " + s.bearing +
+        " · cloud " + s.cloud + "% · Bortle " + Math.round(s.bortle) + " · horizon " + Math.round(s.horizon) + "°"));
+      b.addEventListener("click", function () { selectPoint(s.spot_lat, s.spot_lon, false); });
       li.appendChild(b);
       list.appendChild(li);
     });

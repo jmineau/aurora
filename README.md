@@ -257,8 +257,11 @@ Open `http://<host>:<port>/` for the dashboard. It needs no configuration:
 - **click the map**, search for a place, or use your location for a full check
   at that point, with a bar per factor showing what limits the score;
 - **"Best spots within 3 h"** on a checked point: a fine grid (about 25 km) of the
-  area within a three-hour drive, coloured by any layer, with the best sites
-  listed by score and estimated drive time;
+  area within a three-hour drive, coloured by any layer. Each cell is scored at
+  the place in it with the lowest horizon toward the pole and then the darkest
+  sky (from the rasters), and the best ones are listed with their coordinates,
+  score and estimated drive time. The choice knows nothing about roads, lakes
+  or access;
 - the light-pollution, elevation and terrain-horizon layers drawn from rasters (about 10 km per pixel);
 - the best cells on the map right now, and a chart of Kp over the last three
   days with NOAA's three-day forecast;

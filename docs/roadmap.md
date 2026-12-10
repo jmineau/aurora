@@ -310,10 +310,21 @@ Design, recommendations and the owner's open decisions:
   point check's 2–20 km samples) from zoom-7 terrain tiles, for the map box. The
   Terrain layer draws it (`/api/public/horizon.png`) and nearby sites are scored
   with it instead of a flat horizon. The coarse grid still assumes flat.
+- [x] **Best viewpoint per cell** (2026-12-09). "Best spots within 3 h" no longer
+  scores the 25 km lattice node: `nearby.viewpoint` picks, among the 0.1° raster
+  cells inside each lattice cell, the lowest poleward horizon (anything under 2°
+  counts as clear, since extinction dominates there), then the lowest Bortle,
+  and the page lists its coordinates. Same Open-Meteo budget (one cloud
+  coordinate per cell, now at the viewpoint). Around Salt Lake City: 29 of 148
+  nodes had a horizon over 2°, 3 viewpoints do; mean Bortle 0.8 class darker.
+- [ ] **Viewpoint limits.** The choice sees only the three rasters: it has no
+  lakes, roads, land ownership or closures, and a dark flat lake wins (it puts
+  spots on the Great Salt Lake; only cells at or below sea level are skipped).
+  It also favours summits. Needs a land/water mask and a road-distance layer,
+  or a curated site list. Reach *alerts* (`reach.py`) still use the bare node.
 - [ ] **Horizon raster limits.** ~1 km tile pixels smooth narrow ridges (angles
-  read low) and a cell median hides the valley-floor/summit difference; the
-  recommended spot is a 25 km lattice node, not a chosen viewpoint. Next step if
-  it matters: pick the best-horizon point inside each cell, or a finer DEM.
+  read low) and a cell median hides the valley-floor/summit difference, at
+  0.1° (~10 km) per value. A finer DEM is the next step if it matters.
 - [ ] **Map approximations** (`grid.py` docstring): flat poleward horizon,
   cell-centre cloud for both lines of sight, median-of-five Bortle, default PWV.
   Fine at 2.5° × 5°; revisit if the grid gets finer ("where to go tonight").

@@ -86,7 +86,9 @@ src/aurora/
   tonight.py       dashboard "tonight, hour by hour" at a point: NOAA Kp forecast through
                    the Kp oval model + hourly cloud/AOD forecast, scored via assemble(); no DB
   nearby.py        dashboard "best spots within 3 h": the reach lattice around a clicked
-                   point, scored via assemble(); no DB; one cloud coordinate per site
+                   point; each cell is scored at its best viewpoint from the rasters
+                   (lowest poleward horizon, then darkest); via assemble(); no DB; one
+                   cloud coordinate per cell
   score.py         compute_score() = P(present) × P(visible|present); f_* conversions,
                    transmittances(), cloud layer transmission (effective_cloud_cover)
   geometry.py      viewing geometry: poleward projection, elevation angle, visible_aurora()

@@ -5,6 +5,11 @@ says whether anything is happening but not where to drive.  This scores the
 ~25 km reach lattice (reach.grid_points) within a 3 h drive of a clicked point,
 through the same ``AuroraChecker.assemble`` path as alerts and reach sites.
 
+Each lattice cell is represented by its best *viewpoint*, not its node
+(``viewpoint``): of the 0.1° raster cells inside the lattice cell, the one with
+the lowest poleward horizon, then the darkest sky.  The rasters are local, so
+this costs no API call; cloud is fetched at the viewpoint instead of the node.
+
 No database: sites are plain lattice points, and what is static or hourly is
 kept in memory (public_api's rule is that nothing public opens a session).
 
@@ -26,6 +31,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import math
 from dataclasses import dataclass
 
 import httpx
@@ -33,6 +39,7 @@ import httpx
 from aurora import geometry, grid, reach
 from aurora.aurora import AuroraChecker
 from aurora.factors import aod as aod_module
+from aurora.factors import light_pollution
 from aurora.factors import ovation as ovation_module
 from aurora.factors import terrain as terrain_module
 from aurora.factors import weather as weather_module
@@ -45,12 +52,14 @@ from aurora.factors.weather import WeatherResult
 
 DRIVE_MINUTES = 180
 
-_elevation: dict[str, float] = {}                       # lattice key -> metres
+_spot: dict[str, tuple[float, float]] = {}              # lattice key -> viewpoint (lat, lon)
+_elevation: dict[str, float] = {}                       # lattice key -> metres at the viewpoint
 _weather: dict[str, tuple[str, WeatherResult]] = {}     # lattice key -> (hour, overhead weather)
 _aod: dict[tuple[float, float], tuple[str, AODResult]] = {}   # centre -> (hour, AOD)
 
 
 def reset_caches() -> None:
+    _spot.clear()
     _elevation.clear()
     _weather.clear()
     _aod.clear()
@@ -60,8 +69,10 @@ def reset_caches() -> None:
 class Site:
     """One lattice site, with every map layer's value."""
 
-    lat: float
+    lat: float         # centre of the lattice cell (what the map draws)
     lon: float
+    spot_lat: float    # the viewpoint inside the cell that every value below is for
+    spot_lon: float
     score: int
     aurora: int        # percent visible above the horizon
     cloud: int         # total cover overhead, percent
@@ -74,6 +85,53 @@ class Site:
     distance_km: int
     drive_minutes: int
     bearing: str       # compass direction from the centre
+
+
+# Terrain under this angle costs a low aurora almost nothing: clear-air
+# extinction already takes 70 % at 3° (geometry.low_elevation_attenuation).
+# Below it, horizons count as equal and the darker sky decides.
+_CLEAR_HORIZON_DEG = 2.0
+_RASTER_STEP = 0.1
+
+
+def viewpoint(p: reach.GridPoint) -> tuple[float, float]:
+    """The best place to stand inside lattice cell *p*, from the rasters (no I/O).
+
+    Candidates are the 0.1° raster cells within half a lattice step of the node.
+    Lowest poleward horizon wins (all horizons under 2° count as clear), then
+    the lowest Bortle class, then the cell nearest the node.  Cells at or below
+    sea level in the elevation raster are taken as open water and skipped.
+    Without the Bortle and horizon rasters the node itself is returned.
+    shortcut: knows nothing of lakes, roads or access (a dark flat lake wins); add a land/road mask when it misleads.
+    """
+    if p.key in _spot:
+        return _spot[p.key]
+    best = (p.lat, p.lon)
+    if light_pollution._load_grid() is not None or terrain_module.load_horizon_raster() is not None:
+        half_lat = reach.GRID_KM / 2 / reach._KM_PER_DEG_LAT
+        half_lon = half_lat / math.cos(math.radians(p.lat))
+        lat0, lon0 = round(p.lat, 1), round(p.lon, 1)
+        n, m = int(half_lat / _RASTER_STEP) + 1, int(half_lon / _RASTER_STEP) + 1
+        ranked = []
+        for i in range(-n, n + 1):
+            for j in range(-m, m + 1):
+                lat, lon = round(lat0 + i * _RASTER_STEP, 1), round(lon0 + j * _RASTER_STEP, 1)
+                if abs(lat - p.lat) > half_lat or abs(lon - p.lon) > half_lon:
+                    continue
+                metres = terrain_module.raster_elevation(lat, lon)
+                if metres is not None and metres <= 0.0:
+                    continue
+                horizon = terrain_module.raster_horizon(lat, lon) or 0.0
+                ranked.append((
+                    max(horizon, _CLEAR_HORIZON_DEG),
+                    light_pollution.fetch_light_pollution(lat, lon).bortle,
+                    reach.haversine_km(p.lat, p.lon, lat, lon),
+                    (lat, lon),
+                ))
+        if ranked:
+            best = min(ranked)[3]
+    _spot[p.key] = best
+    return best
 
 
 async def fetch_weather(
@@ -123,12 +181,14 @@ async def sites_near(
     client: httpx.AsyncClient, checker: AuroraChecker, lat: float, lon: float,
     now: dt.datetime | None = None,
 ) -> list[Site]:
-    """Every lattice site within DRIVE_MINUTES of (lat, lon), scored for *now*."""
+    """The best viewpoint of every lattice cell within DRIVE_MINUTES of (lat, lon), scored for *now*."""
     now = now or dt.datetime.now(dt.timezone.utc)
     hour = now.strftime("%Y-%m-%dT%H")
-    points = reach.grid_points(lat, lon, reach.radius_km(DRIVE_MINUTES), reach.GRID_KM)
-    if not points:
+    nodes = reach.grid_points(lat, lon, reach.radius_km(DRIVE_MINUTES), reach.GRID_KM)
+    if not nodes:
         return []
+    # From here on each cell is its viewpoint: same key, the viewpoint's coordinates.
+    points = [dataclasses.replace(n, lat=v[0], lon=v[1]) for n, v in zip(nodes, map(viewpoint, nodes))]
     sw = await grid.space_weather(client)
 
     missing = [p for p in points if p.key not in _elevation]
@@ -154,7 +214,7 @@ async def sites_near(
 
     distances = geometry.sample_distances()
     sites = []
-    for p, w in zip(points, weather):
+    for node, p, w in zip(nodes, points, weather):
         ovation = OVATIONResult(
             probability=0.0, observation_time=sw.observation_time, forecast_time=sw.forecast_time,
             poleward_profile=ovation_module.sample_poleward_profile(sw.interp, p.lat, p.lon, distances),
@@ -167,7 +227,7 @@ async def sites_near(
         )
         km = reach.haversine_km(lat, lon, p.lat, p.lon)
         sites.append(Site(
-            lat=p.lat, lon=p.lon,
+            lat=node.lat, lon=node.lon, spot_lat=p.lat, spot_lon=p.lon,
             score=int(round(r.score.visibility_score)),
             aurora=int(round(r.ovation.visible_probability or 0.0)),
             cloud=int(round(w.cloud_cover)),
