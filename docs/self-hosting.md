@@ -147,9 +147,9 @@ ingress:
 
 - **Weather data** comes from [Open-Meteo](https://open-meteo.com/)'s free API:
   10,000 calls a day per IP address, for non-commercial use. A subscription
-  uses about 24 a day, the default map about 3,200 while people are looking at
+  uses about 72 a day, the default map about 3,200 while people are looking at
   it, each new point someone clicks 3, and each "Best spots within 3 h" search
-  about 150 (capped at 40 searches a day). A few hundred subscribers fit.
+  about 150 (capped at 40 searches a day). About 100 subscribers fit.
 - **Map tiles** come from OpenStreetMap's public servers, which are for light
   use. A busy public site should use a tile provider with fitting terms.
 - **SMS costs money** per text and needs Twilio's A2P 10DLC registration in the

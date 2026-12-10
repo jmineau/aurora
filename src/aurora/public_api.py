@@ -384,7 +384,7 @@ class Budget:
         return None
 
 
-# A point check is ~3 Open-Meteo calls (none while its forecast is cached, 3 h); the free tier allows about 10,000 a day,
+# A point check is ~3 Open-Meteo calls (none while its forecast is cached, 1 h); the free tier allows about 10,000 a day,
 # shared with the alert checks.  Nominatim allows one request a second.
 _point_budget = Budget(per_minute=10, per_day=1500)
 _locate_budget = Budget(per_minute=10, per_day=500)
@@ -483,16 +483,21 @@ async def tonight(
     try:
         async with httpx.AsyncClient() as client:
             checked = _point_cache.get(key)   # the page checks the point first: reuse its terrain
-            site = (
-                terrain.TerrainResult(elevation_m=checked[1].elevation_m, horizon_deg=checked[1].horizon_deg)
-                if checked is not None else await terrain.fetch_terrain(client, *key)
+
+            async def site():
+                if checked is not None:
+                    return terrain.TerrainResult(elevation_m=checked[1].elevation_m, horizon_deg=checked[1].horizon_deg)
+                return await terrain.fetch_terrain(client, *key)
+
+            kp_steps, weather_locs, aod_loc, site_terrain = await asyncio.gather(
+                fetch_kp_outlook(client),
+                weather.fetch_forecast(client, *key),
+                aod.fetch_aod_forecast(client, *key),
+                site(),
             )
             hours = tonight_module.outlook(
-                checker, *key, now,
-                await fetch_kp_outlook(client),
-                await weather.fetch_forecast(client, *key),
-                await aod.fetch_aod_forecast(client, *key),
-                site, light_pollution.fetch_light_pollution(*key).bortle,
+                checker, *key, now, kp_steps, weather_locs, aod_loc,
+                site_terrain, light_pollution.fetch_light_pollution(*key).bortle,
             )
     except Exception as exc:
         log.warning("Public tonight outlook failed at %s: %s", key, exc)

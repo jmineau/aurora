@@ -288,14 +288,15 @@ Design, recommendations and the owner's open decisions:
 - [x] **Phase 4: scale the checker** (2026-12-09). `openmeteo.py`: one rate
   limiter for every Open-Meteo caller (500 coordinates a minute per host; the
   grid's own 400/min limiter is gone) and `HourlyCache`, a per-coordinate
-  hourly forecast kept for 3 h. Each cycle fetches the expired forecasts of all
+  hourly forecast kept for 1 h. Each cycle fetches the expired forecasts of all
   subscriptions in one batch (`AuroraChecker.prefetch`), then every check
-  reads the cache. A subscription costs 3 coordinates every 3 h (24 a day)
-  instead of every cycle (288 a day): about 400 subscriptions on the free
+  reads the cache. A subscription costs 3 coordinates an hour (72 a day)
+  instead of every cycle (288 a day): about 100 subscriptions on the free
   10,000 a day, less what the dashboard uses. A failed refresh reuses the
   older forecast. Checked once against live Open-Meteo (72 hourly steps, 3
-  calls for one location). 3 h rather than the design doc's 6 h, for fresher
-  cloud; raise `openmeteo.FORECAST_TTL_S` if the day's allowance gets tight.
+  calls for one location). 1 h (was 3 h in the first version, review 2026-12-10): HRRR updates hourly
+  and a 3 h old run could miss a clearing for up to 3 h. Raise
+  `openmeteo.FORECAST_TTL_S` if the day's allowance gets tight.
   - [ ] Nothing counts the **daily** 10,000 or hourly 5,000 allowance; only
     the per-minute rate is limited. Add a day counter (and show it on the
     admin page) before raising the subscription count.

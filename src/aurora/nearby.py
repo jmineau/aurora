@@ -99,7 +99,8 @@ def viewpoint(p: reach.GridPoint) -> tuple[float, float]:
 
     Candidates are the 0.1° raster cells within half a lattice step of the node.
     Lowest poleward horizon wins (all horizons under 2° count as clear), then
-    the lowest Bortle class, then the cell nearest the node.  Cells at or below
+    the lowest Bortle class, then the cell nearest the node.  A cell with no
+    horizon data (outside the raster's box) ranks after every cell with one.  Cells at or below
     sea level in the elevation raster are taken as open water and skipped.
     Without the Bortle and horizon rasters the node itself is returned.
     shortcut: knows nothing of lakes, roads or access (a dark flat lake wins); add a land/road mask when it misleads.
@@ -121,7 +122,9 @@ def viewpoint(p: reach.GridPoint) -> tuple[float, float]:
                 metres = terrain_module.raster_elevation(lat, lon)
                 if metres is not None and metres <= 0.0:
                     continue
-                horizon = terrain_module.raster_horizon(lat, lon) or 0.0
+                horizon = terrain_module.raster_horizon(lat, lon)
+                if horizon is None:   # outside the raster's box: unknown ranks after any known horizon
+                    horizon = 90.0
                 ranked.append((
                     max(horizon, _CLEAR_HORIZON_DEG),
                     light_pollution.fetch_light_pollution(lat, lon).bortle,
@@ -148,7 +151,7 @@ async def fetch_weather(
             "forecast_days": 1,
             "timezone": "UTC",
         }
-        locs = reach._locations((await openmeteo.get(client, weather_module._URL, params, len(chunk))).json())
+        locs = openmeteo.locations((await openmeteo.get(client, weather_module._URL, params, len(chunk))).json())
         if len(locs) != len(chunk):
             raise ValueError(f"Open-Meteo returned {len(locs)} locations for {len(chunk)} points")
         out.extend(weather_module._parse_weather(loc, now) for loc in locs)

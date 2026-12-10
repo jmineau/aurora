@@ -11,8 +11,8 @@ they share:
 * one **hourly-forecast cache** type (``HourlyCache``): a location's forecast is
   hourly data, so it is fetched for three days at once, kept for
   ``FORECAST_TTL_S`` and indexed by the hour each cycle, and many locations are
-  fetched in one request.  A subscription then costs 3 coordinates every three
-  hours (24 a day) instead of 3 every cycle (288 a day).
+  fetched in one request.  A subscription then costs 3 coordinates an hour
+  (72 a day) instead of 3 every cycle (288 a day).
 
 No FastAPI, no database.
 """
@@ -30,8 +30,11 @@ log = logging.getLogger(__name__)
 
 COST_PER_MINUTE = 500          # of Open-Meteo's 600, per host
 CHUNK = 100                    # coordinates per request
-FORECAST_TTL_S = 3 * 3600      # how long a fetched hourly forecast is reused
-_FORECAST_DAYS = 3             # so a 3 h old forecast still covers the whole coming night
+# How long a fetched hourly forecast is reused.  One hour: the US models behind
+# Open-Meteo (HRRR) update hourly, and cloud is the factor that matters most, so an
+# alert should not read the current hour from a run several hours old.
+FORECAST_TTL_S = 3600
+_FORECAST_DAYS = 3             # so a cached forecast still covers the whole coming night
 _CACHE_MAX = 2000              # coordinates kept per cache (public point checks add to it)
 
 _spent: dict[str, list[tuple[float, int]]] = {}   # host -> [(monotonic time, cost)]

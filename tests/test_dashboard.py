@@ -1046,6 +1046,12 @@ class TestViewpoint:
         horizon[cell(1, 0)] = 8.0                                    # dark but behind a ridge
         assert nearby.viewpoint(node) != (round(round(node.lat, 1) + 0.1, 1), round(node.lon, 1))
 
+    def test_no_horizon_data_loses_to_a_known_horizon(self, rasters):
+        nearby, node, bortle, horizon, _, cell = rasters
+        bortle[cell(1, 0)] = 1.0
+        horizon[cell(1, 0)] = -0.1                                   # outside the raster's box: no data
+        assert nearby.viewpoint(node) != (round(round(node.lat, 1) + 0.1, 1), round(node.lon, 1))
+
     def test_stays_inside_the_lattice_cell(self, rasters):
         nearby, node, bortle, *_ , cell = rasters
         bortle[cell(3, 0)] = 1.0                                     # 0.3 deg north: outside a 25 km cell
