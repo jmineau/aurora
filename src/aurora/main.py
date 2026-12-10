@@ -37,7 +37,9 @@ from xml.sax.saxutils import escape as xml_escape
 
 import uvicorn
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, FastAPI, Form, HTTPException, Request, Response, status
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.security import HTTPBasicCredentials
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -351,7 +353,17 @@ app = FastAPI(
         "terrain, and precipitable water vapour."
     ),
     lifespan=lifespan,
+    # The OpenAPI pages are served below, on the guarded legacy router.
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
+
+# The JSON API that predates the dashboard (it returns recipients and inReach
+# tokens) and the OpenAPI pages.  Open on a private instance; with
+# ADMIN_PASSWORD set every route on this router needs admin credentials.
+# /health, /sms/inbound (Twilio-signed) and the public dashboard are not on it.
+legacy = APIRouter(dependencies=[Depends(admin.require_admin_if_enabled)])
 
 # Web front end: the public dashboard (/, /api/public/*) and the admin page
 # (/admin, /api/admin/*; 404 unless ADMIN_PASSWORD is set).  They reach the
@@ -519,7 +531,7 @@ class PendingPairingOut(BaseModel):
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
-@app.post(
+@legacy.post(
     "/subscribe",
     response_model=list[SubscriptionOut],
     status_code=status.HTTP_201_CREATED,
@@ -572,7 +584,7 @@ def _recipient_key(db: Session, recipient: str) -> str:
     return conv.conversation_key if conv else value
 
 
-@app.delete(
+@legacy.delete(
     "/unsubscribe/{recipient}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Deactivate all subscriptions for a recipient (phone number, email address or inReach token).",
@@ -593,7 +605,7 @@ def unsubscribe(recipient: str, db: Session = Depends(get_db)):
     db.commit()
 
 
-@app.get(
+@legacy.get(
     "/subscriptions/{recipient}",
     response_model=list[SubscriptionOut],
     summary="List active subscriptions for a recipient (phone number or inReach token).",
@@ -606,7 +618,7 @@ def get_subscriptions(recipient: str, db: Session = Depends(get_db)):
     )
 
 
-@app.get(
+@legacy.get(
     "/check",
     summary="Check current aurora viewing conditions at a coordinate.",
     description=(
@@ -622,7 +634,7 @@ async def check_conditions(lat: float, lon: float):
         raise HTTPException(status_code=502, detail=f"Upstream API error: {exc}")
 
 
-@app.post(
+@legacy.post(
     "/report",
     response_model=ObservationOut,
     status_code=status.HTTP_201_CREATED,
@@ -731,7 +743,7 @@ def _twiml(message: str | None) -> Response:
     return Response(content=f"<Response>{body}</Response>", media_type="application/xml")
 
 
-@app.get(
+@legacy.get(
     "/pairings",
     response_model=list[PendingPairingOut],
     summary="inReach conversations with the aurora mailbox that await /subscribe.",
@@ -749,8 +761,24 @@ def list_pairings(db: Session = Depends(get_db)):
     )
 
 
+@legacy.get("/openapi.json", include_in_schema=False)
+def openapi_schema():
+    return app.openapi()
+
+
+@legacy.get("/docs", include_in_schema=False)
+def docs():
+    return get_swagger_ui_html(openapi_url="/openapi.json", title=app.title)
+
+
+app.include_router(legacy)
+
+
 @app.get("/health", summary="Server health and scheduler status.")
-def health():
+def health(credentials: HTTPBasicCredentials | None = Depends(admin._basic)):
+    # With an admin password set, strangers learn only that the server is up.
+    if settings.admin_enabled and not admin.is_admin(credentials):
+        return {"status": "ok"}
     cal = checker.calibration
     return {
         "status": "ok",

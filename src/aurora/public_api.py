@@ -53,6 +53,22 @@ log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
 
+# For the two HTML pages.  Everything they load: their own files, Leaflet from
+# unpkg (pinned by SRI in the markup) and OpenStreetMap tiles.  No inline script
+# or style attribute is allowed, so the pages must not grow one (tested).
+# Leaflet positions elements through the CSSOM, which style-src does not govern.
+CONTENT_SECURITY_POLICY = "; ".join((
+    "default-src 'self'",
+    "script-src 'self' https://unpkg.com",
+    "style-src 'self' https://unpkg.com",
+    "img-src 'self' data: https://tile.openstreetmap.org https://unpkg.com",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+))
+
 router = APIRouter()
 api = APIRouter(prefix="/api/public", tags=["public"])
 
@@ -577,7 +593,10 @@ router.include_router(api)
 def dashboard():
     return FileResponse(
         STATIC_DIR / "index.html",
-        headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"},
+        headers={
+            "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+        },
     )
 
 

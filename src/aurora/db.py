@@ -329,6 +329,13 @@ def _migrate(bind: Engine) -> None:
 def init_db(bind: Engine | None = None) -> None:
     """Migrate existing tables, then create any that don't exist yet."""
     bind = bind or engine
+    if bind.dialect.name == "sqlite":
+        # WAL: page reads (admin, replies) do not wait on the check cycle's
+        # writes.  The mode is stored in the file, so setting it here is enough.
+        # It adds aurora.db-wal and -shm next to the database: back up with
+        # `sqlite3 aurora.db ".backup ..."` or copy all three files.
+        with bind.connect() as conn:
+            conn.exec_driver_sql("PRAGMA journal_mode=WAL")
     _migrate(bind)
     Base.metadata.create_all(bind=bind)
 

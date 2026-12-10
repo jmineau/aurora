@@ -11,6 +11,8 @@ __pycache__/
 
 # Runtime data / caches (regenerated locally)
 *.db
+*.db-wal
+*.db-shm
 geocode_cache.pkl
 data/bortle.npy
 data/calibration.json

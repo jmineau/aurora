@@ -198,6 +198,7 @@ dialog p { margin: 0 0 10px; }
 }
 
 /* ── Admin page ───────────────────────────────────────────────────────────── */
+body.admin-page { display: block; }
 .admin { max-width: 1100px; margin: 0 auto; padding: 12px 16px 40px; width: 100%; }
 .admin h2 { font-size: 15px; margin: 26px 0 8px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
