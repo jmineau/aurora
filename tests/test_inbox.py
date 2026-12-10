@@ -305,7 +305,6 @@ class TestPollOnce:
         assert imap.seen == {b"7", b"8"}
         assert imap.logged_out
         assert imap.searches[0] == (
-            None,
             "UNSEEN",
             "OR",
             "FROM",

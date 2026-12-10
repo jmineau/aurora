@@ -42,6 +42,7 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import cast
 
 import httpx
 from sqlalchemy.orm import Session
@@ -98,7 +99,7 @@ def message_text(msg: email.message.Message) -> str:
         )
         if part is None:
             return ""
-        payload = part.get_payload(decode=True) or b""
+        payload = cast(bytes, part.get_payload(decode=True) or b"")
         content = payload.decode(part.get_content_charset() or "utf-8", "replace")
         subtype = part.get_content_subtype()
     if subtype == "html":
@@ -137,7 +138,9 @@ def process_message(
         return InboxResult("ignored")
 
     first_line = text.splitlines()[0][:160] if text else ""
-    resolve = resolve or notify.get_notifier(InReachNotifier.channel).resolve
+    if resolve is None:
+        inreach = cast(InReachNotifier, notify.get_notifier(InReachNotifier.channel))
+        resolve = inreach.resolve
     try:
         page = resolve(token)
     except NotifierError as exc:
@@ -237,7 +240,7 @@ def _poll_email_replies(
     finally:
         db.close()
     for address in addresses:
-        typ, data = conn.uid("SEARCH", None, "UNSEEN", "FROM", f'"{address}"')
+        typ, data = conn.uid("SEARCH", "UNSEEN", "FROM", f'"{address}"')
         uids = data[0].split() if typ == "OK" and data and data[0] else []
         for uid in uids:
             typ, parts = conn.uid("FETCH", uid, "(BODY.PEEK[])")
@@ -297,7 +300,7 @@ def poll_once(
         typ, _ = conn.select(settings.imap_folder)
         if typ != "OK":
             raise imaplib.IMAP4.error(f"cannot select folder {settings.imap_folder!r}")
-        typ, data = conn.uid("SEARCH", None, *_SEARCH)
+        typ, data = conn.uid("SEARCH", *_SEARCH)
         uids = data[0].split() if typ == "OK" and data and data[0] else []
         for uid in uids:
             typ, parts = conn.uid("FETCH", uid, "(BODY.PEEK[])")

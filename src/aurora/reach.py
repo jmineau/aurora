@@ -420,6 +420,9 @@ async def best_site(
         site: ReachSite, conditions: tuple[WeatherResult, AODResult], ovation
     ) -> CheckResult:
         weather, aod = conditions
+        # The loop below skips sites that are missing any static factor.
+        assert site.elevation_m is not None and site.horizon_deg is not None
+        assert site.bortle is not None
         return checker.assemble(
             site.lat,
             site.lon,

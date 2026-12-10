@@ -398,9 +398,9 @@ Design, recommendations and the owner's open decisions:
   contracts for the layer rules, strict pytest and GitHub Actions (tests on
   3.11–3.14, a Docker build, code quality, a monthly lock upgrade), ported from
   `jmineau/python-template`. Test fixtures now dispose their SQLite engines.
-- [ ] **Shrink `pyrefly-baseline.json`.** Most baselined type errors come from the
-  legacy `Column(...)` models in `db.py`; declaring them with SQLAlchemy 2.0
-  `Mapped[...]` / `mapped_column` should clear most of them (no schema change).
+- [x] **Remove the pyrefly baseline** (2026-12-10). All 129 baselined type errors
+  fixed, most by declaring the `db.py` models with SQLAlchemy 2.0 `Mapped[...]` /
+  `mapped_column` (same schema); `just type-check` now runs without a baseline.
 - [ ] **Releases for self-hosters.** No version tags or changelog yet: a
   self-hoster tracks `main`. Tag releases (and publish the image) once others run it.
 - [x] **Configurable bind address.** `HOST` / `PORT` settings (default

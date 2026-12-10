@@ -34,6 +34,7 @@ import dataclasses
 import datetime as dt
 import math
 from dataclasses import dataclass
+from typing import cast
 
 import httpx
 
@@ -250,7 +251,8 @@ async def sites_near(
         missing and terrain_module.load_raster() is not None
     ):  # local raster: no API calls
         _elevation.update(
-            (p.key, terrain_module.raster_elevation(p.lat, p.lon)) for p in missing
+            (p.key, cast(float, terrain_module.raster_elevation(p.lat, p.lon)))
+            for p in missing
         )
     elif missing:
         metres = await grid.fetch_cell_elevation(

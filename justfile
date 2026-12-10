@@ -24,13 +24,9 @@ format:
     uv run ruff check --fix
     uv run ruff format
 
-# Type check with pyrefly; errors already in pyrefly-baseline.json are not reported
+# Type check with pyrefly
 type-check:
-    uv run pyrefly check --baseline pyrefly-baseline.json
-
-# Rewrite pyrefly-baseline.json after fixing type errors (only shrink it: do not baseline new ones)
-type-baseline:
-    uv run pyrefly check --baseline pyrefly-baseline.json --update-baseline
+    uv run pyrefly check
 
 # Check the layer rules in pyproject.toml ([tool.importlinter])
 imports:

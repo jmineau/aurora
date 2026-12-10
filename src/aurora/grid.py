@@ -46,6 +46,7 @@ from pathlib import Path
 
 import httpx
 import numpy as np
+from scipy.interpolate import RegularGridInterpolator
 
 from aurora import calibration as cal_module
 from aurora import geometry, openmeteo
@@ -126,7 +127,7 @@ class GridSpec:
 
 @dataclass
 class SpaceWeather:
-    interp: object  # RegularGridInterpolator over (lon 0–359, lat −90–90)
+    interp: RegularGridInterpolator  # over (lon 0–359, lat −90–90)
     observation_time: dt.datetime
     forecast_time: dt.datetime
     kp: float
@@ -206,9 +207,8 @@ def _at_hour(
     """Value at the hourly step at or just before *when*; *default* if missing."""
     key = _hour_key(when)
     idx = max((i for i, t in enumerate(times) if t <= key), default=0)
-    if idx < len(series) and series[idx] is not None:
-        return float(series[idx])
-    return default
+    value = series[idx] if idx < len(series) else None
+    return default if value is None else float(value)
 
 
 async def _fetch_hourly(
@@ -541,7 +541,7 @@ async def get_grid(calibration: Calibration | None = None) -> GridSnapshot:
     if not building and not backing_off:
         _build_task = asyncio.create_task(_build(spec, calibration))
         building = True
-    if building:
+    if building and _build_task is not None:
         # shield: a client that gives up must not cancel the build for everyone else.
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(
