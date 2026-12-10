@@ -41,6 +41,22 @@ jobs:
       - name: Test
         run: uv run just cov
 
+      # One upload per run, from the oldest Python (codecov.yml keeps it informational).
+      - name: Upload coverage to Codecov
+        if: ${{ matrix.python-version == '3.11' && !cancelled() }}
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.xml
+
+      - name: Upload test results to Codecov
+        if: ${{ matrix.python-version == '3.11' && !cancelled() }}
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: junit.xml
+          report_type: test_results
+
   # What a self-hoster builds (docs/self-hosting.md): the image builds and the
   # server module imports in it. It does not start the server, whose map grid
   # would make ~800 Open-Meteo calls from the runner.

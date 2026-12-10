@@ -36,9 +36,9 @@ imports:
 test *args:
     uv run pytest -n auto --maxprocesses=8 --dist worksteal "$@"
 
-# Run the tests with coverage and list the 25 slowest
+# Run the tests with coverage (coverage.xml, junit.xml for Codecov) and list the 25 slowest
 cov *args:
-    just test --cov --durations=25 --cov-report=term "$@"
+    just test --cov --durations=25 --cov-report=term --cov-report=xml --junitxml=junit.xml -o junit_family=legacy "$@"
 
 # Everything the Code Quality workflow checks, plus the tests
 quality-check: lint type-check imports test
@@ -53,5 +53,5 @@ docker-build:
 
 # Remove caches and coverage output
 clean:
-    rm -rf .pytest_cache .ruff_cache .pyrefly_cache .coverage coverage.xml htmlcov
+    rm -rf .pytest_cache .ruff_cache .pyrefly_cache .coverage coverage.xml junit.xml htmlcov
     find . -path ./.venv -prune -o -type d -name __pycache__ -exec rm -rf {} +
