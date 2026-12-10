@@ -11,8 +11,8 @@ What differs is where the inputs come from:
 * OVATION and Kp: the shared NOAA caches (one download serves every cell).
 * Cloud and AOD: one batched Open-Meteo request per 100 cells, holding two days
   of hourly values, reused for six hours (``WEATHER_REFRESH_S``).  Each build just
-  indexes the current hour.  Requests are paced to stay well inside Open-Meteo's
-  per-minute limit, which the alert checks share.
+  indexes the current hour.  Requests go through the shared limiter
+  (``openmeteo.get``), which the alert checks use too.
 * Elevation: fetched once ever and kept in ``data/grid_elevation.json``.
 * Bortle: the local raster.  Moon and darkness: local ephemeris.
 
@@ -39,7 +39,6 @@ import datetime as dt
 import json
 import logging
 import statistics
-import time
 from dataclasses import astuple, dataclass
 from pathlib import Path
 
@@ -47,7 +46,7 @@ import httpx
 import numpy as np
 
 from aurora import calibration as cal_module
-from aurora import geometry
+from aurora import geometry, openmeteo
 from aurora.calibration import Calibration
 from aurora.config import Settings, settings
 from aurora.factors import ovation as ovation_module
@@ -62,7 +61,7 @@ log = logging.getLogger(__name__)
 _FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 _AIR_QUALITY_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
 _ELEVATION_URL = "https://api.open-meteo.com/v1/elevation"
-_CHUNK = 100                # coordinates per Open-Meteo request
+_CHUNK = openmeteo.CHUNK    # coordinates per Open-Meteo request
 _DEFAULT_PWV_MM = 20.0      # same fallback as factors/weather.py
 _DEFAULT_AOD = 0.1          # same fallback as factors/aod.py
 _OVAL_STEP_DEG = 2
@@ -180,34 +179,6 @@ def _at_hour(times: list[str], series: list[float | None], when: dt.datetime, de
     return default
 
 
-# Open-Meteo's free API allows 600 "calls" a minute per IP and counts every
-# coordinate in a request as one call (its X-RateLimit-* headers say so).  The
-# alert checks run from the same IP, so the grid keeps to 400 a minute per host
-# and waits rather than bursting: a 429 here would also fail a subscriber's check.
-# shortcut: counts only the grid's own calls; share one limiter with the checker in phase 4.
-_COST_PER_MINUTE = 400
-_spent: dict[str, list[tuple[float, int]]] = {}   # host -> [(monotonic time, cost)]
-
-
-async def _pace(host: str, cost: int) -> None:
-    """Wait until *cost* more calls to *host* fit in the last minute's allowance."""
-    while True:
-        now = time.monotonic()
-        window = [(t, c) for t, c in _spent.get(host, []) if now - t < 60.0]
-        _spent[host] = window
-        if not window or sum(c for _, c in window) + cost <= _COST_PER_MINUTE:
-            window.append((now, cost))
-            return
-        await asyncio.sleep(60.0 - (now - window[0][0]) + 0.05)
-
-
-async def _get(client: httpx.AsyncClient, url: str, params: dict, cost: int) -> httpx.Response:
-    await _pace(httpx.URL(url).host, cost)
-    resp = await client.get(url, params=params, timeout=30.0)
-    resp.raise_for_status()
-    return resp
-
-
 async def _fetch_hourly(
     client: httpx.AsyncClient, url: str, variable: str, points: list[tuple[float, float]]
 ) -> tuple[list[str], list[list[float | None]]]:
@@ -223,7 +194,7 @@ async def _fetch_hourly(
             "forecast_days": 2,
             "timezone": "UTC",
         }
-        data = (await _get(client, url, params, len(chunk))).json()
+        data = (await openmeteo.get(client, url, params, len(chunk))).json()
         locs = data if isinstance(data, list) else [data]
         if len(locs) != len(chunk):
             raise ValueError(f"Open-Meteo returned {len(locs)} locations for {len(chunk)} points")
@@ -251,7 +222,7 @@ async def fetch_cell_elevation(client: httpx.AsyncClient, points: list[tuple[flo
             "latitude": ",".join(f"{la:.3f}" for la, _ in chunk),
             "longitude": ",".join(f"{lo:.3f}" for _, lo in chunk),
         }
-        resp = await _get(client, _ELEVATION_URL, params, len(chunk))
+        resp = await openmeteo.get(client, _ELEVATION_URL, params, len(chunk))
         out.extend(max(float(e or 0.0), 0.0) for e in resp.json()["elevation"])
     if len(out) != len(points):
         raise ValueError("Open-Meteo elevation count does not match the grid")
@@ -387,7 +358,7 @@ def reset_caches() -> None:
             pass
     _grid_cache = _weather_cache = _static_cache = _build_task = None
     _last_failure = None
-    _spent.clear()
+    openmeteo._spent.clear()
 
 
 def _age_s(then: dt.datetime, now: dt.datetime) -> float:

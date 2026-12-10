@@ -24,7 +24,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from aurora import geometry
+from aurora import geometry, openmeteo
 
 _URL = "https://api.open-meteo.com/v1/forecast"
 _ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
@@ -121,18 +121,29 @@ def _combine(data, target: dt.datetime) -> WeatherResult:
     return result
 
 
+_forecasts = openmeteo.HourlyCache(_URL, _HOURLY_VARS)
+
+
+def _two_points(lat: float, lon: float) -> list[tuple[float, float]]:
+    """The overhead point and the point poleward of it."""
+    bearing = geometry.geomagnetic_pole_bearing(lat, lon)
+    return [(lat, lon), geometry.destination_point(lat, lon, bearing, _CLOUD_SAMPLE_M)]
+
+
 async def fetch_forecast(client: httpx.AsyncClient, lat: float, lon: float) -> list[dict]:
-    """Two days of hourly cloud and PWV at the overhead and the poleward point.
+    """Hourly cloud and PWV for the next days at the overhead and the poleward point.
 
     Raw Open-Meteo locations ``[overhead, poleward]``; ``_combine(locs, when)``
     reads any hour from them (the current one, or tonight's: tonight.py).
+    Served from the shared cache (``openmeteo.HourlyCache``) for a few hours.
     """
-    params = _two_point_params(lat, lon)
-    params |= {"forecast_days": 2, "timezone": "UTC"}
-    resp = await client.get(_URL, params=params, timeout=20.0)
-    resp.raise_for_status()
-    data = resp.json()
-    return data if isinstance(data, list) else [data]
+    return await _forecasts.get(client, _two_points(lat, lon))
+
+
+async def prefetch(client: httpx.AsyncClient, points: list[tuple[float, float]]) -> None:
+    """Fetch the forecasts of many (lat, lon) in one batch, so the per-point
+    ``fetch_weather`` calls that follow are cache reads."""
+    await _forecasts.get(client, [c for lat, lon in points for c in _two_points(lat, lon)])
 
 
 async def fetch_weather(

@@ -384,7 +384,7 @@ class Budget:
         return None
 
 
-# A point check is ~3 Open-Meteo calls; the free tier allows about 10,000 a day,
+# A point check is ~3 Open-Meteo calls (none while its forecast is cached, 3 h); the free tier allows about 10,000 a day,
 # shared with the alert checks.  Nominatim allows one request a second.
 _point_budget = Budget(per_minute=10, per_day=1500)
 _locate_budget = Budget(per_minute=10, per_day=500)

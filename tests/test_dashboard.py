@@ -234,7 +234,8 @@ class TestBatchedFetch:
 
     async def test_requests_are_paced_under_the_per_minute_limit(self, monkeypatch):
         """A burst that would pass Open-Meteo's limit waits instead (the alert checks share it)."""
-        grid._spent.clear()
+        from aurora import openmeteo
+
         clock = {"t": 1000.0}
         sleeps = []
 
@@ -242,17 +243,23 @@ class TestBatchedFetch:
             sleeps.append(seconds)
             clock["t"] += seconds
 
-        monkeypatch.setattr(grid.time, "monotonic", lambda: clock["t"])
-        monkeypatch.setattr(grid.asyncio, "sleep", fake_sleep)
-        for _ in range(4):
-            await grid._pace("api.open-meteo.com", 100)
-        assert sleeps == []                                   # 400 fits in the minute
-        await grid._pace("air-quality-api.open-meteo.com", 100)
+        monkeypatch.setattr(openmeteo, "COST_PER_MINUTE", 500)
+        monkeypatch.setattr(openmeteo.time, "monotonic", lambda: clock["t"])
+        monkeypatch.setattr(openmeteo.asyncio, "sleep", fake_sleep)
+        for _ in range(5):
+            await openmeteo.pace("api.open-meteo.com", 100)
+        assert sleeps == []                                   # 500 fits in the minute
+        await openmeteo.pace("air-quality-api.open-meteo.com", 100)
         assert sleeps == []                                   # hosts are counted separately
-        await grid._pace("api.open-meteo.com", 100)
-        assert len(sleeps) == 1 and 59 < sleeps[0] <= 61      # the fifth hundred waits a minute
-        assert grid._COST_PER_MINUTE < 600
-        grid._spent.clear()
+        await openmeteo.pace("api.open-meteo.com", 100)
+        assert len(sleeps) == 1 and 59 < sleeps[0] <= 61      # the sixth hundred waits a minute
+
+    def test_the_real_limit_leaves_headroom(self):
+        import inspect
+
+        from aurora import openmeteo
+        # conftest lifts the cap for tests, so read the shipped value from the source.
+        assert int(re.search(r"^COST_PER_MINUTE = (\d+)", inspect.getsource(openmeteo), re.M).group(1)) < 600
 
     def test_hour_lookup_and_missing_values(self):
         times = ["2026-12-10T07:00", "2026-12-10T08:00", "2026-12-10T09:00"]

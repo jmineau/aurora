@@ -1,0 +1,141 @@
+"""The shared Open-Meteo forecast cache and the batched fetch of a check cycle (no network)."""
+
+import datetime as dt
+
+import httpx
+import pytest
+
+from aurora import openmeteo
+from aurora.aurora import AuroraChecker
+from aurora.factors import aod, weather
+
+UTC = dt.timezone.utc
+
+
+class Meteo:
+    """Answers forecast and air-quality requests with three days of hourly values."""
+
+    def __init__(self):
+        self.requests: list[tuple[str, int]] = []   # (endpoint, coordinates)
+        self.fail = False
+        self.cloud = 40.0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        endpoint = request.url.path.rsplit("/", 1)[-1]
+        n = len(request.url.params["latitude"].split(","))
+        assert n <= 100 and request.url.params["forecast_days"] == "3"
+        self.requests.append((endpoint, n))
+        if self.fail:
+            return httpx.Response(503, text="down")
+        day = dt.datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+        times = [(day + dt.timedelta(hours=h)).strftime("%Y-%m-%dT%H:00") for h in range(72)]
+        names = request.url.params["hourly"].split(",")
+        loc = {"hourly": {"time": times} | {name: [self.cloud if "cloud" in name else 0.07] * 72 for name in names}}
+        return httpx.Response(200, json=[loc] * n if n > 1 else loc)
+
+    def client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(self))
+
+
+@pytest.fixture
+def meteo():
+    return Meteo()
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    t = {"now": 1000.0}
+    monkeypatch.setattr(openmeteo.time, "monotonic", lambda: t["now"])
+    return t
+
+
+SUBS = [(40.0 + i * 0.5, -111.0) for i in range(60)]
+
+
+class TestHourlyCache:
+    async def test_many_subscriptions_cost_two_weather_requests_and_one_aod(self, meteo):
+        async with meteo.client() as client:
+            await weather.prefetch(client, SUBS)
+            await aod.prefetch(client, SUBS)
+            # Overhead + poleward for 60 points = 120 coordinates: two requests of <= 100.
+            assert meteo.requests == [("forecast", 100), ("forecast", 20), ("air-quality", 60)]
+            for lat, lon in SUBS:
+                w = await weather.fetch_weather(client, lat, lon)
+                a = await aod.fetch_aod(client, lat, lon)
+                assert (w.cloud_cover, w.cloud_cover_poleward, a.aod) == (40.0, 40.0, 0.07)
+            assert len(meteo.requests) == 3                  # every check was a cache read
+
+    async def test_reused_for_the_ttl_then_refetched(self, meteo, clock):
+        async with meteo.client() as client:
+            await weather.fetch_weather(client, 41.0, -111.0)
+            clock["now"] += openmeteo.FORECAST_TTL_S - 60
+            await weather.fetch_weather(client, 41.0, -111.0)
+            assert len(meteo.requests) == 1
+            clock["now"] += 120
+            meteo.cloud = 5.0
+            assert (await weather.fetch_weather(client, 41.0, -111.0)).cloud_cover == 5.0
+            assert len(meteo.requests) == 2
+
+    async def test_only_stale_points_are_fetched(self, meteo):
+        async with meteo.client() as client:
+            await aod.prefetch(client, SUBS[:10])
+            await aod.prefetch(client, SUBS[:12])
+            assert meteo.requests == [("air-quality", 10), ("air-quality", 2)]
+
+    async def test_failed_refresh_falls_back_to_the_older_forecast(self, meteo, clock):
+        async with meteo.client() as client:
+            await weather.fetch_weather(client, 41.0, -111.0)
+            clock["now"] += openmeteo.FORECAST_TTL_S + 1
+            meteo.fail = True
+            assert (await weather.fetch_weather(client, 41.0, -111.0)).cloud_cover == 40.0
+
+    async def test_failure_with_nothing_cached_raises(self, meteo):
+        meteo.fail = True
+        async with meteo.client() as client:
+            with pytest.raises(httpx.HTTPStatusError):
+                await weather.fetch_weather(client, 41.0, -111.0)
+
+    async def test_cache_is_bounded(self, meteo, monkeypatch):
+        monkeypatch.setattr(openmeteo, "_CACHE_MAX", 5)
+        async with meteo.client() as client:
+            await aod.prefetch(client, SUBS[:20])
+        assert len(aod._forecasts._data) == 5
+
+
+class TestCycleBatches:
+    async def test_checker_prefetch_then_checks_read_the_cache(self, meteo, monkeypatch):
+        monkeypatch.setattr(openmeteo, "client", meteo.client)
+        await AuroraChecker().prefetch(SUBS[:3])
+        assert meteo.requests == [("forecast", 6), ("air-quality", 3)]
+        await AuroraChecker().prefetch(SUBS[:3])
+        assert len(meteo.requests) == 2
+
+    async def test_cycle_prefetches_every_subscription_once(self, memory_db, monkeypatch):
+        import aurora.main as main
+        from aurora.db import Subscription
+        from tests.test_check_cycle import FakeResult
+
+        seen = []
+
+        async def _prefetch(points):
+            seen.append(points)
+            raise httpx.ConnectError("down")   # a failed batch must not stop the cycle
+
+        async def _check(lat, lon, **_):
+            return FakeResult(0.0)
+
+        def _db():
+            yield memory_db
+
+        for lat in (40.0, 41.0):
+            memory_db.add(Subscription(channel="sms", recipient="+15551234567", address="x", lat=lat, lon=-111.0,
+                                       threshold=30, elevation_m=1, horizon_deg=1, bortle=2))
+        memory_db.commit()
+        monkeypatch.setattr(main.checker, "prefetch", _prefetch)
+        monkeypatch.setattr(main.checker, "check", _check)
+        monkeypatch.setattr(main, "get_db", _db)
+        monkeypatch.setattr(memory_db, "close", lambda: None)
+        await main.check_all_subscriptions()
+        assert seen == [[(40.0, -111.0), (41.0, -111.0)]]
+        from aurora.db import AlertLog
+        assert memory_db.query(AlertLog).count() == 2

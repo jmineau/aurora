@@ -20,7 +20,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from aurora import geometry
+from aurora import geometry, openmeteo
 
 _URL = "https://api.open-meteo.com/v1/elevation"
 # Poleward horizon sample distances — a near ridge blocks more sky than a far one.
@@ -120,9 +120,7 @@ async def fetch_terrain(
         "latitude": ",".join(f"{v:.5f}" for v in all_lats),
         "longitude": ",".join(f"{v:.5f}" for v in all_lons),
     }
-    resp = await client.get(_URL, params=params, timeout=20.0)
-    resp.raise_for_status()
-    data = resp.json()
+    data = (await openmeteo.get(client, _URL, params, len(all_lats))).json()
 
     elevations: list[float] = [float(e or 0.0) for e in data["elevation"]]
     site_elev = elevations[0]
