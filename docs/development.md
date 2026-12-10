@@ -58,3 +58,12 @@ Each cold start costs about 800 Open-Meteo calls for the map grid.
 The site is built with Sphinx and MyST Markdown from the `docs/` folder and
 published to GitHub Pages by the Documentation workflow on every push to
 `main`. Pull requests build it too, and a warning fails the build.
+
+## Plans
+
+```{toctree}
+:maxdepth: 1
+
+/service-design
+/roadmap
+```
