@@ -995,3 +995,74 @@ class TestHorizonRaster:
         assert all(s["horizon"] == 0.0 for s in flat)
         # The oval (55N and up) sits low in the north from 50N: a 30 degree ridge hides it.
         assert max(s["aurora"] for s in flat) > 0 and max(s["aurora"] for s in blocked) == 0
+
+
+class TestViewpoint:
+    """nearby.viewpoint: the best raster cell inside a lattice cell (no I/O)."""
+
+    NODE = None
+
+    @pytest.fixture
+    def rasters(self, monkeypatch):
+        import numpy as np
+
+        from aurora import nearby, reach
+        from aurora.factors import light_pollution, terrain
+
+        nearby.reset_caches()
+        bortle = np.full((1800, 3600), 6.0, dtype=np.float32)
+        horizon = np.full((1800, 3600), 1.0, dtype=np.float32)       # degrees, as load_horizon_raster returns
+        elevation = np.full((1800, 3600), 1500, dtype=np.int16)
+        monkeypatch.setattr(light_pollution, "_grid", bortle)
+        monkeypatch.setattr(terrain, "_horizon", horizon)
+        monkeypatch.setattr(terrain, "_raster", elevation)
+        node = reach.grid_points(41.7, -111.8, 13.0, reach.GRID_KM)[0]
+
+        def cell(dlat, dlon):
+            """(row, col) of the raster cell offset from the node's own cell."""
+            return (int(round((90.0 - round(node.lat, 1)) / 0.1)) - dlat,
+                    int(round((round(node.lon, 1) + 180.0) / 0.1)) + dlon)
+
+        yield nearby, node, bortle, horizon, elevation, cell
+        nearby.reset_caches()
+
+    def test_darkest_cell_wins_when_every_horizon_is_clear(self, rasters):
+        nearby, node, bortle, horizon, _, cell = rasters
+        bortle[cell(1, -1)] = 2.0
+        horizon[cell(1, -1)] = 1.9                                   # under 2 deg: still "clear"
+        lat, lon = nearby.viewpoint(node)
+        assert (lat, lon) == (round(round(node.lat, 1) + 0.1, 1), round(round(node.lon, 1) - 0.1, 1))
+
+    def test_a_blocked_horizon_loses_to_a_brighter_open_one(self, rasters):
+        nearby, node, bortle, horizon, _, cell = rasters
+        bortle[cell(1, 0)] = 2.0
+        horizon[cell(1, 0)] = 8.0                                    # dark but behind a ridge
+        assert nearby.viewpoint(node) != (round(round(node.lat, 1) + 0.1, 1), round(node.lon, 1))
+
+    def test_stays_inside_the_lattice_cell(self, rasters):
+        nearby, node, bortle, *_ , cell = rasters
+        bortle[cell(3, 0)] = 1.0                                     # 0.3 deg north: outside a 25 km cell
+        lat, _ = nearby.viewpoint(node)
+        assert abs(lat - node.lat) <= 0.113
+
+    def test_open_water_is_skipped(self, rasters):
+        nearby, node, bortle, _, elevation, cell = rasters
+        bortle[cell(0, 1)] = 1.0
+        elevation[cell(0, 1)] = 0
+        assert nearby.viewpoint(node) != (round(node.lat, 1), round(round(node.lon, 1) + 0.1, 1))
+
+    def test_node_itself_without_rasters(self, near, monkeypatch):
+        from aurora.factors import light_pollution
+
+        monkeypatch.setattr(light_pollution, "_grid", None)
+        monkeypatch.setattr(light_pollution, "_RASTER_PATH", light_pollution._RASTER_PATH.with_name("missing.npy"))
+        d = near.get("/api/public/nearby", params={"lat": 41.7, "lon": -111.8}).json()
+        assert all((s["spot_lat"], s["spot_lon"]) == (s["lat"], s["lon"]) for s in d["sites"])
+
+    def test_nearby_scores_and_fetches_cloud_at_the_viewpoint(self, near, rasters):
+        nearby, node, bortle, _, _, cell = rasters
+        bortle[cell(1, 0)] = 2.0
+        d = near.get("/api/public/nearby", params={"lat": 41.7, "lon": -111.8}).json()
+        site = min(d["sites"], key=lambda s: abs(s["lat"] - node.lat) + abs(s["lon"] - node.lon))
+        assert (site["spot_lat"], site["spot_lon"]) == (round(round(node.lat, 1) + 0.1, 1), round(node.lon, 1))
+        assert site["bortle"] == 2.0 and (site["lat"], site["lon"]) == (node.lat, node.lon)

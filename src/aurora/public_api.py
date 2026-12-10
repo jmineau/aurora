@@ -195,6 +195,10 @@ class TonightOut(BaseModel):
 class NearbySiteOut(BaseModel):
     lat: float
     lon: float
+    """Centre of the ~spacing_km cell (for drawing)."""
+    spot_lat: float
+    spot_lon: float
+    """The viewpoint chosen inside the cell (lowest poleward horizon, then darkest sky); every value is for it."""
     score: int
     aurora: int
     cloud: int
@@ -219,7 +223,7 @@ class NearbyOut(BaseModel):
     spacing_km: float
     drive_minutes: int
     sites: list[NearbySiteOut]
-    """Sites on a ~spacing_km grid within drive_minutes of (lat, lon); same fields as the grid layers."""
+    """One site per ~spacing_km cell within drive_minutes of (lat, lon); same fields as the grid layers."""
 
 
 class KpStepOut(BaseModel):
