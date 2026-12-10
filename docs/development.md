@@ -6,6 +6,9 @@ repository is the detailed map: the module layout, the layer rules, the
 conventions, and how each channel and the scoring core fit together. Read it
 before changing the code.
 
+If you use a coding agent, point its own local instruction file at `AGENTS.md`
+(for Claude Code, a `CLAUDE.local.md` containing the line `@AGENTS.md`).
+
 ## Set up
 
 ```bash
