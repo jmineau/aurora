@@ -138,7 +138,9 @@ class TestReconstructFactors:
 class TestLiveAndBackfillAgree:
     """Same raw inputs → same factor values from the live checker and the importer."""
 
-    def test_same_cloud_ovation_and_pwv(self, monkeypatch):
+    # At low Kp the best sample for a 300 km layer lies beyond the 110 km horizon.
+    @pytest.mark.parametrize("height_km,kp", [(110.0, 6.0), (300.0, 2.0)])
+    def test_same_cloud_ovation_and_pwv(self, monkeypatch, height_km, kp):
         import asyncio
 
         import aurora.aurora as live
@@ -151,12 +153,14 @@ class TestLiveAndBackfillAgree:
         from aurora.factors.weather import WeatherResult
         from aurora.score import f_cloud, f_ovation, f_pwv
 
-        kp, horizon = 6.0, 4.0
+        monkeypatch.setattr(live.settings, "aurora_emission_km", height_km)
+        horizon = 4.0
         # Cirrus overhead, low stratus toward the pole, a real PWV value.
         weather = WeatherResult(70, 0, 10, 65, 9.0, 55, 40, 0, 30)
         back = _reconstruct(weather, monkeypatch, kp=kp, horizon=horizon)
 
-        profile = sw.modeled_poleward_profile(*UTAH, kp, geometry.sample_distances())
+        distances = geometry.sample_distances(height_km * 1000.0)
+        profile = sw.modeled_poleward_profile(*UTAH, kp, distances)
         now = dt.datetime.now(dt.UTC)
 
         async def _ovation(client, lat, lon):

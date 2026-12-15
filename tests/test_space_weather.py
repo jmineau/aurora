@@ -39,14 +39,14 @@ class TestOvalProbability:
 
 class TestModeledProfile:
     def test_storm_beats_quiet_for_midlat_site(self):
-        dists = geometry.sample_distances()
+        dists = geometry.sample_distances(geometry.DEFAULT_EMISSION_M)
         quiet = modeled_poleward_profile(41.68, -112.71, kp=1.0, distances=dists)
         storm = modeled_poleward_profile(41.68, -112.71, kp=7.0, distances=dists)
         # The best (poleward) probability should be much higher during the storm.
         assert max(p for _, p in storm) > max(p for _, p in quiet)
 
     def test_probability_rises_poleward(self):
-        dists = geometry.sample_distances()
+        dists = geometry.sample_distances(geometry.DEFAULT_EMISSION_M)
         prof = modeled_poleward_profile(41.68, -112.71, kp=5.0, distances=dists)
         assert (
             prof[-1][1] > prof[0][1]

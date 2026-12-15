@@ -84,7 +84,7 @@ def max_visible_distance(
 
 
 def sample_distances(
-    height_m: float = DEFAULT_EMISSION_M,
+    height_m: float,
     step_m: float = 100_000.0,
     radius_m: float = R_EARTH_M,
 ) -> list[float]:
