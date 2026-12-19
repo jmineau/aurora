@@ -127,7 +127,7 @@ class GridSpec:
 
 @dataclass
 class SpaceWeather:
-    interp: RegularGridInterpolator  # over (lon 0–359, lat −90–90)
+    interp: RegularGridInterpolator  # over (lon 0–360, lat −90–90); 360 repeats 0
     observation_time: dt.datetime
     forecast_time: dt.datetime
     kp: float
