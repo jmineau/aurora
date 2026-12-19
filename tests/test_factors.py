@@ -11,6 +11,7 @@ import math
 
 import pytest
 
+from aurora.factors import ovation
 from aurora.factors.kp import _parse_latest_kp
 from aurora.factors.moon import fetch_moon
 from aurora.factors.terrain import _offset_point
@@ -286,3 +287,44 @@ class TestRealPwv:
         from aurora.score import f_pwv
 
         assert f_pwv(5.0) > f_pwv(_DEFAULT_PWV_MM) > f_pwv(35.0)
+
+
+# ── OVATION grid across the Greenwich meridian (issue 11) ─────────────────────
+
+
+def _ovation_payload(prob_at_lon):
+    """An SWPC-shaped OVATION feed whose probability depends only on longitude."""
+    return {
+        "Observation Time": "2026-12-19T06:00:00Z",
+        "Forecast Time": "2026-12-19T06:30:00Z",
+        "coordinates": [
+            [lon, lat, prob_at_lon(lon)] for lon in range(360) for lat in range(-90, 91)
+        ],
+    }
+
+
+async def _fetch_ovation(monkeypatch, payload, lat, lon):
+    import httpx
+
+    monkeypatch.setattr(ovation, "_cache", None)
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=payload))
+    async with httpx.AsyncClient(transport=transport) as client:
+        return await ovation.fetch_ovation(client, lat, lon)
+
+
+class TestOvationGreenwich:
+    """The grid has columns at 0..359 °E; 359..360 must wrap back to column 0."""
+
+    async def test_london_is_not_zero(self, monkeypatch):
+        # London (-0.13 °E -> 359.87) sits between the last column and the first.
+        result = await _fetch_ovation(
+            monkeypatch, _ovation_payload(lambda lon: 50.0), 51.51, -0.13
+        )
+        assert result.probability == pytest.approx(50.0)
+        assert all(p == pytest.approx(50.0) for _, p in result.poleward_profile)
+
+    async def test_interpolates_between_359_and_0(self, monkeypatch):
+        # Halfway between the 359 °E column (20 %) and the 0 °E column (60 %).
+        payload = _ovation_payload(lambda lon: 60.0 if lon == 0 else 20.0)
+        result = await _fetch_ovation(monkeypatch, payload, 51.0, -0.5)
+        assert result.probability == pytest.approx(40.0)

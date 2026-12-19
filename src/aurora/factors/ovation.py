@@ -51,15 +51,19 @@ def _build_interpolator(data: dict) -> RegularGridInterpolator:
     Build a bilinear interpolator over the OVATION probability grid.
 
     The coordinate list is [[lon (0–359), lat (−90–90), probability], ...].
+    The 0° column is repeated at 360° so that a query between 359° and 360°
+    (1°W to Greenwich) interpolates across the meridian instead of falling off
+    the grid.
     """
     coords = np.asarray(data["coordinates"], dtype=np.float64)  # (N, 3)
-    grid_lons = np.arange(0, 360, dtype=np.float64)  # 360 values
+    grid_lons = np.arange(0, 361, dtype=np.float64)  # 361 values, 360 == 0
     grid_lats = np.arange(-90, 91, dtype=np.float64)  # 181 values
     prob_grid = np.zeros((360, 181), dtype=np.float64)
 
     lo_idx = np.mod(np.round(coords[:, 0]).astype(int), 360)
     la_idx = np.round(coords[:, 1]).astype(int) + 90
     prob_grid[lo_idx, la_idx] = coords[:, 2]
+    prob_grid = np.vstack([prob_grid, prob_grid[:1]])  # wrap 0° onto 360°
 
     return RegularGridInterpolator(
         (grid_lons, grid_lats),
