@@ -155,7 +155,7 @@ def ovation_summary(interp) -> tuple[float, float | None]:
 
     shortcut: northern hemisphere only, like the default map box; add the south when someone hosts there.
     """
-    north = np.asarray(interp.values)[:, 91:]  # (360 lon, lat 1…90)
+    north = np.asarray(interp.values)[:, 91:]  # (lon 0…360, lat 1…90)
     lit = np.where((north >= _OVAL_MIN_PROB).any(axis=0))[0]
     return float(north.max()), (float(lit[0] + 1) if lit.size else None)
 
