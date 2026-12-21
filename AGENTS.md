@@ -204,6 +204,8 @@ factor's derivation. Things that are easy to get wrong:
   `backfill.reconstruct_factors` both call `visible_aurora` and
   `sightline_cloud_cover`; `tests/test_backfill.py::TestLiveAndBackfillAgree`
   holds them together. Change one, change the other.
+  Pass the same emission height in metres to
+  `sample_distances` and `visible_aurora` so the profile reaches the right horizon.
 - **Known gap:** `main.py` logs overhead total cloud and raw moon illumination
   to `AlertLog`, not the bundle values the score used (roadmap, Cloud modelling).
 

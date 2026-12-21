@@ -221,7 +221,9 @@ class TestLowElevationAttenuation:
 
 class TestTerrainGate:
     def test_higher_ridge_never_helps(self):
-        profile = [(d, 80.0) for d in geometry.sample_distances()]
+        profile = [
+            (d, 80.0) for d in geometry.sample_distances(geometry.DEFAULT_EMISSION_M)
+        ]
         probs = [
             geometry.visible_aurora(profile, horizon_deg=h)[0]
             for h in (0, 2, 5, 10, 20)
@@ -244,10 +246,24 @@ class TestPolewardSampling:
             (lons, lats), grid, bounds_error=False, fill_value=0.0
         )
 
+    async def test_live_profile_reaches_the_configured_horizon(self, monkeypatch):
+        import datetime as dt
+
+        from aurora.config import settings
+        from aurora.factors import ovation
+
+        monkeypatch.setattr(settings, "aurora_emission_km", 200.0)
+        now = dt.datetime.now(dt.UTC)
+        monkeypatch.setattr(ovation, "_cache", (self._interp(), now, now, now))
+        result = await ovation.fetch_ovation(None, 55.0, -110.0)
+        assert result.poleward_profile[-1][0] == pytest.approx(
+            geometry.max_visible_distance(200e3)
+        )
+
     def test_profile_peaks_near_the_oval(self):
         interp = self._interp()
         # Observer at 55°N: the oval (67°N) is ~1330 km poleward.
-        dists = geometry.sample_distances()
+        dists = geometry.sample_distances(geometry.DEFAULT_EMISSION_M)
         profile = sample_poleward_profile(interp, 55.0, -110.0, dists)
         probs = [p for _, p in profile]
         # Overhead (55°N) is off the band -> low; a poleward sample -> high.
@@ -260,6 +276,6 @@ class TestPolewardSampling:
 
     def test_overhead_observer_sees_it_overhead(self):
         interp = self._interp()
-        dists = geometry.sample_distances()
+        dists = geometry.sample_distances(geometry.DEFAULT_EMISSION_M)
         profile = sample_poleward_profile(interp, 67.0, 20.0, dists)
         assert profile[0][1] > 80.0  # standing under the oval

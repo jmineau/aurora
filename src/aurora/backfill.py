@@ -169,9 +169,12 @@ async def reconstruct_factors(
     # Space weather: model the oval from Kp and project it through the same
     # geometry the live OVATION sampler uses.
     if kp is not None:
-        profile = sw.modeled_poleward_profile(lat, lon, kp, geometry.sample_distances())
+        height_m = settings.aurora_emission_km * 1000.0
+        profile = sw.modeled_poleward_profile(
+            lat, lon, kp, geometry.sample_distances(height_m)
+        )
         ovation_prob, aurora_elev = geometry.visible_aurora(
-            profile, terrain.horizon_deg, settings.aurora_emission_km * 1000.0
+            profile, terrain.horizon_deg, height_m
         )
     else:
         ovation_prob, aurora_elev = None, None

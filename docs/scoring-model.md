@@ -49,9 +49,10 @@ Sampling OVATION directly overhead therefore badly under-predicts what
 mid-latitude viewers see.
 
 So the model walks **poleward** from the observer (toward the geomagnetic pole,
-since the oval is organised around it) and, for each point, works out how high
-in the sky aurora emitting at 110 km (`AURORA_EMISSION_KM`, the green line) over
-that point would appear. Points below the terrain horizon are dropped. Each
+since the oval is organised around it). The emission height (`AURORA_EMISSION_KM`,
+110 km by default for the green line) determines how far out to sample and how
+high in the sky the aurora at each point appears. A higher layer is visible
+farther away. Points below the terrain horizon are dropped. Each
 remaining point's OVATION probability is scaled by clear-air extinction on its
 sight line, relative to a sight line 10° up:
 

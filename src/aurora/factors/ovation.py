@@ -25,6 +25,7 @@ import numpy as np
 from scipy.interpolate import RegularGridInterpolator
 
 from aurora import geometry
+from aurora.config import settings
 
 log = logging.getLogger(__name__)
 
@@ -138,7 +139,8 @@ async def fetch_ovation(
 
     lon_norm = lon % 360.0
     overhead = float(np.clip(interp([[lon_norm, lat]])[0], 0.0, 100.0))
-    profile = sample_poleward_profile(interp, lat, lon, geometry.sample_distances())
+    distances = geometry.sample_distances(settings.aurora_emission_km * 1000.0)
+    profile = sample_poleward_profile(interp, lat, lon, distances)
 
     return OVATIONResult(
         probability=overhead,
