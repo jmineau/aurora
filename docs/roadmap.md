@@ -399,9 +399,6 @@ Design, recommendations and the owner's open decisions:
   contracts for the layer rules, strict pytest and GitHub Actions (tests on
   3.11–3.14, a Docker build, code quality, a monthly lock upgrade), ported from
   `jmineau/python-template`. Test fixtures now dispose their SQLite engines.
-- [ ] Pin the clock in `test_hours_best_timezone_and_cache` to an evening in
-  Utah. Near dawn the outlook correctly returns fewer than the eight hours
-  the test expects.
 - [x] **Remove the pyrefly baseline** (2026-12-10). All 129 baselined type errors
   fixed, most by declaring the `db.py` models with SQLAlchemy 2.0 `Mapped[...]` /
   `mapped_column` (same schema); `just type-check` now runs without a baseline.
