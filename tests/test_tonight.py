@@ -140,31 +140,33 @@ class TestOutlook:
 
 @pytest.fixture
 def upstream(web, monkeypatch):
+    """Stub the upstream fetches and pin the endpoint's clock to EVENING, so the night it scores does not depend on when the tests run."""
     calls = {"weather": 0, "terrain": 0}
 
     async def kp(client):
-        return steps(
-            {0: 7.0},
-            day=dt.datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-            - dt.timedelta(days=1),
-        )
+        return steps({0: 7.0})
 
     async def forecast(client, lat, lon):
         calls["weather"] += 1
-        now = dt.datetime.now(UTC)
-        return [clear(now), clear(now)]
+        return [clear(EVENING), clear(EVENING)]
 
     async def aod_forecast(client, lat, lon):
-        return aod(dt.datetime.now(UTC))
+        return aod(EVENING)
 
     async def fetch_terrain(client, lat, lon):
         calls["terrain"] += 1
         return FLAT
 
+    real_outlook = tonight.outlook
+
+    def outlook_at_evening(checker, lat, lon, now, *rest):
+        return real_outlook(checker, lat, lon, EVENING, *rest)
+
     monkeypatch.setattr(public_api, "fetch_kp_outlook", kp)
     monkeypatch.setattr(public_api.weather, "fetch_forecast", forecast)
     monkeypatch.setattr(public_api.aod, "fetch_aod_forecast", aod_forecast)
     monkeypatch.setattr(public_api.terrain, "fetch_terrain", fetch_terrain)
+    monkeypatch.setattr(tonight, "outlook", outlook_at_evening)
     return calls
 
 
