@@ -206,3 +206,31 @@ async def test_reply_links_to_the_snapshot_of_the_alert_sent(cycle):
     )
     assert obs.subscription_id == best.id
     assert obs.alert_log.alerted is True and obs.alert_log.visibility_score == 80.0
+
+
+def test_check_job_runs_at_start_and_runs_late_rather_than_never(
+    memory_db, monkeypatch
+):
+    # APScheduler's default misfire_grace_time is 1 s: a run that starts later is
+    # skipped (seen in the live log), and an interval job first fires one
+    # interval after start.
+    from fastapi.testclient import TestClient
+
+    import aurora.main as main
+
+    jobs = {}
+    monkeypatch.setattr(main, "init_db", lambda: None)
+    monkeypatch.setattr(main, "init_cache", lambda: None)
+    monkeypatch.setattr(main.scheduler, "start", lambda: None)
+    monkeypatch.setattr(main.scheduler, "shutdown", lambda **_: None)
+    monkeypatch.setattr(
+        main.scheduler, "add_job", lambda func, *a, **kw: jobs.setdefault(kw["id"], kw)
+    )
+    before = dt.datetime.now(dt.UTC)
+    with TestClient(main.app):
+        pass
+
+    job = jobs["aurora_check"]
+    assert job["misfire_grace_time"] is None
+    assert job["coalesce"] is True
+    assert before <= job["next_run_time"] <= dt.datetime.now(dt.UTC)

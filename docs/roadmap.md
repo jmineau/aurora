@@ -132,9 +132,9 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
     "a site would have alerted" on nights nothing was sent, and unsolicited
     `/report`s never link to a site. Log the best site each cycle if the
     calibration needs it.
-  - [ ] The clear-sky pre-screen is a strict upper bound only for the weighted
-    product; with a fitted calibration whose cloud/AOD coefficients were
-    negative it could skip a site. Revisit when a calibration is live.
+  - [ ] The clear-sky pre-screen (cloud, AOD and PWV all 0) is a strict upper
+    bound only for the weighted product; with a fitted calibration whose
+    cloud/AOD/PWV coefficients were negative it could skip a site. Revisit when a calibration is live.
   - [ ] Reverse-geocoded names (Nominatim, zoom 10) are the containing town or
     county, which may be some km from the node; the coordinates are the truth.
   - [ ] Not handled: the antimeridian and latitudes beyond 85°.
@@ -430,6 +430,13 @@ Design, recommendations and the owner's open decisions:
 
 ## Done
 
+- **Lost cycles (issues #24, #25, #26; 2026-12-21).** The check job ran with
+  APScheduler's 1 s misfire grace, so a late run was skipped (twice in the live
+  log); it now runs late, coalesced, and once at start-up. A failed or
+  truncated NOAA download (Kp on 2026-12-18) failed every check of the cycle;
+  OVATION and Kp now keep their last value for a while. The reach clear-sky
+  screen assumed 20 mm PWV, so sites in drier air scored above their "best
+  case" and were dropped; it now assumes 0.
 - **SWPC Kp feed parsing bug.** `kp.py` assumed list-of-lists (`entry[1]`); the
   feed returns dicts (`estimated_kp`). This crashed every live check. Fixed +
   regression-tested (`_parse_latest_kp`).

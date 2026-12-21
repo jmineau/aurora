@@ -11,6 +11,7 @@ import math
 
 import pytest
 
+from aurora.factors import kp as kp_module
 from aurora.factors import ovation
 from aurora.factors.kp import _parse_latest_kp
 from aurora.factors.moon import fetch_moon
@@ -307,6 +308,7 @@ async def _fetch_ovation(monkeypatch, payload, lat, lon):
     import httpx
 
     monkeypatch.setattr(ovation, "_cache", None)
+    monkeypatch.setattr(ovation, "_retry_at", None)
     transport = httpx.MockTransport(lambda request: httpx.Response(200, json=payload))
     async with httpx.AsyncClient(transport=transport) as client:
         return await ovation.fetch_ovation(client, lat, lon)
@@ -328,3 +330,88 @@ class TestOvationGreenwich:
         payload = _ovation_payload(lambda lon: 60.0 if lon == 0 else 20.0)
         result = await _fetch_ovation(monkeypatch, payload, 51.0, -0.5)
         assert result.probability == pytest.approx(40.0)
+
+
+# ── A failed NOAA refresh falls back to the last good value (issue 25) ────────
+
+
+def _failing(requests, response):
+    """A MockTransport that counts requests and always answers *response* (status, body)."""
+    import httpx
+
+    status, body = response
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(status, content=body)
+
+    return httpx.MockTransport(handler)
+
+
+def _age_cache(module, minutes):
+    """Pretend the cached value was fetched *minutes* ago (fetched_at is last)."""
+    *value, _ = module._cache
+    then = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=minutes)
+    module._cache = (*value, then)
+
+
+_TRUNCATED = (200, b'{"Observation Time": "2026-12-18T17:00:00Z", "coord')
+
+
+class TestOvationStaleFallback:
+    @pytest.mark.parametrize("response", [(500, b""), _TRUNCATED])
+    async def test_failed_refresh_uses_the_last_grid(self, monkeypatch, response):
+        import httpx
+
+        await _fetch_ovation(monkeypatch, _ovation_payload(lambda lon: 30.0), 45, -100)
+        _age_cache(ovation, 20)  # past the 15 min TTL
+        requests = []
+        async with httpx.AsyncClient(transport=_failing(requests, response)) as client:
+            result = await ovation.fetch_ovation(client, 45, -100)
+            # Reach asks for ~100 sites a cycle: no new request until the retry time.
+            again = await ovation.fetch_ovation(client, 46, -100)
+        assert result.probability == pytest.approx(30.0)
+        assert again.probability == pytest.approx(30.0)
+        assert len(requests) == 1
+
+    async def test_too_old_a_grid_is_not_used(self, monkeypatch):
+        import httpx
+
+        await _fetch_ovation(monkeypatch, _ovation_payload(lambda lon: 30.0), 45, -100)
+        _age_cache(ovation, 61)
+        async with httpx.AsyncClient(transport=_failing([], (500, b""))) as client:
+            with pytest.raises(RuntimeError, match="No OVATION grid"):
+                await ovation.fetch_ovation(client, 45, -100)
+
+    async def test_no_grid_yet_raises_the_error(self, monkeypatch):
+        import httpx
+
+        monkeypatch.setattr(ovation, "_cache", None)
+        monkeypatch.setattr(ovation, "_retry_at", None)
+        async with httpx.AsyncClient(transport=_failing([], (500, b""))) as client:
+            with pytest.raises(httpx.HTTPStatusError):
+                await ovation.fetch_ovation(client, 45, -100)
+
+
+class TestKpStaleFallback:
+    @pytest.fixture()
+    def cached_kp(self, monkeypatch):
+        """A Kp of 4.33 in the cache, as if fetched 10 min ago."""
+        then = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=10)
+        monkeypatch.setattr(kp_module, "_cache", (4.33, then))
+
+    @pytest.mark.parametrize("response", [(503, b""), (200, b'[{"time_tag": "2026-')])
+    async def test_failed_refresh_uses_the_last_value(self, cached_kp, response):
+        import httpx
+
+        async with httpx.AsyncClient(transport=_failing([], response)) as client:
+            result = await kp_module.fetch_kp(client)
+        assert result.kp_index == pytest.approx(4.33)
+
+    async def test_too_old_a_value_is_not_used(self, cached_kp):
+        import httpx
+
+        _age_cache(kp_module, 31)
+        async with httpx.AsyncClient(transport=_failing([], (503, b""))) as client:
+            with pytest.raises(httpx.HTTPStatusError):
+                await kp_module.fetch_kp(client)

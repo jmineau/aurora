@@ -15,12 +15,18 @@ Data source:
 """
 
 import datetime as dt
+import logging
 from dataclasses import dataclass
 
 import httpx
 
+log = logging.getLogger(__name__)
+
 _URL = "https://services.swpc.noaa.gov/json/planetary_k_index_1m.json"
 _CACHE_TTL_SECONDS = 5 * 60  # re-fetch at most every 5 minutes
+# When a refresh fails (on 2026-12-18 the feed came back as truncated JSON), keep
+# using a value up to this old instead of failing every check in the cycle.
+_STALE_LIMIT_SECONDS = 30 * 60
 
 _cache: tuple[float, dt.datetime] | None = None  # (kp_value, fetched_at)
 
@@ -52,9 +58,20 @@ async def fetch_kp(client: httpx.AsyncClient) -> KpResult:
     if _cache is not None and (now - _cache[1]).total_seconds() < _CACHE_TTL_SECONDS:
         return KpResult(kp_index=_cache[0])
 
-    resp = await client.get(_URL, timeout=20.0)
-    resp.raise_for_status()
-
-    kp = _parse_latest_kp(resp.json())
+    try:
+        resp = await client.get(_URL, timeout=20.0)
+        resp.raise_for_status()
+        kp = _parse_latest_kp(resp.json())
+    except (httpx.HTTPError, ValueError) as exc:
+        if _cache is None or (now - _cache[1]).total_seconds() > _STALE_LIMIT_SECONDS:
+            raise
+        age = (now - _cache[1]).total_seconds()
+        log.warning(
+            "Kp refresh failed (%s); using Kp %.2f from %.0f min ago.",
+            exc,
+            _cache[0],
+            age / 60,
+        )
+        return KpResult(kp_index=_cache[0])
     _cache = (kp, now)
     return KpResult(kp_index=kp)
