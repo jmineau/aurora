@@ -199,6 +199,8 @@ class FakeOpenMeteo:
         self.fail: set[str] = set()
         self.cloud = lambda lat, lon: 90.0 if lat < CLEAR_NORTH_OF else 0.0
         self.elevation = lambda lat, lon: 1500.0
+        self.pwv_mm = 20.0
+        self.aod = 0.05
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         endpoint = request.url.path.rsplit("/", 1)[-1]
@@ -229,6 +231,7 @@ class FakeOpenMeteo:
                         "cloud_cover_mid": [0.0] * 24,
                         "cloud_cover_high": [0.0] * 24,
                         "precipitation": [0.0] * 24,
+                        "total_column_integrated_water_vapour": [self.pwv_mm] * 24,
                     }
                 }
                 for a, o in zip(lats, lons, strict=True)
@@ -236,7 +239,7 @@ class FakeOpenMeteo:
         else:
             assert endpoint == "air-quality"
             locs = [
-                {"hourly": {"time": hours, "aerosol_optical_depth": [0.05] * 24}}
+                {"hourly": {"time": hours, "aerosol_optical_depth": [self.aod] * 24}}
                 for _ in lats
             ]
         return httpx.Response(200, json=locs if len(locs) > 1 else locs[0])
@@ -488,6 +491,19 @@ class TestBestSite:
         # With no drive penalty the same site clears a threshold of 35.
         monkeypatch.setattr(reach.settings, "reach_penalty_per_hour", 0.0)
         assert await world.best(world.add_sub(threshold=35.0), home) is not None
+
+    async def test_dry_air_does_not_hide_a_site_from_the_clear_sky_screen(self, world):
+        # Issue 26: the screen assumed 20 mm of water vapour, so a site in drier
+        # air scored above its own "best case" and could be dropped unfetched.
+        world.meteo.pwv_mm = 0.0
+        world.meteo.aod = 0.0  # the site's real conditions are then the clear sky
+        home = await world.home_result()
+        pick = await world.best(world.add_sub(threshold=5.0), home)
+        assert pick is not None
+        # A threshold just under that site's real worth must still pick it.
+        again = await world.best(world.add_sub(threshold=pick.worth - 0.5), home)
+        assert again is not None
+        assert again.site.id == pick.site.id
 
     async def test_site_beyond_the_drive_limit_is_not_suggested(self, world):
         world.meteo.cloud = lambda lat, lon: 90.0 if lat < 43.0 else 0.0

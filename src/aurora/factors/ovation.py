@@ -17,6 +17,7 @@ Data source: https://services.swpc.noaa.gov/json/ovation_aurora_latest.json
 """
 
 import datetime as dt
+import logging
 from dataclasses import dataclass, field
 
 import httpx
@@ -26,8 +27,16 @@ from scipy.interpolate import RegularGridInterpolator
 from aurora import geometry
 from aurora.config import settings
 
+log = logging.getLogger(__name__)
+
 _URL = "https://services.swpc.noaa.gov/json/ovation_aurora_latest.json"
 _CACHE_TTL_SECONDS = 15 * 60  # re-fetch after 15 minutes
+# When a refresh fails, keep using a grid up to this old (the feed updates about
+# every 30 min, so this is two missed updates), and wait this long before asking
+# NOAA again: reach scores ~100 sites per cycle through fetch_ovation.
+_STALE_LIMIT_SECONDS = 60 * 60
+_RETRY_AFTER_SECONDS = 60
+_retry_at: dt.datetime | None = None
 
 # Cached fitted model: (interpolator, observation_time, forecast_time, fetched_at).
 _cache: tuple[RegularGridInterpolator, dt.datetime, dt.datetime, dt.datetime] | None = (
@@ -93,21 +102,38 @@ async def fetch_ovation(
     client: httpx.AsyncClient, lat: float, lon: float
 ) -> OVATIONResult:
     """Fetch the latest OVATION grid and sample it overhead and poleward at (lat, lon)."""
-    global _cache
+    global _cache, _retry_at
 
     now = dt.datetime.now(dt.UTC)
-    if _cache is None or (now - _cache[3]).total_seconds() > _CACHE_TTL_SECONDS:
-        resp = await client.get(_URL, timeout=20.0)
-        resp.raise_for_status()
-        data = resp.json()
-        interp = _build_interpolator(data)
-        obs_time = dt.datetime.fromisoformat(
-            data["Observation Time"].replace("Z", "+00:00")
+    expired = _cache is None or (now - _cache[3]).total_seconds() > _CACHE_TTL_SECONDS
+    if expired and (_cache is None or _retry_at is None or now >= _retry_at):
+        try:
+            resp = await client.get(_URL, timeout=20.0)
+            resp.raise_for_status()
+            data = resp.json()
+            interp = _build_interpolator(data)
+            obs_time = dt.datetime.fromisoformat(
+                data["Observation Time"].replace("Z", "+00:00")
+            )
+            fcast_time = dt.datetime.fromisoformat(
+                data["Forecast Time"].replace("Z", "+00:00")
+            )
+            _cache, _retry_at = (interp, obs_time, fcast_time, now), None
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            # A truncated or failed download: fall back to the last grid.
+            if _cache is None:
+                raise
+            _retry_at = now + dt.timedelta(seconds=_RETRY_AFTER_SECONDS)
+            log.warning(
+                "OVATION refresh failed (%s); using the grid fetched %.0f min ago.",
+                exc,
+                (now - _cache[3]).total_seconds() / 60,
+            )
+    if _cache is None or (now - _cache[3]).total_seconds() > _STALE_LIMIT_SECONDS:
+        raise RuntimeError(
+            "No OVATION grid younger than "
+            f"{_STALE_LIMIT_SECONDS // 60} min: NOAA refreshes keep failing."
         )
-        fcast_time = dt.datetime.fromisoformat(
-            data["Forecast Time"].replace("Z", "+00:00")
-        )
-        _cache = (interp, obs_time, fcast_time, now)
 
     interp, obs_time, fcast_time, _ = _cache
 

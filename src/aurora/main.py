@@ -395,6 +395,12 @@ async def lifespan(app: FastAPI):
         minutes=settings.check_interval_minutes,
         id="aurora_check",
         replace_existing=True,
+        # APScheduler skips a run that starts over 1 s late by default; a stalled
+        # Pi would then lose a whole cycle.  Run late instead, missed runs as one.
+        misfire_grace_time=None,
+        coalesce=True,
+        # The first check at start-up, not one interval later.
+        next_run_time=dt.datetime.now(dt.UTC),
     )
     if settings.imap_enabled:
         scheduler.add_job(

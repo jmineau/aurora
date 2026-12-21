@@ -28,9 +28,9 @@ its worth meets the subscription threshold and exceeds the home score; the
 subscription's ``threshold`` keeps meaning percent chance at the place you are.
 
 To keep Open-Meteo usage low, sites are pre-screened with a clear-sky score
-(cloud 0, AOD 0: an upper bound for the weighted product, since both
-transmittances are <= 1 with positive weights; an approximation for a fitted
-calibration).  Weather is fetched only for sites whose clear-sky worth could
+(cloud 0, AOD 0, water vapour 0: an upper bound for the weighted product,
+since those transmittances are <= 1 with positive weights; an approximation for
+a fitted calibration).  Weather is fetched only for sites whose clear-sky worth could
 win, so quiet nights cost no weather requests at all.
 
 Scoring itself is not here: every site goes through ``AuroraChecker.assemble``,
@@ -373,14 +373,16 @@ class ReachPick:
 
 
 def _clear_sky() -> tuple[WeatherResult, AODResult]:
-    """Return the best conditions a site could have: no cloud, no aerosol."""
+    """Return the best conditions a site could have: no cloud, aerosol or water vapour."""
     return (
         WeatherResult(
             cloud_cover=0.0,
             low_cloud=0.0,
             mid_cloud=0.0,
             high_cloud=0.0,
-            pwv_mm=weather_module._DEFAULT_PWV_MM,
+            # 0, not the 20 mm default: drier air than that scores higher, so
+            # the default would not be a bound and dry sites would be dropped.
+            pwv_mm=0.0,
             cloud_cover_poleward=0.0,
         ),
         AODResult(aod=0.0),

@@ -240,6 +240,8 @@ turning the hand-tuned weights into fitted coefficients (logistic regression on
   `AuroraChecker.check`. Local calcs (moon, light pollution, score) are sync.
 - Module-level TTL caches guard the shared NOAA endpoints (OVATION 15 min, Kp
   5 min) so one check cycle across many subscriptions makes one HTTP call.
+  A failed or truncated refresh keeps the last value (OVATION up to 1 h, asked
+  again after 60 s; Kp up to 30 min) instead of failing every check.
 - Static per-site factors (elevation, horizon, Bortle) are fetched once and cached
   on the `Subscription` row.
 - **Open-Meteo goes through `openmeteo.py`.** Every request uses
@@ -438,7 +440,7 @@ on one instead of home. How it fits together:
   cycle's Kp, its own OVATION poleward profile (cached grid, no HTTP), moon and
   darkness. `score.py` is untouched.
 - **Open-Meteo budget.** Sites are pre-screened with clear skies (cloud 0, AOD
-  0: an upper bound for the weighted product; an approximation under a fitted
+  0, PWV 0: an upper bound for the weighted product; an approximation under a fitted
   calibration). Cloud/AOD are fetched only for sites that could still win, at
   most `reach.WEATHER_SITES` (50) per subscription, batched (50 sites = 100
   coordinates per forecast request, overhead + poleward) and cached for the

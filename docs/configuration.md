@@ -45,7 +45,7 @@ Restart the server after changing `.env`.
 
 | Variable | Default | Description |
 |---|---|---|
-| `CHECK_INTERVAL_MINUTES` | `30` | How often every subscription is scored. OVATION updates about every 30 minutes, so 15 is the useful minimum |
+| `CHECK_INTERVAL_MINUTES` | `30` | How often every subscription is scored, starting at start-up. OVATION updates about every 30 minutes, so 15 is the useful minimum |
 | `ALERT_COOLDOWN_HOURS` | `6` | Minimum gap between alerts for one subscription |
 | `RECIPIENT_ALERT_GAP_HOURS` | `6` | Minimum gap between alerts to one recipient across all their subscriptions |
 | `REACH_PENALTY_PER_HOUR` | `10` | [Worth the drive](alerts.md#worth-the-drive): score points a site must gain per hour of driving |
