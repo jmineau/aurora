@@ -1174,6 +1174,18 @@ def near(web, monkeypatch):
 
 
 class TestNearby:
+    def test_higher_emission_makes_a_distant_oval_visible(self, near, monkeypatch):
+        # The synthetic oval starts at 55 N, beyond the 110 km horizon
+        # of even the northernmost site.
+        params = {"lat": 41.0, "lon": -111.8}
+        monkeypatch.setattr(settings, "aurora_emission_km", 110.0)
+        low = near.get("/api/public/nearby", params=params).json()["sites"]
+        public_api.reset_caches()
+        monkeypatch.setattr(settings, "aurora_emission_km", 200.0)
+        high = near.get("/api/public/nearby", params=params).json()["sites"]
+        assert max(s["aurora"] for s in low) == 0
+        assert max(s["aurora"] for s in high) > 0
+
     def test_fine_grid_with_every_layer_and_drive_times(self, near):
         r = near.get("/api/public/nearby", params={"lat": 41.74, "lon": -111.83})
         assert r.status_code == 200, r.text

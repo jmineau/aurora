@@ -403,7 +403,8 @@ class TestHorizonNotDoubleCounted:
         from aurora import geometry
 
         s = Settings(_env_file=None)
-        profile = [(d, 90.0 if d > 500e3 else 5.0) for d in geometry.sample_distances()]
+        distances = geometry.sample_distances(geometry.DEFAULT_EMISSION_M)
+        profile = [(d, 90.0 if d > 500e3 else 5.0) for d in distances]
         scores = []
         for h in (0.0, 12.0):
             prob, _ = geometry.visible_aurora(profile, horizon_deg=h)

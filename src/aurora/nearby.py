@@ -40,6 +40,7 @@ import httpx
 
 from aurora import geometry, grid, openmeteo, reach
 from aurora.aurora import AuroraChecker
+from aurora.config import settings
 from aurora.factors import aod as aod_module
 from aurora.factors import light_pollution
 from aurora.factors import ovation as ovation_module
@@ -276,7 +277,7 @@ async def sites_near(
         _aod[(lat, lon)] = (hour, await fetch_aod(client, lat, lon, now))
     aod = _aod[(lat, lon)][1]
 
-    distances = geometry.sample_distances()
+    distances = geometry.sample_distances(settings.aurora_emission_km * 1000.0)
     sites = []
     for node, p, w in zip(nodes, points, weather, strict=True):
         ovation = OVATIONResult(
