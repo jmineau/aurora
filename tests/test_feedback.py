@@ -102,7 +102,9 @@ class TestLinking:
         )
         _snapshot(db, sub, checked_at=now - dt.timedelta(minutes=10), alerted=False)
 
-        obs = record_observation(db, saw_aurora=True, phone=sub.phone, link="reply")
+        obs = record_observation(
+            db, saw_aurora=True, recipient=sub.recipient, link="reply"
+        )
 
         # Should attach to the alert that was actually sent, not the latest check.
         assert obs.alert_log_id == old_alert.id
@@ -133,7 +135,9 @@ class TestLinking:
             score=65.0,
         )
 
-        obs = record_observation(db, saw_aurora=True, phone=home.phone, link="reply")
+        obs = record_observation(
+            db, saw_aurora=True, recipient=home.recipient, link="reply"
+        )
         assert obs.alert_log_id == sent.id
         assert obs.subscription_id == cabin.id
 
@@ -147,7 +151,9 @@ class TestLinking:
             db, b, checked_at=now - dt.timedelta(hours=1), alerted=True, score=40.0
         )
 
-        obs = record_observation(db, saw_aurora=True, phone=a.phone, link="reply")
+        obs = record_observation(
+            db, saw_aurora=True, recipient=a.recipient, link="reply"
+        )
         assert obs.alert_log_id == newer.id
 
     def test_reply_ignores_another_recipients_alert(self, db):
@@ -162,7 +168,9 @@ class TestLinking:
             score=90.0,
         )
 
-        obs = record_observation(db, saw_aurora=True, phone=mine.phone, link="reply")
+        obs = record_observation(
+            db, saw_aurora=True, recipient=mine.recipient, link="reply"
+        )
         assert obs.alert_log_id is None
 
     def test_second_reply_to_an_alert_replaces_the_first(self, db):
@@ -209,7 +217,11 @@ class TestLinking:
         )
 
         obs = record_observation(
-            db, saw_aurora=True, phone=sub.phone, observed_at=base, link="nearest"
+            db,
+            saw_aurora=True,
+            recipient=sub.recipient,
+            observed_at=base,
+            link="nearest",
         )
         assert obs.alert_log_id == near.id
         assert obs.alert_log_id != far.id
@@ -220,7 +232,11 @@ class TestLinking:
         _snapshot(db, sub, checked_at=base - dt.timedelta(hours=10), alerted=False)
 
         obs = record_observation(
-            db, saw_aurora=False, phone=sub.phone, observed_at=base, link="nearest"
+            db,
+            saw_aurora=False,
+            recipient=sub.recipient,
+            observed_at=base,
+            link="nearest",
         )
         assert obs.alert_log_id is None
 
@@ -229,7 +245,9 @@ class TestLinking:
         now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
         _snapshot(db, sub, checked_at=now - dt.timedelta(days=3), alerted=True)
 
-        obs = record_observation(db, saw_aurora=True, phone=sub.phone, link="reply")
+        obs = record_observation(
+            db, saw_aurora=True, recipient=sub.recipient, link="reply"
+        )
         assert obs.alert_log_id is None
 
     def test_adhoc_report_without_subscription_is_stored(self, db):
@@ -249,7 +267,7 @@ class TestLinking:
         sub = _sub(db)
         aware = dt.datetime(2026, 1, 15, 6, 0, tzinfo=dt.UTC)
         obs = record_observation(
-            db, saw_aurora=True, phone=sub.phone, observed_at=aware
+            db, saw_aurora=True, recipient=sub.recipient, observed_at=aware
         )
         assert obs.observed_at.tzinfo is None
 

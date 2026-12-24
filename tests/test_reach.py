@@ -624,7 +624,7 @@ def cycle(world, monkeypatch):
     import aurora.main as main
 
     rec = _Recorder()
-    monkeypatch.setitem(notify._instances, "sms", rec)
+    monkeypatch.setitem(notify._REGISTRY, "sms", rec)
     monkeypatch.setattr(main, "checker", world.checker)
     monkeypatch.setattr(geocoding, "reverse_place", lambda lat, lon: "Preston ID")
     real_best_site = reach.best_site

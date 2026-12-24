@@ -37,7 +37,7 @@ def garmin(monkeypatch, memory_db):
         inreach, "settings", Settings(_env_file=None, inreach_base_url=BASE)
     )
     monkeypatch.setitem(
-        notify._instances,
+        notify._REGISTRY,
         "inreach",
         inreach.InReachNotifier(
             transport=g.transport(), session_factory=lambda: memory_db
@@ -193,7 +193,6 @@ def test_pairings_lists_unsubscribed_conversations(api, garmin, memory_db):
 def test_health_reports_channels(api):
     body = api.get("/health").json()
     assert body["channels"] == {"sms": True, "inreach": False, "email": False}
-    assert body["sms_enabled"] is True
     assert body["mailbox_enabled"] is False
     assert body["ntfy_enabled"] is False
 
@@ -253,7 +252,7 @@ class TestSmsInbound:
         assert "logged that you saw it" in resp.text
         obs = memory_db.query(Observation).one()
         assert obs.saw_aurora is True and obs.source == "sms_reply"
-        assert obs.phone == obs.recipient == PHONE
+        assert obs.recipient == PHONE
 
     def test_help(self, api, memory_db):
         resp = _inbound(api, "help")

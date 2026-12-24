@@ -85,25 +85,6 @@ class TerrainResult:
     horizon_deg: float  # poleward horizon obstruction angle, degrees
 
 
-def _offset_point(
-    lat: float, lon: float, bearing_deg: float, distance_m: float
-) -> tuple[float, float]:
-    """
-    Return the lat/lon of a point *distance_m* from (lat, lon) at *bearing_deg*.
-
-    Uses a flat-Earth approximation – sufficient for 20 km offsets.
-    """
-    R = 6_371_000.0  # Earth radius, metres
-    dlat = (distance_m / R) * math.cos(math.radians(bearing_deg)) * (180.0 / math.pi)
-    dlon = (
-        (distance_m / R)
-        * math.sin(math.radians(bearing_deg))
-        / math.cos(math.radians(lat))
-        * (180.0 / math.pi)
-    )
-    return lat + dlat, lon + dlon
-
-
 async def fetch_terrain(
     client: httpx.AsyncClient, lat: float, lon: float
 ) -> TerrainResult:

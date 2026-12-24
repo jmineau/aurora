@@ -357,7 +357,9 @@ async def _send_alert(
     the home chance.
     """
     if pick is None:
-        body = _format_alert(sub.address, d, messages.site_timezone(sub.lat, sub.lon))
+        body = messages.format_alert(
+            sub.address, d, messages.site_timezone(sub.lat, sub.lon)
+        )
     else:
         site = pick.site
         # Naming the site may call the geocoder (once per site): off the loop.
@@ -375,11 +377,6 @@ async def _send_alert(
     return await asyncio.to_thread(
         notify.deliver, sub.channel, sub.recipient, messages.ALERT_SUBJECT, body
     )
-
-
-def _format_alert(address: str, d: dict, tz_name: str | None = None) -> str:
-    """Return the alert body for every channel: one 160-char GSM-7/ASCII line."""
-    return messages.format_alert(address, d, tz_name)
 
 
 # ── App lifespan (startup / shutdown) ─────────────────────────────────────────
@@ -512,7 +509,7 @@ class SubscribeRequest(BaseModel):
     @classmethod
     def validate_channel(cls, v: str) -> str:
         v = v.strip().lower()
-        notify.notifier_class(v)  # raises ValueError for an unknown channel
+        notify.get_notifier(v)  # raises ValueError for an unknown channel
         return v
 
     @model_validator(mode="after")
@@ -597,7 +594,6 @@ class ObservationOut(BaseModel):
     saw_aurora: bool
     intensity: int | None
     source: str
-    phone: str | None
     recipient: str | None
     lat: float | None
     lon: float | None
@@ -768,8 +764,7 @@ def report_observation(req: ReportRequest, db: Session = Depends(get_db)):
         db,
         saw_aurora=req.saw_aurora,
         observed_at=req.observed_at,
-        phone=req.phone,
-        recipient=_recipient_key(db, req.recipient) if req.recipient else None,
+        recipient=_recipient_key(db, req.recipient) if req.recipient else req.phone,
         lat=lat,
         lon=lon,
         intensity=req.intensity,
@@ -842,7 +837,6 @@ async def sms_inbound(request: Request, From: str = Form(""), Body: str = Form("
         record_observation(
             db,
             saw_aurora=saw,
-            phone=From,
             recipient=From,
             source="sms_reply",
             link="reply",
@@ -907,7 +901,6 @@ def health(credentials: HTTPBasicCredentials | None = Depends(admin._basic)):
         "status": "ok",
         "scheduler_running": scheduler.running,
         "check_interval_minutes": settings.check_interval_minutes,
-        "sms_enabled": settings.sms_enabled,
         # {channel: True if it really sends, False if collect-only (logs only)}
         "channels": notify.enabled_channels(),
         "mailbox_enabled": settings.imap_enabled,

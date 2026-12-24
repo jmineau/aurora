@@ -228,7 +228,8 @@ class Observation(Base):
     # Who/where.  phone and lat/lon are kept even when a subscription is linked,
     # so ad-hoc reports (no subscription) are still usable.
     phone: Mapped[str | None] = mapped_column(String, index=True)
-    # Channel-neutral sender (phone number or inReach token); used for linking.
+    # ``phone`` is only set on rows from before there were channels.
+    # Sender address on any channel; used for linking.
     recipient: Mapped[str | None] = mapped_column(String, index=True)
     lat: Mapped[float | None] = mapped_column(Float)
     lon: Mapped[float | None] = mapped_column(Float)
