@@ -94,20 +94,14 @@ def _nearest_snapshot(
         return None
     # Home snapshots only: a reach-site snapshot (site_id set) describes a place
     # tens of km away and exists only for cycles that alerted on it.
-    rows = (
-        db.query(AlertLog)
-        .filter(AlertLog.subscription_id.in_(sub_ids), AlertLog.site_id.is_(None))
-        .all()
+    rows = db.query(AlertLog).filter(
+        AlertLog.subscription_id.in_(sub_ids),
+        AlertLog.site_id.is_(None),
+        AlertLog.checked_at.between(
+            observed_at - _LINK_WINDOW, observed_at + _LINK_WINDOW
+        ),
     )
-    best: AlertLog | None = None
-    best_delta = _LINK_WINDOW.total_seconds()
-    for row in rows:
-        if row.checked_at is None:
-            continue
-        delta = abs((row.checked_at - observed_at).total_seconds())
-        if delta <= best_delta:
-            best, best_delta = row, delta
-    return best
+    return min(rows, key=lambda r: abs(r.checked_at - observed_at), default=None)
 
 
 def _replied_alert_snapshot(db: Session, sub_ids: list[int]) -> AlertLog | None:
@@ -157,6 +151,9 @@ def record_observation(
     *link* selects the strategy: ``"reply"`` links to the snapshot of the alert
     last sent to the recipient (for Y/N answers); ``"nearest"`` links to the
     closest snapshot in time to *observed_at* (for unsolicited reports).
+
+    A second reply to the same alert updates the first one: one alert gives one
+    label, and the newest answer wins ("Y", then "N, sorry, it was clouds").
     """
     observed_at = _naive_utc(observed_at)
     recipient = recipient or phone
@@ -166,6 +163,20 @@ def record_observation(
 
     if link == "reply":
         snapshot = _replied_alert_snapshot(db, sub_ids)
+        earlier = snapshot and (
+            db.query(Observation)
+            .filter(
+                Observation.recipient == recipient,
+                Observation.alert_log_id == snapshot.id,
+                # Replies only: a /report may carry an intensity and a note.
+                Observation.source == source,
+            )
+            .first()
+        )
+        if earlier:
+            earlier.saw_aurora, earlier.observed_at = saw_aurora, observed_at
+            db.commit()
+            return earlier
     else:
         snapshot = _nearest_snapshot(db, sub_ids, observed_at)
 

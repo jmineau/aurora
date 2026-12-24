@@ -299,6 +299,17 @@ def test_phone_era_database_also_gets_reach_columns(tmp_path):
     assert "site_id" in {c["name"] for c in insp.get_columns("alert_log")}
 
 
+def test_alert_log_gets_its_lookup_index(tmp_path):
+    fresh = create_engine(f"sqlite:///{tmp_path / 'fresh.db'}")
+    for engine in (_pre_reach_db(tmp_path), fresh):
+        init_db(engine)
+        init_db(engine)  # idempotent
+        assert {
+            i["name"]: i["column_names"]
+            for i in inspect(engine).get_indexes("alert_log")
+        }["ix_alert_log_subscription_checked"] == ["subscription_id", "checked_at"]
+
+
 def test_init_db_switches_a_file_database_to_wal(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'wal.db'}")
     init_db(engine)

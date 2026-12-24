@@ -40,6 +40,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     MetaData,
     String,
@@ -125,6 +126,11 @@ class AlertLog(Base):
     """Records every condition check so users can audit what triggered an alert."""
 
     __tablename__ = "alert_log"
+    # Replies and reports look up a recipient's snapshots by time; the table
+    # grows by a row per subscription per cycle and is never pruned.
+    __table_args__ = (
+        Index("ix_alert_log_subscription_checked", "subscription_id", "checked_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     # Nullable: backfilled snapshots reconstruct conditions for an ad-hoc sighting
@@ -368,10 +374,22 @@ def _migrate_reach(bind: Engine) -> None:
         log.info("Migrated for reach alerts: added %s.", ", ".join(added))
 
 
+def _migrate_alert_log_index(bind: Engine) -> None:
+    """Add the (subscription_id, checked_at) index; create_all skips existing tables."""
+    if _columns(bind, "alert_log") is None:
+        return
+    with bind.begin() as conn:
+        conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_alert_log_subscription_checked "
+            "ON alert_log (subscription_id, checked_at)"
+        )
+
+
 def _migrate(bind: Engine) -> None:
     _migrate_subscription_channel(bind)
     _migrate_observation_recipient(bind)
     _migrate_reach(bind)
+    _migrate_alert_log_index(bind)
 
 
 def init_db(bind: Engine | None = None) -> None:
