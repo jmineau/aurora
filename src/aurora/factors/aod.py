@@ -28,7 +28,8 @@ class AODResult:
     aod: float  # aerosol optical depth at 550 nm (dimensionless)
 
 
-_forecasts = openmeteo.HourlyCache(_URL, "aerosol_optical_depth")
+_HOURLY_VARS = "aerosol_optical_depth"
+_forecasts = openmeteo.HourlyCache(_URL, _HOURLY_VARS)
 
 
 async def fetch_aod_forecast(client: httpx.AsyncClient, lat: float, lon: float) -> dict:
@@ -54,13 +55,17 @@ async def fetch_aod(client: httpx.AsyncClient, lat: float, lon: float) -> AODRes
     )
 
 
+def cached_aod(lat: float, lon: float) -> AODResult | None:
+    """Return what ``fetch_aod`` would from the cache alone, or None."""
+    loc = _forecasts.cached((lat, lon))
+    return _parse_aod(loc, dt.datetime.now(dt.UTC)) if loc else None
+
+
 _DEFAULT_AOD = 0.1  # low background value when CAMS has no data for this cell/time
 
 
 def _parse_aod(data: dict, target: dt.datetime) -> AODResult:
-    times = data["hourly"]["time"]
-    target_str = target.strftime("%Y-%m-%dT%H:00")
-    idx = max((i for i, t in enumerate(times) if t <= target_str), default=0)
+    idx = openmeteo.hour_index(data["hourly"]["time"], target)
     raw = data["hourly"]["aerosol_optical_depth"][idx]
     return AODResult(aod=float(raw) if raw is not None else _DEFAULT_AOD)
 
@@ -77,7 +82,7 @@ async def fetch_aod_archive(
     params = {
         "latitude": lat,
         "longitude": lon,
-        "hourly": "aerosol_optical_depth",
+        "hourly": _HOURLY_VARS,
         "start_date": date,
         "end_date": date,
         "timezone": "UTC",

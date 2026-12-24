@@ -30,7 +30,9 @@ from aurora import geometry, openmeteo
 _URL = "https://api.open-meteo.com/v1/forecast"
 _ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 _PWV_VAR = "total_column_integrated_water_vapour"
-_HOURLY_VARS = f"cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,precipitation,{_PWV_VAR}"
+_HOURLY_VARS = (
+    f"cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,{_PWV_VAR}"
+)
 # Distance poleward (toward the geomagnetic pole) to sample the "northern horizon"
 # cloud that obscures low aurora — roughly where a low sight line is at cloud height.
 _CLOUD_SAMPLE_M = 60_000.0
@@ -84,15 +86,9 @@ class WeatherResult:
         )
 
 
-def _nearest_hour_index(times: list[str], target: dt.datetime) -> int:
-    """Index of the hourly timestamp at or just before *target* (UTC)."""
-    target_str = target.strftime("%Y-%m-%dT%H:00")
-    return max((i for i, t in enumerate(times) if t <= target_str), default=0)
-
-
 def _parse_weather(loc: dict, target: dt.datetime) -> WeatherResult:
     h = loc["hourly"]
-    idx = _nearest_hour_index(h["time"], target)
+    idx = openmeteo.hour_index(h["time"], target)
     return WeatherResult(
         cloud_cover=float(h["cloud_cover"][idx] or 0.0),
         low_cloud=float(h["cloud_cover_low"][idx] or 0.0),
@@ -102,20 +98,9 @@ def _parse_weather(loc: dict, target: dt.datetime) -> WeatherResult:
     )
 
 
-def _two_point_params(lat: float, lon: float) -> dict:
-    """Query params sampling the overhead point and a point poleward of it."""
-    bearing = geometry.geomagnetic_pole_bearing(lat, lon)
-    plat, plon = geometry.destination_point(lat, lon, bearing, _CLOUD_SAMPLE_M)
-    return {
-        "latitude": f"{lat},{plat}",
-        "longitude": f"{lon},{plon}",
-        "hourly": _HOURLY_VARS,
-    }
-
-
 def _combine(data, target: dt.datetime) -> WeatherResult:
     """Overhead WeatherResult (data[0]) plus poleward cloud (data[1])."""
-    locs = data if isinstance(data, list) else [data]
+    locs = openmeteo.locations(data)
     result = _parse_weather(locs[0], target)
     pole = _parse_weather(locs[-1], target)  # single-point response: overhead stands in
     result.cloud_cover_poleward = pole.cloud_cover
@@ -167,6 +152,21 @@ async def fetch_weather(
     return _combine(await fetch_forecast(client, lat, lon), dt.datetime.now(dt.UTC))
 
 
+async def fetch_overhead(
+    client: httpx.AsyncClient, points: list[tuple[float, float]]
+) -> list[WeatherResult]:
+    """Overhead cloud and PWV for the current hour: one coordinate per point, not two."""
+    locs = await _forecasts.get(client, points)
+    now = dt.datetime.now(dt.UTC)
+    return [_parse_weather(loc, now) for loc in locs]
+
+
+def cached_weather(lat: float, lon: float) -> WeatherResult | None:
+    """Return what ``fetch_weather`` would from the cache alone, or None."""
+    locs = [_forecasts.cached(c) for c in _two_points(lat, lon)]
+    return _combine(locs, dt.datetime.now(dt.UTC)) if all(locs) else None
+
+
 async def fetch_weather_archive(
     client: httpx.AsyncClient, lat: float, lon: float, when: dt.datetime
 ) -> WeatherResult:
@@ -176,8 +176,15 @@ async def fetch_weather_archive(
     Uses the Open-Meteo ERA5 archive.  For backfilling ground-truth observations.
     """
     date = when.strftime("%Y-%m-%d")
-    params = _two_point_params(lat, lon)
-    params |= {"start_date": date, "end_date": date, "timezone": "UTC"}
+    points = _two_points(lat, lon)
+    params = {
+        "latitude": ",".join(str(p[0]) for p in points),
+        "longitude": ",".join(str(p[1]) for p in points),
+        "hourly": _HOURLY_VARS,
+        "start_date": date,
+        "end_date": date,
+        "timezone": "UTC",
+    }
     resp = await client.get(_ARCHIVE_URL, params=params, timeout=30.0)
     resp.raise_for_status()
     return _combine(resp.json(), when)
