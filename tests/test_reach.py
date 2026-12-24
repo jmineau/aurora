@@ -674,6 +674,14 @@ class TestCycle:
         assert len(cycle.sent) == 1 and len(cycle.meteo.calls) == calls
         assert cycle.db.query(AlertLog).count() == 3
 
+    async def test_failed_send_logs_no_site_snapshot(self, cycle, monkeypatch):
+        monkeypatch.setattr(notify, "deliver", lambda *a: notify.Delivery(ok=False))
+        sub = cycle.add_sub()
+        await cycle.run()
+        (row,) = cycle.db.query(AlertLog).all()
+        assert row.alerted is False and row.site_id is None
+        assert sub.last_alerted_at is not None
+
     async def test_reply_labels_the_site(self, cycle):
         sub = cycle.add_sub()
         await cycle.run()

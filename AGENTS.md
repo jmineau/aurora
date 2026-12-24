@@ -254,7 +254,7 @@ turning the hand-tuned weights into fitted coefficients (logistic regression on
   `checker.prefetch(all locations)`: one batched request per 50 locations for
   cloud and per 100 for AOD, only for forecasts that have expired; the
   per-subscription `check` calls are then cache reads. A failed refresh falls
-  back to the older forecast while it still covers the hour. A subscription
+  back to the older forecast if it is under 6 h old and covers the hour. A subscription
   costs ~24 Open-Meteo calls a day instead of ~288. Not on the cache yet:
   reach sites and nearby searches (their own clock-hour caches) and the grid
   (its own 6 h cache); they do use the limiter.

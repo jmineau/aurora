@@ -74,9 +74,9 @@ class Settings(BaseSettings):
     # this many points per hour of driving.
     reach_penalty_per_hour: float = 10.0
 
-    # Validate the X-Twilio-Signature on the inbound-SMS webhook, whenever Twilio
-    # is configured.  Without it anyone who can reach the server can stop a
-    # number's alerts or add false labels.  Turn off only for local testing.
+    # Validate the X-Twilio-Signature on the inbound-SMS webhook.  Without it
+    # anyone who can reach the server can stop a number's alerts or add false
+    # labels, on any channel.  Turn off only for local testing.
     twilio_validate_signature: bool = True
 
     # ── Server ────────────────────────────────────────────────────────────────
