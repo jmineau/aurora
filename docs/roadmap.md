@@ -89,8 +89,9 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   show it on the admin page, before raising the subscription count. If it gets
   tight, raise `openmeteo.FORECAST_TTL_S`.
 - [ ] **Nearby search budget.** About 150 Open-Meteo calls per uncached search,
-  capped at 10 searches a day for the whole server. A public site needs a paid
-  Open-Meteo plan, a coarser lattice, or a shared tile cache.
+  capped at 10 searches a day for the whole server (repeating one within 50
+  minutes is free). A public site needs a paid Open-Meteo plan, a coarser
+  lattice, or a shared tile cache.
 - [ ] **Viewpoint limits.** "Best spots" sees only the three rasters: no lakes,
   roads, land ownership or closures. A dark flat lake wins (it puts spots on the
   Great Salt Lake), and it favours summits. Needs a land/water mask and a

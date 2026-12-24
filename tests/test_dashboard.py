@@ -1277,6 +1277,24 @@ class TestNearby:
         r = near.get("/api/public/nearby", params={"lat": 45.0, "lon": -111.8})
         assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
 
+    def test_searching_an_area_again_is_free_while_its_forecasts_last(
+        self, near, monkeypatch
+    ):
+        budget = public_api.Budget(per_minute=9, per_day=1)
+        monkeypatch.setattr(public_api, "_nearby_budget", budget)
+
+        def search(lat):
+            public_api._nearby_cache.clear()  # its ten minutes are over
+            params = {"lat": lat, "lon": -111.8}
+            return near.get("/api/public/nearby", params=params).status_code
+
+        assert search(41.7) == 200
+        calls = dict(near.near_calls)
+        assert search(41.7) == 200 and near.near_calls == calls
+        assert search(45.0) == 429  # another area costs
+        monkeypatch.setattr(public_api._nearby_paid, "ttl_s", 0.0)
+        assert search(41.7) == 429
+
     def test_overlapping_search_reuses_the_hour_s_weather(self, near):
         near.get("/api/public/nearby", params={"lat": 41.7, "lon": -111.8})
         first = near.near_calls["weather"]

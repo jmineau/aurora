@@ -37,7 +37,7 @@ no account and no configuration.
   for 15 minutes, and its cloud and aerosol forecast for six hours.
 - **The score is "now", not "tonight".** Away from the hourly outlook, every
   number is for the current moment, and it is zero wherever the sun is up.
-- **Point checks and place searches have a budget** shared by everyone using
+- **Point, nearby and place searches have a budget** shared by everyone using
   the server, per minute and per day, so a busy server may ask you to try
   again later.
 - **Until the server has a fitted calibration, the score is a relative index**,

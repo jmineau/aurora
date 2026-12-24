@@ -46,7 +46,7 @@ from pydantic import BaseModel
 
 from aurora import grid as grid_module
 from aurora import nearby as nearby_module
-from aurora import reach
+from aurora import openmeteo, reach
 from aurora import tonight as tonight_module
 from aurora.config import settings
 from aurora.factors import aod, light_pollution, terrain, weather
@@ -479,6 +479,7 @@ def reset_caches() -> None:
     _tonight_cache.clear()
     _locate_cache.clear()
     _nearby_cache.clear()
+    _nearby_paid.clear()
     nearby_module.reset_caches()
     for budget in (_point_budget, _locate_budget, _nearby_budget):
         budget._calls.clear()
@@ -487,7 +488,7 @@ def reset_caches() -> None:
 def _too_many(wait: int, what: str) -> HTTPException:
     return HTTPException(
         status_code=429,
-        detail=f"Too many {what} right now. Try again shortly.",
+        detail=f"Too many {what} right now. Try again later.",
         headers={"Retry-After": str(wait)},
     )
 
@@ -632,6 +633,12 @@ async def tonight(
 _NEARBY_TTL_S = 600.0
 _NEARBY_CACHE_MAX = 50
 _nearby_cache: PointCache[NearbyOut] = PointCache(_NEARBY_TTL_S, _NEARBY_CACHE_MAX)
+# Areas searched while their forecasts are still held: searching one again fetches
+# (almost) nothing, so it is free.  Shorter than the forecast TTL, so that a free
+# search never finds the whole area expired.
+_nearby_paid: PointCache[bool] = PointCache(
+    openmeteo.FORECAST_TTL_S - _NEARBY_TTL_S, _NEARBY_CACHE_MAX
+)
 
 
 @api.get(
@@ -651,9 +658,11 @@ async def nearby(
         _cache(response, 300)
         return hit
 
-    wait = _nearby_budget.take()
-    if wait is not None:
-        raise _too_many(wait, "nearby searches")
+    paid = _nearby_paid.get(key)
+    if not paid:
+        wait = _nearby_budget.take()
+        if wait is not None:
+            raise _too_many(wait, "nearby searches")
     checker = request.app.state.checker
     try:
         async with httpx.AsyncClient() as client:
@@ -674,6 +683,8 @@ async def nearby(
         sites=[NearbySiteOut(**vars(s)) for s in sites],
     )
     _nearby_cache.put(key, out)
+    if not paid:
+        _nearby_paid.put(key, True)
     _cache(response, 300)
     return out
 
