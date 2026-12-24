@@ -197,6 +197,33 @@ class TestLinking:
         reply(True)
         assert db.query(Observation).count() == 2
 
+    def test_reply_after_a_failed_alert_leaves_the_older_label_alone(self, db):
+        """A send that timed out may have arrived: the reply may be about that one."""
+        sub = _sub(db)
+        now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
+        sent_at = now - dt.timedelta(hours=7)
+        sub.last_alerted_at = sent_at - dt.timedelta(milliseconds=5)
+        alert = _snapshot(db, sub, checked_at=sent_at, alerted=True)
+
+        def reply(saw):
+            return record_observation(
+                db,
+                saw_aurora=saw,
+                recipient=sub.recipient,
+                source="inreach_reply",
+                link="reply",
+            )
+
+        first = reply(False)
+        assert first.alert_log_id == alert.id
+
+        sub.last_alerted_at = now - dt.timedelta(milliseconds=5)
+        _snapshot(db, sub, checked_at=now, alerted=False)
+        second = reply(True)
+        assert second.id != first.id and second.alert_log_id is None
+        db.refresh(first)
+        assert first.saw_aurora is False
+
     def test_unlinked_replies_are_each_kept(self, db):
         for _ in range(2):
             record_observation(

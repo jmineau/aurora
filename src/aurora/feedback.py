@@ -28,6 +28,7 @@ datetime-hygiene item in docs/roadmap.md).
 
 import datetime as dt
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from aurora.db import AlertLog, Observation, Subscription, utcnow
@@ -109,12 +110,14 @@ def _replied_alert_snapshot(db: Session, sub_ids: list[int]) -> AlertLog | None:
     Return the snapshot of the alert a Y/N reply answers, within _REPLY_WINDOW.
 
     It is the newest alerted snapshot over all of the recipient's subscriptions
-    (the per-recipient cap sends, and flags, one per cycle).
+    (the per-recipient cap sends, and flags, one per cycle).  None if a later
+    alert failed: a send that timed out may still have arrived, so the reply
+    could be about either, and must not replace the older alert's label.
     """
     if not sub_ids:
         return None
     cutoff = utcnow() - _REPLY_WINDOW
-    return (
+    snapshot = (
         db.query(AlertLog)
         .filter(
             AlertLog.subscription_id.in_(sub_ids),
@@ -124,6 +127,15 @@ def _replied_alert_snapshot(db: Session, sub_ids: list[int]) -> AlertLog | None:
         .order_by(AlertLog.checked_at.desc(), AlertLog.id.desc())
         .first()
     )
+    # Set on every attempt, just before that cycle's snapshot is logged.
+    last_attempt = (
+        db.query(func.max(Subscription.last_alerted_at))
+        .filter(Subscription.id.in_(sub_ids))
+        .scalar()
+    )
+    if snapshot and last_attempt and last_attempt > snapshot.checked_at:
+        return None
+    return snapshot
 
 
 def record_observation(
