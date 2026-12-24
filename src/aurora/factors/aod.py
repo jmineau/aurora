@@ -36,7 +36,7 @@ async def fetch_aod_forecast(client: httpx.AsyncClient, lat: float, lon: float) 
     """
     Hourly AOD for the next days at (lat, lon): the raw Open-Meteo location.
 
-    The input of ``_parse_aod``.  Served from the shared cache for a few hours.
+    The input of ``_parse_aod``.  Served from the shared cache for an hour.
     """
     return (await _forecasts.get(client, [(lat, lon)]))[0]
 

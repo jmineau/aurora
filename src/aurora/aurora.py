@@ -8,8 +8,8 @@ are skipped.  If absent, they are fetched and returned so the caller can
 persist them.
 
 Dynamic factors: OVATION and Kp sit behind short TTL caches; cloud and AOD are
-hourly forecasts kept for a few hours per location (``openmeteo.HourlyCache``)
-and read at the current hour.  All async fetches are gathered concurrently.
+hourly forecasts kept for an hour per location (``openmeteo.HourlyCache``) and
+read at the current hour.  All async fetches are gathered concurrently.
 """
 
 import asyncio

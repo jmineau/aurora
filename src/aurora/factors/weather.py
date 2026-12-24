@@ -85,14 +85,19 @@ class WeatherResult:
         )
 
 
+def _cover(value: float | None) -> float:
+    """Cloud cover in percent; a missing value is overcast, never a clear sky."""
+    return 100.0 if value is None else float(value)
+
+
 def _parse_weather(loc: dict, target: dt.datetime) -> WeatherResult:
     h = loc["hourly"]
     idx = openmeteo.hour_index(h["time"], target)
     return WeatherResult(
-        cloud_cover=float(h["cloud_cover"][idx] or 0.0),
-        low_cloud=float(h["cloud_cover_low"][idx] or 0.0),
-        mid_cloud=float(h["cloud_cover_mid"][idx] or 0.0),
-        high_cloud=float(h["cloud_cover_high"][idx] or 0.0),
+        cloud_cover=_cover(h["cloud_cover"][idx]),
+        low_cloud=_cover(h["cloud_cover_low"][idx]),
+        mid_cloud=_cover(h["cloud_cover_mid"][idx]),
+        high_cloud=_cover(h["cloud_cover_high"][idx]),
         pwv_mm=_extract_pwv(h, idx),
     )
 
@@ -128,7 +133,7 @@ async def fetch_forecast(
 
     Raw Open-Meteo locations ``[overhead, poleward]``; ``_combine(locs, when)``
     reads any hour from them (the current one, or tonight's: tonight.py).
-    Served from the shared cache (``openmeteo.HourlyCache``) for a few hours.
+    Served from the shared cache (``openmeteo.HourlyCache``) for an hour.
     """
     return await _forecasts.get(client, _two_points(lat, lon))
 
@@ -174,7 +179,9 @@ async def fetch_weather_archive(
     """
     Reconstruct overhead + poleward cloud / PWV at (lat, lon) for a past *when*.
 
-    Uses the Open-Meteo ERA5 archive.  For backfilling ground-truth observations.
+    Uses the Open-Meteo ERA5 archive.  For backfilling ground-truth observations,
+    so an hour without cloud data raises ValueError: the fit must not train on
+    a stand-in value.
     """
     date = when.strftime("%Y-%m-%d")
     points = _two_points(lat, lon)
@@ -188,4 +195,8 @@ async def fetch_weather_archive(
     }
     resp = await client.get(_ARCHIVE_URL, params=params, timeout=30.0)
     resp.raise_for_status()
-    return _combine(resp.json(), when)
+    locs = openmeteo.locations(resp.json())
+    for h in (loc["hourly"] for loc in locs):
+        if h["cloud_cover"][openmeteo.hour_index(h["time"], when)] is None:
+            raise ValueError(f"no archived cloud cover for {when:%Y-%m-%d %H:%M} UTC")
+    return _combine(locs, when)

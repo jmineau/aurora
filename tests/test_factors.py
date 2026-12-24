@@ -189,6 +189,33 @@ class TestWeatherLayers:
         w = _combine(_loc(60, 60, 0, 0), self.WHEN)
         assert w.poleward_layers == w.overhead_layers
 
+    def test_null_cover_is_overcast_not_clear(self):
+        from aurora.score import sightline_cloud_cover
+
+        gap = _loc(None, None, None, None)
+        w = _combine([gap, gap], self.WHEN)
+        assert sightline_cloud_cover(
+            w.overhead_layers, w.poleward_layers, 10.0
+        ) == pytest.approx(100.0, abs=0.1)
+        # A known total still caps layers that are missing.
+        w = _combine(_loc(0, None, None, None), self.WHEN)
+        assert sightline_cloud_cover(w.overhead_layers, w.poleward_layers, 10.0) == 0.0
+
+    def test_archive_refuses_an_hour_without_cloud(self):
+        import asyncio
+
+        import httpx
+
+        locs = [_loc(20, 20, 0, 0), _loc(None, None, None, None)]
+        transport = httpx.MockTransport(lambda r: httpx.Response(200, json=locs))
+
+        async def go():
+            async with httpx.AsyncClient(transport=transport) as client:
+                await fetch_weather_archive(client, 41.68, -112.71, self.WHEN)
+
+        with pytest.raises(ValueError, match="no archived cloud"):
+            asyncio.run(go())
+
     def test_missing_poleward_layers_fall_back_to_total(self):
         from aurora.factors.weather import WeatherResult
         from aurora.score import sightline_cloud_cover
