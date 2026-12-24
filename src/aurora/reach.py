@@ -4,7 +4,7 @@ Reach: "worth the drive" alerts.
 A subscription is one point, but many people will drive for aurora.  With
 ``Subscription.max_drive_minutes`` set, each check cycle also scores candidate
 sites around the home point and alerts on the best one when it is worth the
-drive.  Physical reasoning for what is fetched (docs/roadmap.md, "Reach"):
+drive.  Physical reasoning for what is fetched:
 
 * Kp and the moon's phase are the same everywhere within a ~3 h drive.
 * OVATION probability and the poleward horizon change with latitude; both are

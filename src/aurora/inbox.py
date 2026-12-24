@@ -23,7 +23,7 @@ against the tokens already stored.  Processed mail is marked seen; other mail
 in the folder is left alone.
 
 Email subscribers (``channel="email"``) reply to the alert directly: after the
-Garmin pass, ``_poll_email_replies`` reads unseen mail from each active email
+Garmin pass, ``_process_email_reply`` handles unseen mail from each active email
 subscriber's address, and a leading Y/N becomes an ``Observation`` with
 ``source="email_reply"``.  Anything else from them is marked seen and logged.  Nothing is ever sent back to the device from here
 (each message costs satellite allowance).

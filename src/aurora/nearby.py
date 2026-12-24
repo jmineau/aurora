@@ -183,10 +183,9 @@ async def sites_near(
     checker: AuroraChecker,
     lat: float,
     lon: float,
-    now: dt.datetime | None = None,
 ) -> list[Site]:
-    """Return the best viewpoint of every lattice cell within DRIVE_MINUTES of (lat, lon), scored for *now*."""
-    now = now or dt.datetime.now(dt.UTC)
+    """Return the best viewpoint of every lattice cell within DRIVE_MINUTES of (lat, lon), scored for now."""
+    now = dt.datetime.now(dt.UTC)
     nodes = reach.grid_points(lat, lon, reach.radius_km(DRIVE_MINUTES), reach.GRID_KM)
     if not nodes:
         return []

@@ -11,8 +11,9 @@ Part of finishing a change, not optional:
 
 - Changed what a user or self-hoster sees (a setting, an endpoint, alert text, a
   dashboard feature, the model)? Update the page in `docs/` that describes it.
-- Finished something on the [roadmap](docs/roadmap.md)? Delete the item. Found a
-  new limitation? Add it there.
+- Finished something on the [roadmap](docs/roadmap.md)? Move it to Done as one line
+  with its PR. Found a new limitation? Add it there. Read it before "fixing"
+  something that may be a known trade-off.
 - Changed a rule, a layer or a trap described here? Fix it here.
 
 Describe how things are now. History belongs in git, and each fact in one place.
@@ -209,7 +210,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
 
 ## Upstream data
 
-- **Every Open-Meteo request goes through `openmeteo.get(client, url, params,
+- **Every live Open-Meteo request goes through `openmeteo.get(client, url, params,
   cost)`**, cost being the number of coordinates. The free tier counts each
   coordinate as a call (600 a minute, 10,000 a day per IP), so all callers share
   one limiter.
@@ -219,7 +220,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   subscription costs 72 coordinates a day. Reach and nearby use the same cache.
   The map keeps its own two for six hours, because it is hundreds of cells.
 - A failed refresh falls back to the older forecast while it is under 6 h old and
-  covers the hour. The NOAA caches do the same (OVATION 1 h, Kp 30 min).
+  covers the hour; the map serves its previous grid as stale instead. The NOAA
+  caches fall back the same way (OVATION 1 h, Kp 30 min).
 - **Reach** pre-screens sites with a clear-sky score and fetches weather only for
   those that could still win, so a quiet night costs nothing. A new factor must
   be set to its clearest value in that screen, or good sites are dropped.

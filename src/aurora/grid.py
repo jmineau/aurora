@@ -182,7 +182,10 @@ def oval_cells(
 # The map keeps its own forecasts: a coarse cell can use an older one than an
 # alert, which is what keeps the grid's share of the Open-Meteo allowance small.
 _cloud_forecasts = openmeteo.HourlyCache(
-    weather_module._URL, weather_module._HOURLY_VARS, ttl_s=WEATHER_REFRESH_S
+    weather_module._URL,
+    weather_module._HOURLY_VARS,
+    ttl_s=WEATHER_REFRESH_S,
+    optional=weather_module._OPTIONAL_VARS,
 )
 _aod_forecasts = openmeteo.HourlyCache(
     aod_module._URL, aod_module._HOURLY_VARS, ttl_s=WEATHER_REFRESH_S

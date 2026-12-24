@@ -336,6 +336,27 @@ class TestBatchedFetch:
         assert w.aod == again.aod == [p[0] for p in points]
         assert abs(w.fetched_at - dt.datetime.now(dt.UTC)) < dt.timedelta(minutes=1)
 
+    async def test_forecasts_are_kept_for_six_hours(self, monkeypatch):
+        """Hourly, the map alone would use twice Open-Meteo's daily allowance."""
+        clock = [1000.0]
+        monkeypatch.setattr(openmeteo.time, "monotonic", lambda: clock[0])
+        seen = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request.url.host)
+            names = request.url.params["hourly"].split(",")
+            hourly = {"time": ["2026-12-10T08:00"]} | {name: [1.0] for name in names}
+            return httpx.Response(200, json={"hourly": hourly})
+
+        async with self._client(handler) as client:
+            await grid.fetch_cell_weather(client, [(40.0, -100.0)])
+            clock[0] += 5 * 3600
+            await grid.fetch_cell_weather(client, [(40.0, -100.0)])
+            assert len(seen) == 2  # cloud and AOD, once each
+            clock[0] += 3600 + 1
+            await grid.fetch_cell_weather(client, [(40.0, -100.0)])
+        assert len(seen) == 4
+
     async def test_wrong_location_count_is_an_error(self):
         def handler(request):
             return httpx.Response(

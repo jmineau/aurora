@@ -121,9 +121,27 @@ class TestHourlyCache:
             lambda r: httpx.Response(200, json={"hourly": {"time": []}})
         )
         async with httpx.AsyncClient(transport=empty) as client:
-            with pytest.raises(ValueError, match="no hours"):
+            with pytest.raises(ValueError, match="incomplete"):
                 await aod.fetch_aod(client, 41.0, -111.0)
         assert aod.cached_aod(41.0, -111.0) is None
+
+    async def test_an_answer_missing_a_variable_is_not_cached(self, meteo):
+        """Kept, it would fail every check until the TTL ends; PWV has a default."""
+        drop = {"cloud_cover_low"}
+
+        def handler(request):
+            loc = meteo(request).json()
+            for name in drop:
+                del loc["hourly"][name]
+            return httpx.Response(200, json=loc)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            with pytest.raises(ValueError, match="incomplete"):
+                await weather.fetch_overhead(client, SUBS[:1])
+            drop.clear()
+            drop.add(weather._PWV_VAR)
+            (w,) = await weather.fetch_overhead(client, SUBS[:1])
+        assert w.low_cloud == 40.0 and w.pwv_mm == weather._DEFAULT_PWV_MM
 
     async def test_failure_with_nothing_cached_raises(self, meteo):
         meteo.fail = True

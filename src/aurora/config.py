@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     inreach_timeout_seconds: float = 20.0
 
     # ── Email alerts (optional, SMTP) ─────────────────────────────────────────
-    # Free while SMS is still being sorted out: any mailbox works (a Gmail app
+    # Free, unlike SMS: any mailbox works (a Gmail app
     # password on smtp.gmail.com:587 is enough).  Set SMTP_HOST, SMTP_USER and
     # SMTP_PASSWORD together, or none to log email alerts instead of sending.
     # Port 465 uses implicit TLS; anything else uses STARTTLS.  SMTP_FROM

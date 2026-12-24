@@ -40,7 +40,7 @@ def normalize_address(value: str) -> str:
 
 
 class EmailNotifier:
-    """SMTP email: the free channel while SMS (10DLC) is still being sorted out."""
+    """SMTP email: the free channel (SMS costs money per text)."""
 
     channel: ClassVar[str] = "email"
 

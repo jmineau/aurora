@@ -109,7 +109,9 @@ def _combine(data, target: dt.datetime) -> WeatherResult:
     return result
 
 
-_forecasts = openmeteo.HourlyCache(_URL, _HOURLY_VARS)
+# _extract_pwv has a default, so a missing PWV must not cost the cloud forecast.
+_OPTIONAL_VARS = (_PWV_VAR,)
+_forecasts = openmeteo.HourlyCache(_URL, _HOURLY_VARS, optional=_OPTIONAL_VARS)
 
 
 def _two_points(lat: float, lon: float) -> list[tuple[float, float]]:

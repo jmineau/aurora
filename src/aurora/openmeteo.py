@@ -49,7 +49,7 @@ def client() -> httpx.AsyncClient:
     """
     Return an HTTP client that retries failed connects (never a read).
 
-    On the Pi about one check in thirty was lost to a connect timeout.
+    A connect timeout is common enough on a home connection to cost whole checks.
     """
     return httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(retries=2))
 
@@ -98,14 +98,32 @@ def _key(coord: tuple[float, float]) -> tuple[float, float]:
 
 
 class HourlyCache:
-    """Hourly forecasts of one endpoint, per coordinate, fetched in batches."""
+    """
+    Hourly forecasts of one endpoint, per coordinate, fetched in batches.
 
-    def __init__(self, url: str, hourly: str, ttl_s: float = FORECAST_TTL_S) -> None:
+    An answer missing one of the *hourly* variables is refused rather than kept
+    for the whole TTL, unless the variable is in *optional*.
+    """
+
+    def __init__(
+        self,
+        url: str,
+        hourly: str,
+        ttl_s: float = FORECAST_TTL_S,
+        optional: tuple[str, ...] = (),
+    ) -> None:
         self.url, self.hourly, self.ttl_s = url, hourly, ttl_s
+        self._required = [v for v in hourly.split(",") if v not in optional]
         self._data: dict[
             tuple[float, float], tuple[float, dict]
         ] = {}  # coord -> (fetched, location)
         _caches.append(self)
+
+    def _complete(self, loc: dict) -> bool:
+        """Return whether *loc* has hours, and a value slot for each in every variable."""
+        hourly = loc.get("hourly") or {}
+        n = len(hourly.get("time") or ())
+        return n > 0 and all(len(hourly.get(v) or ()) == n for v in self._required)
 
     def _usable(self, key: tuple[float, float], now: float) -> bool:
         """Return whether a forecast past its TTL can stand in for a failed refresh."""
@@ -161,8 +179,8 @@ class HourlyCache:
                     raise ValueError(
                         f"Open-Meteo returned {len(locs)} locations for {len(chunk)} points"
                     )
-                if not all(loc.get("hourly", {}).get("time") for loc in locs):
-                    raise ValueError("Open-Meteo returned a location with no hours")
+                if not all(map(self._complete, locs)):
+                    raise ValueError("Open-Meteo returned an incomplete forecast")
             except (httpx.HTTPError, ValueError) as exc:
                 if not all(self._usable(k, now) for k in chunk):
                     raise

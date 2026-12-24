@@ -86,7 +86,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   with SPF/DKIM.
 - [ ] **Count the daily Open-Meteo allowance.** Only the per-minute rate is
   limited; nothing counts the 5,000 an hour or 10,000 a day. Add a counter, and
-  show it on the admin page, before raising the subscription count.
+  show it on the admin page, before raising the subscription count. If it gets
+  tight, raise `openmeteo.FORECAST_TTL_S`.
 - [ ] **Nearby search budget.** About 150 Open-Meteo calls per uncached search,
   capped at 10 searches a day for the whole server. A public site needs a paid
   Open-Meteo plan, a coarser lattice, or a shared tile cache.
