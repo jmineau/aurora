@@ -693,7 +693,7 @@ _RASTERS = {
 }
 
 
-@functools.lru_cache(maxsize=4)
+@functools.cache  # at most rasters x themes = 6 entries
 def _raster_png(name: str, theme: str) -> bytes | None:
     from PIL import Image
 
