@@ -94,11 +94,6 @@ def sample_distances(
     return [step_m * i for i in range(n + 1)] + [d_max]
 
 
-def poleward_bearing(lat: float) -> float:
-    """Compass bearing toward the nearer geographic pole (0° N hemi, 180° S hemi)."""
-    return 0.0 if lat >= 0.0 else 180.0
-
-
 def initial_bearing(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Great-circle initial bearing (degrees, 0–360) from point 1 to point 2."""
     phi1, phi2 = math.radians(lat1), math.radians(lat2)

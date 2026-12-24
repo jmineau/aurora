@@ -43,10 +43,6 @@ class TestElevationAngle:
 
 
 class TestPoleward:
-    def test_bearing_by_hemisphere(self):
-        assert geometry.poleward_bearing(45.0) == 0.0
-        assert geometry.poleward_bearing(-45.0) == 180.0
-
     def test_north_increases_latitude(self):
         lat2, lon2 = geometry.destination_point(45.0, -110.0, 0.0, 111_000)
         assert lat2 == pytest.approx(46.0, abs=0.05)  # ~1° per 111 km

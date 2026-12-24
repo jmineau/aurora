@@ -35,6 +35,9 @@ CHUNK = 100  # coordinates per request
 # Open-Meteo (HRRR) update hourly, and cloud is the factor that matters most, so an
 # alert should not read the current hour from a run several hours old.
 FORECAST_TTL_S = 3600
+# When a refresh fails, the oldest forecast still used.  Beyond a few hours an
+# old cloud forecast says little more than climatology, so the check fails instead.
+STALE_LIMIT_S = 6 * 3600
 _FORECAST_DAYS = 3  # so a cached forecast still covers the whole coming night
 _CACHE_MAX = 2000  # coordinates kept per cache (public point checks add to it)
 
@@ -94,9 +97,17 @@ class HourlyCache:
         ] = {}  # coord -> (fetched, location)
         _caches.append(self)
 
-    def _covers(self, key: tuple[float, float], when: dt.datetime) -> bool:
-        times = self._data[key][1]["hourly"]["time"] if key in self._data else []
-        return bool(times) and times[-1] >= _hour_key(when)
+    def _usable(self, key: tuple[float, float], now: float) -> bool:
+        """Return whether a forecast past its TTL can stand in for a failed refresh."""
+        if key not in self._data:
+            return False
+        fetched, loc = self._data[key]
+        times = loc["hourly"]["time"]
+        return (
+            now - fetched < STALE_LIMIT_S
+            and bool(times)
+            and times[-1] >= _hour_key(dt.datetime.now(dt.UTC))
+        )
 
     async def get(
         self, client: httpx.AsyncClient, coords: list[tuple[float, float]]
@@ -105,9 +116,9 @@ class HourlyCache:
         Return the raw Open-Meteo location for each coordinate, in order.
 
         Only coordinates with no forecast, or one older than FORECAST_TTL_S, are
-        requested (CHUNK per request).  If that request fails and an older
-        forecast still covers the current hour it is used instead: a network
-        blip then costs some freshness, not the check.
+        requested (CHUNK per request).  If that request fails, a forecast less
+        than STALE_LIMIT_S old that still covers the current hour is used
+        instead: a network blip then costs some freshness, not the check.
         """
         now = time.monotonic()
         keys = [(round(lat, 4), round(lon, 4)) for lat, lon in coords]
@@ -134,8 +145,7 @@ class HourlyCache:
                         f"Open-Meteo returned {len(locs)} locations for {len(chunk)} points"
                     )
             except (httpx.HTTPError, ValueError) as exc:
-                utc_now = dt.datetime.now(dt.UTC)
-                if not all(self._covers(k, utc_now) for k in chunk):
+                if not all(self._usable(k, now) for k in chunk):
                     raise
                 log.warning(
                     "Open-Meteo refresh failed (%s); using the forecast fetched earlier.",
