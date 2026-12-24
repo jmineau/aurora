@@ -39,9 +39,12 @@ def test_signatures_are_checked_unless_switched_off(no_twilio_env, monkeypatch):
     monkeypatch.delenv("TWILIO_VALIDATE_SIGNATURE")
     s = Settings(_env_file=None)
     assert s.twilio_validate_signature is True
-    # Collect-only: no auth token to check against, so nothing is refused.
+    # Without Twilio nothing is genuine, not even a signature made with an empty key.
     monkeypatch.setattr(sms, "settings", s)
-    assert sms.validate_twilio_signature("http://x/sms/inbound", {}, "") is True
+    url, form = "http://x/sms/inbound", {"From": "a@example.com", "Body": "Y"}
+    forged = sms.RequestValidator("").compute_signature(url, form)
+    assert sms.validate_twilio_signature(url, form, "") is False
+    assert sms.validate_twilio_signature(url, form, forged) is False
 
 
 def test_partial_twilio_is_rejected(no_twilio_env):

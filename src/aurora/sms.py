@@ -77,10 +77,11 @@ def validate_twilio_signature(url: str, params: dict, signature: str) -> bool:
     *url* is the full public URL Twilio POSTed to, *params* the form fields, and
     *signature* the ``X-Twilio-Signature`` header.  Returns True unchecked when
     validation is switched off (``TWILIO_VALIDATE_SIGNATURE=false``, for local
-    testing) or Twilio is not configured (there is no token to check against,
-    and no SMS subscriber is being texted).
+    testing).  Without Twilio configured nothing can be genuine, so all is refused.
     """
-    if not (settings.sms_enabled and settings.twilio_validate_signature):
+    if not settings.twilio_validate_signature:
         return True
+    if not settings.sms_enabled:  # an empty token would make signatures forgeable
+        return False
     validator = RequestValidator(settings.twilio_auth_token)
     return validator.validate(url, params, signature or "")

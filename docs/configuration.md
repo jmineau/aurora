@@ -23,7 +23,7 @@ Restart the server after changing `.env`.
 | `TWILIO_ACCOUNT_SID` | _(blank)_ | From the Twilio Console. Set all three Twilio variables or none |
 | `TWILIO_AUTH_TOKEN` | _(blank)_ | From the Twilio Console |
 | `TWILIO_FROM_NUMBER` | _(blank)_ | Your Twilio number in E.164 format, e.g. `+12125551234` |
-| `TWILIO_VALIDATE_SIGNATURE` | `true` | Refuse `/sms/inbound` requests that Twilio did not sign (when Twilio is configured). `false` is for local testing only |
+| `TWILIO_VALIDATE_SIGNATURE` | `true` | Refuse `/sms/inbound` requests that Twilio did not sign (all of them when Twilio is not configured). `false` is for local testing only |
 | `SMTP_HOST` | _(blank)_ | Outgoing mail server for email alerts. Set host, user and password together, or none |
 | `SMTP_PORT` | `587` | STARTTLS port; `465` uses implicit TLS |
 | `SMTP_USER` | _(blank)_ | SMTP login |
@@ -69,6 +69,11 @@ not by the server:
 | `AURORA_PORT` | `8000` | Port on the host |
 | `AURORA_BIND` | `0.0.0.0` | Host address to publish on; `127.0.0.1` when a tunnel or proxy on the same machine is the only way in |
 | `AURORA_UID` / `AURORA_GID` | `1000` | The host user that owns `./data` |
+
+Behind a proxy or tunnel, also set `FORWARDED_ALLOW_IPS=*`, together with
+`AURORA_BIND=127.0.0.1`, or signed Twilio requests are refused
+([why](self-hosting.md#5-let-people-in)). Docker only: in a source install's
+`.env` the server rejects it as an unknown setting.
 
 ## Model
 

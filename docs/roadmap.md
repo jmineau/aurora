@@ -57,8 +57,10 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
     for both live and historical (OvationPyme) — a larger commitment; the oval
     could also move from centred dipole to AACGM.
 
-  _Open follow-ups from this chunk:_ enable `TWILIO_VALIDATE_SIGNATURE=true` in
-  production (public webhook writes to the DB).
+  _Follow-ups from this chunk:_
+  - [x] **Webhook signatures** are checked by default (#33). A server whose
+    `.env` still says `TWILIO_VALIDATE_SIGNATURE=false` stays open until that
+    line is changed.
   - [x] **Y/N reply attribution.** A reply used to attach to the most recent
     alerted snapshot, ambiguous when several of a recipient's locations alerted
     in one cycle. With the per-recipient cap only the best-scoring location is
@@ -180,13 +182,9 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
     `f_cloud = 1 - cover` is unchanged, so it is now the mean cloud transmission.
     Used by live scoring and the backfill importer alike. The layer optical
     depths are climatological guesses: candidates for fitting once labels exist.
-  - [ ] *Known skew:* `main.py` logs the **overhead total** cloud (and the raw,
-    not altitude-gated, moon illumination) to `AlertLog`, while scoring and the
-    backfill use the effective sight-line cloud and effective moon. Live
-    snapshots therefore train the fit on different features than the score
-    uses. Fix: log the `FactorBundle` values (two lines in
-    `check_all_subscriptions`). Left alone here because the alert pipeline was
-    being changed in parallel.
+  - [x] *Same features in the log as in the score:* `AlertLog` stores the
+    `FactorBundle` (#33). Live rows logged before that hold overhead total
+    cloud and the raw moon phase, so leave them out of a fit.
 - [x] **PWV is a constant.** It was a constant because the request never asked
   for it. Open-Meteo serves `total_column_integrated_water_vapour` (kg/m² = mm)
   on both the forecast and the ERA5 archive endpoint (checked 2026-12-09), so
@@ -277,12 +275,12 @@ Design, recommendations and the owner's open decisions:
   Content-Security-Policy on both pages (**not yet checked in a browser**: a
   blocked resource shows in the console), SQLite WAL. Still to do, needs the
   owner (DNS, sudo): Cloudflare Tunnel with a path allowlist, edge cache rule
-  for `/api/public/*`, `--proxy-headers`, `TWILIO_VALIDATE_SIGNATURE=true`,
-  and `ADMIN_PASSWORD` in the live `.env`.
+  for `/api/public/*`, `--proxy-headers`, removing
+  `TWILIO_VALIDATE_SIGNATURE=false` from the live `.env`, and `ADMIN_PASSWORD` in the live `.env`.
 - [ ] **Phase 2: admin actions** (create/deactivate subscriptions, finish inReach
   pairing by row id, test send, reload calibration) with a CSRF header check and
   an audit log; `AlertLog` gets `delivery_status`/`delivery_error` so the admin
-  page can show failed sends (today only "decided to alert" is stored).
+  page can show failed sends (today a failed send shows only in the server log).
 - [ ] **Phase 3: public email sign-up** — `Recipient` table, double opt-in,
   hashed manage/unsubscribe tokens, caps, privacy page. Needs a sending domain
   with SPF/DKIM.

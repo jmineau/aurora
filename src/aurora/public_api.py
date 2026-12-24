@@ -463,6 +463,7 @@ class Budget:
 # checks need their share on the night that matters.  Worst case, per day:
 #   points  250 x 8 (cloud 2, AOD 1, terrain 5)       = 2,000
 #   nearby   10 x ~150 (one per site)                 = 1,500
+#            (twice that in new areas without data/elevation.npy)
 #   map grid 391 cells x 2, every 6 h (grid.py)       = 3,100
 # which leaves about a third for the alerts.  Raise these with a paid plan.
 _point_budget = Budget(per_minute=10, per_day=250)
