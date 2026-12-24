@@ -197,10 +197,11 @@ class TestLinking:
         sub.last_alerted_at = sent_at - dt.timedelta(milliseconds=5)
         alert = _snapshot(db, sub, checked_at=sent_at, alerted=True)
 
-        def reply(saw):
+        def reply(saw, written=None):
             return record_observation(
                 db,
                 saw_aurora=saw,
+                observed_at=written,
                 recipient=sub.recipient,
                 source="inreach_reply",
                 link="reply",
@@ -215,6 +216,10 @@ class TestLinking:
         assert second.id != first.id and second.alert_log_id is None
         db.refresh(first)
         assert first.saw_aurora is False
+
+        # Written before the failed alert but read after it: still the older alert's.
+        late = reply(True, written=now - dt.timedelta(hours=6))
+        assert late.id == first.id and late.saw_aurora is True
 
     def test_unlinked_replies_are_each_kept(self, db):
         for _ in range(2):
