@@ -55,7 +55,7 @@
     { label: "Score", cls: "num", get: function (r) { return num(r.visibility_score, 1); } },
     { label: "Kp", cls: "num", get: function (r) { return num(r.kp_index, 1); } },
     { label: "Aurora %", cls: "num", get: function (r) { return num(r.ovation_prob); } },
-    { label: "Cloud %", cls: "num", get: function (r) { return num(r.cloud_cover); } }
+    { label: "Sight-line cloud %", cls: "num", get: function (r) { return num(r.cloud_cover); } }
   ];
 
   function render(d) {

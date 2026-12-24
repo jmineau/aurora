@@ -146,11 +146,13 @@ class TestLiveAndBackfillAgree:
         import aurora.aurora as live
         from aurora import geometry
         from aurora import space_weather as sw
+        from aurora.db import Subscription
         from aurora.factors.aod import AODResult
         from aurora.factors.kp import KpResult
         from aurora.factors.ovation import OVATIONResult
         from aurora.factors.terrain import TerrainResult
         from aurora.factors.weather import WeatherResult
+        from aurora.main import _snapshot
         from aurora.score import f_cloud, f_ovation, f_pwv
 
         monkeypatch.setattr(live.settings, "aurora_emission_km", height_km)
@@ -193,5 +195,11 @@ class TestLiveAndBackfillAgree:
         assert result.score.f_ovation == pytest.approx(f_ovation(back["ovation_prob"]))
         assert result.score.f_cloud == pytest.approx(f_cloud(back["cloud_cover"]))
         assert result.score.f_pwv == pytest.approx(f_pwv(back["pwv_mm"]))
+        # What the check cycle logs is the same feature vector, column by column
+        # (the moon differs only because the backfill is for another night).
+        row = _snapshot(Subscription(id=1), result, alerted=False)
+        for column in set(back) - {"moon_illumination"}:
+            assert getattr(row, column) == pytest.approx(back[column]), column
+        assert row.moon_illumination == result.moon.effective_illumination
         # The mixed cirrus/stratus sky is neither clear nor counted in full.
         assert 0.0 < back["cloud_cover"] < 70.0

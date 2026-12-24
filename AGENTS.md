@@ -206,8 +206,8 @@ factor's derivation. Things that are easy to get wrong:
   holds them together. Change one, change the other.
   Pass the same emission height in metres to
   `sample_distances` and `visible_aurora` so the profile reaches the right horizon.
-- **Known gap:** `main.py` logs overhead total cloud and raw moon illumination
-  to `AlertLog`, not the bundle values the score used (roadmap, Cloud modelling).
+- **`AlertLog` stores the bundle.** `main._snapshot` logs `CheckResult.bundle`,
+  the exact inputs the score used, because the fit trains on those columns.
 
 **Important property for calibration:** taking the log makes this a *linear
 model* in the log-transmittances:

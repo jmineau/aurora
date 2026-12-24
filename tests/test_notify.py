@@ -197,6 +197,7 @@ async def test_failed_send_still_logs_snapshot_and_starts_cooldown(
     """A failed inReach send must not be retried every cycle (each costs money)."""
     import aurora.main as main
     from aurora.db import AlertLog, Subscription
+    from tests.test_check_cycle import FakeResult
 
     sub = Subscription(
         channel="inreach",
@@ -212,24 +213,8 @@ async def test_failed_send_still_logs_snapshot_and_starts_cooldown(
     memory_db.add(sub)
     memory_db.commit()
 
-    class _Result:
-        def __init__(self):
-            from types import SimpleNamespace as NS
-
-            self.terrain = NS(elevation_m=1.0, horizon_deg=1.0)
-            self.light_pollution = NS(bortle=2.0)
-            self.score = NS(visibility_score=90.0)
-            self.ovation = NS(visible_probability=50.0, probability=40.0)
-            self.kp = NS(kp_index=6.0)
-            self.weather = NS(cloud_cover=0.0, pwv_mm=5.0)
-            self.aod = NS(aod=0.1)
-            self.moon = NS(illumination=0.1)
-
-        def to_dict(self):
-            return {}
-
     async def _check(*a, **k):
-        return _Result()
+        return FakeResult(90.0)
 
     attempts = []
 

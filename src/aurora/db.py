@@ -135,7 +135,10 @@ class AlertLog(Base):
     checked_at: Mapped[dt.datetime] = mapped_column(
         DateTime, default=utcnow, nullable=True
     )
-    # Raw factor values
+    # The scoring inputs (score.FactorBundle), which are the calibration features:
+    # aurora above the horizon, effective cloud on the sight line, moonlight 0
+    # while the moon is down.  Live rows from before 2026-12-24 hold the total
+    # overhead cloud and the moon's phase instead.
     ovation_prob: Mapped[float | None] = mapped_column(Float)
     kp_index: Mapped[float | None] = mapped_column(Float)
     cloud_cover: Mapped[float | None] = mapped_column(Float)

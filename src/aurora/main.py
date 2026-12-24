@@ -228,24 +228,24 @@ def _snapshot(
     alerted: bool,
     pick: reach.ReachPick | None = None,
 ) -> AlertLog:
-    """Build the AlertLog row for a scored point (the home point, or a reach site)."""
+    """
+    Build the AlertLog row for a scored point (the home point, or a reach site).
+
+    It holds the inputs the score used (visible aurora, sight-line cloud,
+    altitude-gated moon), because the calibration fit trains on these columns.
+    """
+    b = result.bundle
     return AlertLog(
         subscription_id=sub.id,
-        # Log the geometry-aware probability — the feature the score
-        # uses and the calibration fit trains on.
-        ovation_prob=(
-            result.ovation.visible_probability
-            if result.ovation.visible_probability is not None
-            else result.ovation.probability
-        ),
-        kp_index=result.kp.kp_index,
-        cloud_cover=result.weather.cloud_cover,
-        aod=result.aod.aod,
-        elevation_m=result.terrain.elevation_m,
-        horizon_deg=result.terrain.horizon_deg,
-        bortle=result.light_pollution.bortle,
-        moon_illumination=result.moon.illumination,
-        pwv_mm=result.weather.pwv_mm,
+        ovation_prob=b.ovation_prob,
+        kp_index=b.kp_index,
+        cloud_cover=b.cloud_cover,
+        aod=b.aod,
+        elevation_m=b.elevation_m,
+        horizon_deg=b.horizon_deg,
+        bortle=b.bortle,
+        moon_illumination=b.moon_illumination,
+        pwv_mm=b.pwv_mm,
         visibility_score=result.score.visibility_score,
         alerted=alerted,
         site=pick.site if pick else None,

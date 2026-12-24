@@ -25,11 +25,17 @@ class FakeResult:
         self.terrain = NS(elevation_m=1.0, horizon_deg=1.0)
         self.light_pollution = NS(bortle=2.0)
         self.score = NS(visibility_score=score)
-        self.ovation = NS(visible_probability=50.0, probability=40.0)
-        self.kp = NS(kp_index=6.0)
-        self.weather = NS(cloud_cover=0.0, pwv_mm=5.0)
-        self.aod = NS(aod=0.1)
-        self.moon = NS(illumination=0.1)
+        self.bundle = NS(
+            ovation_prob=50.0,
+            kp_index=6.0,
+            cloud_cover=0.0,
+            aod=0.1,
+            elevation_m=1.0,
+            horizon_deg=1.0,
+            bortle=2.0,
+            moon_illumination=0.1,
+            pwv_mm=5.0,
+        )
 
     def to_dict(self):
         return {"visibility_score": self.score.visibility_score}
