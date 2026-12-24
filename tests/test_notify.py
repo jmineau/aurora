@@ -253,4 +253,5 @@ async def test_failed_send_still_logs_snapshot_and_starts_cooldown(
     memory_db.refresh(sub)
     assert sub.last_alerted_at is not None
     logs = memory_db.query(AlertLog).all()
-    assert [r.alerted for r in logs] == [True, False]
+    # Not "alerted": a Y/N reply must not link to an alert that never arrived.
+    assert [r.alerted for r in logs] == [False, False]

@@ -274,9 +274,9 @@ Proposed, in the order needed:
    replacing the `active` boolean, plus `confirm_token_hash` and
    `confirm_expires_at` on `Recipient`. Pending rows are deleted on expiry.
 3. **Delivery outcome on `AlertLog`** (phase 2): `delivery_status`
-   (`sent | collect_only | failed`), `delivery_error`, `channel`. Today
-   `alerted` means "decided to alert"; whether it reached anyone is only in the
-   server log, so the admin page cannot show failures yet.
+   (`sent | collect_only | failed`), `delivery_error`, `channel`. Today a
+   failed send is logged as `alerted=False` and shows only in the server log,
+   so the admin page cannot show failures yet.
 4. **Deletion**: unsubscribing a public recipient deletes the `Recipient` row
    and nulls `Observation.recipient` / `phone` on their reports, keeping the
    anonymous `(lat, lon, time, saw_aurora)` label for calibration. Today rows

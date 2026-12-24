@@ -129,8 +129,8 @@ async def check_all_subscriptions() -> None:
     2. Decide who is alerted (``_select_alerts``): per-subscription threshold
        and cooldown, then the per-recipient cap, which keeps only the
        best-scoring subscription of each recipient.
-    3. Log one ``AlertLog`` snapshot per subscription (plus the site's snapshot
-       for a reach alert) and send the alerts.
+    3. Send the alerts and log one ``AlertLog`` snapshot per subscription (plus
+       the site's snapshot for a reach alert that was sent).
     """
     log.info("Starting aurora check cycle.")
     db = next(get_db())
@@ -192,19 +192,20 @@ async def check_all_subscriptions() -> None:
                     else "",
                 )
 
-                # The home snapshot is logged every cycle.  ``alerted`` marks the
-                # snapshot the alert was about (a Y/N reply links to it): the
-                # site's for a reach alert, else this one.
-                db.add(_snapshot(sub, result, alerted=should_alert and pick is None))
-                if should_alert and pick is not None:
-                    db.add(_snapshot(sub, pick.result, alerted=True, pick=pick))
-
+                sent = False
                 if should_alert:
-                    await _send_alert(sub, result.to_dict(), pick)
+                    sent = (await _send_alert(sub, result.to_dict(), pick)).ok
                     # Cooldown starts on every attempt, failed or not: a failure
                     # is reported (log + ntfy), never retried each cycle, since an
                     # ambiguous inReach failure may still have been delivered.
                     sub.last_alerted_at = utcnow()
+
+                # The home snapshot is logged every cycle.  ``alerted`` marks the
+                # snapshot a sent alert was about (a Y/N reply links to it): the
+                # site's for a reach alert, else this one.
+                db.add(_snapshot(sub, result, alerted=sent and pick is None))
+                if sent and pick is not None:
+                    db.add(_snapshot(sub, pick.result, alerted=True, pick=pick))
 
                 db.commit()
 
