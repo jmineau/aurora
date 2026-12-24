@@ -20,8 +20,9 @@ internet (see docs/service-design.md):
 * **No database access.**  Nothing here can return a subscriber, recipient,
   token or log row, because nothing here opens a session.
 * Every response is a Pydantic model; add fields deliberately.
-* Every endpoint is cached, and the two that can trigger upstream calls per
-  request (``/point``, ``/locate``) each have a server-wide budget.
+* Every endpoint is cached, and those that can trigger upstream calls per request
+  (``/point``, ``/tonight``, ``/nearby``, ``/locate``) take from server-wide
+  budgets.
 """
 
 from __future__ import annotations

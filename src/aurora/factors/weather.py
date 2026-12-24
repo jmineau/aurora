@@ -1,14 +1,13 @@
 """
 Cloud cover and precipitable water vapour from the Open-Meteo Forecast API.
 
-Both variables are fetched in a single request since they share the same
-endpoint.  Low/mid/high cloud layers are included so the alert SMS can
-identify which part of the atmosphere is the limiting factor.
+Both are fetched in a single request since they share the same endpoint.  The
+low/mid/high cloud layers are needed because they are not equally opaque
+(``score.effective_cloud_cover``).
 
 Precipitable water vapour (PWV) is the integrated water vapour column in mm
 (Open-Meteo ``total_column_integrated_water_vapour``, kg/m² = mm).  The field is
-served by both the forecast endpoint and the ERA5 archive endpoint (checked
-2026-12-09: forecast for today, archive for 2015, 2025 and last week), so live
+served by both the forecast endpoint and the ERA5 archive endpoint, so live
 scoring and the backfill read the same quantity.
 
 Water vapour itself barely absorbs at the auroral lines (557.7 / 630 nm); a moist
@@ -38,8 +37,8 @@ _HOURLY_VARS = (
 _CLOUD_SAMPLE_M = 60_000.0
 
 
-# Used only if the PWV series is missing or null for the hour (it was never
-# requested before 2026-12, so every older AlertLog row carries this constant).
+# Used only if the PWV series is missing or null for the hour.  AlertLog rows from
+# before 2026-12 all carry this constant: their pwv is not a measurement.
 _DEFAULT_PWV_MM = 20.0  # typical mid-latitude column
 
 

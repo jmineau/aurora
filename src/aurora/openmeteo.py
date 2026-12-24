@@ -12,8 +12,8 @@ they share:
 * one **hourly-forecast cache** type (``HourlyCache``): a location's forecast is
   hourly data, so it is fetched for three days at once, kept for
   ``FORECAST_TTL_S`` and indexed by the hour each cycle, and many locations are
-  fetched in one request.  A subscription then costs 3 coordinates an hour
-  (72 a day) instead of 3 every cycle (288 a day).
+  fetched in one request.  A subscription costs 3 coordinates an hour, 72 a day,
+  however often it is checked.
 
 No FastAPI, no database.
 """

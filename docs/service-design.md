@@ -1,11 +1,13 @@
 # Service design: from one server to aurora.mineau.net
 
-How Aurora grows from today's single-user alert server into a hosted service
-with a public dashboard, self-service alerts and an admin page, while staying
-something another person can run on their own Pi.
+How Aurora becomes a hosted service with a public dashboard, self-service
+alerts and an admin page, while staying something another person can run on
+their own Pi.
 
-Status: phase 0 is built (see [What exists now](#what-exists-now)). Everything
-after it is a proposal. Decisions that are the owner's are collected in
+The dashboard, its public API and a read-only admin page exist. Public sign-up,
+admin actions and the public address do not yet: those sections are proposals.
+What is left to build is in the [roadmap](roadmap.md#web-service-auroramineaunet);
+choices that are the owner's are in
 [Decisions for the owner](#decisions-for-the-owner).
 
 ## Summary of recommendations
@@ -17,25 +19,17 @@ after it is a proposal. Decisions that are the owner's are collected in
 | Public sign-up | **Email only, double opt-in**, with a signed unsubscribe link in every alert. SMS and inReach stay admin-created. |
 | Abuse limits | Edge rate limits per visitor, plus server-wide budgets in the app for anything that costs an upstream call or sends a message. |
 | Data model | Add a `Recipient` table (verification, tokens, caps); add delivery status to `AlertLog`; keep SQLite, in WAL mode. |
-| First step before going public | **Lock the existing unauthenticated endpoints** (`/subscribe`, `/subscriptions/…`, `/pairings`, `/check`, `/report`, `/docs`). They were designed for a private tailnet. |
+| First step before going public | **Set `ADMIN_PASSWORD`**, which locks the private JSON API (`/subscribe`, `/subscriptions/…`, `/pairings`, `/check`, `/report`, `/docs`). |
 
 ## What exists now
 
-Phase 0, on branch `claude/frosty-williams-2cb76e`:
-
-- **Public dashboard** at `/`: a Leaflet map with the visibility grid, the
-  auroral oval, switchable layers (visibility, aurora in view, cloud,
-  darkness), current Kp and its three-day history and NOAA forecast, a list of
-  the best cells, click / search / my-location for a full score at one point,
-  shareable links, light and dark themes. Static files, no build step.
-- **Public JSON** under `/api/public/`: `conditions`, `grid`, `oval`, `point`,
-  `kp-outlook`, `locate`. Pydantic-typed. The module has no database access at
-  all, which is what guarantees no subscriber data can appear in it.
-- **Admin page** at `/admin` with `/api/admin/overview`: health, channels,
-  subscriptions (recipients masked), pending inReach pairings, recent alerts.
-  Read-only. Answers 404 unless `ADMIN_PASSWORD` is set.
-
-Nothing is exposed publicly yet, and the existing API is unchanged.
+- **Public dashboard** at `/` ([what it shows](dashboard.md)): static files, no
+  build step.
+- **Public JSON** under `/api/public/` ([the endpoints](http-api.md)).
+  Pydantic-typed. The module has no database access at all, which is what
+  guarantees no subscriber data can appear in it.
+- **Admin page** at `/admin` ([Admin](admin.md)): read-only, recipients masked,
+  404 unless `ADMIN_PASSWORD` is set.
 
 ## Public pages and admin pages
 
@@ -47,7 +41,7 @@ The split is by **who the data belongs to**:
 | `/subscribe`, `/confirm/<token>`, `/manage/<token>`, `/unsubscribe/<token>` (phase 3) | a subscriber | Only that person's own subscriptions, reached by a secret link sent to their address. | possession of the link |
 | `/sms/inbound` | Twilio | Inbound SMS webhook. | Twilio signature |
 | `/admin`, `/api/admin/*` | the host | Everything about the instance, with recipients masked on screen. | admin password |
-| today's `/subscribe`, `/unsubscribe/{recipient}`, `/subscriptions/{recipient}`, `/pairings`, `/check`, `/report`, `/health`, `/docs`, `/openapi.json` | the host (today: anyone on the tailnet) | Includes recipients and inReach tokens. | **none today**: must move behind admin auth before exposure |
+| the private API: `/subscribe`, `/unsubscribe/{recipient}`, `/subscriptions/{recipient}`, `/pairings`, `/check`, `/report`, `/health`, `/docs`, `/openapi.json` | the host | Includes recipients and inReach tokens. | admin password when `ADMIN_PASSWORD` is set, **else none**; `/health` then answers strangers only `{"status": "ok"}` |
 
 Rules that keep the split honest:
 
@@ -56,7 +50,7 @@ Rules that keep the split honest:
    people are subscribed") go through a deliberately written function with its
    own test, never a query in the public module.
 2. A subscriber is identified by a random token in a link, never by their phone
-   or email in a URL. Today's `GET /subscriptions/{recipient}` lets anyone who
+   or email in a URL. The private `GET /subscriptions/{recipient}` lets anyone who
    knows a phone number list that person's locations; that shape must not
    become public.
 3. Every admin route hangs off one router with the auth dependency, so a new
@@ -143,8 +137,8 @@ Three kinds of abuse, each with its own control:
 | Abuse | Control |
 |---|---|
 | **Mail-bombing a third party** with confirmation emails | At most one confirmation email per address per 24 hours; a per-instance daily cap on confirmation emails (start at 50); pending rows expire after 24 hours and are deleted. |
-| **Filling the database or the check cycle** | At most 5 active locations per recipient; a per-instance cap on active subscriptions (start at 200, see scaling below); a cap on pending rows. |
-| **Burning the upstream allowance** (Open-Meteo, Nominatim) | Already built for the dashboard: `/point` and `/locate` are cached and have server-wide per-minute and per-day budgets; grid requests are paced. |
+| **Filling the database or the check cycle** | At most 5 active locations per recipient; a per-instance cap on active subscriptions (see scaling below); a cap on pending rows. |
+| **Burning the upstream allowance** (Open-Meteo, Nominatim) | Built: `/point`, `/tonight`, `/nearby` and `/locate` are cached and have server-wide per-minute and per-day budgets; grid requests are paced. |
 | **Bots hammering the form** | Per-IP rate limit at the edge (Cloudflare: a free rate-limiting rule on `/api/public/subscriptions`); a honeypot field; add Cloudflare Turnstile only if bots actually show up. |
 
 The app's budgets are deliberately **server-wide, not per visitor**. What they
@@ -154,25 +148,14 @@ only sees the proxy's address unless it is told to trust a forwarded header.
 
 ### The scaling limit that matters
 
-Each subscription costs about three Open-Meteo calls per check cycle (weather
-is two coordinates, plus AOD). Open-Meteo's free API allows 600 calls a minute,
-5,000 an hour and 10,000 a day per IP, counting every coordinate. (The per-minute figure and the
+Open-Meteo's free API allows 600 calls a minute, 5,000 an hour and 10,000 a day
+per IP, counting every coordinate. (The per-minute figure and the
 per-coordinate counting are confirmed by the API's `X-RateLimit-*` response
-headers; the hourly and daily figures are Open-Meteo's published free-tier
-terms and should be re-checked.) At a
-15-minute interval that is ~290 calls per subscription per day, so **the free
-tier supports roughly 30 subscriptions as the checker works today**, less what
-the dashboard uses (the default map grid uses ~3,200 a day; point checks are
-capped at 250 a day and nearby searches at 10, up to 3,500 calls together).
-
-*(Phase 4 is built, 2026-12-09, with a 1 h cache: ~72 calls per subscription
-per day. The paragraphs here describe the state before it.)*
-
-This, not the Pi's CPU, is the first wall. Phase 4 removes it: weather is
-hourly, so fetch each location's 48-hour forecast once every few hours instead
-of every cycle (the map grid already works this way), and batch coordinates.
-That brings a subscription to ~16 calls a day, or about 500 subscriptions on
-the free tier. Until then keep the subscription cap low.
+headers; the hourly and daily figures are its published terms.) This, not the
+Pi's CPU, is the first wall. What each part of the server uses, and how many
+subscriptions fit beside it, is in
+[Know the limits](self-hosting.md#6-know-the-limits). Keep the subscription cap
+below that.
 
 Open-Meteo's free tier is for non-commercial use. A free public aurora page
 fits; charging for alerts would not, without their paid plan.
@@ -203,11 +186,11 @@ without opening the home network.
 - The dashboard's JSON already sends `Cache-Control` headers. With a cache rule
   for `/api/public/*`, a popular night is served mostly from Cloudflare's edge
   and the Pi sees a trickle.
-- The cost is a dependency on Cloudflare and moving mineau.net's nameservers to
-  it (the free plan needs the whole zone; it cannot take over one subdomain).
+- The cost is a dependency on Cloudflare, which must run DNS for the whole zone
+  (the free plan cannot take over one subdomain). mineau.net's already is there.
 
 Keep **Tailscale for the admin**: `/admin` stays off the tunnel and is opened
-at `http://m-pi:8002/admin` over the tailnet, as the JSON API is today.
+over the tailnet, as the private JSON API is.
 
 Tailscale Funnel remains fine for what the deploy guide already uses it for (a
 webhook URL for Twilio) and for a self-hoster who is happy with a `ts.net`
@@ -229,28 +212,17 @@ because anything that can reach `localhost:8002` bypasses the tunnel's rules.
 
 ### Before the first public request
 
-The existing API was built for a private network. These are **required before
-exposure**, and are phase 1:
+The app has the locks: `ADMIN_PASSWORD` for the private API, signature checks on
+the Twilio webhook, a Content-Security-Policy on both pages, and SQLite in WAL
+mode. **Required before exposure**:
 
-1. *(Done 2026-12-09, switched by `ADMIN_PASSWORD` rather than a new
-   `PUBLIC_BASE_URL`; items 4 and 5 are done too.)*
-   **Put the legacy endpoints behind the admin dependency**: `POST /subscribe`,
-   `DELETE /unsubscribe/{recipient}`, `GET /subscriptions/{recipient}`,
-   `GET /pairings` (returns inReach tokens), `GET /check` (uncached upstream
-   calls), `POST /report`, and the OpenAPI pages. Suggested switch: a
-   `PUBLIC_BASE_URL` setting; when it is set the server is "public" and these
-   require admin credentials. `/health` shrinks to `{"status": "ok"}` for
-   unauthenticated callers.
-2. `TWILIO_VALIDATE_SIGNATURE=true` (already an open item in the roadmap), and
-   make sure signature validation uses the public URL, not the tunnel's
-   internal one.
+1. Set `ADMIN_PASSWORD`.
+2. Do not set `TWILIO_VALIDATE_SIGNATURE=false`, and check that signatures are
+   verified against the public `https://` URL, not the tunnel's internal one.
 3. Run uvicorn with `--proxy-headers` and trust only the tunnel, so logs show
    real client addresses.
-4. Add a Content-Security-Policy for the two pages (scripts from self and
-   unpkg, tiles from OpenStreetMap). Not added yet because it must be checked
-   in a real browser.
-5. SQLite in WAL mode, so page reads do not wait on the check cycle's writes.
-6. Decide the map tile source (see decisions): OpenStreetMap's own tile servers
+4. Open both pages in a browser and look for anything the policy blocks.
+5. Decide the map tile source (see decisions): OpenStreetMap's own tile servers
    are for light use.
 
 ## What must change in the data model
@@ -266,7 +238,8 @@ Proposed, in the order needed:
    manage_token_hash, created_at, source ("admin" | "public"), blocked,
    last_alerted_at`. `Subscription` gains `recipient_id`. This is where
    verification, the unsubscribe token, the per-recipient location cap and the
-   **per-recipient send cap** (already on the roadmap) live. Admin-created
+   per-recipient send cap (today computed from `Subscription.last_alerted_at`)
+   live. Admin-created
    recipients are inserted as verified. Migration: one `Recipient` per distinct
    `(channel, recipient)` in `subscriptions`, then backfill `recipient_id`;
    keep the old column until every reader has moved.
@@ -296,70 +269,40 @@ personal data. Storing them rounded to 0.1° (about 10 km, the same rounding the
 point check uses) loses almost nothing for cloud or aurora and means the
 database never holds anyone's house.
 
-## Phased build order
+## Build order
 
-Each phase is shippable on its own and leaves the alert pipeline working.
-
-**Phase 0: read-only dashboard and admin skeleton.** Done on this branch.
-Not exposed.
-
-**Phase 1: go public, read-only.** Lock the legacy endpoints (above); proxy
-headers; CSP; WAL; install `cloudflared` with the path allowlist; cache rule
-for `/api/public/*`; point aurora.mineau.net at the tunnel. Outcome: the
-dashboard is live at aurora.mineau.net; nothing that touches subscriber data
-is reachable from the internet. Needs the owner for DNS and `sudo`.
-
-**Phase 2: admin actions.** Create and deactivate subscriptions, finish an
-inReach pairing by row id (no token on screen), send a test message, reload a
-calibration. CSRF header check, audit log, delivery status on `AlertLog`.
-Outcome: the host no longer needs `curl`.
-
-**Phase 3: public email sign-up.** `Recipient` table, double opt-in, manage
-and unsubscribe links, caps, privacy page. Requires working SMTP with a
-sending domain that has SPF and DKIM (confirmation emails from a personal
-Gmail will land in spam and risk the account). Outcome: strangers can subscribe
-themselves, safely.
-
-**Phase 4: scale the checker.** Hourly weather cache and batched fetches for
-subscriptions (the pattern `grid.py` uses), so the free upstream tier carries
-hundreds of subscriptions. Then the roadmap's "worth the drive" work can reuse
-the same grid at higher resolution for a "where to go tonight" map.
-
-**Phase 5: self-hosting kit.** A `Dockerfile` and compose file, a short
-"run your own" guide covering all three exposure options, instance settings
-(`INSTANCE_NAME`, default map box, contact address), and a licence.
-
-Phases 2 and 3 can swap if public sign-up matters more than admin comfort.
-Phase 4 must come before the subscription cap is raised.
+The phases, each shippable on its own, are in the
+[roadmap](roadmap.md#web-service-auroramineaunet): go public read-only, then
+admin actions, then public email sign-up. The last two can swap if public
+sign-up matters more than admin comfort. Sign-up needs working SMTP with a
+sending domain that has SPF and DKIM: confirmation emails from a personal Gmail
+would land in spam and risk the account.
 
 ## Decisions for the owner
 
-1. **DNS: move mineau.net's nameservers to Cloudflare?** Required for the
-   recommended tunnel. If not, the alternative that keeps the custom domain is
-   a small VPS (~$5 a month).
-2. **Is the admin page reachable only over Tailscale** (recommended), or also
+1. **Is the admin page reachable only over Tailscale** (recommended), or also
    at aurora.mineau.net/admin behind Cloudflare Access?
-3. **Public sign-up: open to anyone, or invite-only?** And is email-only
+2. **Public sign-up: open to anyone, or invite-only?** And is email-only
    acceptable for the public, with SMS and inReach admin-created?
-4. **Which mailbox sends public email?** Confirmation and alert emails to
+3. **Which mailbox sends public email?** Confirmation and alert emails to
    strangers want an address at mineau.net with SPF and DKIM, not a personal
    Gmail.
-5. **Caps to start with**: active subscriptions (suggested 200 after phase 4,
-   25 before), locations per recipient (5), confirmation emails per day (50).
-6. **Map area.** The default grid covers North America (27.5–70°N,
+4. **Caps to start with**: active subscriptions (at most what the
+   [Open-Meteo allowance](self-hosting.md#6-know-the-limits) carries), locations
+   per recipient (5), confirmation emails per day (50).
+5. **Map area.** The default grid covers North America (27.5–70°N,
    167.5–52.5°W, 391 cells). Wider coverage costs proportionally more
    Open-Meteo calls; the cap is 1,000 cells.
-7. **Map tiles.** The prototype uses OpenStreetMap's public tile servers,
+6. **Map tiles.** The prototype uses OpenStreetMap's public tile servers,
    which are meant for light use. For a public site choose a provider with
    terms that fit (several have free tiers) or self-host tiles.
-8. **Privacy**: store subscriber coordinates rounded to 0.1°? Delete the
+7. **Privacy**: store subscriber coordinates rounded to 0.1°? Delete the
    address on unsubscribe (recommended)? How long to keep `AlertLog` rows tied
    to a subscription?
-9. **What may the public page show about the community**, if anything: a count
+8. **What may the public page show about the community**, if anything: a count
    of subscribers, recent "saw it" reports as anonymous dots? Nothing of the
    kind is shown today.
-10. **Licence**, if others are to self-host it. The repository has none yet.
-11. **Is "tonight" a product?** The dashboard shows NOAA's three-day Kp
-    forecast for planning, but every score is a nowcast. A forecast score is
-    the roadmap's open "nowcast, not forecast" item, and a public page will
-    make people ask for it.
+9. **Is "tonight" a product?** The dashboard shows NOAA's three-day Kp
+   forecast and an hourly outlook at a point, but alerts are a nowcast. A
+   forecast alert is an open item in the roadmap, and a public page will make
+   people ask for it.

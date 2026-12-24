@@ -1,8 +1,8 @@
 """
 Viewing geometry for the aurora — where it actually appears in your sky.
 
-Existing aurora tools (and this project's first cut) sample the OVATION aurora
-probability *directly overhead* the observer.  That badly under-predicts what
+Existing aurora tools sample the OVATION aurora probability *directly overhead*
+the observer.  That badly under-predicts what
 mid-latitude viewers see, because the aurora emits at ~100–400 km altitude and is
 therefore visible from hundreds of km away, low on the *poleward* horizon.  A
 viewer in Washington State during a storm sees an oval that is physically over
