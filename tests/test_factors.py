@@ -201,12 +201,13 @@ class TestWeatherLayers:
         w = _combine(_loc(0, None, None, None), self.WHEN)
         assert sightline_cloud_cover(w.overhead_layers, w.poleward_layers, 10.0) == 0.0
 
-    def test_archive_refuses_an_hour_without_cloud(self):
+    @pytest.mark.parametrize("gap", [(None,) * 4, (100, None, 0, 100)])
+    def test_archive_refuses_an_hour_without_cloud(self, gap):
         import asyncio
 
         import httpx
 
-        locs = [_loc(20, 20, 0, 0), _loc(None, None, None, None)]
+        locs = [_loc(20, 20, 0, 0), _loc(*gap)]
         transport = httpx.MockTransport(lambda r: httpx.Response(200, json=locs))
 
         async def go():

@@ -197,6 +197,7 @@ async def fetch_weather_archive(
     resp.raise_for_status()
     locs = openmeteo.locations(resp.json())
     for h in (loc["hourly"] for loc in locs):
-        if h["cloud_cover"][openmeteo.hour_index(h["time"], when)] is None:
+        idx = openmeteo.hour_index(h["time"], when)
+        if any(h[v][idx] is None for v in _HOURLY_VARS.split(",") if v != _PWV_VAR):
             raise ValueError(f"no archived cloud cover for {when:%Y-%m-%d %H:%M} UTC")
     return _combine(locs, when)

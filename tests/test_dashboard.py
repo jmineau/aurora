@@ -5,6 +5,7 @@ No network: NOAA and Open-Meteo are replaced by fakes (function-level, or an
 httpx.MockTransport for the batched fetchers), and the geocoder is stubbed.
 """
 
+import asyncio
 import datetime as dt
 import json
 import re
@@ -1294,6 +1295,32 @@ class TestNearby:
         assert search(45.0) == 429  # another area costs
         monkeypatch.setattr(public_api._nearby_paid, "ttl_s", 0.0)
         assert search(41.7) == 429
+
+    async def test_simultaneous_free_searches_fetch_an_area_once(
+        self, near, monkeypatch
+    ):
+        """An area can be paid for while forecasts from an earlier search expire."""
+        fetch = openmeteo.get
+
+        async def slow_get(*args):
+            await asyncio.sleep(0.01)  # let the other requests in
+            return await fetch(*args)
+
+        monkeypatch.setattr(openmeteo, "get", slow_get)
+        monkeypatch.setattr(public_api, "_nearby_lock", asyncio.Lock())
+        params = {"lat": 41.7, "lon": -111.8}
+        assert near.get("/api/public/nearby", params=params).status_code == 200
+        near.near_calls["weather"] = 0
+        openmeteo.reset()  # the forecasts expire
+        public_api._nearby_cache.clear()
+        transport = httpx.ASGITransport(app=near.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+            answers = await asyncio.gather(
+                *(c.get("/api/public/nearby", params=params) for _ in range(5))
+            )
+        assert [r.status_code for r in answers] == [200] * 5
+        sites = len(answers[0].json()["sites"])
+        assert near.near_calls["weather"] == sites
 
     def test_overlapping_search_reuses_the_hour_s_weather(self, near):
         near.get("/api/public/nearby", params={"lat": 41.7, "lon": -111.8})

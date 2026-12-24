@@ -633,12 +633,13 @@ async def tonight(
 _NEARBY_TTL_S = 600.0
 _NEARBY_CACHE_MAX = 50
 _nearby_cache: PointCache[NearbyOut] = PointCache(_NEARBY_TTL_S, _NEARBY_CACHE_MAX)
-# Areas searched while their forecasts are still held: searching one again fetches
-# (almost) nothing, so it is free.  Shorter than the forecast TTL, so that a free
-# search never finds the whole area expired.
+# Areas paid for recently: searching one again mostly reads cached forecasts, so it
+# is free.  A forecast lasts longer than this, so while an area is paid for each of
+# its sites is fetched at most once, provided that searches run one at a time.
 _nearby_paid: PointCache[bool] = PointCache(
     openmeteo.FORECAST_TTL_S - _NEARBY_TTL_S, _NEARBY_CACHE_MAX
 )
+_nearby_lock = asyncio.Lock()
 
 
 @api.get(
@@ -658,33 +659,38 @@ async def nearby(
         _cache(response, 300)
         return hit
 
-    paid = _nearby_paid.get(key)
-    if not paid:
-        wait = _nearby_budget.take()
-        if wait is not None:
-            raise _too_many(wait, "nearby searches")
-    checker = request.app.state.checker
-    try:
-        async with httpx.AsyncClient() as client:
-            sites = await nearby_module.sites_near(client, checker, *key)
-    except Exception as exc:
-        log.warning("Public nearby search failed at %s: %s", key, exc)
-        raise HTTPException(
-            status_code=502, detail="Upstream data is unavailable for this area."
-        ) from exc
+    async with _nearby_lock:
+        hit = _nearby_cache.get(key)  # another request may have just made it
+        if hit is not None:
+            _cache(response, 300)
+            return hit
+        paid = _nearby_paid.get(key)
+        if not paid:
+            wait = _nearby_budget.take()
+            if wait is not None:
+                raise _too_many(wait, "nearby searches")
+        checker = request.app.state.checker
+        try:
+            async with httpx.AsyncClient() as client:
+                sites = await nearby_module.sites_near(client, checker, *key)
+        except Exception as exc:
+            log.warning("Public nearby search failed at %s: %s", key, exc)
+            raise HTTPException(
+                status_code=502, detail="Upstream data is unavailable for this area."
+            ) from exc
 
-    out = NearbyOut(
-        lat=key[0],
-        lon=key[1],
-        computed_at=dt.datetime.now(dt.UTC),
-        calibrated=checker.calibration is not None,
-        spacing_km=reach.GRID_KM,
-        drive_minutes=nearby_module.DRIVE_MINUTES,
-        sites=[NearbySiteOut(**vars(s)) for s in sites],
-    )
-    _nearby_cache.put(key, out)
-    if not paid:
-        _nearby_paid.put(key, True)
+        out = NearbyOut(
+            lat=key[0],
+            lon=key[1],
+            computed_at=dt.datetime.now(dt.UTC),
+            calibrated=checker.calibration is not None,
+            spacing_km=reach.GRID_KM,
+            drive_minutes=nearby_module.DRIVE_MINUTES,
+            sites=[NearbySiteOut(**vars(s)) for s in sites],
+        )
+        _nearby_cache.put(key, out)
+        if not paid:
+            _nearby_paid.put(key, True)
     _cache(response, 300)
     return out
 

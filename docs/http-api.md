@@ -131,4 +131,5 @@ not sign gets a 403 (see `TWILIO_VALIDATE_SIGNATURE` in
 `/grid` answers 503 "being prepared" for about a minute after a restart.
 `/point`, `/tonight`, `/nearby` and `/locate` can cost upstream calls, so they
 share per-minute and per-day budgets across the whole server and answer 429
-when one runs out.
+when one runs out, with the seconds to wait in `Retry-After`. Repeating a
+`/nearby` search within 50 minutes is free.
