@@ -163,7 +163,7 @@ terms and should be re-checked.) At a
 15-minute interval that is ~290 calls per subscription per day, so **the free
 tier supports roughly 30 subscriptions as the checker works today**, less what
 the dashboard uses (the default map grid uses ~3,200 a day; point checks are
-capped at 1,500 checks a day).
+capped at 250 a day and nearby searches at 10, up to 3,500 calls together).
 
 *(Phase 4 is built, 2026-12-09, with a 1 h cache: ~72 calls per subscription
 per day. The paragraphs here describe the state before it.)*

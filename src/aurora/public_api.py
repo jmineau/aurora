@@ -433,12 +433,16 @@ class Budget:
         return None
 
 
-# A point check is ~3 Open-Meteo calls (none while its forecast is cached, 1 h); the free tier allows about 10,000 a day,
-# shared with the alert checks.  Nominatim allows one request a second.
-_point_budget = Budget(per_minute=10, per_day=1500)
+# Open-Meteo's free tier allows about 10,000 coordinates a day, and the alert
+# checks need their share on the night that matters.  Worst case, per day:
+#   points  250 x 8 (cloud 2, AOD 1, terrain 5)       = 2,000
+#   nearby   10 x ~150 (one per site)                 = 1,500
+#   map grid 391 cells x 2, every 6 h (grid.py)       = 3,100
+# which leaves about a third for the alerts.  Raise these with a paid plan.
+_point_budget = Budget(per_minute=10, per_day=250)
+_nearby_budget = Budget(per_minute=2, per_day=10)
+# Nominatim allows one request a second.
 _locate_budget = Budget(per_minute=10, per_day=500)
-# A nearby lookup is ~150 Open-Meteo calls when nothing is cached (one per site).
-_nearby_budget = Budget(per_minute=2, per_day=40)
 
 
 def reset_caches() -> None:
@@ -518,8 +522,9 @@ async def point(
 
 
 # ── Tonight: hourly outlook at one point ──────────────────────────────────────
-# Three Open-Meteo coordinates per uncached point (plus five for the terrain if
-# the point was not checked first), so it draws on the point budget.
+# The page asks for this right after a point check, whose forecasts and terrain
+# it reuses: next to nothing upstream, so no budget.  Asked on its own it costs what a
+# point check does and draws on the point budget.
 
 _TONIGHT_TTL_S = 1800.0
 _tonight_cache: collections.OrderedDict[
@@ -545,16 +550,16 @@ async def tonight(
         _cache(response, 600)
         return hit[1]
 
-    wait = _point_budget.take(mono)
-    if wait is not None:
-        raise _too_many(wait, "point checks")
+    checked = _point_cache.get(key)
+    # Past the point cache's TTL the forecasts may have expired too.
+    if checked is None or mono - checked[0] >= _POINT_TTL_S:
+        wait = _point_budget.take(mono)
+        if wait is not None:
+            raise _too_many(wait, "point checks")
     checker = request.app.state.checker
     now = dt.datetime.now(dt.UTC)
     try:
         async with httpx.AsyncClient() as client:
-            checked = _point_cache.get(
-                key
-            )  # the page checks the point first: reuse its terrain
 
             async def site():
                 if checked is not None:

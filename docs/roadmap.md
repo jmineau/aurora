@@ -330,7 +330,7 @@ Design, recommendations and the owner's open decisions:
   Approximations: flat poleward horizon, poleward cloud from the neighbouring
   site, one AOD value for the area, straight-line drive times.
 - [ ] **Nearby search budget.** ~150 Open-Meteo calls per uncached search, capped
-  at 40 searches a day for the whole server. Fine for a tailnet; a public site
+  at 10 searches a day for the whole server. Fine for a tailnet; a public site
   needs a paid Open-Meteo plan, a coarser lattice, or a shared tile cache.
 - [x] **Fine elevation layer** (2026-12-09). `data/download_elevation.py` builds a
   0.1° raster from the Mapzen/AWS terrain tiles; the map draws it
