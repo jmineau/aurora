@@ -35,7 +35,7 @@ These are always open, password or not:
 |---|---|
 | `/`, `/static/` | The dashboard |
 | `/api/public/` | The dashboard's data (no subscriber data) |
-| `/sms/inbound` | The Twilio webhook (checked by signature when `TWILIO_VALIDATE_SIGNATURE=true`) |
+| `/sms/inbound` | The Twilio webhook (refuses requests Twilio did not sign) |
 | `/health` | `{"status": "ok"}` |
 
 ## Putting it on the internet

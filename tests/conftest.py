@@ -28,6 +28,8 @@ for _var in (
     "ADMIN_PASSWORD",
 ):
     os.environ[_var] = ""
+# Webhook tests post unsigned forms; test_only_twilio_signed_requests_are_accepted turns it on.
+os.environ["TWILIO_VALIDATE_SIGNATURE"] = "false"
 
 import pytest  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402

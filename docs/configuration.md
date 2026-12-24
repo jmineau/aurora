@@ -23,7 +23,7 @@ Restart the server after changing `.env`.
 | `TWILIO_ACCOUNT_SID` | _(blank)_ | From the Twilio Console. Set all three Twilio variables or none |
 | `TWILIO_AUTH_TOKEN` | _(blank)_ | From the Twilio Console |
 | `TWILIO_FROM_NUMBER` | _(blank)_ | Your Twilio number in E.164 format, e.g. `+12125551234` |
-| `TWILIO_VALIDATE_SIGNATURE` | `false` | Check `X-Twilio-Signature` on `/sms/inbound`. Set `true` whenever the webhook is reachable from the internet |
+| `TWILIO_VALIDATE_SIGNATURE` | `true` | Refuse `/sms/inbound` requests that Twilio did not sign (when Twilio is configured). `false` is for local testing only |
 | `SMTP_HOST` | _(blank)_ | Outgoing mail server for email alerts. Set host, user and password together, or none |
 | `SMTP_PORT` | `587` | STARTTLS port; `465` uses implicit TLS |
 | `SMTP_USER` | _(blank)_ | SMTP login |

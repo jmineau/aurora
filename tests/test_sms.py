@@ -35,6 +35,15 @@ def test_full_twilio_enables_sms(no_twilio_env):
     assert s.sms_enabled is True
 
 
+def test_signatures_are_checked_unless_switched_off(no_twilio_env, monkeypatch):
+    monkeypatch.delenv("TWILIO_VALIDATE_SIGNATURE")
+    s = Settings(_env_file=None)
+    assert s.twilio_validate_signature is True
+    # Collect-only: no auth token to check against, so nothing is refused.
+    monkeypatch.setattr(sms, "settings", s)
+    assert sms.validate_twilio_signature("http://x/sms/inbound", {}, "") is True
+
+
 def test_partial_twilio_is_rejected(no_twilio_env):
     with pytest.raises(ValidationError, match="TWILIO_"):
         Settings(_env_file=None, twilio_account_sid="ACtest")

@@ -75,10 +75,12 @@ def validate_twilio_signature(url: str, params: dict, signature: str) -> bool:
     Verify an inbound webhook really came from Twilio.
 
     *url* is the full public URL Twilio POSTed to, *params* the form fields, and
-    *signature* the ``X-Twilio-Signature`` header.  Returns True when validation
-    is disabled (``TWILIO_VALIDATE_SIGNATURE=false``) so local testing works.
+    *signature* the ``X-Twilio-Signature`` header.  Returns True unchecked when
+    validation is switched off (``TWILIO_VALIDATE_SIGNATURE=false``, for local
+    testing) or Twilio is not configured (there is no token to check against,
+    and no SMS subscriber is being texted).
     """
-    if not settings.twilio_validate_signature:
+    if not (settings.sms_enabled and settings.twilio_validate_signature):
         return True
     validator = RequestValidator(settings.twilio_auth_token)
     return validator.validate(url, params, signature or "")

@@ -277,8 +277,23 @@ class TestSmsInbound:
             text = _inbound(api, body).text
             assert all(c in GSM7_BASIC for c in text), body
 
-    def test_signature_still_enforced(self, api, monkeypatch):
-        import aurora.main as main
+    def test_only_twilio_signed_requests_are_accepted(
+        self, api, memory_db, monkeypatch
+    ):
+        from twilio.request_validator import RequestValidator
 
-        monkeypatch.setattr(main, "validate_twilio_signature", lambda *a: False)
-        assert _inbound(api, "Y").status_code == 403
+        from aurora.config import settings
+
+        _sms_subs(memory_db)
+        monkeypatch.setattr(settings, "twilio_validate_signature", True)
+        form = {"From": PHONE, "Body": "STOP"}
+        assert api.post("/sms/inbound", data=form).status_code == 403  # unsigned
+        bad = {"X-Twilio-Signature": "bm90IGEgc2lnbmF0dXJl"}
+        assert api.post("/sms/inbound", data=form, headers=bad).status_code == 403
+        assert all(s.active for s in memory_db.query(Subscription).all())
+
+        url = "http://testserver/sms/inbound"
+        sig = RequestValidator(settings.twilio_auth_token).compute_signature(url, form)
+        good = {"X-Twilio-Signature": sig}
+        assert api.post("/sms/inbound", data=form, headers=good).status_code == 200
+        assert not any(s.active for s in memory_db.query(Subscription).all())

@@ -131,7 +131,11 @@ Whichever you choose:
   lock, not the only one.
 - With a tunnel or proxy on the same machine, put `AURORA_BIND=127.0.0.1` in
   `.env` so the port is not also open on the local network.
-- If Twilio replies come in through it, set `TWILIO_VALIDATE_SIGNATURE=true`.
+- Twilio signs its webhook requests for the public `https://` address, so the
+  server must know that a proxied request came in over HTTPS. The container
+  sees the proxy as the Docker gateway, which it does not trust by default: put
+  `FORWARDED_ALLOW_IPS=*` in `.env`, together with `AURORA_BIND=127.0.0.1` so
+  that only the proxy can connect. Without it every SMS reply gets a 403.
 
 Cloudflare Tunnel ingress rule for the public paths:
 
