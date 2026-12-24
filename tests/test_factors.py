@@ -37,7 +37,15 @@ class TestKpParsing:
             {"time_tag": "t1", "kp_index": 2, "estimated_kp": 1.67, "kp": "2M"},
             {"time_tag": "t2", "kp_index": 3, "estimated_kp": 3.33, "kp": "3Z"},
         ]
-        assert _parse_latest_kp(data) == pytest.approx(3.33)
+        assert _parse_latest_kp(data) == pytest.approx(2.5)
+
+    def test_noisy_minutes_are_averaged(self):
+        noisy = [{"estimated_kp": v} for v in [0.0, 1.33] * 15]
+        assert _parse_latest_kp(noisy) == pytest.approx(0.67, abs=0.05)
+
+    def test_only_the_newest_quarter_hour_counts(self):
+        data = [{"estimated_kp": 8.0}] * 60 + [{"estimated_kp": 2.0}] * 15
+        assert _parse_latest_kp(data) == pytest.approx(2.0)
 
     def test_falls_back_to_kp_index(self):
         assert _parse_latest_kp([{"time_tag": "t", "kp_index": 4}]) == pytest.approx(

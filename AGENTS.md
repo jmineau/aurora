@@ -122,7 +122,7 @@ src/aurora/
   static/          index.html, app.js, admin.html, admin.js, theme.js, style.css (no build step)
   factors/         one module per factor, each exposing fetch_*() -> *Result dataclass
     ovation.py       NOAA SWPC OVATION Prime grid (cached, interpolated)
-    kp.py            NOAA SWPC 1-min planetary Kp
+    kp.py            NOAA SWPC 1-min planetary Kp, mean of the last 15 min
     kp_outlook.py    NOAA 3-hourly observed + predicted Kp (dashboard chart only)
     weather.py       Open-Meteo cloud layers at the overhead and poleward points + real PWV
                      (forecast and ERA5 archive: same variables)

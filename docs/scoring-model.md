@@ -27,7 +27,7 @@ hand-set weights, not a measured probability.
 |---|---|---|---|
 | $f_\text{dark}$ | Sun position (`astral`, local) | 0 with the sun up, 1 below −18°, linear between | Hard gate, never weighted: no score in daylight |
 | $f_\text{ovation}$ | NOAA SWPC OVATION Prime | $p/100$ | Probability that aurora is present where you can see it (see [Viewing geometry](#viewing-geometry)) |
-| $f_\text{kp}$ | NOAA SWPC 1-minute Kp | $0.1 + 0.9\,\mathrm{Kp}/5$, capped at 1 | Geomagnetic activity: brighter, more equatorward aurora |
+| $f_\text{kp}$ | NOAA SWPC 1-minute Kp, mean of the last 15 min | $0.1 + 0.9\,\mathrm{Kp}/5$, capped at 1 | Geomagnetic activity: brighter, more equatorward aurora |
 | $f_\text{cloud}$ | Open-Meteo forecast, low/mid/high layers | $1 - \text{cover}/100$ | Cloud transmission along the sight line (see [Clouds](#clouds)) |
 | $f_\text{aod}$ | CAMS aerosol optical depth via Open-Meteo | $e^{-2\tau}$ | Haze and smoke, Beer–Lambert at airmass ≈ 2 (30° up) |
 | $f_\text{pwv}$ | Open-Meteo total column water vapour | $e^{-\text{pwv}/40\,\text{mm}}$ | A humidity proxy for haze and thin cloud. Water vapour does not absorb at the auroral lines, so its weight is small |
