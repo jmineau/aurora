@@ -18,7 +18,7 @@ choices that are the owner's are in
 |---|---|
 | How is the Pi exposed? | **Cloudflare Tunnel**, with only the public paths routed. |
 | Admin authentication | **HTTP Basic auth with one password** (`ADMIN_PASSWORD`), off unless set, and `/admin` **not** routed through the public tunnel: reach it over Tailscale. |
-| Member sign-in | **A link mailed to the subscriber** (`/manage#<token>`), no passwords. Built: see [Member sign-in](#member-sign-in). |
+| Member sign-in | **A link mailed to the subscriber** (`/account#<token>`), no passwords. Built: see [Member sign-in](#member-sign-in). |
 | Public sign-up | **Email only, double opt-in**, with an unsubscribe link in every alert. SMS and inReach stay admin-created. |
 | Abuse limits | Edge rate limits per visitor, plus server-wide budgets in the app for anything that costs an upstream call or sends a message. |
 | Data model | A `Recipient` table holds the address and its token (built); verification and caps join it with public sign-up. Add delivery status to `AlertLog`; keep SQLite, in WAL mode. |
@@ -33,7 +33,7 @@ choices that are the owner's are in
   guarantees no subscriber data can appear in it.
 - **Admin page** at `/admin` ([Admin](admin.md)): read-only, recipients masked,
   404 unless `ADMIN_PASSWORD` is set.
-- **Member page** at `/manage`, with its JSON under `/api/member/`
+- **Member page** at `/account`, with its JSON under `/api/member/`
   ([what a subscriber sees](alerts.md#changing-your-alerts),
   [the endpoints](http-api.md#member-endpoints)): a subscriber's own places,
   404 unless `PUBLIC_BASE_URL` is set.
@@ -45,7 +45,7 @@ The split is by **who the data belongs to**:
 | Surface | Audience | Contents | Auth |
 |---|---|---|---|
 | `/`, `/static/*`, `/api/public/*` | anyone | Space weather and model output, and whether the member page is at this address. Never a recipient, token, address of a subscription or log row. | none |
-| `/manage`, `/api/member/*` | a subscriber | Only that person's own subscriptions. The page itself holds no data. | the token from a link mailed to their address, sent as a header |
+| `/account`, `/api/member/*` | a subscriber | Only that person's own subscriptions. The page itself holds no data. | the token from a link mailed to their address, sent as a header |
 | sign-up, `/confirm/<token>`, `/unsubscribe/<token>` (not built) | a subscriber | Confirming a sign-up; stopping the alerts. | possession of the link |
 | `/sms/inbound` | Twilio | Inbound SMS webhook. | Twilio signature |
 | `/admin`, `/api/admin/*` | the host | Everything about the instance, with recipients masked on screen. | admin password |
@@ -119,7 +119,7 @@ login with a password would still need the address for a forgotten password.
 
 How the link works, and why:
 
-- **The link is `/manage#<token>`, not `/manage/<token>`.** A token in the path
+- **The link is `/account#<token>`, not `/account/<token>`.** A token in the path
   is written to the server's access log and the proxy's, and can leave in a
   `Referer` header. The part after `#` is never sent. The page's script reads
   it and sends `Authorization: Bearer <token>` to `/api/member/*`. There is no
@@ -129,20 +129,20 @@ How the link works, and why:
 - **Nobody has to keep the email.** The browser keeps the token in
   `localStorage` after the first open, and the script takes it out of the
   address bar. On a new device, or after "Sign out", entering the address at
-  `/manage` mails the link again. Whoever can read the mailbox can get in; that
+  `/account` mails the link again. Whoever can read the mailbox can get in; that
   is equally true of any password with "forgot my password". "New link" on the
   page replaces the token, which stops every older link and every other
   browser. Until then the link does not expire, and every mail carries the
   same one.
 - **Opening a link never changes anything.** Mail scanners fetch the links in a
-  message. `GET /manage` returns a page with no data, and every change is a
+  message. `GET /account` returns a page with no data, and every change is a
   POST or PATCH with the token in a header. The confirm and undo links of an
   email change show a page with a button for the same reason, and so will the
   unsubscribe and sign-up links when they are built.
 - **Tokens are stored as they are, not hashed** (`secrets.token_urlsafe(32)`).
   The server mails the same link again on request, so it has to know the
   token. A leaked database already holds the addresses, the places and the
-  inReach reply tokens; a working manage link adds little to that. With only a
+  inReach reply tokens; a working sign-in link adds little to that. With only a
   hash, every "email me my link" would need a new token, and then either a
   table of live tokens or signing out the browsers that are already in.
 - **"Email me my link" cannot be used against strangers.** It mails only an
@@ -154,7 +154,7 @@ How the link works, and why:
   server restarts.
 - **A new address has to agree before alerts go to it.** A signed-in member
   enters a new address and the server mails it a link,
-  `/manage#confirm=<token>`, good for 24 hours. The page that link opens shows
+  `/account#confirm=<token>`, good for 24 hours. The page that link opens shows
   a button, and only the button changes anything. So a mistyped address
   changes nothing unless whoever reads that mailbox presses the button, and
   nobody can point alerts at a mailbox that did not agree. Confirming changes
@@ -176,7 +176,7 @@ How the link works, and why:
   sign-in link can move the alerts to an address of their own, and so can a
   stranger who presses the button in a mail sent to a mistyped address. After
   that the old mailbox cannot sign in: its links are dead and asking for a new
-  one mails nothing. So the notice it gets carries `/manage#undo=<token>`,
+  one mails nothing. So the notice it gets carries `/account#undo=<token>`,
   which, again by a button, moves the alerts back, replaces the sign-in token
   and tells the other address without a link. Nothing done from the new
   address can stop it: "New link" leaves the undo alone, a second change is
@@ -214,7 +214,7 @@ Flow:
    from that one confirmation email.
 4. Every alert email carries an unsubscribe link (`/unsubscribe/<token>`) and
    a `List-Unsubscribe` header. That link can only stop the alerts, and it has
-   its own token. The manage link is not in alerts: it is mailed on request
+   its own token. The sign-in link is not in alerts: it is mailed on request
    ([Member sign-in](#member-sign-in)).
 5. Unsubscribing deletes the recipient's address (see
    [Data model](#what-must-change-in-the-data-model)).
@@ -309,7 +309,7 @@ ingress:
 ```
 
 The member page is not in this list. To let members in from the public name,
-add `manage$` and `api/member/` to the path rule and rate-limit
+add `account$` and `api/member/` to the path rule and rate-limit
 `/api/member/link` per visitor at the edge.
 
 The path rule is the second lock. The first must be in the app (next section),

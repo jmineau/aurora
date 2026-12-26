@@ -1,13 +1,13 @@
 /* Aurora member page: sign in with the link from an email, then change your own alerts.
-   The link is /manage#<token>.  The part after # is never sent to a server; this
+   The link is /account#<token>.  The part after # is never sent to a server; this
    script keeps it in localStorage and sends it as Authorization: Bearer.
-   /manage#confirm=<token> is the link mailed to a new address, and
-   /manage#undo=<token> the one mailed to the old address afterwards: each
+   /account#confirm=<token> is the link mailed to a new address, and
+   /account#undo=<token> the one mailed to the old address afterwards: each
    shows a button, and only the button changes the address.
    Everything is inserted with textContent (place names are untrusted text). */
 (function () {
   "use strict";
-  // /static/manage.html is this page without its headers: never run in a frame.
+  // /static/account.html is this page without its headers: never run in a frame.
   if (window.top !== window.self) return;
   var KEY = "aurora-member-token";
   var $ = function (id) { return document.getElementById(id); };

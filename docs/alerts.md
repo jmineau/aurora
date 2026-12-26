@@ -38,9 +38,9 @@ curl -u admin:PASSWORD -X POST http://localhost:8000/subscribe \
 ## Changing your alerts
 
 If the server's host has turned the member page on (`PUBLIC_BASE_URL`), email
-subscribers can change their own alerts at `/manage`. There is no password:
+subscribers can change their own alerts at `/account`. There is no password:
 
-1. Press "My alerts" on the dashboard, or open `/manage`, and enter the address
+1. Press "My alerts" on the dashboard, or open `/account`, and enter the address
    your alerts go to.
 2. Open the link that arrives. That browser stays signed in, so the email does
    not need to be kept.

@@ -128,7 +128,7 @@ Content-Type: application/json
 {"email": "friend@example.com"}
 ```
 
-Mails the sign-in link (`<PUBLIC_BASE_URL>/manage#<token>`) if the address
+Mails the sign-in link (`<PUBLIC_BASE_URL>/account#<token>`) if the address
 already gets email alerts from this server, at most once an hour per address,
 and only when SMTP is configured. It needs no token, and the answer is the same
 `202` whether or not the address is known.
@@ -137,14 +137,14 @@ and only when SMTP is configured. It needs no token, and the answer is the same
 POST /api/member/email/confirm
 Content-Type: application/json
 
-{"token": "<the token from a /manage#confirm=<token> link>"}
+{"token": "<the token from a /account#confirm=<token> link>"}
 ```
 
 Finishes an [email change](service-design.md#member-sign-in). It needs no
 sign-in token: the token mailed to the new address is the proof. It moves the
 member's alerts to that address and returns `{"token": …}`, the member's new
 sign-in token; every older sign-in link stops working, and the old address is
-mailed a notice with an undo link (`/manage#undo=<token>`). 404 for a token
+mailed a notice with an undo link (`/account#undo=<token>`). 404 for a token
 that is wrong, used or older than 24 hours; 409, with nothing changed, when the
 address already gets email alerts from this server.
 

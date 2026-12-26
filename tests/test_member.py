@@ -39,11 +39,11 @@ PHONE = "+15551234567"
 ROUTES = sorted(
     (method, r.path.replace("{subscription_id}", "1"))
     for r in main.app.routes
-    if r.path == "/manage" or r.path.startswith("/api/member/")
+    if r.path == "/account" or r.path.startswith("/api/member/")
     for method in r.methods - {"HEAD"}
 )
 OPEN = (
-    "/manage",
+    "/account",
     "/api/member/link",
     "/api/member/email/confirm",
     "/api/member/email/undo",
@@ -112,8 +112,8 @@ def sent() -> list:
 
 def test_the_route_list_is_what_this_file_expects():
     assert ROUTES == [
+        ("GET", "/account"),
         ("GET", "/api/member/me"),
-        ("GET", "/manage"),
         ("PATCH", "/api/member/subscriptions/1"),
         ("POST", "/api/member/email"),
         ("POST", "/api/member/email/confirm"),
@@ -170,7 +170,7 @@ def test_a_wrong_or_missing_token_is_401(api, on, people, method, path, headers)
 def test_a_token_in_the_query_or_path_is_not_accepted(api, on, people):
     token = people[ME][0].manage_token
     assert api.get(f"/api/member/me?token={token}").status_code == 401
-    assert api.get(f"/manage/{token}").status_code == 404
+    assert api.get(f"/account/{token}").status_code == 404
 
 
 def test_me_lists_only_my_own_subscriptions(api, on, people):
@@ -330,7 +330,7 @@ def test_the_link_request_answers_the_same_for_a_known_and_an_unknown_address(
     # Only the address that already gets alerts is mailed, and it gets its own link.
     (msg,) = sent()
     assert msg["To"] == ME and msg["Subject"] == "Your aurora alerts sign-in link"
-    link = f"{BASE}/manage#{people[ME][0].manage_token}"
+    link = f"{BASE}/account#{people[ME][0].manage_token}"
     assert link in msg.get_content()
     assert people[OTHER][0].manage_token not in msg.get_content()
 
@@ -422,7 +422,7 @@ def confirm(api, token):
 
 def confirm_token(msg) -> str:
     """The token in the link of a confirm mail."""
-    return msg.get_content().split(f"{BASE}/manage#confirm=")[1].split()[0]
+    return msg.get_content().split(f"{BASE}/account#confirm=")[1].split()[0]
 
 
 def undo(api, token):
@@ -431,7 +431,7 @@ def undo(api, token):
 
 def undo_token(msg) -> str:
     """The token in the undo link of the notice to the old address."""
-    return msg.get_content().split(f"{BASE}/manage#undo=")[1].split()[0]
+    return msg.get_content().split(f"{BASE}/account#undo=")[1].split()[0]
 
 
 def moved(api, who) -> str:
@@ -487,7 +487,7 @@ def test_the_address_changes_only_when_the_new_address_confirms(
     )
     assert "n...@example.com" in notice.get_content()
     assert NEW not in notice.get_content()
-    assert notice.get_content().count("/manage#") == 1
+    assert notice.get_content().count("/account#") == 1
     assert undo_token(notice) == who.undo_token != who.manage_token
     assert who.undo_address == ME
     assert who.undo_expires_at - utcnow() > dt.timedelta(days=6, hours=23)
@@ -544,7 +544,7 @@ def test_the_old_address_can_undo_the_change(api, on, smtp, people, memory_db):
     assert notice["To"] == NEW
     assert notice["Subject"] == "Your aurora alerts moved back to the old address"
     assert "m...@example.com" in notice.get_content()
-    assert ME not in notice.get_content() and "/manage" not in notice.get_content()
+    assert ME not in notice.get_content() and "/account" not in notice.get_content()
 
     # The link works once, and the member can change the address again.
     assert undo(api, token).status_code == 404
@@ -864,8 +864,8 @@ def test_only_an_email_member_can_change_to_another_plain_address(
 
 
 def test_the_page_holds_no_data_and_sends_no_referrer(api, on, people):
-    r = api.get("/manage")
-    assert r.status_code == 200 and "/static/manage.js" in r.text
+    r = api.get("/account")
+    assert r.status_code == 200 and "/static/account.js" in r.text
     assert r.headers["referrer-policy"] == "no-referrer"
     assert r.headers["content-security-policy"] == public_api.CONTENT_SECURITY_POLICY
     assert r.headers["x-frame-options"] == "DENY"
@@ -873,13 +873,13 @@ def test_the_page_holds_no_data_and_sends_no_referrer(api, on, people):
 
 
 def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
-    js = api.get("/static/manage.js").text
+    js = api.get("/static/account.js").text
     assert "location.hash" in js and '"Bearer " + token' in js
     assert "localStorage.setItem(KEY" in js and "localStorage.removeItem(KEY)" in js
     # The link to a new address shows a button; only the button posts the token.
     assert '"confirm="' in js and js.count("/api/member/email/confirm") == 1
     assert '"undo="' in js and js.count("/api/member/email/undo") == 1
-    assert 'id="confirm-yes"' in api.get("/static/manage.html").text
+    assert 'id="confirm-yes"' in api.get("/static/account.html").text
     # The token never goes into a URL or a cookie.
     assert "document.cookie" not in js and "?token" not in js
     # The drive limit the form offers, in hours, is the one the server accepts.

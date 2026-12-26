@@ -13,7 +13,7 @@ GET    /pairings                   – inReach conversations waiting for /subscr
 GET    /health                     – scheduler, channel and calibration status
 GET    /                           – public dashboard (public_api.py; JSON under /api/public/)
 GET    /admin                      – admin page (admin.py; off unless ADMIN_PASSWORD is set)
-GET    /manage                     – member page (member.py; off unless PUBLIC_BASE_URL is set)
+GET    /account                    – member page (member.py; off unless PUBLIC_BASE_URL is set)
 
 The APScheduler background job fires every CHECK_INTERVAL_MINUTES and loops
 over every active Subscription.  If the composite visibility score meets the
@@ -458,7 +458,7 @@ legacy = APIRouter(dependencies=[Depends(admin.require_admin_if_enabled)])
 
 # Web front end: the public dashboard (/, /api/public/*), the admin page
 # (/admin, /api/admin/*; 404 unless ADMIN_PASSWORD is set) and the member page
-# (/manage, /api/member/*; 404 unless PUBLIC_BASE_URL is set).  They reach the
+# (/account, /api/member/*; 404 unless PUBLIC_BASE_URL is set).  They reach the
 # checker and scheduler through app.state rather than importing this module.
 app.state.checker = checker
 app.state.scheduler = scheduler

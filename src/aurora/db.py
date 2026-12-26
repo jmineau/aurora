@@ -102,7 +102,7 @@ class Recipient(Base):
     Who alerts go to: one address on one channel.
 
     ``manage_token`` is the secret in that person's sign-in link
-    (``/manage#<token>``).  It is stored as it is, not hashed, because the
+    (``/account#<token>``).  It is stored as it is, not hashed, because the
     server mails the same link again on request (docs/service-design.md).
 
     The ``pending_*`` columns hold an email change that the new address has
