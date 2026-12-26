@@ -296,6 +296,9 @@ class Observation(Base):
     lon: Mapped[float | None] = mapped_column(Float)
     # The place as the member typed it, on a report away from their subscriptions.
     place: Mapped[str | None] = mapped_column(String)
+    # The member's photo of that night: a random file name in PHOTO_DIR.  Not
+    # the row's id, which SQLite gives to another row once this one is deleted.
+    photo: Mapped[str | None] = mapped_column(String)
 
     # Links to the feature snapshot and originating subscription.
     subscription_id: Mapped[int | None] = mapped_column(
@@ -426,7 +429,8 @@ def _migrate_new_columns(bind: Engine) -> None:
 
     Reach: subscriptions.max_drive_minutes and alert_log.site_id.  A member's
     email change: recipients.pending_* and recipients.undo_*.  A member's report
-    away from their subscriptions: observations.place.
+    away from their subscriptions: observations.place.  A member's photo of
+    a night: observations.photo.
     """
     added = []
     for table, column, ddl in (
@@ -439,6 +443,7 @@ def _migrate_new_columns(bind: Engine) -> None:
         ("recipients", "undo_token", "VARCHAR"),
         ("recipients", "undo_expires_at", "DATETIME"),
         ("observations", "place", "VARCHAR"),
+        ("observations", "photo", "VARCHAR"),
     ):
         cols = _columns(bind, table)
         if cols is None or column in cols:

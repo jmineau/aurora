@@ -5,6 +5,7 @@ No network and no mail: SMTP is the stub from the email tests.
 """
 
 import datetime as dt
+import re
 from email.message import EmailMessage
 from types import SimpleNamespace
 
@@ -43,7 +44,7 @@ HOUR = dt.timedelta(hours=1)
 
 # Every member route, read from the app so that a new one is covered too.
 ROUTES = sorted(
-    (method, r.path.replace("{subscription_id}", "1"))
+    (method, re.sub(r"\{\w+\}", "1", r.path))
     for r in main.app.routes
     if r.path.startswith(("/account", "/api/member/"))
     for method in r.methods - {"HEAD"}
@@ -119,10 +120,12 @@ def sent() -> list:
 
 def test_the_route_list_is_what_this_file_expects():
     assert ROUTES == [
+        ("DELETE", "/api/member/observations/1/photo"),
         ("GET", "/account"),
         ("GET", "/account/observations"),
         ("GET", "/api/member/me"),
         ("GET", "/api/member/observations"),
+        ("GET", "/api/member/observations/1/photo"),
         ("PATCH", "/api/member/subscriptions/1"),
         ("POST", "/api/member/email"),
         ("POST", "/api/member/email/confirm"),
@@ -131,6 +134,7 @@ def test_the_route_list_is_what_this_file_expects():
         ("POST", "/api/member/observations"),
         ("POST", "/api/member/pause"),
         ("POST", "/api/member/token"),
+        ("PUT", "/api/member/observations/1/photo"),
     ]
 
 
@@ -149,6 +153,9 @@ class TestSettings:
         assert Settings(_env_file=None).member_enabled is False
         s = Settings(_env_file=None, public_base_url=f" {BASE}/ ")
         assert s.member_enabled and s.public_base_url == BASE
+
+    def test_no_photos_by_default(self):
+        assert Settings(_env_file=None).photo_dir == ""
 
     def test_needs_a_scheme(self):
         with pytest.raises(ValueError, match="PUBLIC_BASE_URL"):
@@ -372,6 +379,8 @@ def test_a_report_labels_the_nearest_snapshot_of_that_place(
             "intensity": 0,
             "note": "thin cloud",
             "linked": True,
+            "id": memory_db.query(Observation).one().id,
+            "photo": None,
             "lat": 41.7,
             "lon": -111.8,
             # Nothing but the time was logged in this test.
@@ -589,6 +598,8 @@ def test_a_report_somewhere_else_waits_for_its_conditions(
             "intensity": 3,
             "note": "pillars",
             "linked": False,
+            "id": memory_db.query(Observation).one().id,
+            "photo": None,
             "lat": 41.93,
             "lon": -112.71,
             "sky": None,
@@ -743,6 +754,8 @@ def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
             "intensity": None,
             "note": "mine 0",
             "linked": True,
+            "id": memory_db.query(Observation).filter_by(note="mine 0").one().id,
+            "photo": None,
             # Where I stood is the place's, and the sky is what was logged.
             "lat": 41.7,
             "lon": -111.8,
@@ -1374,8 +1387,14 @@ def test_the_page_of_all_observations_is_served_like_the_member_page(api, on, pe
     js = api.get("/static/observations.js").text
     assert '"aurora-member-token"' in api.get("/static/account.js").text
     assert '"aurora-member-token"' in js and '"Bearer " + token' in js
-    assert js.count("/api/member/observations") == 1
+    # The list, and a report's photo.
+    assert js.count("/api/member/observations") == 2
     assert "document.cookie" not in js and "?token" not in js
+    # A photo is shrunk here to what the server takes, and sent with the token.
+    assert f"var PHOTO_BYTES = {member._PHOTO_BYTES};" in js
+    assert '"/api/member/observations/" + o.id + "/photo"' in js
+    assert 'canvas.toBlob(done, "image/jpeg", quality)' in js
+    assert 'id="photo-file"' in r.text and 'accept="image/*"' in r.text
     # What was seen is named in the report form's words, and the form links here.
     form = api.get("/static/account.html").text
     for label in (
@@ -1429,6 +1448,117 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     assert "document.cookie" not in js and "?token" not in js
     # The drive limit the form offers, in hours, is the one the server accepts.
     assert f", {lattice.MAX_DRIVE_MINUTES} / 60," in js
+
+
+# ── A photo of the night ──────────────────────────────────────────────────────
+
+JPEG = b"\xff\xd8\xff\xe0" + b"a night sky" * 20
+
+
+def photo_path(obs: Observation) -> str:
+    return f"/api/member/observations/{obs.id}/photo"
+
+
+def test_a_photo_is_kept_served_replaced_and_removed_for_its_member_only(
+    api, on, people, memory_db, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(settings, "photo_dir", str(tmp_path))
+    who, place = people[ME]
+    mine = Observation(
+        observed_at=NIGHT,
+        saw_aurora=True,
+        recipient=ME,
+        subscription_id=place.id,
+        alert_log_id=sky(memory_db, place, NIGHT).id,
+    )
+    memory_db.add(mine)
+    memory_db.commit()
+    path, me, them = photo_path(mine), bearer(who), bearer(people[OTHER][0])
+
+    def listed():
+        return [
+            (o["id"], o["photo"])
+            for o in api.get("/api/member/observations", headers=me).json()
+        ]
+
+    assert listed() == [(mine.id, False)]
+    assert api.get(path, headers=me).status_code == 404
+
+    assert api.put(path, headers=me, content=JPEG).status_code == 204
+    assert listed() == [(mine.id, True)]
+    [kept] = tmp_path.iterdir()
+    # Not named by the row's id: a deleted row's id goes to someone else's.
+    assert kept.read_bytes() == JPEG and str(mine.id) != kept.stem
+    r = api.get(path, headers=me)
+    assert r.status_code == 200 and r.content == JPEG
+    assert r.headers["content-type"] == "image/jpeg"
+    assert r.headers["cache-control"] == "no-store"
+    assert r.headers["x-content-type-options"] == "nosniff"
+
+    # To another member the report does not exist, whatever they try.
+    for method in ("GET", "PUT", "DELETE"):
+        r = api.request(method, path, headers=them, content=JPEG + b"theirs")
+        assert (r.status_code, r.json()) == (404, {"detail": "No such report."})
+    assert [f.read_bytes() for f in tmp_path.iterdir()] == [JPEG]
+
+    # A second photo replaces the first, file and all.
+    newer = JPEG + b"again"
+    assert api.put(path, headers=me, content=newer).status_code == 204
+    [kept_now] = tmp_path.iterdir()
+    assert kept_now.read_bytes() == newer and kept_now.name != kept.name
+
+    # Not a JPEG, or too large: refused, and the photo there stays.
+    assert api.put(path, headers=me, content=b"<html>").status_code == 422
+    monkeypatch.setattr(member, "_PHOTO_BYTES", len(newer) - 1)
+    assert api.put(path, headers=me, content=newer).status_code == 413
+    assert api.get(path, headers=me).content == newer
+
+    assert api.delete(path, headers=me).status_code == 204
+    assert list(tmp_path.iterdir()) == [] and listed() == [(mine.id, False)]
+    assert api.get(path, headers=me).status_code == 404
+
+
+def test_photos_are_off_without_a_folder_and_limited_per_member(
+    api, on, people, memory_db, monkeypatch, tmp_path
+):
+    who = people[ME][0]
+    rows = [
+        Observation(
+            observed_at=NIGHT - i * HOUR,
+            saw_aurora=True,
+            recipient=ME,
+            lat=41.93,
+            lon=-112.71,
+        )
+        for i in range(2)
+    ]
+    memory_db.add_all(rows)
+    memory_db.commit()
+    first, second = (photo_path(row) for row in rows)
+    me = bearer(who)
+
+    # No PHOTO_DIR: the list says so and the routes answer 404.
+    assert settings.photo_dir == ""
+    listed = api.get("/api/member/observations", headers=me).json()
+    assert [o["photo"] for o in listed] == [None, None]
+    for method in ("GET", "PUT", "DELETE"):
+        assert api.request(method, first, headers=me, content=JPEG).status_code == 404
+
+    # The folder is away (a drive that is not mounted): nothing is created.
+    folder = tmp_path / "photos"
+    monkeypatch.setattr(settings, "photo_dir", str(folder))
+    for method in ("GET", "PUT", "DELETE"):
+        assert api.request(method, first, headers=me, content=JPEG).status_code == 503
+    assert not folder.exists()
+
+    # One member's photos are limited; replacing one does not count as another.
+    folder.mkdir()
+    monkeypatch.setattr(member, "_PHOTOS_PER_MEMBER", 1)
+    assert api.put(first, headers=me, content=JPEG).status_code == 204
+    r = api.put(second, headers=me, content=JPEG)
+    assert r.status_code == 422 and "Remove one first" in r.json()["detail"]
+    assert api.put(first, headers=me, content=JPEG).status_code == 204
+    assert len(list(folder.iterdir())) == 1
 
 
 # ── Legacy POST /subscribe ────────────────────────────────────────────────────

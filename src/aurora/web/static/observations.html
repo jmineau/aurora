@@ -31,6 +31,14 @@
 <dialog id="detail" aria-labelledby="detail-title">
   <h2 id="detail-title"></h2>
   <dl id="detail-list"></dl>
+  <div id="photo-box" hidden>
+    <img class="obs-photo" id="detail-photo" alt="Your photo of that night" hidden>
+    <div class="actions">
+      <label><span id="photo-label"></span> <input type="file" id="photo-file" accept="image/*"></label>
+      <button type="button" class="btn" id="photo-remove" hidden>Remove the photo</button>
+    </div>
+    <p class="notice" id="photo-problem" role="status"></p>
+  </div>
   <form method="dialog"><button class="btn">Close</button></form>
 </dialog>
 <script src="/static/observations.js"></script>

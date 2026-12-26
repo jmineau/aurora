@@ -96,6 +96,10 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     opened in a browser.
   - [ ] The page of all observations gets the newest 1000 and is not paged.
     It and the map on the member page have not been opened in a browser.
+  - [ ] A report takes one photo, added from its detail on the table page
+    and not from the report form. Shrinking and sending it have not run in
+    a browser. Photos are not shown on the map, and a photo is no input to
+    the fit.
   - [ ] A report's time is read in the device's time zone, not the place's.
   - [ ] A member can label every logged check of a night, and a reply and a
     report one check apart land on two snapshots. The fit counts each as

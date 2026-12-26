@@ -106,6 +106,12 @@ class Settings(BaseSettings):
     # member page (/account, /api/member/*) answers 404.
     public_base_url: str = ""
 
+    # Folder for the photos members attach to their reports (one JPEG per
+    # report, at most 1 MB).  Blank = no photos.  The folder must exist: the
+    # server never creates it, so a drive that is not mounted refuses an
+    # upload instead of filling the disk under the mount point.
+    photo_dir: str = ""
+
     # Map grid: cell centres over this box.  Each cell costs Open-Meteo calls
     # (cloud + AOD) every few hours, so keep it coarse.  The default (North
     # America, 2.5 x 5 deg) is 391 cells; the cap is 1000.

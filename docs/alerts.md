@@ -92,6 +92,13 @@ detail: the place and its coordinates, your note, and the sky the server has
 for it (score, cloud toward the aurora, Kp, moonlight, and whether it was
 logged that night or looked up later).
 
+If the server's host keeps photos (`PHOTO_DIR`), the detail also takes one
+photo of that night per report: "Add a photo", then "Replace the photo" or
+"Remove the photo". Your browser shrinks it before sending (1600 pixels on the
+long side, a JPEG of at most 1 MB), which also drops what the camera wrote
+into the file, such as where and when it was taken. Only you can see it, when
+signed in; the server's host can read the files on the server's disk.
+
 To get your alerts at another address, press "Change email" and enter it. A
 link is mailed to the new address and works for 24 hours; open it and press
 the button on the page. Until then your alerts keep going to the old address.

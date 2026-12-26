@@ -65,8 +65,87 @@
       if (sky.moon_illumination !== null) line("Moonlight", sky.moon_illumination ? percent(sky.moon_illumination * 100) : "None (moon down or new)");
       line("The sky then", sky.reconstructed ? "Looked up later from weather archives" : "Logged by the server that night");
     }
+    photo(o);
     $("detail").showModal();
   }
+
+  // ── The report's one photo ────────────────────────────────────────────────
+  var shown = null;          // the observation in the detail
+  var PHOTO_BYTES = 1000000; // the server's limit (member.py)
+  function send(method, o, body) {
+    return fetch("/api/member/observations/" + o.id + "/photo", {
+      method: method,
+      headers: { Authorization: "Bearer " + token, "Content-Type": "image/jpeg" },
+      body: body,
+      cache: "no-store"
+    }).then(function (r) {
+      if (r.ok) return r;
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        throw new Error(typeof j.detail === "string" ? j.detail : "That did not work (HTTP " + r.status + ").");
+      });
+    });
+  }
+  // A server that keeps no photos says photo: null, and the box stays away.
+  function photo(o) {
+    shown = o;
+    var img = $("detail-photo");
+    img.hidden = true;
+    img.removeAttribute("src");
+    $("photo-box").hidden = o.photo === null;
+    $("photo-remove").hidden = !o.photo;
+    $("photo-label").textContent = o.photo ? "Replace the photo:" : "Add a photo:";
+    $("photo-file").value = "";
+    $("photo-problem").textContent = "";
+    if (!o.photo) return;
+    // Fetched with the token and shown as a data: address: an <img> cannot
+    // send the token, and the page's policy allows no blob: images.
+    send("GET", o).then(function (r) { return r.blob(); }).then(function (blob) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        if (shown !== o) return;
+        img.src = reader.result;
+        img.hidden = false;
+      };
+      reader.readAsDataURL(blob);
+    }).catch(function (e) { problem(o, e); });
+  }
+  function problem(o, e) { if (shown === o) $("photo-problem").textContent = e.message; }
+  // At most 1600 px on the long side, as a JPEG.  Drawing it again also drops
+  // what the camera wrote into the file: where, when and with which phone.
+  function shrink(file, quality) {
+    return createImageBitmap(file, { imageOrientation: "from-image" }).then(function (pic) {
+      var scale = Math.min(1, 1600 / Math.max(pic.width, pic.height));
+      var canvas = document.createElement("canvas");
+      canvas.width = Math.round(pic.width * scale);
+      canvas.height = Math.round(pic.height * scale);
+      canvas.getContext("2d").drawImage(pic, 0, 0, canvas.width, canvas.height);
+      return new Promise(function (done) { canvas.toBlob(done, "image/jpeg", quality); });
+    }, function () {
+      throw new Error("That file could not be read as a picture.");
+    }).then(function (blob) {
+      if (blob && blob.size <= PHOTO_BYTES) return blob;
+      // A noisy night sky compresses badly: once more, harder.
+      if (blob && quality > 0.5) return shrink(file, 0.5);
+      throw new Error("That picture could not be made small enough.");
+    });
+  }
+  $("photo-file").addEventListener("change", function () {
+    var o = shown, file = this.files[0];
+    if (!o || !file) return;
+    $("photo-problem").textContent = "Sending the photo...";
+    shrink(file, 0.8).then(function (blob) { return send("PUT", o, blob); }).then(function () {
+      o.photo = true;
+      if (shown === o) photo(o);
+    }).catch(function (e) { problem(o, e); });
+  });
+  $("photo-remove").addEventListener("click", function () {
+    var o = shown;
+    send("DELETE", o).then(function () {
+      o.photo = false;
+      if (shown === o) photo(o);
+    }).catch(function (e) { problem(o, e); });
+  });
+  $("detail").addEventListener("close", function () { shown = null; });
 
   function table(rows, empty) {
     var box = $("table");
