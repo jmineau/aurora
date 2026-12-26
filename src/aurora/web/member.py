@@ -2,10 +2,12 @@
 The member page: a subscriber signs in with a link and changes their own alerts.
 
     GET   /account                         the page (static HTML)
+    GET   /account/observations            the page of all my reports (static HTML)
     POST  /api/member/link                 mail me my sign-in link
     GET   /api/member/me                   my address, subscriptions and last reports
     PATCH /api/member/subscriptions/{id}   threshold, drive limit, on or off
     POST  /api/member/observations         I looked, at one of my places or elsewhere: saw it or not
+    GET   /api/member/observations         all my reports, for the map and the table
     POST  /api/member/pause                turn all my subscriptions off
     POST  /api/member/token                new link; the old one stops working
     POST  /api/member/email                mail a confirm link to a new address
@@ -408,10 +410,13 @@ def _observations_out(
             ObservationOut(
                 observed_at=obs.observed_at.replace(tzinfo=dt.UTC),
                 # "?": a row put in by hand with a snapshot and no place.
+                # Its own coordinates before home's name: POST /report with a
+                # place links to home's sky, and the dot is not at home.
                 place=obs.place
                 or (site and _site_name(site))
+                or (f"{obs.lat:.2f}, {obs.lon:.2f}" if obs.lat is not None else None)
                 or (home and home.address)
-                or (f"{obs.lat:.2f}, {obs.lon:.2f}" if obs.lat is not None else "?"),
+                or "?",
                 saw_aurora=obs.saw_aurora,
                 intensity=obs.intensity,
                 note=obs.note,

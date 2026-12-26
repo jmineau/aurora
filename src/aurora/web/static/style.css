@@ -279,16 +279,20 @@ td.wrap { white-space: normal; min-width: 180px; }
 .place input[type="number"] { width: 7em; }
 .place label.grow { flex: 1 1 14em; }
 .place label.grow input { width: 100%; }
-/* One row per report; the note takes what is left and wraps. */
-.report { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 13px; }
-.report .note { flex: 1 1 12em; color: var(--text-2); overflow-wrap: anywhere; }
 
-/* ── All my observations (uses the admin page's frame) ────────────────────── */
+/* ── My observations: the map on the member page, the table on its own ───── */
 /* isolate: Leaflet's panes have z-indexes that would cover the message line. */
-.obs-map { height: min(60vh, 480px); border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); isolation: isolate; }
-.obs-dot { stroke: var(--text-2); fill: var(--text-2); cursor: pointer; }
-.obs-dot.seen { stroke: var(--good); fill: var(--good); }
-.btn[aria-pressed="true"] { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+.obs-map { height: min(50vh, 420px); margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); isolation: isolate; }
+/* A dot's fill is one of the five ramp steps (r1 to r5), as in its legend. */
+.r1 { --dot: var(--ramp-1); } .r2 { --dot: var(--ramp-2); } .r3 { --dot: var(--ramp-3); }
+.r4 { --dot: var(--ramp-4); } .r5 { --dot: var(--ramp-5); }
+.obs-dot { stroke: var(--text); fill: var(--dot); }
+/* Both are flex rows, which would show a hidden element. */
+.obs-key[hidden], #one-place[hidden] { display: none; }
+.obs-key { align-items: center; margin-top: 8px; }
+.obs-key .legend-ramp { flex: 1 1 16em; max-width: 26em; margin: 0; font-size: 12px; }
+.obs-key .legend-ramp i { background: var(--dot); }
+[data-theme="dark"] .leaflet-popup-content-wrapper, [data-theme="dark"] .leaflet-popup-tip { background: var(--surface); color: var(--text); }
 .linklike { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
 .linklike:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0 0 12px; }

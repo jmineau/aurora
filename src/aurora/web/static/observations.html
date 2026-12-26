@@ -6,8 +6,6 @@
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex">
 <title>My aurora observations</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/theme.js"></script>
 </head>
@@ -24,13 +22,9 @@
 <div class="admin">
   <p class="notice" id="message" role="status"></p>
   <noscript><p>This page needs JavaScript.</p></noscript>
-  <div class="actions" role="group" aria-label="View">
-    <button type="button" class="btn" id="show-table" aria-pressed="true">Table</button>
-    <button type="button" class="btn" id="show-map" aria-pressed="false">Map</button>
-  </div>
-  <div id="map-view" hidden>
-    <div class="obs-map" id="places-map" role="application" aria-label="Map of the places you reported from. Click a place for its reports."></div>
-    <h2 id="at"></h2>
+  <div class="actions" id="one-place" hidden>
+    <b id="at"></b>
+    <a class="btn" href="/account/observations">Show all</a>
   </div>
   <div class="table-wrap" id="table"></div>
 </div>
@@ -39,8 +33,6 @@
   <dl id="detail-list"></dl>
   <form method="dialog"><button class="btn">Close</button></form>
 </dialog>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="/static/observations.js"></script>
 </body>
 </html>

@@ -1,4 +1,6 @@
-/* Aurora member page: all of my observations, as a table and on a map.
+/* Aurora member page: all of my observations as a table.  The map of them
+   is on /account (account.js); a place's pop-up there links here as
+   /account/observations#<lat>,<lon> for that place's rows only.
    Signed in by the token that /account keeps in localStorage; without one,
    or with one that no longer works, this page sends you there.
    Everything is inserted with textContent or as DOM nodes, never as HTML
@@ -33,11 +35,11 @@
     return new Date(o.observed_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   }
   function percent(x) { return Math.round(x) + "%"; }
+  // A percent chance with a calibration loaded, else points out of 100: the
+  // log does not say which, so it is shown as a bare number.
+  function score(x) { return String(Math.round(x)); }
 
-  var all = [];       // every observation, newest first
-  var view = "table"; // or "map"
-  var picked = null;  // the place clicked on the map: {name, rows}
-  var map = null;
+  var all = []; // every observation, newest first
 
   // One observation in full: what was reported, and the sky the server has for it.
   function detail(o) {
@@ -56,10 +58,11 @@
     if (!sky) {
       line("The sky then", "Waiting for the weather archive");
     } else {
-      if (sky.score !== null) line("Chance the server gave", percent(sky.score));
-      if (sky.cloud_cover !== null) line("Cloud", percent(sky.cloud_cover));
+      if (sky.score !== null) line("Score the server gave", score(sky.score) + " out of 100");
+      // What the score used: cloud on the line of sight, and 0 with the moon down.
+      if (sky.cloud_cover !== null) line("Cloud toward the aurora", percent(sky.cloud_cover));
       if (sky.kp_index !== null) line("Kp", sky.kp_index.toFixed(1));
-      if (sky.moon_illumination !== null) line("Moon", percent(sky.moon_illumination * 100) + " lit");
+      if (sky.moon_illumination !== null) line("Moonlight", sky.moon_illumination ? percent(sky.moon_illumination * 100) : "None (moon down or new)");
       line("The sky then", sky.reconstructed ? "Looked up later from weather archives" : "Logged by the server that night");
     }
     $("detail").showModal();
@@ -70,7 +73,7 @@
     box.textContent = "";
     if (!rows.length) { box.appendChild(el("div", "empty", empty)); return; }
     var t = el("table"), head = el("tr");
-    ["When", "Where", "What you saw", "Chance then", "Note"].forEach(function (h) {
+    ["When", "Where", "What you saw", "Score then", "Note"].forEach(function (h) {
       head.appendChild(el("th", "", h));
     });
     t.appendChild(el("thead")).appendChild(head);
@@ -84,62 +87,25 @@
       tr.appendChild(el("td")).appendChild(open);
       tr.appendChild(el("td", "", o.place));
       tr.appendChild(el("td", "", saw(o)));
-      tr.appendChild(el("td", "", !o.sky ? "waiting" : o.sky.score === null ? "" : percent(o.sky.score)));
+      tr.appendChild(el("td", "", !o.sky ? "waiting" : o.sky.score === null ? "" : score(o.sky.score)));
       tr.appendChild(el("td", "wrap", o.note || ""));
     });
     box.appendChild(t);
   }
 
-  // The places reported from, one per spot on the map (about 100 m).
-  function places() {
-    var byKey = {}, out = [];
-    all.forEach(function (o) {
-      if (o.lat === null) return;
-      var key = o.lat.toFixed(3) + "," + o.lon.toFixed(3);
-      if (!byKey[key]) out.push(byKey[key] = { lat: o.lat, lon: o.lon, name: o.place, rows: [] });
-      byKey[key].rows.push(o);
-    });
-    return out;
-  }
-
-  // Built the first time the map is shown: Leaflet needs its box on screen.
-  function drawMap() {
-    map = L.map("places-map", { worldCopyJump: true, minZoom: 2 });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 10,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-    }).addTo(map);
-    var spots = places();
-    spots.forEach(function (p) {
-      var seen = p.rows.filter(function (o) { return o.saw_aurora; }).length;
-      var dot = L.circleMarker([p.lat, p.lon], {
-        radius: 8, weight: 2, fillOpacity: 0.6, className: seen ? "obs-dot seen" : "obs-dot"
-      });
-      // A node, not a string: Leaflet would insert a string as HTML.
-      dot.bindTooltip(el("span", "", p.name + ": " + p.rows.length +
-        (p.rows.length === 1 ? " report, " : " reports, ") + seen + " with aurora"));
-      dot.on("click", function () { picked = p; draw(); });
-      dot.addTo(map);
-    });
-    if (spots.length) {
-      map.fitBounds(L.latLngBounds(spots.map(function (p) { return [p.lat, p.lon]; })).pad(0.3), { maxZoom: 8 });
-    } else {
-      map.setView([52, -105], 3);
-    }
-  }
-
+  // All rows, or one place's: the part after # is the place's key on the map
+  // (account.js), its coordinates to three decimals.
   function draw() {
-    var onMap = view === "map";
-    $("show-table").setAttribute("aria-pressed", String(!onMap));
-    $("show-map").setAttribute("aria-pressed", String(onMap));
-    $("map-view").hidden = !onMap;
-    if (onMap && !map) drawMap();
-    $("at").textContent = picked ? picked.name : "";
-    if (!onMap) table(all, "No reports yet.");
-    else table(picked ? picked.rows : [], all.length ? "Click a place on the map for its reports." : "No reports yet.");
+    var key = location.hash.slice(1);
+    var rows = !key ? all : all.filter(function (o) {
+      return o.lat !== null && o.lat.toFixed(3) + "," + o.lon.toFixed(3) === key;
+    });
+    $("one-place").hidden = !key;
+    $("at").textContent = rows.length ? rows[0].place : "";
+    table(rows, key ? "No reports at that place." : "No reports yet.");
   }
-  $("show-table").addEventListener("click", function () { view = "table"; draw(); });
-  $("show-map").addEventListener("click", function () { view = "map"; draw(); });
+  // "Show all" and the back button change only the part after #.
+  window.addEventListener("hashchange", draw);
 
   fetch("/api/member/observations", {
     headers: { Accept: "application/json", Authorization: "Bearer " + token },

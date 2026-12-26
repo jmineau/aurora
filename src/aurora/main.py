@@ -6,7 +6,7 @@ Builds the app from its routers and runs the background jobs:
     json_api.py     the private JSON API, its OpenAPI pages and the Twilio webhook
     public_api.py   GET / (public dashboard) and the JSON under /api/public/
     admin.py        GET /admin (off unless ADMIN_PASSWORD is set)
-    member.py       GET /account (off unless PUBLIC_BASE_URL is set)
+    member.py       GET /account and /account/observations (off unless PUBLIC_BASE_URL is set)
     GET /health     scheduler, channel and calibration status (here)
 
 The APScheduler background job fires every CHECK_INTERVAL_MINUTES and runs the

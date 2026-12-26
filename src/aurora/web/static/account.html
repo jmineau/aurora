@@ -6,6 +6,8 @@
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex">
 <title>My aurora alerts</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/theme.js"></script>
 </head>
@@ -44,9 +46,19 @@
     <h2>My observations</h2>
     <div class="actions">
       <button type="button" class="btn" id="report-open">Report a night</button>
-      <a class="btn" href="/account/observations">All my observations</a>
+      <a class="btn" href="/account/observations">Table</a>
     </div>
-    <div class="places" id="reports"></div>
+    <div class="obs-map" id="places-map" role="application" aria-label="Map of the places you reported from. Click a place for its reports." hidden></div>
+    <div class="place obs-key" id="dot-key" hidden>
+      <label>Color the dots by
+        <select id="dot-color">
+          <option value="saw">What I saw</option>
+          <option value="when">How recent</option>
+        </select>
+      </label>
+      <div class="legend-ramp" id="dot-legend"></div>
+    </div>
+    <p class="empty" id="no-reports" hidden></p>
     <h2>My account</h2>
     <div class="actions">
       <button type="button" class="btn" id="change-email">Change email</button>
@@ -88,6 +100,8 @@
     <button type="button" class="btn" id="email-cancel">Cancel</button>
   </form>
 </dialog>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="/static/account.js"></script>
 </body>
 </html>
