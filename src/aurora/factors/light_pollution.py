@@ -18,13 +18,14 @@ Bortle scale reference:
 
 import logging
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 
+from aurora.config import DATA_DIR
+
 log = logging.getLogger(__name__)
 
-_RASTER_PATH = Path(__file__).parent.parent.parent.parent / "data" / "bortle.npy"
+_RASTER_PATH = DATA_DIR / "bortle.npy"
 _BORTLE_DEFAULT = 4.0  # fallback when raster is unavailable
 _grid: np.ndarray | None = None
 _warned = False  # the missing-raster warning is logged once, not per lookup

@@ -6,8 +6,13 @@ A weight of 1.0 applies the factor linearly; higher values penalise that
 factor more harshly; 0.0 disables it entirely.
 """
 
+from pathlib import Path
+
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings
+
+# The repository's data/ folder: the rasters, the calibration and the elevation cache.
+DATA_DIR = Path(__file__).parent.parent.parent / "data"
 
 
 class Settings(BaseSettings):

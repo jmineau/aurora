@@ -56,7 +56,7 @@ import numpy as np
 from scipy.optimize import minimize
 from sqlalchemy.orm import Session
 
-from aurora.config import Settings, settings
+from aurora.config import DATA_DIR, Settings, settings
 from aurora.db import AlertLog, Observation
 from aurora.score import (
     FACTOR_NAMES,
@@ -81,7 +81,7 @@ _DEFAULT_L2 = 1.0
 # Prior strength multiplier for factors that repeat another (Kp vs OVATION): a
 # 4x weaker pull to the hand weight, i.e. a prior standard deviation 2x wider.
 _REDUNDANT_L2_SCALE = 0.25
-_CALIBRATION_PATH = Path(__file__).parent.parent.parent / "data" / "calibration.json"
+_CALIBRATION_PATH = DATA_DIR / "calibration.json"
 
 
 @dataclass

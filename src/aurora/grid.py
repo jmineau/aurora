@@ -39,7 +39,6 @@ import json
 import logging
 import statistics
 from dataclasses import astuple, dataclass
-from pathlib import Path
 
 import httpx
 import numpy as np
@@ -48,7 +47,7 @@ from scipy.interpolate import RegularGridInterpolator
 from aurora import calibration as cal_module
 from aurora import geometry, openmeteo
 from aurora.calibration import Calibration
-from aurora.config import Settings, settings
+from aurora.config import DATA_DIR, Settings, settings
 from aurora.factors import aod as aod_module
 from aurora.factors import light_pollution
 from aurora.factors import ovation as ovation_module
@@ -375,7 +374,7 @@ _WAIT_COLD_S = 10.0  # how long a request waits for the first grid
 _WAIT_REFRESH_S = 2.0  # ...and for a refresh, when an older grid can be served
 # Cell elevations never change: keep them next to the Bortle raster so a
 # restart does not spend ~400 Open-Meteo calls fetching them again.
-_ELEVATION_CACHE = Path(__file__).parent.parent.parent / "data" / "grid_elevation.json"
+_ELEVATION_CACHE = DATA_DIR / "grid_elevation.json"
 
 
 def reset_caches() -> None:

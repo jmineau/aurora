@@ -16,12 +16,12 @@ Data source: https://api.open-meteo.com/v1/elevation (free, no key)
 
 import math
 from dataclasses import dataclass
-from pathlib import Path
 
 import httpx
 import numpy as np
 
 from aurora import geometry, openmeteo
+from aurora.config import DATA_DIR
 
 _URL = "https://api.open-meteo.com/v1/elevation"
 # Poleward horizon sample distances — a near ridge blocks more sky than a far one.
@@ -32,7 +32,7 @@ SITES_PER_REQUEST = openmeteo.CHUNK // _POINTS_PER_SITE
 
 # Optional 0.1° elevation raster (data/download_elevation.py), laid out like the
 # Bortle raster.  Used for the dashboard map; alert checks keep the API value.
-_RASTER_PATH = Path(__file__).parent.parent.parent.parent / "data" / "elevation.npy"
+_RASTER_PATH = DATA_DIR / "elevation.npy"
 _raster: np.ndarray | None = None
 
 
