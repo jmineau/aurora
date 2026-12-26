@@ -250,6 +250,9 @@ def test_check_job_runs_at_start_and_runs_late_rather_than_never(
     assert job["misfire_grace_time"] is None
     assert job["coalesce"] is True
     assert before <= job["next_run_time"] <= dt.datetime.now(dt.UTC)
+    # Once a day, by day: reports that wait for their conditions.
+    assert jobs["link_pending"]["hour"] == 12
+    assert jobs["link_pending"]["max_instances"] == 1
 
 
 def test_startup_says_that_a_calibration_is_in_use(api, monkeypatch, caplog):

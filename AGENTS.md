@@ -161,8 +161,9 @@ changing it:
   when none is within 3 h (an unlinked label does nothing) and when the sun
   was up there (the fit has no feature for daylight).
 - A report at a typed place has no snapshot: `record_observation(link="later")`
-  stores it with its coordinates, and `backfill.link_pending`
-  (`aurora-import --pending`) gives it a reconstructed one. Never send it
+  stores it with its coordinates, and `backfill.link_pending` (the server's
+  daily `link_pending` job, and `aurora-import --pending`) gives it a
+  reconstructed one. Never send it
   through `"nearest"`, which would put it on the member's home snapshot. A
   newer one at the same coordinates in the same clock hour (UTC) replaces it:
   the archives are hourly. `link_pending` leaves a report waiting rather than

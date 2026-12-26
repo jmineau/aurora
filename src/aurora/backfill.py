@@ -22,8 +22,9 @@ CSV columns: observed_at_local, lat, lon, place, saw, intensity, notes.  Local
 time is resolved to UTC using the time zone at the coordinate.
 
 A report made on the member page at a place the server does not check is in
-the same position: it is stored without a snapshot, and ``--pending`` gives it
-a reconstructed one once the archives hold that night.
+the same position: it is stored without a snapshot and gets a reconstructed
+one once the archives hold that night.  The server does that once a day
+(``pending_job``); ``--pending`` does it now.
 
 Usage::
 
@@ -35,6 +36,7 @@ import argparse
 import asyncio
 import csv
 import datetime as dt
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -53,7 +55,11 @@ from aurora.factors.weather import fetch_weather_archive
 from aurora.geocoding import geocode
 from aurora.score import _darkness, sightline_cloud_cover
 
+log = logging.getLogger(__name__)
+
 _DEFAULT_CSV = Path("data/observations.csv")
+# Each report costs four archive requests, and a member can file many.
+_PER_DAILY_RUN = 100
 _YES = {"y", "yes", "true", "1"}
 _NO = {"n", "no", "false", "0"}
 
@@ -230,7 +236,9 @@ def _reconstructed(db, when: dt.datetime, factors: dict) -> AlertLog:
     return snapshot
 
 
-async def link_pending(db, client: httpx.AsyncClient) -> list[str]:
+async def link_pending(
+    db, client: httpx.AsyncClient, limit: int | None = None
+) -> list[str]:
     """
     Reconstruct the conditions of every observation that waits for them.
 
@@ -238,7 +246,8 @@ async def link_pending(db, client: httpx.AsyncClient) -> list[str]:
     server was not checking.  One the weather or the Kp archive cannot answer
     yet (they run days behind) stays as it is for the next run, and so does
     one made in daylight, which the fit has no feature for (``POST /report``
-    takes any time).  Returns a line per report.
+    takes any time).  Returns a line per report, for at most *limit* of them,
+    oldest first.
     """
     waiting = (
         db.query(Observation)
@@ -248,6 +257,7 @@ async def link_pending(db, client: httpx.AsyncClient) -> list[str]:
             Observation.lon.is_not(None),
         )
         .order_by(Observation.id)
+        .limit(limit)
         .all()
     )
     lines = []
@@ -328,6 +338,23 @@ async def run(path: Path) -> None:
     finally:
         db.close()
     print(f"Done. {imported} new observation(s) imported.")
+
+
+async def pending_job() -> None:
+    """Scheduler entry point: the server's daily ``--pending``, logged."""
+    db = SessionLocal()
+    try:
+        async with httpx.AsyncClient() as client:
+            # shortcut: oldest first, so 100 reports that never link (daylight
+            # ones from POST /report) hold up the rest; skip those in SQL then.
+            lines = await link_pending(db, client, limit=_PER_DAILY_RUN)
+    except Exception:  # never the scheduler's problem
+        log.exception("Looking up the sky for waiting reports failed.")
+        return
+    finally:
+        db.close()
+    for line in lines:
+        log.info("Waiting report %s", line)
 
 
 async def run_pending() -> None:

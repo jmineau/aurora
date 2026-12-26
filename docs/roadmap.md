@@ -101,8 +101,10 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     kept, and the fit has no feature for how dark it was.
   - [ ] In the list of reports, a reply to a "worth the drive" alert shows the
     home place, not the site it was about.
-  - [ ] A report "somewhere else" counts only after the host runs
-    `aurora-import --pending`; nothing runs it on a schedule. Its aurora
+  - [ ] A report "somewhere else" counts only once the daily look-up has
+    found its night in the archives, some days later. The look-up takes 100
+    reports a day, oldest first, so 100 that never link (daylight ones from
+    `POST /report`) would hold up the rest. Its aurora
     strength is the Kp oval model, not OVATION, and its haze is a typical
     value when the aerosol archive does not answer. The same place given two ways
     (a name, then coordinates) is two labels, and so is a report "somewhere

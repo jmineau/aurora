@@ -57,6 +57,13 @@ your device's time zone, within the last 7 days) and what you saw. Nights you
 saw nothing count as much as sightings. A report is refused when the sun was
 up at the place.
 
+Pick the place where you stood. After driving for a
+["worth the drive"](#worth-the-drive) alert that is not the place the alert
+was for: reply Y or N to the alert, which counts for the suggested site with
+the sky logged there, or choose "Somewhere else" and type where you stood
+(the alert gives the site's coordinates). A report under the home place would
+pair what you saw with the sky you drove away from.
+
 - **At one of your places** the report is linked to what the server logged
   about the sky there nearest that time, which is what the
   [calibration](calibration.md) learns from. It is refused when the server
@@ -66,8 +73,8 @@ up at the place.
   same time replaces it, and so does a Y or N reply that disagrees with it,
   when the alert was about the place itself at that time.
 - **Somewhere else** nothing was logged. The report is saved and shows as
-  waiting until the host runs `aurora-import --pending`, which looks the sky
-  up in weather archives; those run some days behind. A second report for
+  waiting until the server has looked the sky up in weather archives, which
+  it tries once a day; the archives run some days behind. A second report for
   the same place in the same clock hour replaces the first: the archives are
   hourly.
 

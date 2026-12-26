@@ -9,6 +9,8 @@ import asyncio
 import datetime as dt
 import json
 import re
+import subprocess
+import sys
 
 import httpx
 import pytest
@@ -19,7 +21,7 @@ from aurora.db import AlertLog, InReachConversation, Subscription
 from aurora.factors import kp_outlook
 from aurora.factors.ovation import _build_interpolator
 from aurora.factors.weather import WeatherResult
-from aurora.public import grid, nearby, public_api, tonight
+from aurora.public import grid, nearby, public_api
 from aurora.web import admin, member, web_common
 
 NIGHT = dt.datetime(2026, 12, 10, 8, 0, tzinfo=dt.UTC)  # 01:00 MST
@@ -1306,7 +1308,6 @@ class TestNearby:
     def test_poleward_cloud_comes_from_the_neighbouring_site(self):
         from aurora import lattice
         from aurora.factors.weather import WeatherResult
-        from aurora.public import nearby
 
         points = lattice.grid_points(41.7, -111.8, 100.0, 25.0)
         overhead = [
@@ -1576,7 +1577,6 @@ class TestViewpoint:
 
         from aurora import lattice
         from aurora.factors import light_pollution, terrain
-        from aurora.public import nearby
 
         nearby.reset_caches()
         bortle = np.full((1800, 3600), 6.0, dtype=np.float32)
