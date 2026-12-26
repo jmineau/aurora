@@ -483,7 +483,7 @@ def drive_alert(db, sub, when, name="Snowville, UT") -> AlertLog:
 
 
 def test_a_report_at_the_site_an_alert_sent_me_to_labels_that_alert(
-    api, on, night, people, memory_db
+    api, on, night, people, memory_db, monkeypatch
 ):
     who, home = people[ME]
     alert = drive_alert(memory_db, home, NIGHT - 2 * HOUR)
@@ -514,15 +514,24 @@ def test_a_report_at_the_site_an_alert_sent_me_to_labels_that_alert(
     r = report(api, who, None, alert_id=alert.id, saw_aurora=False)
     assert [o["saw_aurora"] for o in r.json()] == [False]
 
-    for body, status in (
-        ({"alert_id": old.id}, 404),
-        ({"alert_id": theirs.id}, 404),
-        ({"alert_id": alert.id, "subscription_id": home.id}, 422),
-        # The night after: the alert's sky says nothing about it.
-        ({"alert_id": last_night.id}, 422),
+    noon = f"{(NIGHT - 12 * HOUR).isoformat()}Z"
+    for body, status, why in (
+        ({"alert_id": old.id}, 404, "No such alert"),
+        ({"alert_id": theirs.id}, 404, "No such alert"),
+        ({"alert_id": alert.id, "subscription_id": home.id}, 422, ""),
+        # The night after, and before it was sent: not this alert's sky.
+        ({"alert_id": last_night.id}, 422, "12 hours after"),
+        ({"alert_id": alert.id, "observed_at": "2026-01-15T04:00:00Z"}, 422, "12 h"),
+        # In time for last night's alert, but the sun was up at the site.
+        ({"alert_id": last_night.id, "observed_at": noon}, 422, "sun was up"),
     ):
-        assert report(api, who, None, **body).status_code == status, body
+        r = report(api, who, None, **body)
+        assert r.status_code == status and why in r.text, body
     assert memory_db.query(Observation).count() == 1
+
+    monkeypatch.setattr(member, "_LAST_SITES", 1)
+    me = api.get("/api/member/me", headers=bearer(who)).json()
+    assert [a["id"] for a in me["alerted_sites"]] == [alert.id]
 
 
 SNOWVILLE = (41.93, -112.71)

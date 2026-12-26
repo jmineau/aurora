@@ -23,8 +23,12 @@ Three linking strategies:
 * **nearest** – an unsolicited report at some ``observed_at`` links to the
   closest snapshot in time (alerted or not) within a tolerance window.
 * **later** – a report at a place the server does not check has no snapshot.
-  It is stored with its coordinates, and ``aurora-import --pending``
-  reconstructs the conditions and links it (``backfill.link_pending``).
+  It is stored with its coordinates, and ``backfill.link_pending`` (the
+  server's daily job, or ``aurora-import --pending``) reconstructs the
+  conditions and links it.
+
+A caller that knows which alert an answer is about (the member page, for the
+site of a reach alert) passes that snapshot as ``alert``.
 
 In each case a recipient has one label per snapshot: a newer answer replaces
 the older one, however each arrived, or the fit would count that snapshot twice.

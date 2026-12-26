@@ -116,7 +116,7 @@ _place_budget = Budget(per_minute=10, per_day=200)
 _LAST_REPORTS = 10
 # How many "worth the drive" alerts the page offers as places to report at.
 _LAST_SITES = 5
-# How far from its alert a report at the alert's site may be: that night.
+# How long after its alert a report at the alert's site may be: that night.
 _ALERT_NIGHT = dt.timedelta(hours=12)
 
 
@@ -689,8 +689,8 @@ def report_observation(
     At one of their own places the label goes on the snapshot logged for it
     nearest in time, and replaces the member's earlier one on it.  At the site
     an alert sent them to it goes on that alert's snapshot, as a Y/N reply
-    would.  Anywhere else nothing was logged: the report is stored with its coordinates and
-    ``aurora-import --pending`` reconstructs the conditions later.
+    would.  Anywhere else nothing was logged: the report is stored with its
+    coordinates and ``backfill.link_pending`` reconstructs the conditions later.
 
     Nothing is stored for a time the fit could not use: outside the last 7
     days, in daylight, or, at one of their places, with no snapshot within
@@ -713,10 +713,10 @@ def report_observation(
         alert, site = found
         name, lat, lon = _site_name(site), site.lat, site.lon
         # The label goes on the sky logged when the alert was sent.
-        if abs(when - alert.checked_at) > _ALERT_NIGHT:
+        if not -_CLOCK_SLACK <= when - alert.checked_at <= _ALERT_NIGHT:
             raise HTTPException(
                 status_code=422,
-                detail=f"Give a time within 12 hours of the alert for {name}.",
+                detail=f"Give a time in the 12 hours after the alert for {name}.",
             )
     else:
         name = req.location or ""  # the validator left exactly one of the two

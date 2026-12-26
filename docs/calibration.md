@@ -16,7 +16,7 @@ people actually saw, so that a score of 40 means a 40 % chance.
   and refused if nothing was logged within 3 hours. At a site an alert sent
   them to it counts for that alert, like a reply. Anywhere else it is
   stored without conditions until the server's daily look-up in the
-  archives reconstructs them. Either way it is refused if the sun was up.
+  archives reconstructs them. In each case it is refused if the sun was up.
   A subscriber has one label per logged snapshot: answer again to correct it,
   by a reply or a report, and the newest answer counts. A reply that only
   repeats the label changes nothing.
@@ -55,7 +55,8 @@ uv run aurora-calibrate             # fit, print a report, write data/calibratio
 uv run aurora-calibrate --drop kp   # the same without Kp
 ```
 
-Once a day, at 12:00 server time, the server reconstructs the conditions of
+Once a day, at 12:00 by the server's clock (UTC in a container unless `TZ`
+is set), the server reconstructs the conditions of
 stored reports that have a place but no snapshot (member reports "somewhere
 else", and `POST /report` with only a `location`), the way a
 [spreadsheet import](collecting-observations.md) does: up to 100 a day,

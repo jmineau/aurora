@@ -208,7 +208,7 @@
       note: $("report-note").value
     }).then(function (list) {
       reports(list);
-      // The place stays, for the next night there.
+      // The place stays: the next report is most often for the same one.
       ["report-when", "report-saw", "report-note"].forEach(function (id) { $(id).value = ""; });
       say("Reported. Thank you.");
     }).catch(fail).then(function () { send.disabled = false; });

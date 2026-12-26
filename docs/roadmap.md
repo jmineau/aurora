@@ -220,5 +220,6 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   pausing your own places (#36).
 - Member page: changing your own email address, confirmed from the new one and
   undone from the old one for 7 days (#39).
-- Member page: "My observations", reporting a night at one of your places or
-  anywhere else; one label per recipient and snapshot (#43).
+- Member page: "My observations", reporting a night at one of your places,
+  at a site an alert sent you to or anywhere else, with a daily look-up of
+  the sky for reports elsewhere; one label per recipient and snapshot (#43).

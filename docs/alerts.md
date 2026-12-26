@@ -52,7 +52,7 @@ alerts off or on.
 
 Under "My observations" you can report a night you looked, whether or not an
 alert came. Choose where you stood: one of your places, a site a
-["worth the drive"](#worth-the-drive) alert sent you to in the last 7 days, or
+["worth the drive"](#worth-the-drive) alert sent you to in the last 7 days (the newest five are listed), or
 "Somewhere else" and type the place (a town, or coordinates like
 `41.92,-112.71`). Then give the time you looked (in your device's time zone,
 within the last 7 days) and what you saw. Nights you saw nothing count as much
@@ -72,7 +72,7 @@ left.
   when the alert was about the place itself at that time.
 - **Where an alert sent you** the report counts for that alert, with the sky
   logged at the site when the alert was sent, the same as a Y or N reply to
-  it. Give a time within 12 hours of the alert. The newest answer for an
+  it. Give a time in the 12 hours after the alert. The newest answer for an
   alert replaces the earlier one.
 - **Somewhere else** nothing was logged. The report is saved and shows as
   waiting until the server has looked the sky up in weather archives, which
