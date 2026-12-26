@@ -45,7 +45,7 @@ docker compose run --rm aurora python data/download_bortle.py
 ```
 
 Light pollution (Bortle class) from NASA's night-lights image, spread into
-sky glow. One 4 MB download, under a minute of computing (about 400 MB of
+sky glow. One 0.4 MB download, under a minute of computing (about 400 MB of
 memory), 25 MB on disk. **Build this one at least.** A raster built before
 sky glow was modelled reads fields beside a city as dark: run the script again
 and restart.

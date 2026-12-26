@@ -18,7 +18,8 @@ city's glow.  So the image is turned into sky brightness in three steps.
    the total is read against approximate zenith brightness for each class.
 
 Limits: the exponent, the scale and the class boundaries are set by hand and
-checked against a few dozen places, not fitted; terrain does not shade the
+spot-checked at about twenty places in the western US, not fitted or compared
+with a measured atlas; terrain does not shade the
 glow; it is the brightness overhead, while the aurora is watched low toward
 the pole, where a city in that direction matters more.
 
@@ -73,6 +74,8 @@ def sky_brightness_ratio(pixels: np.ndarray) -> np.ndarray:
     *pixels* is (n_lat, n_lon), values 0–255, row 0 at 90°N, covering the globe
     at 180 / n_lat degrees a cell.  Longitude wraps; the kernel is in km, so a
     cell's width shrinks with the cosine of its latitude.
+    ``_SCALE`` and ``_CORE_KM`` are set for the 0.1° image (1800 rows): at
+    another resolution the result is off by the ratio of cell areas.
     """
     n_lat, n_lon = pixels.shape
     cell_km = _CELL_KM * (180.0 / n_lat) / _STEP_DEG

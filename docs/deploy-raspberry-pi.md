@@ -39,14 +39,17 @@ TWILIO_VALIDATE_SIGNATURE=true                       # the default: refuse unsig
 PORT=8000                                            # change if taken (Pi-hole's web UI often uses 8000)
 ```
 
-## 3. Build the light-pollution raster (one-time)
+## 3. Build the light-pollution raster
 
 ```bash
 uv run python data/download_bortle.py
 ```
 
-~25 MB written to `data/bortle.npy`. The server runs without it (defaults to
-Bortle 4) but light pollution is then a constant, so build it.
+~25 MB written to `data/bortle.npy`, in under a minute and about 400 MB of
+memory. The server runs without it (defaults to Bortle 4) but light pollution
+is then a constant, so build it. The server reads the file when it starts: a
+raster built before sky glow was modelled reads fields beside a city as dark,
+so run the script again and restart the service.
 
 ## 4. Run as a systemd service
 

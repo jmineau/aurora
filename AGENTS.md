@@ -229,7 +229,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   be set to its clearest value in that screen, or good sites are dropped.
 - Per-site elevation and horizon are fetched once and stored on `Subscription`
   or `ReachSite`. The Bortle class is read from the raster every cycle and the
-  stored copy updated, so rebuilding `data/bortle.npy` reaches existing rows.
+  stored copy updated, so rebuilding `data/bortle.npy` reaches existing rows after a restart (the
+  raster is loaded once per process).
 
 ## Conventions
 

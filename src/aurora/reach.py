@@ -9,8 +9,9 @@ drive.  Physical reasoning for what is fetched:
 * Kp and the moon's phase are the same everywhere within a ~3 h drive.
 * OVATION probability and the poleward horizon change with latitude; both are
   sampled per site from the one cached OVATION grid (no extra HTTP).
-* Bortle, elevation and the poleward terrain horizon are static: fetched once
-  per site and cached on ``ReachSite`` (as on ``Subscription``).
+* Elevation and the poleward terrain horizon are static: fetched once per site
+  and cached on ``ReachSite`` (as on ``Subscription``).  Bortle is read from
+  the raster every cycle (no HTTP).
 * Cloud and AOD vary most.  They are the only per-cycle fetches, batched (many
   coordinates per Open-Meteo request) and served from the same forecast cache
   as the subscriptions.

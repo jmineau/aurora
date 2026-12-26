@@ -57,8 +57,9 @@ steps from NASA's 2016 night-lights image, 0.1° a cell:
 3. **Bortle class.** The glow is added to a natural sky of 22.0 mag/arcsec²
    and the total read against approximate zenith brightness for each class.
 
-The exponent, the scale and the class boundaries are set by hand and checked
-against a few dozen places, not fitted. Terrain does not shade the glow. It is
+The exponent, the scale and the class boundaries are set by hand and
+spot-checked at about twenty places in the western US, not fitted or compared
+with a measured atlas. Terrain does not shade the glow. It is
 the brightness overhead, while the aurora is watched low toward the pole, where
 a city in that direction matters more than one behind you.
 
