@@ -201,11 +201,13 @@ dialog p { margin: 0 0 10px; }
   html, body { height: auto; }
   body { min-height: 100%; }
   .bar { gap: 6px 10px; padding-top: 6px; padding-bottom: 6px; }
-  /* Dashboard header (the one with .stats): title, last update and buttons on
-     one line, the numbers on their own lines below, from the left edge. */
+  /* Dashboard header (the one with .stats): title and buttons on one line, the
+     numbers on their own lines below from the left edge, the last update under
+     them. Beside three buttons the update time had room for two words a line. */
+  .bar h1 { margin-right: auto; }
   .stats { order: 1; flex-basis: 100%; }
   .stats ~ .bar-end { display: contents; }
-  .stats ~ .bar-end .updated { flex: 1; min-width: 0; }
+  .stats ~ .bar-end .updated { order: 2; flex-basis: 100%; }
   .stat-value { font-size: 18px; }
   .stat-note, .updated { font-size: 12px; }
   main { flex-direction: column; }
