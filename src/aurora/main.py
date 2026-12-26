@@ -11,7 +11,8 @@ Builds the app from its routers and runs the background jobs:
 
 The APScheduler background job fires every CHECK_INTERVAL_MINUTES and runs the
 check cycle (``cycle.py``).  With IMAP configured a second job polls the aurora
-mailbox (``inbox.py``).
+mailbox (``inbox.py``).  Once a day another gives reports made away from any
+subscription their conditions (``backfill.pending_job``).
 """
 
 import datetime as dt
@@ -23,7 +24,16 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI
 from fastapi.security import HTTPBasicCredentials
 
-from aurora import admin, cycle, inbox, json_api, member, notify, public_api
+from aurora import (
+    admin,
+    backfill,
+    cycle,
+    inbox,
+    json_api,
+    member,
+    notify,
+    public_api,
+)
 from aurora.config import settings
 from aurora.db import init_db
 from aurora.geocoding import init_cache
@@ -57,6 +67,18 @@ async def lifespan(app: FastAPI):
         coalesce=True,
         # The first check at start-up, not one interval later.
         next_run_time=dt.datetime.now(dt.UTC),
+    )
+    # Reports at places the server does not check get their conditions from the
+    # archives.  At noon, server time: away from the nights the checks matter.
+    scheduler.add_job(
+        backfill.pending_job,
+        "cron",
+        hour=12,
+        id="link_pending",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=None,
     )
     if settings.imap_enabled:
         scheduler.add_job(
