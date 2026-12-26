@@ -63,7 +63,7 @@ async def lifespan(app: FastAPI):
         next_run_time=dt.datetime.now(dt.UTC),
     )
     # Reports at places the server does not check get their conditions from the
-    # archives.  At noon, server time: away from the nights the checks matter.
+    # archives, once a day at 12:00 by this machine's clock.
     scheduler.add_job(
         backfill.pending_job,
         "cron",
