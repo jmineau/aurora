@@ -54,6 +54,8 @@ a { color: var(--accent); }
 .stat-value.small { font-size: 15px; }
 .stat-note { font-size: 13px; color: var(--text-2); }
 .bar-end { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+/* On a narrow header the "Updated" text wraps, never a button. */
+.bar-end .btn { flex: none; white-space: nowrap; }
 .updated { font-size: 13px; color: var(--text-2); }
 
 .btn {
@@ -61,6 +63,7 @@ a { color: var(--accent); }
   border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; cursor: pointer; min-height: 34px;
 }
 .btn:hover { border-color: var(--text-2); }
+a.btn { text-decoration: none; }
 .btn:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 main { flex: 1; min-height: 0; display: flex; }
@@ -250,10 +253,14 @@ td.wrap { white-space: normal; min-width: 180px; }
 .empty { color: var(--text-2); padding: 10px 12px; font-size: 13px; }
 
 /* ── Member page (uses the admin page's frame) ────────────────────────────── */
-.notice { min-height: 1.4em; margin: 12px 0 0; font-weight: 600; }
-.places { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
-.place h3 { margin: 0 0 8px; font-size: 15px; overflow-wrap: anywhere; }
-.place label { display: block; margin: 0 0 10px; font-size: 13px; }
+.notice { min-height: 1.4em; margin: 0; font-weight: 600; }
+.notice ~ section > p:first-child { margin-top: 4px; }
+/* One row per place: its name, then the settings side by side; they wrap on a phone. */
+.places { display: grid; gap: 8px; }
+.place { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20px; }
+.place h3 { flex: 1 1 12em; margin: 0 0 8px; font-size: 15px; overflow-wrap: anywhere; }
+.place label { font-size: 13px; }
+.place label.check { display: flex; align-items: center; gap: 6px; min-height: 34px; }
 .place input[type="number"] {
   display: block; width: 7em; margin-top: 4px; font: inherit; color: var(--text); background: var(--surface);
   border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; min-height: 34px;

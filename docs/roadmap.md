@@ -87,8 +87,9 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - [~] **Member page.** An email subscriber signs in by a mailed link and
   changes or pauses their own places ([how it works](service-design.md#member-sign-in)).
   Left:
-  - [ ] Not opened in a browser yet, and no real mail client has opened the
-    link: one that drops the part after `#` would land on the sign-in form.
+  - [ ] Signing in by the mailed link works in one browser and mail client.
+    A mail client that drops the part after `#` would land on the sign-in
+    form. The dashboard's "My alerts" link has not been seen on a phone.
   - [ ] Report a night from the page.
   - [ ] Add and remove places.
   - [ ] An unsubscribe link in every alert email.

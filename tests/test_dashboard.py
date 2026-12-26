@@ -442,6 +442,24 @@ class TestConditions:
         }
         assert "max-age" in r.headers["cache-control"]
 
+    def test_says_whether_the_member_page_is_here(self, web, monkeypatch):
+        """
+        "My alerts" shows only at the address the sign-in links use.
+
+        Under another name the host may not publish /manage.
+        """
+
+        def member_page(host: str) -> bool:
+            r = web.get("/api/public/conditions", headers={"Host": host})
+            return r.json()["member_page"]
+
+        assert member_page("aurora.example.net") is False  # the page is off
+        monkeypatch.setattr(settings, "public_base_url", "https://aurora.example.net")
+        assert member_page("aurora.example.net") is True
+        assert member_page("AURORA.example.net") is True
+        assert member_page("public.example.org") is False
+        assert 'id="member-link" href="/manage" hidden' in web.get("/").text
+
     def test_upstream_down_is_503(self, web):
         web.calls["fail"] = True
         r = web.get("/api/public/conditions")
@@ -804,6 +822,16 @@ class TestPage:
             "/static/manage.js",
         ):
             assert web.get(path).status_code == 200
+
+    def test_static_files_are_rechecked_after_an_update(self, web):
+        """A page must not run its new HTML with the stylesheet from before."""
+        r = web.get("/static/style.css")
+        assert r.headers["cache-control"] == "no-cache"
+        again = web.get(
+            "/static/style.css", headers={"If-None-Match": r.headers["etag"]}
+        )
+        assert again.status_code == 304
+        assert again.headers["cache-control"] == "no-cache"
 
     def test_csp_and_no_inline_script_or_style(self, web):
         """The policy has no 'unsafe-inline', so the pages must not need it."""

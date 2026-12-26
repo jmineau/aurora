@@ -68,15 +68,17 @@
 
   function place(sub) {
     var form = el("form", "card place");
+    form.setAttribute("aria-label", sub.address);  // tells one place's "Save" from the next
     form.appendChild(el("h3", "", sub.address));
     var threshold = number(sub.threshold, 100, "any");
-    var drive = number(sub.max_drive_minutes, 240, "1");
+    // Hours on the page, whole minutes on the server; two decimals bring any minute back exactly.
+    var drive = number(Math.round((sub.max_drive_minutes || 0) / 0.6) / 100, 240 / 60, "any");
     var active = el("input");
     active.type = "checkbox";
     active.checked = sub.active;
-    form.appendChild(field("Alert me when the score is at least (0 to 100)", threshold));
-    form.appendChild(field("Also look within this many minutes of driving (0 is off, up to 240)", drive));
-    form.appendChild(field("Alerts on ", active));
+    form.appendChild(field("Alert at a score of (0 to 100)", threshold));
+    form.appendChild(field("Drive up to, in hours (0 is off)", drive));
+    form.appendChild(field("Alerts on", active)).className = "check";
     var save = el("button", "btn", "Save");
     save.type = "submit";
     form.appendChild(save);
@@ -84,7 +86,7 @@
       ev.preventDefault();
       api("PATCH", "/api/member/subscriptions/" + sub.id, {
         threshold: Number(threshold.value),
-        max_drive_minutes: Number(drive.value),
+        max_drive_minutes: Math.round(Number(drive.value) * 60),
         active: active.checked
       }).then(function () { say("Saved " + sub.address + "."); }).catch(fail);
     });
