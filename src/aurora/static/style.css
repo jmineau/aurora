@@ -263,6 +263,9 @@ td.wrap { white-space: normal; min-width: 180px; }
 /* The buttons are far down the page: what they answer stays in view. */
 .notice:not(:empty) { position: sticky; top: 0; z-index: 1; padding: 4px 0; background: var(--surface); }
 .notice ~ section > p:first-child { margin-top: 4px; }
+.notice ~ section > h2:first-child { margin-top: 8px; }
+/* The title with "Signed in as" under it; the button stays on the title's row. */
+.bar-title { flex: 1 1 0; min-width: 0; display: grid; }
 /* One row per place: its name, then the settings side by side; they wrap on a phone. */
 .places { display: grid; gap: 8px; }
 .place { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20px; }
