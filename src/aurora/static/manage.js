@@ -72,7 +72,7 @@
     form.appendChild(el("h3", "", sub.address));
     var threshold = number(sub.threshold, 100, "any");
     // Hours on the page, whole minutes on the server; two decimals bring any minute back exactly.
-    var drive = number(Math.round((sub.max_drive_minutes || 0) / 0.6) / 100, 4, "any");
+    var drive = number(Math.round((sub.max_drive_minutes || 0) / 0.6) / 100, 240 / 60, "any");
     var active = el("input");
     active.type = "checkbox";
     active.checked = sub.active;
