@@ -919,15 +919,23 @@ class TestPublicLeaksNothing:
         ]:
             assert not banned & set(_keys(web.get(path).json())), path
 
-    def test_public_module_never_touches_the_database(self):
-        """The structural guarantee behind the two tests above."""
-        import inspect
+    def test_public_modules_never_load_the_database(self):
+        """
+        The structural guarantee behind the two tests above.
 
-        for module in (public_api, grid, kp_outlook, nearby, tonight):
-            src = inspect.getsource(module)
-            assert (
-                "aurora.db" not in src and "get_db" not in src and "Session" not in src
-            ), module.__name__
+        In a fresh interpreter, because it also covers what the import rule in
+        pyproject.toml does not see: a package's ``__init__.py`` runs first.
+        """
+        code = """
+import importlib, pkgutil, sys
+import aurora.factors.kp_outlook, aurora.public
+names = [m.name for m in pkgutil.iter_modules(aurora.public.__path__)]
+assert "public_api" in names
+for name in names:
+    importlib.import_module(f"aurora.public.{name}")
+assert "aurora.db" not in sys.modules
+"""
+        subprocess.run([sys.executable, "-c", code], check=True)
 
     def test_public_schema_has_no_subscriber_fields(self, web):
         schema = web.get("/openapi.json").json()
