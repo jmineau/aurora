@@ -14,8 +14,9 @@ from types import SimpleNamespace as NS
 import httpx
 import pytest
 
-from aurora import geocoding, lattice, messages, notify, openmeteo, reach, roads
+from aurora import geocoding, lattice, messages, openmeteo, reach, roads
 from aurora.aurora import AuroraChecker
+from aurora.channels import notify
 from aurora.config import settings
 from aurora.db import AlertLog, Observation, ReachSite, Subscription
 from aurora.factors import ovation as ovation_module

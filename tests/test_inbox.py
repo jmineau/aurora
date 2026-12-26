@@ -12,9 +12,9 @@ from email.message import EmailMessage
 import httpx
 import pytest
 
-from aurora import inbox, inreach
+from aurora.channels import inbox, inreach
+from aurora.channels.notify_base import NotifierError
 from aurora.db import AlertLog, InReachConversation, Observation, Subscription, utcnow
-from aurora.notify_base import NotifierError
 
 from .garmin_fake import (
     BASE,

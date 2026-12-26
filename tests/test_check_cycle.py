@@ -11,7 +11,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from aurora import notify
+from aurora.channels import notify
 from aurora.config import Settings
 from aurora.db import AlertLog, Subscription, utcnow
 

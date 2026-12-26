@@ -34,11 +34,11 @@ from typing import ClassVar
 import httpx
 from sqlalchemy.orm import Session
 
-from aurora import sms
+from aurora.channels import sms
+from aurora.channels.email_channel import EmailNotifier
+from aurora.channels.inreach import InReachNotifier, extract_token, normalize_token
+from aurora.channels.notify_base import Notifier, NotifierError
 from aurora.config import settings
-from aurora.email_channel import EmailNotifier
-from aurora.inreach import InReachNotifier, extract_token, normalize_token
-from aurora.notify_base import Notifier, NotifierError
 
 __all__ = [
     "CHANNELS",

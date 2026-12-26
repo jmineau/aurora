@@ -69,9 +69,6 @@ src/aurora/
   reach.py           "worth the drive": sites in the database, batched weather, site choice
   lattice.py         the ~25 km site lattice, distances, estimated drive times (pure)
   roads.py           OSRM table lookup: road nearest each reach site, drive time from home
-  nearby.py          dashboard "best spots within 3 h": the reach lattice around a point; no DB
-  tonight.py         dashboard hourly outlook at a point; no DB
-  grid.py            dashboard map grid and oval summary, built in the background; no DB
   calibration.py     load a fitted calibration and apply it to a score; no DB
   calibration_fit.py fit P(saw | conditions) from Observations; aurora-calibrate
   backfill.py        reconstruct past conditions for sightings in a CSV and for stored reports without a snapshot; aurora-import
@@ -81,18 +78,24 @@ src/aurora/
   feedback.py        record Observations and link them to a snapshot; parse Y/N
   geocoding.py       Nominatim, with an on-disk cache
   messages.py        the alert texts (pure)
-  notify_base.py     the Notifier protocol
-  notify.py          channel registry, SMS notifier, deliver(), mask_recipient()
-  sms.py             Twilio wrapper, webhook signature check, STOP/START
-  email_channel.py   SMTP notifier
-  inreach.py         Garmin inReach notifier
-  inbox.py           IMAP poller: inReach pairing, email and inReach replies
-  public_api.py      /api/public/* and the dashboard page; no DB
-  web_common.py      what the pages share: security policy, static folder, Budget; no DB
-  json_api.py        the private JSON API, /docs, and the Twilio webhook
-  admin.py           /admin, read-only, behind HTTP Basic auth
-  member.py          /account and /api/member/*: a subscriber's own alerts and reports, by a mailed link
-  static/            the three pages: plain HTML, JS and CSS, no build step
+  channels/          how alerts go out and replies come in
+    notify.py        channel registry, SMS notifier, deliver(), mask_recipient()
+    notify_base.py   the Notifier protocol
+    sms.py           Twilio wrapper, webhook signature check, STOP/START
+    email_channel.py SMTP notifier
+    inreach.py       Garmin inReach notifier
+    inbox.py         IMAP poller: inReach pairing, email and inReach replies
+  public/            what strangers may see; nothing in here imports the database
+    public_api.py    /api/public/* and the dashboard page
+    grid.py          dashboard map grid and oval summary, built in the background
+    nearby.py        dashboard "best spots within 3 h": the reach lattice around a point
+    tonight.py       dashboard hourly outlook at a point
+  web/               the private API, the admin and member pages
+    json_api.py      the private JSON API, /docs, and the Twilio webhook
+    admin.py         /admin, read-only, behind HTTP Basic auth
+    member.py        /account and /api/member/*: a subscriber's own alerts and reports, by a mailed link
+    web_common.py    what the pages share: security policy, static folder, Budget; no DB
+    static/          the three pages: plain HTML, JS and CSS, no build step
 data/                scripts that build the rasters, and the CSV template for aurora-import.
                      The rasters (bortle.npy; optional elevation.npy, horizon.npy) are not in git
 docs/                the documentation site
@@ -223,10 +226,9 @@ message costs the owner money:
 
 The design and what is not built yet: [service-design.md](docs/service-design.md).
 
-- **`public_api.py`, `grid.py`, `nearby.py` and `tonight.py` never import
-  `aurora.db`, directly or through another module.** That guarantees no
-  recipient, token or log row can reach a public response. New public data is a
-  new typed field, added on purpose.
+- **Nothing in `public/` imports `aurora.db`, directly or through another
+  module.** That guarantees no recipient, token or log row can reach a public
+  response. New public data is a new typed field, added on purpose.
 - Public endpoints are cached. Those that can cause upstream calls per request
   take from a server-wide `Budget`.
 - **A new route goes on `json_api.legacy`, `admin.router`, the public `api`
