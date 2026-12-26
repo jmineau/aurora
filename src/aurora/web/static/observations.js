@@ -105,7 +105,7 @@
     $("photo-box").hidden = o.photo === null;
     $("photo-remove").hidden = $("photo-share").hidden = !o.photo;
     $("photo-public").checked = o.public;
-    $("photo-label").textContent = o.photo ? "Replace the photo:" : "Add a photo:";
+    $("photo-label").textContent = o.photo ? "Replace the photo" : "Add a photo";
     busy(false, "");
     if (!o.photo) return;
     // Fetched with the token and shown as a data: address: an <img> cannot

@@ -1402,6 +1402,8 @@ def test_the_page_of_all_observations_is_served_like_the_member_page(api, on, pe
     assert '"/api/member/observations/" + o.id + "/photo"' in js
     assert 'canvas.toBlob(done, "image/jpeg", quality)' in js
     assert 'id="photo-file"' in r.text and 'accept="image/*"' in r.text
+    # The file box is inside its label, which is drawn as a button.
+    assert '<label class="btn file-btn"><span id="photo-label">' in r.text
     # Sharing it is a box to tick beside the rules, which the tick agrees to.
     assert 'id="photo-public"' in r.text and "photo rules" in r.text
     # What sharing shows, and the rules, open from a button beside the box.
