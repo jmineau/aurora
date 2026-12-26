@@ -292,6 +292,28 @@ def test_reach_rows_work_through_the_orm_after_migration(tmp_path):
     db.close()
 
 
+def test_observations_gets_the_place_column(tmp_path):
+    from sqlalchemy.orm import sessionmaker
+
+    from aurora.db import Observation
+
+    engine = _pre_reach_db(tmp_path)
+    assert "place" not in {
+        c["name"] for c in inspect(engine).get_columns("observations")
+    }
+    init_db(engine)
+    init_db(engine)  # idempotent
+
+    db = sessionmaker(bind=engine)()
+    obs = db.get(Observation, 20)
+    # The label that was there is untouched and has no typed place.
+    assert (obs.place, obs.alert_log_id, obs.saw_aurora) == (None, 10, True)
+    obs.place = "Snowville"
+    db.commit()
+    assert db.get(Observation, 20).place == "Snowville"
+    db.close()
+
+
 def test_phone_era_database_also_gets_reach_columns(tmp_path):
     engine = _old_db(tmp_path)
     init_db(engine)

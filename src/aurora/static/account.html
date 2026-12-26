@@ -38,7 +38,8 @@
     <div class="places" id="places"></div>
     <h2>My observations</h2>
     <form class="card place" id="report-form" aria-label="Report a night">
-      <label>Place <select id="report-place" required></select></label>
+      <label>Place <select id="report-place"></select></label>
+      <label class="grow" hidden>Where <input id="report-other" type="text" maxlength="200" placeholder="A town, or 41.92,-112.71"></label>
       <label>When you looked <input id="report-when" type="datetime-local" required></label>
       <label>What you saw
         <select id="report-saw" required>
@@ -53,7 +54,7 @@
       <label class="grow">Note (optional) <input id="report-note" type="text" maxlength="500"></label>
       <button type="submit" class="btn">Report</button>
     </form>
-    <p class="fine">Report every night you looked, also when you saw nothing: those count as much. A report is matched to what the server recorded about the sky at that place and time, which is what the model learns from. A second report for about the same time replaces the first. Times are in this device's time zone.</p>
+    <p class="fine">Report every night you looked, also when you saw nothing: those count as much. A report at one of your places is matched to what the server recorded about the sky there at that time, which is what the model learns from. For "Somewhere else" nothing was recorded: the sky is looked up from weather archives some days later, and until then the report shows as waiting. A second report for the same place and about the same time replaces the first. Times are in this device's time zone.</p>
     <div class="places" id="reports"></div>
     <h2>My email address</h2>
     <form class="search" id="email-form">

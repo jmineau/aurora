@@ -21,9 +21,14 @@ aurora was present) is best suited to.
 CSV columns: observed_at_local, lat, lon, place, saw, intensity, notes.  Local
 time is resolved to UTC using the time zone at the coordinate.
 
+A report made on the member page at a place the server does not check is in
+the same position: it is stored without a snapshot, and ``--pending`` gives it
+a reconstructed one once the archives hold that night.
+
 Usage::
 
     uv run aurora-import [path/to/observations.csv]
+    uv run aurora-import --pending
 """
 
 import argparse
@@ -211,6 +216,54 @@ def _already_imported(db, when: dt.datetime, lat: float, lon: float) -> bool:
     )
 
 
+def _reconstructed(db, when: dt.datetime, factors: dict) -> AlertLog:
+    """Add the backfilled snapshot of *factors* and give it its id."""
+    snapshot = AlertLog(
+        checked_at=when,
+        backfilled=True,
+        visibility_score=None,
+        alerted=False,
+        **factors,
+    )
+    db.add(snapshot)
+    db.flush()
+    return snapshot
+
+
+async def link_pending(db, client: httpx.AsyncClient) -> list[str]:
+    """
+    Reconstruct the conditions of every observation that waits for them.
+
+    Those are the ones with coordinates and no snapshot: reports at a place the
+    server was not checking.  One the archives cannot answer yet (they run
+    days behind) stays as it is for the next run.  Returns a line per report.
+    """
+    waiting = (
+        db.query(Observation)
+        .filter(
+            Observation.alert_log_id.is_(None),
+            Observation.lat.is_not(None),
+            Observation.lon.is_not(None),
+        )
+        .order_by(Observation.id)
+        .all()
+    )
+    lines = []
+    for obs in waiting:
+        where = f"{obs.observed_at:%Y-%m-%d %H:%M} UTC @ {obs.lat:.3f},{obs.lon:.3f}"
+        try:
+            factors = await reconstruct_factors(
+                client, obs.lat, obs.lon, obs.observed_at
+            )
+        except Exception as exc:  # keep going; most often the archive lags
+            lines.append(f"still waiting: {where}: {type(exc).__name__}: {exc}")
+            continue
+        obs.alert_log_id = _reconstructed(db, obs.observed_at, factors).id
+        db.commit()
+        lines.append(f"linked: {where}")
+    return lines
+
+
 async def import_row(db, client: httpx.AsyncClient, row: ObsRow) -> str:
     """Reconstruct and store one observation; returns a status string."""
     lat, lon = _resolve_latlon(row)
@@ -220,16 +273,7 @@ async def import_row(db, client: httpx.AsyncClient, row: ObsRow) -> str:
         return f"skip (already imported): {row.observed_at_local} @ {lat:.3f},{lon:.3f}"
 
     factors = await reconstruct_factors(client, lat, lon, when)
-    snapshot = AlertLog(
-        checked_at=when,
-        backfilled=True,
-        visibility_score=None,
-        alerted=False,
-        **factors,
-    )
-    db.add(snapshot)
-    db.flush()  # assign snapshot.id
-
+    snapshot = _reconstructed(db, when, factors)
     db.add(
         Observation(
             observed_at=when,
@@ -276,6 +320,20 @@ async def run(path: Path) -> None:
     print(f"Done. {imported} new observation(s) imported.")
 
 
+async def run_pending() -> None:
+    init_db()
+    db = SessionLocal()
+    try:
+        async with httpx.AsyncClient() as client:
+            lines = await link_pending(db, client)
+    finally:
+        db.close()
+    for line in lines:
+        print(f"  {line}")
+    linked = sum(line.startswith("linked") for line in lines)
+    print(f"Done. {linked} of {len(lines)} waiting report(s) linked.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Backfill observations from a CSV.")
     parser.add_argument(
@@ -284,8 +342,14 @@ def main() -> None:
         default=str(_DEFAULT_CSV),
         help=f"Path to the observations CSV (default: {_DEFAULT_CSV}).",
     )
+    parser.add_argument(
+        "--pending",
+        action="store_true",
+        help="Instead of a CSV: reconstruct the conditions of the stored reports "
+        "that have a place but no snapshot yet.",
+    )
     args = parser.parse_args()
-    asyncio.run(run(Path(args.csv)))
+    asyncio.run(run_pending() if args.pending else run(Path(args.csv)))
 
 
 if __name__ == "__main__":

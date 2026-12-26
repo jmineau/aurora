@@ -101,6 +101,11 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     kept, and the fit has no feature for how dark it was.
   - [ ] In the list of reports, a reply to a "worth the drive" alert shows the
     home place, not the site it was about.
+  - [ ] A report "somewhere else" counts only after the host runs
+    `aurora-import --pending`; nothing runs it on a schedule. Its aurora
+    strength is the Kp oval model, not OVATION. The same place given two ways
+    (a name, then coordinates) is two labels, and so is a report "somewhere
+    else" for a place that also has an alert.
   - [ ] A report links to the nearest snapshot within 3 hours. Where the place
     was not checked for a while (alerts off, the server down), that is the sky
     of up to 3 hours earlier or later, and the daylight check looks at the
@@ -211,5 +216,5 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   pausing your own places (#36).
 - Member page: changing your own email address, confirmed from the new one and
   undone from the old one for 7 days (#39).
-- Member page: "My observations", reporting a night at one of your places; one
-  label per recipient and snapshot (#43).
+- Member page: "My observations", reporting a night at one of your places or
+  anywhere else; one label per recipient and snapshot (#43).

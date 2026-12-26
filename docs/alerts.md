@@ -50,18 +50,27 @@ clear the [drive limit](#worth-the-drive) in hours of driving, and turn its
 alerts off or on.
 "Pause all alerts" turns every place off.
 
-Under "My observations" you can report a night you looked at one of your
-places, whether or not an alert came. Pick the place, the time you looked (in
+Under "My observations" you can report a night you looked, whether or not an
+alert came. Pick one of your places, or "Somewhere else" and type the place (a
+town, or coordinates like `41.92,-112.71`). Then give the time you looked (in
 your device's time zone, within the last 7 days) and what you saw. Nights you
-saw nothing count as much as sightings. A report is linked to what the server
-logged about the sky at that place nearest that time, which is what the
-[calibration](calibration.md) learns from. So it is refused when the sun was up
-there, and when the server logged nothing for the place within 3 hours: it
-logs a place only while its alerts are on. The server keeps one answer from
-you for each time it logged the place (every `CHECK_INTERVAL_MINUTES`): a
-later report for about the same time replaces it, and so does a Y or N reply
-that disagrees with it, when the alert was about the place itself at that
-time. The section lists your last 10 reports and replies.
+saw nothing count as much as sightings. A report is refused when the sun was
+up at the place.
+
+- **At one of your places** the report is linked to what the server logged
+  about the sky there nearest that time, which is what the
+  [calibration](calibration.md) learns from. It is refused when the server
+  logged nothing for the place within 3 hours: it logs a place only while its
+  alerts are on. The server keeps one answer from you for each time it logged
+  the place (every `CHECK_INTERVAL_MINUTES`): a later report for about the
+  same time replaces it, and so does a Y or N reply that disagrees with it,
+  when the alert was about the place itself at that time.
+- **Somewhere else** nothing was logged. The report is saved and shows as
+  waiting until the host runs `aurora-import --pending`, which looks the sky
+  up in weather archives; those run some days behind. A second report for
+  the same place within half an hour replaces the first.
+
+The section lists your last 10 reports and replies.
 
 To get your alerts at another address, enter it under "My email address". A
 link is mailed to the new address and works for 24 hours; open it and press

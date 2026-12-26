@@ -315,6 +315,7 @@ def sky(db, sub, when) -> AlertLog:
 
 
 def report(api, who, sub_id, when=NIGHT, **body):
+    """Report a night at one of my places (*sub_id*), or with ``location=`` elsewhere."""
     body = {"observed_at": f"{when.isoformat()}Z", "saw_aurora": True} | body
     return api.post(
         "/api/member/observations",
@@ -363,6 +364,7 @@ def test_a_report_labels_the_nearest_snapshot_of_that_place(
             "saw_aurora": False,
             "intensity": 0,
             "note": "thin cloud",
+            "linked": True,
         }
     ]
     obs = memory_db.query(Observation).one()
@@ -431,6 +433,9 @@ def test_a_report_the_fit_could_not_use_is_refused_and_not_stored(
         {"intensity": -1},
         {"note": "x" * 501},
         {"subscription_id": 2**63},
+        # One place: a subscription or a typed one, not both and not neither.
+        {"location": "Snowville"},
+        {"subscription_id": None},
     ],
 )
 def test_a_report_with_values_that_make_no_sense_is_refused(
@@ -466,11 +471,110 @@ def test_a_second_report_for_the_same_snapshot_replaces_the_first(
     }
 
 
+SNOWVILLE = (41.93, -112.71)
+
+
+@pytest.fixture
+def places(monkeypatch):
+    """The place search knows one name; coordinates never reach the network."""
+
+    def geocode(text):
+        if text == "Snowville":
+            return SNOWVILLE
+        assert text[0].isdigit(), text
+        return main.geocode(text)
+
+    monkeypatch.setattr(member, "geocode", geocode)
+
+
+def elsewhere(api, who, where="Snowville", when=NIGHT, **body):
+    return report(api, who, None, when, location=where, **body)
+
+
+def test_a_report_somewhere_else_waits_for_its_conditions(
+    api, on, night, places, people, memory_db
+):
+    who, home = people[ME]
+    # Logged for home at that very minute, but the report is not about home.
+    sky(memory_db, home, NIGHT)
+
+    r = elsewhere(api, who, intensity=3, note="pillars")
+    assert r.status_code == 201
+    assert r.json() == [
+        {
+            "observed_at": "2026-01-15T07:00:00Z",
+            "place": "Snowville",
+            "saw_aurora": True,
+            "intensity": 3,
+            "note": "pillars",
+            "linked": False,
+        }
+    ]
+    obs = memory_db.query(Observation).one()
+    assert (obs.recipient, obs.subscription_id, obs.alert_log_id) == (ME, None, None)
+    assert (obs.lat, obs.lon, obs.place) == (*SNOWVILLE, "Snowville")
+    assert (obs.source, obs.observed_at) == ("member_page", NIGHT)
+
+    # The same place within half an hour is the same sky: the newer answer.
+    r = elsewhere(api, who, when=NIGHT + dt.timedelta(minutes=30), saw_aurora=False)
+    assert [o["saw_aurora"] for o in r.json()] == [False]
+    # Coordinates need no search.  Later that night, and another place, are new.
+    r = elsewhere(api, who, "41.93,-112.71", NIGHT - 2 * HOUR)
+    assert [o["place"] for o in r.json()] == ["Snowville", "41.93,-112.71"]
+    assert len(elsewhere(api, who, "41.5,-112.0").json()) == 3
+    # A report at home that night is its own label, on home's snapshot.
+    assert [o["linked"] for o in report(api, who, home.id).json()].count(True) == 1
+    assert memory_db.query(Observation).count() == 4
+
+
+@pytest.mark.parametrize(
+    "where,when,status",
+    [
+        ("Nowhere at all", NIGHT, 422),
+        ("95,200", NIGHT, 422),  # not on the globe
+        ("x", NIGHT, 422),  # too short to be a place
+        ("Snowville", NIGHT - 12 * HOUR, 422),  # noon there
+        ("Snowville", NIGHT - 8 * 24 * HOUR, 422),
+        ("The search is down", NIGHT, 502),
+    ],
+)
+def test_a_report_somewhere_else_that_cannot_be_used_is_not_stored(
+    api, on, night, people, memory_db, monkeypatch, where, when, status
+):
+    def geocode(text):
+        if text == "Snowville":
+            return SNOWVILLE
+        if text == "Nowhere at all":
+            raise ValueError("Could not geocode address")
+        if text == "The search is down":
+            raise TimeoutError("Nominatim did not answer")
+        return main.geocode(text)  # "lat,lon": no network
+
+    monkeypatch.setattr(member, "geocode", geocode)
+    r = elsewhere(api, people[ME][0], where, when)
+    assert r.status_code == status
+    assert memory_db.query(Observation).count() == 0
+
+
+def test_place_searches_come_out_of_one_allowance(
+    api, on, night, places, people, memory_db, monkeypatch
+):
+    monkeypatch.setattr(member, "_place_budget", public_api.Budget(1, 1))
+    who = people[ME][0]
+    assert elsewhere(api, who).status_code == 201
+    r = elsewhere(api, who, when=NIGHT - 2 * HOUR)
+    assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+    # A time that is refused anyway does not use it up.
+    assert elsewhere(api, who, when=NIGHT - 8 * 24 * HOUR).status_code == 422
+    assert memory_db.query(Observation).count() == 1
+
+
 def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
     api, on, people, memory_db
 ):
     who, place = people[ME]
     theirs = people[OTHER][1]
+    logged = sky(memory_db, place, NIGHT)
     memory_db.add_all(
         [
             Observation(
@@ -479,9 +583,30 @@ def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
                 note=f"mine {i}",
                 recipient=ME,
                 subscription_id=place.id,
+                alert_log_id=logged.id,
                 source="email_reply" if i else "member_page",
             )
-            for i in range(11)
+            for i in range(9)
+        ]
+        + [
+            # Away from my places: waiting for its conditions, and named by
+            # its coordinates when it came without a name (POST /report).
+            Observation(
+                observed_at=NIGHT - 9 * HOUR,
+                saw_aurora=False,
+                note="mine 9",
+                recipient=ME,
+                lat=41.93,
+                lon=-112.71,
+            ),
+            Observation(
+                observed_at=NIGHT - 10 * HOUR,
+                saw_aurora=False,
+                note="mine 10",
+                recipient=ME,
+                lat=41.93,
+                lon=-112.71,
+            ),
         ]
         + [
             Observation(
@@ -507,10 +632,12 @@ def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
             "saw_aurora": True,
             "intensity": None,
             "note": "mine 0",
+            "linked": True,
         }
+        assert (listed[9]["place"], listed[9]["linked"]) == ("41.93, -112.71", False)
         assert "theirs" not in r.text and "Bozeman" not in r.text
     assert memory_db.query(Observation).count() == 13
-    assert memory_db.query(AlertLog).count() == 0
+    assert memory_db.query(AlertLog).count() == 1
 
 
 # ── The token ─────────────────────────────────────────────────────────────────
@@ -1103,6 +1230,7 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     assert 'id="confirm-yes"' in api.get("/static/account.html").text
     # A report is posted from the form; a note is untrusted text.
     assert js.count("/api/member/observations") == 1 and "innerHTML" not in js
+    assert '"Somewhere else"' in js and "location:" in js
     assert 'id="report-form"' in api.get("/static/account.html").text
     # The token never goes into a URL or a cookie.
     assert "document.cookie" not in js and "?token" not in js

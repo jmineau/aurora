@@ -115,10 +115,19 @@
       // The form's own words for it; a Y or N reply has no strength.
       var said = $("report-saw").querySelector('option[value="' + (o.saw_aurora ? "y" : "n") + o.intensity + '"]');
       row.appendChild(el("b", "", said ? said.textContent : o.saw_aurora ? "Saw it" : "Saw nothing"));
+      if (!o.linked) row.appendChild(el("span", "", "(waiting for the weather archive)"));
       if (o.note) row.appendChild(el("span", "note", o.note));
       box.appendChild(row);
     });
   }
+
+  // The typed place shows, and is needed, only for "Somewhere else" (no value).
+  function elsewhere() {
+    var on = !$("report-place").value;
+    $("report-other").parentNode.hidden = !on;
+    $("report-other").required = on;
+  }
+  $("report-place").addEventListener("change", elsewhere);
 
   function render(me) {
     show(true);
@@ -130,7 +139,8 @@
     var pick = $("report-place");
     pick.textContent = "";
     me.subscriptions.forEach(function (s) { pick.appendChild(el("option", "", s.address)).value = s.id; });
-    $("report-form").hidden = !me.subscriptions.length;
+    pick.appendChild(el("option", "", "Somewhere else")).value = "";
+    elsewhere();
     reports(me.observations);
   }
 
@@ -166,8 +176,11 @@
     // Two posts at once could both be stored for one logged time.
     var send = ev.target.querySelector("button");
     send.disabled = true;
+    var place = $("report-place").value;
     api("POST", "/api/member/observations", {
-      subscription_id: Number($("report-place").value),
+      // One of the two: a place of mine, or one I typed.
+      subscription_id: place ? Number(place) : undefined,
+      location: place ? undefined : $("report-other").value,
       observed_at: when.toISOString(),
       saw_aurora: saw[0] === "y",
       intensity: Number(saw[1]),
@@ -175,6 +188,7 @@
     }).then(function (list) {
       reports(list);
       $("report-form").reset();
+      elsewhere();
       say("Reported. Thank you.");
     }).catch(fail).then(function () { send.disabled = false; });
   });

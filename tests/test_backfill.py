@@ -10,7 +10,8 @@ import datetime as dt
 
 import pytest
 
-from aurora.backfill import ObsRow, parse_csv, resolve_utc
+from aurora.backfill import ObsRow, link_pending, parse_csv, resolve_utc
+from aurora.db import AlertLog, Observation
 
 
 def _write(tmp_path, text):
@@ -133,6 +134,65 @@ class TestReconstructFactors:
         assert f["kp_index"] == 7.3
         assert f["ovation_prob"] > 50.0
         assert f["cloud_cover"] == 0.0
+
+
+class TestLinkPending:
+    """``aurora-import --pending``: reports stored without a snapshot get one."""
+
+    def test_links_what_has_a_place_and_leaves_the_rest(self, memory_db, monkeypatch):
+        import asyncio
+
+        from aurora.factors.weather import WeatherResult
+
+        _stub_fetches(monkeypatch, WeatherResult(0, 0, 0, 0, 6.0, 0, 0, 0, 0))
+        logged = AlertLog(checked_at=JULY3, cloud_cover=80.0)
+        memory_db.add(logged)
+        memory_db.flush()
+
+        def obs(**kw):
+            row = Observation(observed_at=JULY3, saw_aurora=True, **kw)
+            memory_db.add(row)
+            return row
+
+        away = obs(
+            lat=UTAH[0], lon=UTAH[1], recipient="me@example.com", place="Snowville"
+        )
+        no_place = obs(recipient="me@example.com")  # a reply that found no alert
+        linked = obs(lat=UTAH[0], lon=UTAH[1], alert_log_id=logged.id)
+        memory_db.commit()
+
+        (line,) = asyncio.run(link_pending(memory_db, None))
+        assert line.startswith("linked: 2026-07-04 06:00 UTC @ 41.681,-112.708")
+        snapshot = memory_db.get(AlertLog, away.alert_log_id)
+        assert snapshot.backfilled and snapshot.subscription_id is None
+        assert (snapshot.checked_at, snapshot.kp_index) == (JULY3, 7.3)
+        assert (snapshot.cloud_cover, snapshot.elevation_m) == (0.0, 1300.0)
+        assert snapshot.ovation_prob > 0
+        assert no_place.alert_log_id is None and linked.alert_log_id == logged.id
+        # Nothing waits any more: a second run does nothing.
+        assert asyncio.run(link_pending(memory_db, None)) == []
+        assert memory_db.query(AlertLog).count() == 2
+
+    def test_a_night_the_archive_does_not_hold_yet_keeps_waiting(
+        self, memory_db, monkeypatch
+    ):
+        import asyncio
+
+        import aurora.backfill as bf
+
+        _stub_fetches(monkeypatch, None)
+
+        async def _no_data(client, lat, lon, when):
+            raise ValueError("no archived cloud cover for 2026-07-04 06:00 UTC")
+
+        monkeypatch.setattr(bf, "fetch_weather_archive", _no_data)
+        row = Observation(observed_at=JULY3, saw_aurora=False, lat=41.7, lon=-112.7)
+        memory_db.add(row)
+        memory_db.commit()
+
+        (line,) = asyncio.run(link_pending(memory_db, None))
+        assert line.startswith("still waiting:") and "no archived cloud cover" in line
+        assert row.alert_log_id is None and memory_db.query(AlertLog).count() == 0
 
 
 class TestLiveAndBackfillAgree:

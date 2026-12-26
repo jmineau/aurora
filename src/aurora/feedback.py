@@ -22,9 +22,12 @@ Two linking strategies:
   set), so the reply labels the site, and the observation takes its lat/lon.
 * **nearest** – an unsolicited report at some ``observed_at`` links to the
   closest snapshot in time (alerted or not) within a tolerance window.
+* **later** – a report at a place the server does not check has no snapshot.
+  It is stored with its coordinates, and ``aurora-import --pending``
+  reconstructs the conditions and links it (``backfill.link_pending``).
 
-Either way a recipient has one label per snapshot: a newer answer replaces the
-older one, however each arrived, or the fit would count that snapshot twice.
+In each case a recipient has one label per snapshot: a newer answer replaces
+the older one, however each arrived, or the fit would count that snapshot twice.
 
 Datetimes are normalised to naive UTC to match the rest of the DB (see the
 datetime-hygiene item in docs/roadmap.md).
@@ -40,6 +43,9 @@ from aurora.db import AlertLog, Observation, Subscription, utcnow
 # How far from observed_at a snapshot may be and still be considered the same
 # night's conditions.
 _LINK_WINDOW = dt.timedelta(hours=3)
+# Reports "later" at one place this close in time are one label: the archives
+# their conditions come from are hourly.
+_SAME_SKY = dt.timedelta(minutes=30)
 # How far back an SMS reply may reach to find the alert it is answering.
 _REPLY_WINDOW = dt.timedelta(hours=24)
 
@@ -157,6 +163,7 @@ def record_observation(
     intensity: int | None = None,
     source: str = "report_api",
     note: str | None = None,
+    place: str | None = None,
     link: str = "nearest",
 ) -> Observation:
     """
@@ -166,32 +173,44 @@ def record_observation(
 
     *link* selects the strategy: ``"reply"`` links to the snapshot of the alert
     last sent to the recipient (for Y/N answers); ``"nearest"`` links to the
-    closest snapshot in time to *observed_at* (for unsolicited reports).
+    closest snapshot in time to *observed_at* (for unsolicited reports);
+    ``"later"`` links to nothing yet (a report at *lat*, *lon*, named *place*,
+    where nothing is logged).
 
     A recipient's second answer for the same snapshot updates the first one:
     one snapshot gives one label, and the newest answer wins ("Y", then "N,
     sorry, it was clouds"), whether it came as a reply or as a report.  A
-    report that names its own place (*lat*, *lon*) is always a new row.
+    "nearest" report that names its own place (*lat*, *lon*) is always a new
+    row.  A "later" report replaces the recipient's earlier one at the same
+    coordinates within half an hour.
     """
     observed_at = _naive_utc(observed_at)
     sub_ids = _subscription_ids(
         db, subscription_id=subscription_id, recipient=recipient
     )
 
-    find = _replied_alert_snapshot if link == "reply" else nearest_snapshot
-    snapshot = find(db, sub_ids, observed_at)
-    earlier = None
-    # A report that names its own place is not an answer about the snapshot's.
-    if snapshot is not None and lat is None and lon is None:
-        earlier = (
-            db.query(Observation)
-            .filter(
-                Observation.recipient == recipient,
-                Observation.alert_log_id == snapshot.id,
-            )
-            .order_by(Observation.id.desc())
-            .first()
-        )
+    snapshot = earlier = None
+    mine = (
+        db.query(Observation)
+        .filter(Observation.recipient == recipient)
+        .order_by(Observation.id.desc())
+    )
+    if link == "later":
+        # Never a subscription's snapshot: this is somewhere else.
+        earlier = mine.filter(
+            Observation.subscription_id.is_(None),
+            Observation.lat == lat,
+            Observation.lon == lon,
+            Observation.observed_at.between(
+                observed_at - _SAME_SKY, observed_at + _SAME_SKY
+            ),
+        ).first()
+    else:
+        find = _replied_alert_snapshot if link == "reply" else nearest_snapshot
+        snapshot = find(db, sub_ids, observed_at)
+        # A report that names its own place is not an answer about the snapshot's.
+        if snapshot is not None and lat is None and lon is None:
+            earlier = mine.filter(Observation.alert_log_id == snapshot.id).first()
     if earlier:
         # A Y/N that agrees adds nothing: it has no strength, note or time looked.
         if link != "reply" or saw_aurora != earlier.saw_aurora:
@@ -221,6 +240,7 @@ def record_observation(
         recipient=recipient,
         lat=lat,
         lon=lon,
+        place=place,
         subscription_id=subscription_id
         or (snapshot.subscription_id if snapshot else None),
         alert_log_id=snapshot.id if snapshot else None,
