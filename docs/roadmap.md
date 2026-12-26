@@ -102,8 +102,10 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   - [ ] Shared photos show at once, with no approval, and the host takes one
     down from the command line (`aurora-photos`), not from the admin page.
     Sharing is ticked for each photo; there is no "share all mine". Patches
-    of neighbouring areas overlap when the map is zoomed far out. The photo
-    layer of the dashboard has not been opened in a browser.
+    of neighbouring areas overlap when the map is zoomed far out.
+  - [ ] An account closed for breaking the photo rules (`aurora-photos bar`)
+    is not told: its link stops working and no new one arrives. Closing
+    deletes nothing, the photo's files included.
   - [ ] A report's time is read in the device's time zone, not the place's.
   - [ ] A member can label every logged check of a night, and a reply and a
     report one check apart land on two snapshots. The fit counts each as

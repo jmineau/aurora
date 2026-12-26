@@ -1580,6 +1580,19 @@ def test_a_photo_is_kept_served_replaced_and_removed_for_its_member_only(
     assert api.get(path, headers=me).status_code == 404
 
 
+def test_a_large_picture_is_unpacked_small_and_kept_at_the_long_side(monkeypatch):
+    monkeypatch.setattr(photos, "_SIDE", 8)
+    monkeypatch.setattr(photos, "_SMALL_SIDE", 4)
+    for size, kept in (((64, 48), (8, 6)), ((64, 1), (8, 1)), ((3, 200), (1, 8))):
+        out = io.BytesIO()
+        Image.new("RGB", size, "navy").save(out, "JPEG")
+        big, small = photos.clean(out.getvalue())
+        with Image.open(io.BytesIO(big)) as picture:
+            assert picture.size == kept
+        with Image.open(io.BytesIO(small)) as picture:
+            assert max(picture.size) == 4
+
+
 def test_a_picture_too_large_to_unpack_is_refused(monkeypatch):
     monkeypatch.setattr(photos, "_MAX_PIXELS", 64 * 48 - 1)
     with pytest.raises(ValueError, match="too many pixels"):
@@ -1595,12 +1608,15 @@ def test_a_barred_address_loses_its_account_until_it_is_allowed(
     monkeypatch.setattr(settings, "photo_dir", str(tmp_path))
     monkeypatch.setattr(photos, "SessionLocal", lambda: memory_db)
     monkeypatch.setattr(memory_db, "close", lambda: None)
-    monkeypatch.setattr(photos, "init_db", lambda: None)
+    migrated = []
+    monkeypatch.setattr(photos, "init_db", lambda: migrated.append(1))
     (who, place), (other, other_place) = people[ME], people[OTHER]
     old_link = bearer(who)
-    # An email change is waiting: its link must not become a way back in.
+    # An email change is waiting, and an earlier one can still be undone:
+    # neither link may become a way back in.
     who.pending_address, who.pending_token = "new@example.com", "waiting"
-    who.pending_expires_at = utcnow() + HOUR
+    who.undo_address, who.undo_token = "old@example.com", "way-back"
+    who.pending_expires_at = who.undo_expires_at = utcnow() + HOUR
     memory_db.commit()
     assert api.get("/api/member/me", headers=old_link).status_code == 200
 
@@ -1615,7 +1631,13 @@ def test_a_barred_address_loses_its_account_until_it_is_allowed(
     # No way in: the link they hold is dead, the waiting change is gone, and
     # no new link is mailed.  The answer is what a stranger gets.
     assert api.get("/api/member/me", headers=old_link).status_code == 401
-    assert confirm(api, "waiting").status_code != 200
+    assert confirm(api, "waiting").status_code == 404
+    assert undo(api, "way-back").status_code == 404
+    # Not even with a token that some route handed out after the bar.
+    who.manage_token = "handed-out-later"
+    memory_db.commit()
+    late = {"Authorization": "Bearer handed-out-later"}
+    assert api.get("/api/member/me", headers=late).status_code == 401
     asked = ask(api, ME)
     assert (asked.status_code, asked.json()) == (202, {"detail": member.LINK_ANSWER})
     assert sent() == []
@@ -1623,9 +1645,17 @@ def test_a_barred_address_loses_its_account_until_it_is_allowed(
     assert api.get("/api/member/me", headers=bearer(other)).status_code == 200
     assert ask(api, OTHER).status_code == 202 and len(sent()) == 1
 
+    # The host can see who is barred, and "allow" is for those only.
+    capsys.readouterr()
+    photos.main(["list"])
+    assert f"barred: {ME} " in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        photos.main(["allow", OTHER])
     capsys.readouterr()
     photos.main(["allow", ME])
     assert "no longer public" not in capsys.readouterr().out
+    # The command brought the database up to date each time it ran.
+    assert len(migrated) == 5
     memory_db.refresh(who)
     assert who.barred_at is None
     # A link is mailed again; the alerts stay off until the member turns them on.

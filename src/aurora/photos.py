@@ -16,7 +16,8 @@ The host looks after the public ones from the command line:
                                     is in its address, /api/public/photos/NAME.jpg
     aurora-photos bar ADDRESS       close an address's account: its photos come down, its
                                     alerts stop, its sign-in links die and no new one is mailed
-    aurora-photos allow ADDRESS     let it share again
+    aurora-photos allow ADDRESS     open it again: it can ask for a sign-in link, and
+                                    turns its alerts back on itself
 """
 
 from __future__ import annotations
@@ -262,6 +263,10 @@ def main(argv: list[str] | None = None) -> None:
         if args.action == "list":
             for obs in shared.order_by(Observation.observed_at.desc()):
                 print(obs.photo, obs.observed_at.isoformat(), obs.recipient)
+            for member in db.query(Recipient).filter(Recipient.barred_at.is_not(None)):
+                print(
+                    "barred:", member.address, f"{member.barred_at:%Y-%m-%dT%H:%M:%S}"
+                )
             return
         if args.action == "remove":
             # As copied from the picture's address, with or without its ending.
@@ -274,6 +279,8 @@ def main(argv: list[str] | None = None) -> None:
             if not who:
                 parser.error(f"No one gets alerts at {args.what}.")
             if args.action == "allow":
+                if not any(member.barred_at for member in who):
+                    parser.error(f"{args.what} is not barred.")
                 for member in who:
                     member.barred_at = None
                 db.commit()

@@ -19,14 +19,14 @@ import datetime as dt
 import logging
 from dataclasses import dataclass
 
-from sqlalchemy import func
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from aurora import messages, reach
 from aurora.aurora import AuroraChecker, CheckResult
 from aurora.channels import notify
 from aurora.config import settings
-from aurora.db import AlertLog, Subscription, get_db, utcnow
+from aurora.db import AlertLog, Recipient, Subscription, get_db, utcnow
 
 log = logging.getLogger(__name__)
 
@@ -84,7 +84,20 @@ async def check_all_subscriptions() -> None:
     log.info("Starting aurora check cycle.")
     db = next(get_db())
     try:
-        subs = db.query(Subscription).filter(Subscription.active.is_(True)).all()
+        # A closed account (aurora-photos bar) gets no alerts, whatever switched
+        # a subscription back on: a START reply, or the address added again.
+        barred = select(Recipient.id).where(Recipient.barred_at.is_not(None))
+        subs = (
+            db.query(Subscription)
+            .filter(
+                Subscription.active.is_(True),
+                or_(
+                    Subscription.recipient_id.is_(None),
+                    Subscription.recipient_id.not_in(barred),
+                ),
+            )
+            .all()
+        )
         log.info("Checking %d active subscription(s).", len(subs))
 
         try:

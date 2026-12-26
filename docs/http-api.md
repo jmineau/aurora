@@ -132,7 +132,8 @@ Content-Type: application/json
 Mails the sign-in link (`<PUBLIC_BASE_URL>/account#<token>`) if the address
 already gets email alerts from this server, at most once an hour per address,
 and only when SMTP is configured. It needs no token, and the answer is the same
-`202` whether or not the address is known.
+`202` whether or not the address is known. An account the host has closed
+(`aurora-photos bar`) is mailed nothing.
 
 ```text
 POST /api/member/email/confirm

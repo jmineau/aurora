@@ -265,6 +265,10 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   routes read that file, never the database, serve only names on it, and get
   the place only as `photos.blur` gives it (about 50 km). Nothing else about a
   member may go into that file.
+- **A closed account** (`Recipient.barred_at`, set by `aurora-photos bar`) gets
+  nothing: the check cycle skips its subscriptions, `require_member` refuses
+  its token and `request_link` mails it no link. A new way to get alerts or a
+  token must check it too.
 - **A member's address is stored three times**: `Recipient.address` and the
   `recipient` string on their `Subscription` and `Observation` rows, which the
   check cycle and the replies read. `member._move` changes all three in one

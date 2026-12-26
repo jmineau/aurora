@@ -168,7 +168,11 @@ def require_member(
     require_enabled()
     member = (
         db.query(Recipient)
-        .filter(Recipient.manage_token == credentials.credentials)
+        .filter(
+            Recipient.manage_token == credentials.credentials,
+            # A closed account has no valid token, whatever route gave it one.
+            Recipient.barred_at.is_(None),
+        )
         .first()
         if credentials
         else None
