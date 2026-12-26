@@ -49,6 +49,7 @@ Restart the server after changing `.env`.
 | `ALERT_COOLDOWN_HOURS` | `6` | Minimum gap between alerts for one subscription |
 | `RECIPIENT_ALERT_GAP_HOURS` | `6` | Minimum gap between alerts to one recipient across all their subscriptions |
 | `REACH_PENALTY_PER_HOUR` | `10` | [Worth the drive](alerts.md#worth-the-drive): score points a site must gain per hour of driving |
+| `OSRM_URL` | `https://router.project-osrm.org` | [OSRM](https://project-osrm.org/) server asked for the road nearest each drive site and the drive time from home. It is sent the subscription's coordinates and its sites'. The default is the public demo server: non-commercial use, at most one request a second, no uptime promise. Blank turns the road check off and drive times become straight-line estimates |
 
 ## Server
 
@@ -58,7 +59,7 @@ Restart the server after changing `.env`.
 | `PORT` | `8000` | Port when running from source |
 | `DATABASE_URL` | `sqlite:///aurora.db` | SQLAlchemy database URL. Use an absolute path for a long-running service (`sqlite:////home/pi/aurora/aurora.db`, four slashes) |
 | `ADMIN_PASSWORD` | _(blank)_ | Turns on the [admin page](admin.md) and puts the private JSON API behind the same password. At least 12 characters |
-| `PUBLIC_BASE_URL` | _(blank)_ | The address people open this server at, e.g. `https://aurora.example.net`, with no path. Turns on the [member page](alerts.md#changing-your-alerts) at `/manage`; the links it mails start with this. Blank = `/manage` and `/api/member/` answer 404 |
+| `PUBLIC_BASE_URL` | _(blank)_ | The address people open this server at, e.g. `https://aurora.example.net`, with no path. Turns on the [member page](alerts.md#changing-your-alerts) at `/manage`; the links it mails start with this, and the dashboard opened at this address links to the page. Blank = `/manage` and `/api/member/` answer 404 |
 | `GRID_LAT_MIN` / `GRID_LAT_MAX` / `GRID_LAT_STEP` | `27.5` / `70` / `2.5` | Latitude range and cell height of the dashboard grid |
 | `GRID_LON_MIN` / `GRID_LON_MAX` / `GRID_LON_STEP` | `-167.5` / `-52.5` / `5` | Longitude range and cell width. At most 1000 cells; each costs Open-Meteo calls |
 

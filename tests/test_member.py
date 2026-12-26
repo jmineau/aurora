@@ -777,8 +777,8 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     assert 'id="confirm-yes"' in api.get("/static/manage.html").text
     # The token never goes into a URL or a cookie.
     assert "document.cookie" not in js and "?token" not in js
-    # The drive limit the form offers is the one the server accepts.
-    assert f", {reach.MAX_DRIVE_MINUTES}," in js
+    # The drive limit the form offers, in hours, is the one the server accepts.
+    assert f", {reach.MAX_DRIVE_MINUTES} / 60," in js
 
 
 # ── Legacy POST /subscribe ────────────────────────────────────────────────────

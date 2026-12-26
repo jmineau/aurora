@@ -169,7 +169,7 @@ the query.
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/public/conditions` | Kp, OVATION summary, calibration status |
+| `GET /api/public/conditions` | Kp, OVATION summary, calibration status, whether the member page is at this address |
 | `GET /api/public/grid` | The visibility grid: score, aurora in view, cloud, darkness, light pollution, moonlight, haze and elevation per cell |
 | `GET /api/public/oval` | The OVATION oval, thinned to 2° cells |
 | `GET /api/public/point?lat=&lon=` | A full check at one point (rounded to 0.1°) |

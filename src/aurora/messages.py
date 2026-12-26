@@ -176,7 +176,7 @@ def format_reach_alert(
     characters, then cut the site name to fit.
     """
     site, home = to_compact_text(site), to_compact_text(home)
-    where = f"{coords[0]:.2f},{coords[1]:.2f}" if coords else ""
+    where = f"{coords[0]:.3f},{coords[1]:.3f}" if coords else ""
     kp = f"Kp {d['kp_index']:.1f}" if d.get("kp_index") is not None else ""
     parts = {
         "site": site,

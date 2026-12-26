@@ -159,6 +159,12 @@ ingress:
   spots within 3 h" search about 150 (capped at 10 a day; twice that in a new
   area without the elevation raster). With the dashboard
   used to its caps, about 45 subscribers fit; with a quiet one, about 100.
+- **Drive times and the road check** for subscriptions with a drive limit come
+  from the [OSRM](https://project-osrm.org/) project's public demo server: for
+  non-commercial use, at most one request a second, with no promise that it is
+  up. It is sent the subscribed location's coordinates and its sites', once
+  each time the server starts. This is on by default, also after an upgrade:
+  set `OSRM_URL=` (blank) to turn it off, or point it at your own OSRM server.
 - **Map tiles** come from OpenStreetMap's public servers, which are for light
   use. A busy public site should use a tile provider with fitting terms.
 - **SMS costs money** per text and needs Twilio's A2P 10DLC registration in the

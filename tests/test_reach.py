@@ -4,8 +4,8 @@ Reach ("worth the drive") alerts.
 The grid, drive time and threshold rule, batched Open-Meteo fetches, site choice,
 the alert text, the check-cycle wiring and reply labelling.
 
-Offline: Open-Meteo is an ``httpx.MockTransport``, OVATION is a synthetic grid
-placed in the module cache, and the reverse geocoder is stubbed.
+Offline: Open-Meteo and OSRM are an ``httpx.MockTransport``, OVATION is a
+synthetic grid placed in the module cache, and the reverse geocoder is stubbed.
 """
 
 import datetime as dt
@@ -14,8 +14,9 @@ from types import SimpleNamespace as NS
 import httpx
 import pytest
 
-from aurora import geocoding, messages, notify, openmeteo, reach
+from aurora import geocoding, messages, notify, openmeteo, reach, roads
 from aurora.aurora import AuroraChecker
+from aurora.config import settings
 from aurora.db import AlertLog, Observation, ReachSite, Subscription
 from aurora.factors import ovation as ovation_module
 from aurora.factors.aod import AODResult
@@ -30,6 +31,7 @@ NIGHT = dt.datetime(2026, 1, 15, 8, 0, tzinfo=dt.UTC)  # 01:00 MST
 NOON = dt.datetime(2026, 1, 15, 19, 0, tzinfo=dt.UTC)  # 12:00 MST
 CLEAR_NORTH_OF = 42.4  # the fake cloud deck ends here
 PHONE = "+15551234567"
+ROAD_OFFSET = 0.02  # degrees from a site to the fake road beside it
 
 
 # ── Pure: distance, drive time, threshold rule, grid ──────────────────────────
@@ -124,7 +126,7 @@ class TestReachAlertText:
             "Logan UT", SITE_D, "SLC", HOME_D, 80.0, "America/Denver", (41.924, -111.81)
         )
         assert text == (
-            "Aurora: Logan UT 41.92,-111.81 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. "
+            "Aurora: Logan UT 41.924,-111.810 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. "
             "Saw it? Reply Y or N"
         )
         _one_line(text)
@@ -140,7 +142,7 @@ class TestReachAlertText:
             (42.49, -111.5),
         )
         assert text.startswith(
-            "Aurora: 85km NNE 42.49,-111.50 (45min) 62/100. N Utah 15/100. Kp 6.3"
+            "Aurora: 85km NNE 42.490,-111.500 (45min) 62/100. N Utah 15/100. Kp 6.3"
         )
         _one_line(text)
 
@@ -170,14 +172,14 @@ class TestReachAlertText:
             "Tromsø", SITE_D, "Bodø", HOME_D, 30.0, "Europe/Oslo", (69.65, 18.96)
         )
         _one_line(text)
-        assert "Troms 69.65,18.96 (30min)" in text
+        assert "Troms 69.650,18.960 (30min)" in text
 
     def test_no_name_falls_back_to_coordinates(self):
         text = messages.format_reach_alert(
             "", SITE_D, "", HOME_D, 30.0, None, (42.5, -111.5)
         )
-        assert text.startswith("Aurora: 42.50,-111.50 (30min) 62%. Home 15%.")
-        assert "48.00,-68.98" in messages.format_reach_alert(
+        assert text.startswith("Aurora: 42.500,-111.500 (30min) 62%. Home 15%.")
+        assert "48.000,-68.980" in messages.format_reach_alert(
             "x" * 300, SITE_D, "y" * 300, HOME_D, 30.0, "America/Denver", (48.0, -68.98)
         )
         _one_line(text)
@@ -201,8 +203,51 @@ class FakeOpenMeteo:
         self.elevation = lambda lat, lon: 1500.0
         self.pwv_mm = 20.0
         self.aod = 0.05
+        # OSRM (host osrm.test): the road is ROAD_OFFSET from each site and the
+        # drive takes *slow* times the straight-line estimate.
+        self.off_road_m = lambda lat, lon: 300.0
+        self.slow = 1.0
+        self.no_route = lambda lat, lon: False
+
+    def _osrm(self, request: httpx.Request) -> httpx.Response:
+        points = [
+            (float(lat), float(lon))
+            for lon, lat in (
+                pair.split(",")
+                for pair in request.url.path.rsplit("/", 1)[-1].split(";")
+            )
+        ]
+        self.calls.append(("table", len(points)))
+        if "table" in self.fail:
+            return httpx.Response(503, text="busy")
+        home = points[0]
+        return httpx.Response(
+            200,
+            json={
+                "code": "Ok",
+                "destinations": [
+                    {
+                        "location": [lon + ROAD_OFFSET, lat + ROAD_OFFSET],
+                        "distance": self.off_road_m(lat, lon),
+                    }
+                    for lat, lon in points
+                ],
+                "durations": [
+                    [
+                        None
+                        if self.no_route(lat, lon)
+                        else reach.drive_minutes(reach.haversine_km(*home, lat, lon))
+                        * 60.0
+                        * self.slow
+                        for lat, lon in points
+                    ]
+                ],
+            },
+        )
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.host == "osrm.test":
+            return self._osrm(request)
         endpoint = request.url.path.rsplit("/", 1)[-1]
         lats = [float(v) for v in request.url.params["latitude"].split(",")]
         lons = [float(v) for v in request.url.params["longitude"].split(",")]
@@ -536,6 +581,79 @@ class TestBestSite:
         )
         assert 60 < pick.drive_minutes <= 180
 
+    async def test_drive_time_and_where_to_go_come_from_the_road(
+        self, world, monkeypatch
+    ):
+        monkeypatch.setattr(settings, "osrm_url", "http://osrm.test/")
+        world.meteo.slow = 1.5
+        sub, home = world.add_sub(threshold=15.0), await world.home_result()
+
+        pick = await world.best(sub, home)
+
+        assert pick.drive_minutes == pytest.approx(
+            pick.distance_km * 1.4 / 80 * 60 * 1.5
+        )
+        assert pick.worth == pytest.approx(
+            pick.result.score.visibility_score - 10 * pick.drive_minutes / 60
+        )
+        assert pick.road == pytest.approx(
+            (pick.site.lat + ROAD_OFFSET, pick.site.lon + ROAD_OFFSET)
+        )
+        # Roads are asked about once per process, not every cycle.
+        asked = world.meteo.count("table")
+        assert asked >= 1
+        await world.best(sub, home)
+        assert world.meteo.count("table") == asked
+
+    async def test_site_off_the_road_or_too_far_by_road_is_not_suggested(
+        self, world, monkeypatch
+    ):
+        monkeypatch.setattr(settings, "osrm_url", "http://osrm.test")
+        sub, home = world.add_sub(threshold=15.0), await world.home_result()
+        first = await world.best(sub, home)
+
+        # The winner turns out to be 5 km from any road: the next best is picked.
+        roads.reset()
+        world.meteo.off_road_m = lambda lat, lon: (
+            5000.0 if (lat, lon) == (first.site.lat, first.site.lon) else 300.0
+        )
+        second = await world.best(sub, home)
+        assert second is not None and second.site.id != first.site.id
+
+        # No route to it at all: the same.
+        roads.reset()
+        world.meteo.off_road_m = lambda lat, lon: 300.0
+        world.meteo.no_route = lambda lat, lon: (
+            (lat, lon)
+            == (
+                first.site.lat,
+                first.site.lon,
+            )
+        )
+        third = await world.best(sub, home)
+        assert third is not None and third.site.id != first.site.id
+
+        # Every drive takes three times the estimate: the clear sites, about
+        # 1.5 h away in a straight line, are now past the 3 h limit.
+        roads.reset()
+        world.meteo.slow = 3.0
+        assert await world.best(sub, home) is None
+
+    async def test_failed_road_lookup_falls_back_to_the_estimate(
+        self, world, monkeypatch
+    ):
+        monkeypatch.setattr(settings, "osrm_url", "http://osrm.test")
+        world.meteo.fail.add("table")
+        sub, home = world.add_sub(), await world.home_result()
+
+        pick = await world.best(sub, home)
+
+        assert pick.road is None
+        assert pick.drive_minutes == pytest.approx(pick.distance_km * 1.4 / 80 * 60)
+        # Not asked again every cycle.
+        await world.best(sub, home)
+        assert world.meteo.count("table") == 1
+
     async def test_reach_off_or_daylight(self, world):
         home = await world.home_result()
         assert await world.best(world.add_sub(max_drive_minutes=None), home) is None
@@ -691,6 +809,16 @@ class TestCycle:
         await cycle.run()
         assert len(cycle.sent) == 1 and len(cycle.meteo.calls) == calls
         assert cycle.db.query(AlertLog).count() == 3
+
+    async def test_alert_gives_the_road_point(self, cycle, monkeypatch):
+        monkeypatch.setattr(settings, "osrm_url", "http://osrm.test")
+        cycle.add_sub()
+        await cycle.run()
+
+        ((_, body),) = cycle.sent
+        site = cycle.db.query(AlertLog).filter(AlertLog.alerted).one().site
+        assert f"{site.lat + ROAD_OFFSET:.3f},{site.lon + ROAD_OFFSET:.3f}" in body
+        assert f"{site.lat:.3f},{site.lon:.3f}" not in body
 
     async def test_failed_send_logs_no_site_snapshot(self, cycle, monkeypatch):
         monkeypatch.setattr(notify, "deliver", lambda *a: notify.Delivery(ok=False))
