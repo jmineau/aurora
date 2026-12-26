@@ -875,7 +875,16 @@ def put_photo(
         if old:
             photos.remove(folder, old)
         if was_public:
-            photos.write_public(db, folder)
+            _relist(db, folder)
+
+
+def _relist(db: Session, folder: Path) -> None:
+    """Take a photo whose files are gone off the public list."""
+    try:
+        photos.write_public(db, folder)
+    except OSError as exc:
+        # The work is done and the name on the list has no file to serve.
+        log.warning("Could not write the list of shared photos: %s", exc)
 
 
 @router.get("/observations/{observation_id}/photo", summary="My photo of that night.")
@@ -915,7 +924,7 @@ def delete_photo(
         if old:
             photos.remove(folder, old)
         if was_public:
-            photos.write_public(db, folder)
+            _relist(db, folder)
 
 
 class ShareIn(BaseModel):
@@ -953,14 +962,25 @@ def share_photo(
     with photos.lock:
         obs = _my_observation(db, member, observation_id)
         home = db.get(Subscription, obs.subscription_id or 0)
-        if obs.photo is None or photos.place_of(obs, home)[0] is None:
+        if obs.photo is None or None in photos.place_of(obs, home):
             raise HTTPException(status_code=404, detail="No photo with a place.")
         # Before anything is committed (see _write).
         if member.photo_terms_at is None and not _write(
             db, member, {Recipient.photo_terms_at: utcnow()}
         ):
             raise _signed_out()
-        photos.share(db, obs, folder, True)
+        _share(db, obs, folder, True)
+
+
+def _share(db: Session, obs: Observation, folder: Path, public: bool) -> None:
+    try:
+        photos.share(db, obs, folder, public)
+    except OSError as exc:
+        # The list could not be written.  An unshare is undone with it, so
+        # the photo is still shown and its member is told so.
+        db.rollback()
+        log.warning("Could not write the list of shared photos: %s", exc)
+        raise _photos_away() from None
 
 
 @router.delete(
@@ -975,7 +995,7 @@ def unshare_photo(
 ):
     folder = _photo_dir()
     with photos.lock:
-        photos.share(db, _my_observation(db, member, observation_id), folder, False)
+        _share(db, _my_observation(db, member, observation_id), folder, False)
 
 
 @router.post(

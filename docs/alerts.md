@@ -101,8 +101,8 @@ and when it was taken. Only you can see it, when signed in; the server's host
 can read the files on the server's disk.
 
 To show a photo to everyone, tick "Show this photo on the public map" under
-it. It then appears on the dashboard's map with the date, what you saw and
-the Kp of that night, at a place blurred to about 50 km: never your address,
+it. It then appears on the dashboard's map with the date and time, what you
+saw and the Kp of that night, at a place blurred to about 50 km: never your address,
 your place's name or your note. Untick the box to take it back; a photo you
 replace is private again. By ticking the box you agree to the photo rules:
 

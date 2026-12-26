@@ -827,6 +827,9 @@ class TestPage:
         js = web.get("/static/app.js").text
         assert '"/api/public/photos?days=" + $("photos-range").value' in js
         assert 'html: el("span", "", String(group.length))' in js
+        # Loaded with everything else every few minutes, and opened by Enter.
+        assert js.count("loadPhotos();") == 1 and "loadPhotos();   // on its own" in js
+        assert 'if (e.originalEvent.key === "Enter") open();' in js
         for path in (
             "/static/app.js",
             "/static/style.css",

@@ -7,6 +7,7 @@ No network and no mail: SMTP is the stub from the email tests.
 import asyncio
 import datetime as dt
 import io
+import math
 import re
 from email.message import EmailMessage
 from types import SimpleNamespace
@@ -1468,7 +1469,9 @@ def jpeg(color="navy") -> bytes:
     exif[0x010F] = "SecretPhone"  # Make
     exif[0x0112] = 6  # Orientation: turn it a quarter to see it upright
     out = io.BytesIO()
-    Image.new("RGB", (64, 48), color).save(out, "JPEG", exif=exif)
+    Image.new("RGB", (64, 48), color).save(
+        out, "JPEG", exif=exif, comment=b"SecretComment", dpi=(300, 300)
+    )
     return out.getvalue()
 
 
@@ -1507,7 +1510,7 @@ def test_a_photo_is_kept_served_replaced_and_removed_for_its_member_only(
     assert listed() == [(mine.id, False, False)]
     assert api.get(path, headers=me).status_code == 404
 
-    assert b"SecretPhone" in JPEG
+    assert b"SecretPhone" in JPEG and b"SecretComment" in JPEG
     assert api.put(path, headers=me, content=JPEG).status_code == 204
     assert listed() == [(mine.id, True, False)]
     # Two files, the photo and a small one, under a name that is not the
@@ -1523,9 +1526,16 @@ def test_a_photo_is_kept_served_replaced_and_removed_for_its_member_only(
     # Drawn again: upright, and with nothing the camera wrote into the file.
     for name in kept:
         stored = (tmp_path / name).read_bytes()
-        assert b"SecretPhone" not in stored and b"Exif" not in stored
+        assert b"Secret" not in stored and b"Exif" not in stored
         with Image.open(io.BytesIO(stored)) as picture:
             assert picture.size == (48, 64) and not picture.getexif()
+            # What a JPEG always says about itself, and nothing a camera adds.
+            assert not set(picture.info) - {
+                "jfif",
+                "jfif_version",
+                "jfif_unit",
+                "jfif_density",
+            }
 
     # To another member the report does not exist, whatever they try.
     for method in ("GET", "PUT", "DELETE"):
@@ -1583,13 +1593,29 @@ def test_a_place_is_blurred_to_a_square_of_about_50_km():
     # Two houses a kilometre apart are the same place to everyone else.
     assert photos.blur(41.70, -111.80) == photos.blur(41.71, -111.81)
     assert photos.blur(41.7, -111.8) != photos.blur(42.3, -111.8)
+    # The squares are 50 km wide, in Utah and in Alaska: 20 km east or north of
+    # a square's centre is still that square, and 30 km is the next one.
+    for lat, lon in ((41.7, -111.8), (64.84, -147.72)):
+        mid_lat, mid_lon = photos.blur(lat, lon)
+        per_deg_lon = 111.195 * math.cos(math.radians(mid_lat))
+        assert photos.blur(mid_lat + 20 / 111.195, mid_lon) == (mid_lat, mid_lon)
+        assert photos.blur(mid_lat, mid_lon + 20 / per_deg_lon) == (mid_lat, mid_lon)
+        assert photos.blur(mid_lat + 30 / 111.195, mid_lon) != (mid_lat, mid_lon)
+        assert photos.blur(mid_lat, mid_lon + 30 / per_deg_lon) != (mid_lat, mid_lon)
+    # Beside the line where east meets west: still a longitude, still near.
+    for lon in (179.99, -179.99):
+        near = photos.blur(64.84, lon)
+        assert -180 <= near[1] < 180
+        assert lattice.haversine_km(64.84, lon, *near) <= 36
 
 
 def test_a_shared_photo_is_public_with_a_blurred_place_until_it_is_not(
     api, on, people, memory_db, monkeypatch, tmp_path, capsys
 ):
     monkeypatch.setattr(settings, "photo_dir", str(tmp_path))
+    # The host's command and the daily run open a session and close it.
     monkeypatch.setattr(photos, "SessionLocal", lambda: memory_db)
+    monkeypatch.setattr(memory_db, "close", lambda: None)
     who, place = people[ME]
     logged = sky(memory_db, place, NIGHT)
     logged.kp_index = 5.3
@@ -1657,6 +1683,9 @@ def test_a_shared_photo_is_public_with_a_blurred_place_until_it_is_not(
     big, small = file(old_name), file(old_name, small=True)
     assert big.status_code == small.status_code == 200
     assert big.headers["content-type"] == "image/jpeg"
+    # Kept by a browser for minutes, not days: a photo can be taken back.
+    assert big.headers["cache-control"] == "public, max-age=300"
+    assert big.headers["x-content-type-options"] == "nosniff"
     assert len(small.content) < len(big.content) or small.content != big.content
     assert big.content == api.get(photo_path(old), headers=me).content
     assert file(recent_name).status_code == 404
@@ -1670,6 +1699,29 @@ def test_a_shared_photo_is_public_with_a_blurred_place_until_it_is_not(
     assert "Snowville" not in public().text and "uncle" not in public().text
     assert api.delete(share_recent, headers=me).status_code == 204
     assert [p["name"] for p in public().json()] == [old_name]
+
+    # The list cannot be written (a full disk): taking a photo back fails as a
+    # whole.  It is still shown, and its member's page says so; never private
+    # on the page and public on the map.
+    tmp_path.chmod(0o500)
+    assert api.delete(share, headers=me).status_code == 503
+    tmp_path.chmod(0o700)
+    assert [p["name"] for p in public().json()] == [old_name]
+    mine = api.get("/api/member/observations", headers=me).json()
+    assert [o["public"] for o in mine if o["id"] == old.id] == [True]
+    # A list that was cut off shows nothing, and the next start writes it again.
+    (tmp_path / "public.json").write_text('[{"name": ')
+    assert public().json() == [] and file(old_name).status_code == 404
+    photos.refresh()
+    assert [p["name"] for p in public().json()] == [old_name]
+
+    # What the report says changed after it was shared: on the list from the
+    # next daily run.
+    old.intensity = 4
+    memory_db.commit()
+    assert public().json()[0]["intensity"] == 3
+    photos.refresh()
+    assert public().json()[0]["intensity"] == 4
 
     # A new photo on the report is private again, and so is no photo.
     assert (
@@ -1687,7 +1739,12 @@ def test_a_shared_photo_is_public_with_a_blurred_place_until_it_is_not(
     memory_db.refresh(old)
     photos.main(["list"])
     assert capsys.readouterr().out.split()[0] == old.photo
-    photos.main(["remove", old.photo])
+    # A name that is no public photo is an error, not "0 photos" and success.
+    with pytest.raises(SystemExit):
+        photos.main(["remove", "0" * 32])
+    capsys.readouterr()
+    # The name as copied from the small picture's address.
+    photos.main(["remove", old.photo + "_s.jpg"])
     # Down, and still its member's own.
     assert public().json() == []
     assert api.get(photo_path(old), headers=me).status_code == 200

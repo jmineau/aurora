@@ -154,7 +154,11 @@ How the link works, and why:
   address that shared each, `remove NAME` takes one down (it stays its
   member's own), and `bar ADDRESS` takes an address's photos down and
   refuses its next share until `allow ADDRESS`. A new photo on a report is
-  always private again.
+  always private again. To stop showing a photo the list is written before
+  the row is committed, so a failure leaves it shown and says so, never
+  hidden on the member's page and still public. The list is written again at
+  start and once a day, which also brings in a report's corrected answer or
+  a Kp that was looked up later.
 - **Nobody has to keep the email.** The browser keeps the token in
   `localStorage` after the first open, and the script takes it out of the
   address bar. On a new device, or after "Sign out", entering the address at

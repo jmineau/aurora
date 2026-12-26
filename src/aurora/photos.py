@@ -12,7 +12,8 @@ the database.  The list gives the place as the centre of a square of about
 The host looks after the public ones from the command line:
 
     aurora-photos list              the public photos, newest first
-    aurora-photos remove NAME       stop showing one (it stays its member's)
+    aurora-photos remove NAME       stop showing one (it stays its member's); the name
+                                    is in its address, /api/public/photos/NAME.jpg
     aurora-photos bar ADDRESS       stop showing an address's photos, and it may share no more
     aurora-photos allow ADDRESS     let it share again
 """
@@ -22,6 +23,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import logging
 import math
 import os
 import secrets
@@ -40,6 +42,8 @@ from aurora.db import (
     Subscription,
     utcnow,
 )
+
+log = logging.getLogger(__name__)
 
 # One change to the photo files or the public list at a time: each reads a
 # row, writes files and then the list, and two at once would leave a file
@@ -62,7 +66,9 @@ def blur(lat: float, lon: float) -> tuple[float, float]:
     lat_c = round(lat / step) * step
     # Squares of the same width in km at every latitude.
     lon_step = step / max(math.cos(math.radians(lat_c)), 0.01)
-    return round(lat_c, 3), round(round(lon / lon_step) * lon_step, 3)
+    lon_c = round(lon / lon_step) * lon_step
+    # The centre of a square beside 180 degrees can lie past it.
+    return round(lat_c, 3), round((lon_c + 180) % 360 - 180, 3)
 
 
 def clean(data: bytes) -> tuple[bytes, bytes]:
@@ -78,12 +84,19 @@ def clean(data: bytes) -> tuple[bytes, bytes]:
         with Image.open(io.BytesIO(data), formats=("JPEG",)) as picture:
             if picture.width * picture.height > _MAX_PIXELS:
                 raise ValueError("too many pixels")
+            # Unpack a large one at a half, a quarter or an eighth, still
+            # above what is kept: far less memory and time on a small machine.
+            picture.draft("RGB", (_SIDE, _SIDE))
             # Turn it upright before the note that says how is dropped.
-            upright = ImageOps.exif_transpose(picture).convert("RGB")
+            upright = ImageOps.exif_transpose(picture)
+            if upright.mode != "RGB":
+                upright = upright.convert("RGB")
     except ValueError:
         raise
     except Exception as exc:  # Pillow raises many kinds for a broken file
         raise ValueError("not a picture") from exc
+    # Pillow writes some of what it read back out (a JPEG comment, for one).
+    upright.info.clear()
     out = []
     for side, quality in ((_SIDE, 85), (_SMALL_SIDE, 80)):
         upright.thumbnail((side, side))  # shrinks in place, never enlarges
@@ -118,7 +131,13 @@ def remove(folder: Path, name: str) -> None:
 
 
 def write_public(db: Session, folder: Path) -> None:
-    """Write ``public.json`` from the rows: every shared photo, newest first."""
+    """
+    Write ``public.json`` from the rows: every shared photo, newest first.
+
+    Called after every change to a photo.  What else changes a shared report
+    (a corrected answer, the sky looked up later) reaches the list with
+    `refresh`, at the server's start and once a day.
+    """
     rows = (
         db.query(Observation, Subscription, AlertLog)
         .outerjoin(Subscription, Observation.subscription_id == Subscription.id)
@@ -146,9 +165,24 @@ def write_public(db: Session, folder: Path) -> None:
             }
         )
     # Whole or not at all: a reader never sees half a list.
-    part = folder / "public.json.part"
+    target = folder / settings.public_photos.name
+    part = target.with_name(target.name + ".part")
     part.write_text(json.dumps(listed))
-    os.replace(part, folder / settings.public_photos.name)
+    os.replace(part, target)
+
+
+def refresh() -> None:
+    """Write the public list again from the rows, if this server keeps photos."""
+    if not settings.photo_dir or not Path(settings.photo_dir).is_dir():
+        return
+    db = SessionLocal()
+    try:
+        with lock:
+            write_public(db, Path(settings.photo_dir))
+    except Exception:  # never the caller's problem: the start-up, the daily job
+        log.exception("Writing the list of shared photos failed.")
+    finally:
+        db.close()
 
 
 def place_of(
@@ -161,10 +195,26 @@ def place_of(
 
 
 def share(db: Session, obs: Observation, folder: Path, public: bool) -> None:
-    """Show *obs*'s photo to everyone, or stop.  Commits."""
+    """
+    Show *obs*'s photo to everyone, or stop.  Commits.
+
+    The public routes go by the list, so a failure must leave the list on the
+    private side of the row: the row first to show a photo, the list first to
+    stop showing one.
+    """
     obs.photo_public_at = utcnow() if public else None
-    db.commit()
+    if public:
+        db.commit()
+        write_public(db, folder)
+    else:
+        unlist(db, folder)
+
+
+def unlist(db: Session, folder: Path) -> None:
+    """Write the list from rows that are changed but not committed, then commit them."""
+    db.flush()
     write_public(db, folder)
+    db.commit()
 
 
 # ── The host's command line ───────────────────────────────────────────────────
@@ -188,7 +238,11 @@ def main(argv: list[str] | None = None) -> None:
                 print(obs.photo, obs.observed_at.isoformat(), obs.recipient)
             return
         if args.action == "remove":
-            found = shared.filter(Observation.photo == args.what).all()
+            # As copied from the picture's address, with or without its ending.
+            name = args.what.removesuffix(".jpg").removesuffix("_s")
+            found = shared.filter(Observation.photo == name).all()
+            if not found:
+                parser.error(f"No public photo is named {name}.")
         else:
             who = db.query(Recipient).filter(Recipient.address == args.what).all()
             if not who:
@@ -202,8 +256,7 @@ def main(argv: list[str] | None = None) -> None:
             )
         for obs in found:
             obs.photo_public_at = None
-        db.commit()
-        write_public(db, folder)
+        unlist(db, folder)
         print(f"{args.action}: {args.what}; {len(found)} photo(s) no longer public.")
     finally:
         db.close()

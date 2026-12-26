@@ -807,7 +807,7 @@ def _shared_photos() -> list[dict]:
         raise HTTPException(status_code=404, detail="This server shows no photos.")
     try:
         return json.loads(settings.public_photos.read_text())
-    except OSError:  # nothing shared yet, or the folder is away
+    except (OSError, ValueError):  # nothing shared yet, the folder away, a cut-off file
         return []
 
 

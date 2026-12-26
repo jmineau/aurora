@@ -259,7 +259,9 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   camera's metadata. The server never creates the folder (a drive that is not
   mounted must refuse the upload). A photo is its member's alone until they
   share it (`Observation.photo_public_at`); then it is in `public.json`, which
-  `photos.write_public` rewrites from the rows after every change. The public
+  `photos.write_public` rewrites from the rows after every change to a photo,
+  at start and once a day. To stop showing a photo, write the list before
+  the commit (`photos.unlist`): the public routes go by the list. The public
   routes read that file, never the database, serve only names on it, and get
   the place only as `photos.blur` gives it (about 50 km). Nothing else about a
   member may go into that file.
