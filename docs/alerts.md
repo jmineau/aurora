@@ -82,7 +82,7 @@ left.
 
 The section lists your last 10 reports and replies.
 
-To get your alerts at another address, enter it under "My email address". A
+To get your alerts at another address, press "Change email" and enter it. A
 link is mailed to the new address and works for 24 hours; open it and press
 the button on the page. Until then your alerts keep going to the old address.
 Afterwards sign-in links that were mailed to the old address stop working, and

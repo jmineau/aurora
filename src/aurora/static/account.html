@@ -33,7 +33,7 @@
     <button type="button" class="btn" id="confirm-yes">Send my alerts here</button>
   </section>
   <section id="account" hidden>
-    <p>Signed in as <b id="who"></b>.</p>
+    <p>Signed in as <b id="who"></b>. <button type="button" class="btn" id="change-email">Change email</button></p>
     <h2>My places</h2>
     <div class="places" id="places"></div>
     <h2>My observations</h2>
@@ -56,12 +56,6 @@
       <button type="submit" class="btn">Report</button>
     </form>
     <div class="places" id="reports"></div>
-    <h2>My email address</h2>
-    <form class="search" id="email-form">
-      <input id="new-email" type="email" autocomplete="email" required aria-label="New email address" placeholder="new@example.com">
-      <button type="submit" class="btn">Change email</button>
-    </form>
-    <p class="fine">A link is mailed to the new address. Your alerts keep going to the old one until that link is opened and confirmed there. After that, sign-in links sent to the old address stop working, and the old address is mailed a link that undoes the change for 7 days.</p>
     <h2>This browser and my link</h2>
     <div class="actions">
       <button type="button" class="btn" id="pause">Pause all alerts</button>
@@ -71,6 +65,15 @@
     <p class="fine">"New link" stops every older link and signs out every other browser; this one stays signed in. "Sign out" only forgets you on this browser.</p>
   </section>
 </div>
+<dialog id="email-dialog" aria-labelledby="email-title">
+  <h2 id="email-title">Change my email address</h2>
+  <p>A link is mailed to the new address. Your alerts keep going to the old one until that link is opened and confirmed there. After that, sign-in links sent to the old address stop working, and the old address is mailed a link that undoes the change for 7 days.</p>
+  <form class="search" id="email-form">
+    <input id="new-email" type="email" autocomplete="email" required aria-label="New email address" placeholder="new@example.com">
+    <button type="submit" class="btn">Mail the link</button>
+    <button type="button" class="btn" id="email-cancel">Cancel</button>
+  </form>
+</dialog>
 <script src="/static/account.js"></script>
 </body>
 </html>

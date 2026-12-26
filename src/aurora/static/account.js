@@ -180,10 +180,18 @@
       say("Done. Older links and other browsers are signed out; this one stays signed in.");
     }).catch(fail);
   });
+  // The new address is asked for in a pop-up.  It closes on any answer, and
+  // the answer shows at the top of the page, beside the button that opened it.
+  $("change-email").addEventListener("click", function () { $("email-dialog").showModal(); });
+  $("email-cancel").addEventListener("click", function () { $("email-dialog").close(); });
   $("email-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
+    $("email-dialog").close();
     api("POST", "/api/member/email", { email: $("new-email").value })
-      .then(function (d) { say(d.detail); }).catch(fail);
+      .then(function (d) {
+        $("new-email").value = "";
+        say(d.detail);
+      }).catch(fail);
   });
   $("report-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
