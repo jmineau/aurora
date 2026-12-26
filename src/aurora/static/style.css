@@ -208,6 +208,8 @@ dialog p { margin: 0 0 10px; }
   .stats { order: 1; flex-basis: 100%; }
   .stats ~ .bar-end { display: contents; }
   .stats ~ .bar-end .updated { order: 2; flex-basis: 100%; }
+  /* Without the model's note (About has it) the three numbers fit one line. */
+  .stat-value.small ~ .stat-note { display: none; }
   .stat-value { font-size: 18px; }
   .stat-note, .updated { font-size: 12px; }
   main { flex-direction: column; }
