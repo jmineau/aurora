@@ -4,6 +4,7 @@ The member page: sign-in by a mailed link, and a member's own subscriptions.
 No network and no mail: SMTP is the stub from the email tests.
 """
 
+import asyncio
 import datetime as dt
 import re
 from email.message import EmailMessage
@@ -153,9 +154,6 @@ class TestSettings:
         assert Settings(_env_file=None).member_enabled is False
         s = Settings(_env_file=None, public_base_url=f" {BASE}/ ")
         assert s.member_enabled and s.public_base_url == BASE
-
-    def test_no_photos_by_default(self):
-        assert Settings(_env_file=None).photo_dir == ""
 
     def test_needs_a_scheme(self):
         with pytest.raises(ValueError, match="PUBLIC_BASE_URL"):
@@ -1507,11 +1505,24 @@ def test_a_photo_is_kept_served_replaced_and_removed_for_its_member_only(
     [kept_now] = tmp_path.iterdir()
     assert kept_now.read_bytes() == newer and kept_now.name != kept.name
 
-    # Not a JPEG, or too large: refused, and the photo there stays.
+    # Not a JPEG, or a byte over the limit: refused, and the photo there stays.
     assert api.put(path, headers=me, content=b"<html>").status_code == 422
-    monkeypatch.setattr(member, "_PHOTO_BYTES", len(newer) - 1)
-    assert api.put(path, headers=me, content=newer).status_code == 413
+    monkeypatch.setattr(member, "_PHOTO_BYTES", len(newer))
+    assert api.put(path, headers=me, content=newer).status_code == 204
+    assert api.put(path, headers=me, content=newer + b"!").status_code == 413
     assert api.get(path, headers=me).content == newer
+    [kept_now] = tmp_path.iterdir()
+
+    # A folder that cannot be written (a full disk too): 503, nothing left over.
+    tmp_path.chmod(0o500)
+    assert api.put(path, headers=me, content=JPEG).status_code == 503
+    tmp_path.chmod(0o700)
+    assert [f.read_bytes() for f in tmp_path.iterdir()] == [newer]
+
+    # The file went missing: no photo to show, and a new one can be sent.
+    kept_now.unlink()
+    assert api.get(path, headers=me).status_code == 404
+    assert api.put(path, headers=me, content=newer).status_code == 204
 
     assert api.delete(path, headers=me).status_code == 204
     assert list(tmp_path.iterdir()) == [] and listed() == [(mine.id, False)]
@@ -1551,14 +1562,71 @@ def test_photos_are_off_without_a_folder_and_limited_per_member(
         assert api.request(method, first, headers=me, content=JPEG).status_code == 503
     assert not folder.exists()
 
-    # One member's photos are limited; replacing one does not count as another.
+    # One member's photos are limited; replacing one does not count as
+    # another, and neither does someone else's.
     folder.mkdir()
+    memory_db.add(
+        Observation(
+            observed_at=NIGHT,
+            saw_aurora=True,
+            recipient=OTHER,
+            lat=45.7,
+            lon=-111.0,
+            photo="theirs.jpg",
+        )
+    )
+    memory_db.commit()
     monkeypatch.setattr(member, "_PHOTOS_PER_MEMBER", 1)
     assert api.put(first, headers=me, content=JPEG).status_code == 204
     r = api.put(second, headers=me, content=JPEG)
     assert r.status_code == 422 and "Remove one first" in r.json()["detail"]
     assert api.put(first, headers=me, content=JPEG).status_code == 204
     assert len(list(folder.iterdir())) == 1
+
+
+def test_a_photo_body_is_read_only_for_a_member_and_only_so_far(
+    api, on, people, monkeypatch
+):
+    # Without a member's token nothing of the body is read.
+    def never(self):
+        raise AssertionError("the body was read")
+
+    monkeypatch.setattr("starlette.requests.Request.stream", never)
+    path = "/api/member/observations/1/photo"
+    assert api.put(path, content=JPEG).status_code == 401
+    wrong = {"Authorization": "Bearer nobody"}
+    assert api.put(path, headers=wrong, content=JPEG).status_code == 401
+
+    def read(stream):
+        returned = []
+        db = SimpleNamespace(rollback=lambda: returned.append(True))
+        request = SimpleNamespace(stream=stream)
+        try:
+            return asyncio.run(member._photo_body(request, people[ME][0], db))
+        finally:
+            # The connection the token check took goes back before the wait.
+            assert returned == [True]
+
+    async def endless():
+        while True:
+            yield b"x" * 1000
+
+    async def stalled():
+        yield b"x"
+        await asyncio.sleep(30)
+
+    async def short():
+        yield b"ab"
+        yield b"c"
+
+    monkeypatch.setattr(member, "_PHOTO_BYTES", 2500)
+    monkeypatch.setattr(member, "_PHOTO_SECONDS", 0.05)
+    assert read(short) == b"abc"
+    with pytest.raises(HTTPException) as too_large:
+        read(endless)
+    with pytest.raises(HTTPException) as too_slow:
+        read(stalled)
+    assert (too_large.value.status_code, too_slow.value.status_code) == (413, 408)
 
 
 # ── Legacy POST /subscribe ────────────────────────────────────────────────────

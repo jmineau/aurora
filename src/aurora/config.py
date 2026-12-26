@@ -109,7 +109,8 @@ class Settings(BaseSettings):
     # Folder for the photos members attach to their reports (one JPEG per
     # report, at most 1 MB).  Blank = no photos.  The folder must exist: the
     # server never creates it, so a drive that is not mounted refuses an
-    # upload instead of filling the disk under the mount point.
+    # upload instead of filling the disk under the mount point.  For that, name
+    # a folder below the mount point, not the mount point itself.
     photo_dir: str = ""
 
     # Map grid: cell centres over this box.  Each cell costs Open-Meteo calls
