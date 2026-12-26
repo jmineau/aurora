@@ -53,7 +53,7 @@ _PAGE_HEADERS = {
 
 # The link request is open to anyone who can reach the server, and each mail
 # comes out of the allowance the alerts need: one an hour per address, and a
-# cap for the whole server.
+# cap for the whole server (5 a minute, 100 a day).
 # shortcut: in memory, so both reset on restart; move to the database if a restart is ever used to get around them.
 _LINK_GAP_S = 3600.0
 _link_sent: dict[str, float] = {}
@@ -201,6 +201,8 @@ def _mail_link(address: str, token: str) -> None:
         log.error(
             "Sign-in link to %s was not sent: %s", notify.mask_recipient(address), exc
         )
+        # Let them ask again; the server-wide cap still bounds the retries.
+        _link_sent.pop(address, None)
 
 
 @open.post(
@@ -296,4 +298,6 @@ def replace_token(
 ):
     member.manage_token = new_token()
     db.commit()
+    # The link mailed within the last hour is dead now: let them ask for the new one.
+    _link_sent.pop(member.address, None)
     return TokenOut(token=member.manage_token)

@@ -456,10 +456,10 @@ def _migrate_recipients(bind: Engine) -> None:
                 "ALTER TABLE subscriptions ADD COLUMN recipient_id INTEGER "
                 "REFERENCES recipients (id)"
             )
-            conn.exec_driver_sql(
-                "CREATE INDEX IF NOT EXISTS ix_subscriptions_recipient_id "
-                "ON subscriptions (recipient_id)"
-            )
+        conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_subscriptions_recipient_id "
+            "ON subscriptions (recipient_id)"
+        )
         pairs = conn.exec_driver_sql(
             "SELECT DISTINCT channel, recipient FROM subscriptions "
             "WHERE recipient_id IS NULL"

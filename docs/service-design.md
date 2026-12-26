@@ -132,7 +132,8 @@ How the link works, and why:
   `/manage` mails the link again. Whoever can read the mailbox can get in; that
   is equally true of any password with "forgot my password". "New link" on the
   page replaces the token, which stops every older link and every other
-  browser.
+  browser. Until then the link does not expire, and every mail carries the
+  same one.
 - **Opening a link never changes anything.** Mail scanners fetch the links in a
   message. `GET /manage` returns a page with no data, and every change is a
   POST or PATCH with the token in a header. The unsubscribe and confirmation
@@ -144,8 +145,9 @@ How the link works, and why:
   hash, every "email me my link" would need a new token, and then either a
   table of live tokens or signing out the browsers that are already in.
 - **"Email me my link" cannot be used against strangers.** It mails only an
-  address that is already an email recipient, at most once an hour per address
-  and 100 times a day for the whole server. The answer is the same either way
+  address that is already an email recipient (one whose alerts were turned off
+  still is, and can turn them back on), at most once an hour per address, and 5
+  times a minute and 100 a day for the whole server. The answer is the same either way
   and the mail goes out after it, so neither the reply nor how long it takes
   says who is subscribed. Both limits are kept in memory and reset when the
   server restarts.

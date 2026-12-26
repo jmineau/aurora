@@ -52,7 +52,7 @@ Anyone who has the link can change your alerts, so do not forward it. "New
 link" on the page stops every older link and signs out every other browser.
 "Sign out" forgets you on that browser only; asking for the link again signs
 you back in. The link is mailed at most once an hour, and only to an address
-that already gets alerts.
+that is already an email subscriber here, with its alerts on or off.
 
 SMS and inReach subscribers cannot sign in yet: their alerts are changed by the
 host.

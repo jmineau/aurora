@@ -4,7 +4,10 @@ The member page: sign-in by a mailed link, and a member's own subscriptions.
 No network and no mail: SMTP is the stub from the email tests.
 """
 
+from types import SimpleNamespace
+
 import pytest
+from fastapi import BackgroundTasks
 
 import aurora.main as main
 from aurora import email_channel, member, public_api, reach
@@ -313,7 +316,8 @@ def test_the_link_is_mailed_at_most_once_an_hour_per_address(
     api, on, smtp, people, monkeypatch
 ):
     clock = [1000.0]
-    monkeypatch.setattr(member.time, "monotonic", lambda: clock[0])
+    # Only member's clock: time.monotonic itself is also the event loop's.
+    monkeypatch.setattr(member, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     assert ask(api, ME).status_code == 202
     clock[0] += 3599
     assert ask(api, ME).json() == {"detail": member.LINK_ANSWER}
@@ -324,6 +328,23 @@ def test_the_link_is_mailed_at_most_once_an_hour_per_address(
     clock[0] += 2
     ask(api, ME)
     assert [m["To"] for m in sent()] == [ME, OTHER, ME]
+
+
+def test_the_mail_is_sent_after_the_response(on, smtp, people, memory_db):
+    """How long the answer takes must not say whether the address is known."""
+    background = BackgroundTasks()
+    out = member.request_link(member.LinkRequest(email=ME), background, memory_db)
+    assert out.detail == member.LINK_ANSWER
+    assert sent() == [] and len(background.tasks) == 1
+
+
+def test_a_new_token_lets_the_new_link_be_mailed_within_the_hour(api, on, smtp, people):
+    ask(api, ME)
+    new = api.post("/api/member/token", headers=bearer(people[ME][0])).json()["token"]
+    # The link mailed a moment ago is dead, so the hour must not block the new one.
+    ask(api, ME)
+    first, second = sent()
+    assert f"#{new}" not in first.get_content() and f"#{new}" in second.get_content()
 
 
 def test_the_server_wide_cap_stops_the_mail_not_the_answer(
@@ -356,6 +377,10 @@ def test_a_failed_send_is_logged_without_the_link(api, on, smtp, people, caplog)
     assert ask(api, ME).status_code == 202
     assert "Sign-in link to m...@example.com was not sent" in caplog.text
     assert people[ME][0].manage_token not in caplog.text
+    # A mail that failed does not use up the address's hour.
+    FakeSMTP.fail_login = False
+    ask(api, ME)
+    assert [m["To"] for m in sent()] == [ME]
 
 
 # ── The page ──────────────────────────────────────────────────────────────────
@@ -399,3 +424,17 @@ def test_subscribe_gets_or_creates_the_recipient(api, on, memory_db):
     assert [p["address"] for p in places] == ["41.7,-111.8", "45.7,-111.0"]
     # The private API does not hand the token out.
     assert who.manage_token not in first.text + second.text
+
+
+def test_subscribe_writes_nothing_when_a_place_is_not_found(
+    api, memory_db, monkeypatch
+):
+    def geocode(address):
+        # Nothing may be pending (holding SQLite's write lock) during the lookup.
+        assert not memory_db.new and memory_db.query(Recipient).count() == 0
+        raise ValueError("Could not geocode address: 'Nowhere'")
+
+    monkeypatch.setattr(main, "geocode", geocode)
+    body = {"channel": "email", "recipient": ME, "locations": ["Nowhere"]}
+    assert api.post("/subscribe", json=body).status_code == 422
+    assert memory_db.query(Recipient).count() == 0

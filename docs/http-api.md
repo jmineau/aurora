@@ -118,8 +118,8 @@ not sign gets a 403 (see `TWILIO_VALIDATE_SIGNATURE` in
 
 ## Member endpoints
 
-All of them answer 404 unless `PUBLIC_BASE_URL` is set, and send
-`Cache-Control: no-store`.
+With `PUBLIC_BASE_URL` unset they answer 404 (a body that is not valid JSON
+gets a 422 first). Their answers, and a 401, send `Cache-Control: no-store`.
 
 ```text
 POST /api/member/link

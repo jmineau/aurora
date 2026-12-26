@@ -4,6 +4,8 @@
    Everything is inserted with textContent (place names are untrusted text). */
 (function () {
   "use strict";
+  // /static/manage.html is this page without its headers: never run in a frame.
+  if (window.top !== window.self) return;
   var KEY = "aurora-member-token";
   var $ = function (id) { return document.getElementById(id); };
   function el(tag, cls, text) {
@@ -21,20 +23,14 @@
     token = t;
     try { localStorage.setItem(KEY, t); } catch (e) {}
   }
-  // A link that was just opened wins over a remembered token.  Take it out of
-  // the address bar, so it is not left in the history or copied with the URL.
-  if (location.hash.length > 1) {
-    keep(location.hash.slice(1));
-    history.replaceState(null, "", location.pathname);
-  }
-
   function show(signedIn) {
     $("signin").hidden = signedIn;
     $("account").hidden = !signedIn;
   }
   function signOut() {
+    // Another tab may have stored a newer token ("New link"): leave that one.
+    try { if (localStorage.getItem(KEY) === token) localStorage.removeItem(KEY); } catch (e) {}
     token = null;
-    try { localStorage.removeItem(KEY); } catch (e) {}
     show(false);
   }
 
@@ -126,6 +122,29 @@
     say("Signed out on this browser.");
   });
 
-  if (token) api("GET", "/api/member/me").then(render).catch(fail);
-  else show(false);
+  // Sign in with the token from a link (*fresh*), else with the remembered one.
+  // A fresh token is stored only once the server accepts it, so an old email
+  // or a mistyped link cannot replace a token that works.
+  function load(fresh) {
+    var saved = token;
+    if (fresh) token = fresh;
+    if (!token) { show(false); return; }
+    // Once the server has answered, the token leaves the address bar and the history.
+    function tidy() { if (fresh) history.replaceState(null, "", location.pathname); }
+    api("GET", "/api/member/me").then(function (me) {
+      if (fresh) keep(fresh);
+      tidy();
+      render(me);
+    }).catch(function (e) {
+      // Not a 401 (the server or the network failed): keep the token, and the link, for a reload.
+      if (token) { say("Could not load your alerts. Reload the page to try again."); return; }
+      tidy();
+      if (fresh && saved) { token = saved; load(null); }
+      else say(e.message);
+    });
+  }
+  function fromLink() { return location.hash.length > 1 ? location.hash.slice(1) : null; }
+  // A link pasted into a tab that already shows this page only changes the hash.
+  window.addEventListener("hashchange", function () { if (fromLink()) load(fromLink()); });
+  load(fromLink());
 })();

@@ -645,16 +645,18 @@ def subscribe(req: SubscribeRequest, db: Session = Depends(get_db)):
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    owner = recipient_for(db, req.channel, recipient)
 
-    created: list[Subscription] = []
+    # Geocode first: nothing is written (no write lock held) during a slow lookup.
+    places: list[tuple[str, float, float]] = []
     for address in req.locations:
         try:
-            lat, lon = geocode(address)
+            places.append((address, *geocode(address)))
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        sub = Subscription(
+    owner = recipient_for(db, req.channel, recipient)
+    created = [
+        Subscription(
             channel=req.channel,
             recipient=recipient,
             recipient_id=owner.id,
@@ -664,9 +666,9 @@ def subscribe(req: SubscribeRequest, db: Session = Depends(get_db)):
             threshold=req.threshold,
             max_drive_minutes=req.max_drive_minutes,
         )
-        db.add(sub)
-        created.append(sub)
-
+        for address, lat, lon in places
+    ]
+    db.add_all(created)
     db.commit()
     for sub in created:
         db.refresh(sub)

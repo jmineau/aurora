@@ -93,6 +93,11 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   - [ ] SMS and inReach recipients have no way to be sent a link.
   - [ ] The link limits (once an hour per address, 100 a day) are in memory and
     reset on restart.
+  - [ ] The sign-in mail has the aurora mailbox as `Reply-To`, like an alert, so
+    a reply to it that starts with yes or no is read as a sighting label.
+  - [ ] A JSON body with a bare `NaN` makes FastAPI's own 422 answer fail (a 500
+    and a traceback in the log). `POST /api/member/link` is the first route
+    where that needs no credentials.
 - [ ] **Phase 3: public email sign-up**: double opt-in, caps, privacy page.
   Needs a sending domain with SPF/DKIM.
 - [ ] **Count the daily Open-Meteo allowance.** Only the per-minute rate is
