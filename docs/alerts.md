@@ -66,8 +66,8 @@ up at the place.
   same time replaces it, and so does a Y or N reply that disagrees with it,
   when the alert was about the place itself at that time.
 - **Somewhere else** nothing was logged. The report is saved and shows as
-  waiting until the host runs `aurora-import --pending`, which looks the sky
-  up in weather archives; those run some days behind. A second report for
+  waiting until the server has looked the sky up in weather archives, which
+  it tries once a day; the archives run some days behind. A second report for
   the same place in the same clock hour replaces the first: the archives are
   hourly.
 

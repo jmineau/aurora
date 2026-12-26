@@ -24,6 +24,8 @@ RECIPIENT_ALERT_GAP_HOURS, for the best-scoring location.  A subscription with
 ``max_drive_minutes`` also scores nearby sites and alerts on one that is worth
 the drive (``reach.py``).
 With IMAP configured a second job polls the aurora mailbox (``inbox.py``).
+Once a day another gives reports made away from any subscription their
+conditions (``backfill.pending_job``).
 
 Elevation and horizon are fetched once on the first check and cached in the
 database row so subsequent checks only hit the dynamic-data APIs (OVATION, Kp,
@@ -56,7 +58,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from aurora import admin, inbox, member, messages, notify, public_api, reach
+from aurora import admin, backfill, inbox, member, messages, notify, public_api, reach
 from aurora.aurora import AuroraChecker, CheckResult
 from aurora.config import settings
 from aurora.db import (
@@ -402,6 +404,18 @@ async def lifespan(app: FastAPI):
         coalesce=True,
         # The first check at start-up, not one interval later.
         next_run_time=dt.datetime.now(dt.UTC),
+    )
+    # Reports at places the server does not check get their conditions from the
+    # archives.  At noon, server time: away from the nights the checks matter.
+    scheduler.add_job(
+        backfill.pending_job,
+        "cron",
+        hour=12,
+        id="link_pending",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=None,
     )
     if settings.imap_enabled:
         scheduler.add_job(

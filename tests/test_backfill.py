@@ -218,6 +218,45 @@ class TestLinkPending:
         assert memory_db.query(AlertLog).count() == 0
         assert memory_db.query(Observation.alert_log_id).distinct().all() == [(None,)]
 
+    def test_the_daily_job_links_a_capped_number_and_never_raises(
+        self, memory_db, monkeypatch, caplog
+    ):
+        import asyncio
+
+        import aurora.backfill as bf
+        from aurora.factors.weather import WeatherResult
+
+        _stub_fetches(monkeypatch, WeatherResult(0, 0, 0, 0, 6.0, 0, 0, 0, 0))
+        monkeypatch.setattr(bf, "SessionLocal", lambda: memory_db)
+        monkeypatch.setattr(bf, "_PER_DAILY_RUN", 2)
+        for hour in (4, 5, 6):
+            memory_db.add(
+                Observation(
+                    observed_at=JULY3.replace(hour=hour),
+                    saw_aurora=False,
+                    lat=41.7,
+                    lon=-112.7,
+                )
+            )
+        memory_db.commit()
+
+        with caplog.at_level("INFO", logger="aurora.backfill"):
+            asyncio.run(bf.pending_job())
+        # The two oldest; the third waits for tomorrow's run.
+        assert [r.getMessage()[:43] for r in caplog.records] == [
+            "Waiting report linked: 2026-07-04 04:00 UTC",
+            "Waiting report linked: 2026-07-04 05:00 UTC",
+        ]
+        waiting = memory_db.query(Observation).filter_by(alert_log_id=None).one()
+        assert waiting.observed_at == JULY3
+
+        def broken(*a, **kw):
+            raise RuntimeError("database is locked")
+
+        monkeypatch.setattr(bf, "link_pending", broken)
+        asyncio.run(bf.pending_job())  # logged, not raised into the scheduler
+        assert "database is locked" in caplog.text
+
 
 class TestLiveAndBackfillAgree:
     """Same raw inputs → same factor values from the live checker and the importer."""
