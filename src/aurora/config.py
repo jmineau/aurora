@@ -6,7 +6,7 @@ A weight of 1.0 applies the factor linearly; higher values penalise that
 factor more harshly; 0.0 disables it entirely.
 """
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings
 
 
@@ -92,6 +92,11 @@ class Settings(BaseSettings):
     # (>= 12 chars): see docs/service-design.md.
     admin_password: str = ""
 
+    # The address people reach this server at, e.g. https://aurora.example.net.
+    # It is the start of the sign-in link the member page mails.  Blank = the
+    # member page (/manage, /api/member/*) answers 404.
+    public_base_url: str = ""
+
     # Map grid: cell centres over this box.  Each cell costs Open-Meteo calls
     # (cloud + AOD) every few hours, so keep it coarse.  The default (North
     # America, 2.5 x 5 deg) is 391 cells; the cap is 1000.
@@ -158,6 +163,21 @@ class Settings(BaseSettings):
     def admin_enabled(self) -> bool:
         """True when the admin page is switched on (ADMIN_PASSWORD set)."""
         return bool(self.admin_password)
+
+    @property
+    def member_enabled(self) -> bool:
+        """True when the member page is switched on (PUBLIC_BASE_URL set)."""
+        return bool(self.public_base_url)
+
+    @field_validator("public_base_url")
+    @classmethod
+    def _public_base_url_form(cls, v: str) -> str:
+        v = v.strip().rstrip("/")
+        if v and not v.startswith(("https://", "http://")):
+            raise ValueError(
+                "PUBLIC_BASE_URL must start with https:// or http:// (or be blank)."
+            )
+        return v
 
     @model_validator(mode="after")
     def _admin_password_strength(self) -> "Settings":

@@ -163,7 +163,8 @@ def test_fresh_database(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'new.db'}")
     init_db(engine)
     cols = {c["name"] for c in inspect(engine).get_columns("subscriptions")}
-    assert {"channel", "recipient"} <= cols and "phone" not in cols
+    assert {"channel", "recipient", "recipient_id"} <= cols and "phone" not in cols
+    assert "recipients" in inspect(engine).get_table_names()
 
 
 # ── Reach columns (subscriptions.max_drive_minutes, alert_log.site_id) ──
@@ -297,6 +298,101 @@ def test_phone_era_database_also_gets_reach_columns(tmp_path):
     insp = inspect(engine)
     assert "max_drive_minutes" in {c["name"] for c in insp.get_columns("subscriptions")}
     assert "site_id" in {c["name"] for c in insp.get_columns("alert_log")}
+
+
+# ── Recipients (recipients table, subscriptions.recipient_id) ──
+
+
+def _recipient_rows(engine):
+    with engine.connect() as conn:
+        return conn.execute(
+            text(
+                "SELECT s.id, r.id, r.channel, r.address, r.manage_token "
+                "FROM subscriptions s LEFT JOIN recipients r ON r.id = s.recipient_id "
+                "ORDER BY s.id"
+            )
+        ).all()
+
+
+def test_each_distinct_recipient_gets_one_row_and_every_subscription_is_linked(
+    tmp_path,
+):
+    engine = _pre_reach_db(tmp_path)
+    with engine.begin() as conn:
+        # A second place for the email recipient, and the same address on another channel.
+        conn.exec_driver_sql(
+            "INSERT INTO subscriptions (id, channel, recipient, address, lat, lon, threshold, active) "
+            "VALUES (5, 'email', 'friend@example.com', 'Nome', 64.5, -165.4, 40.0, 0), "
+            "       (6, 'sms', 'friend@example.com', 'Nome', 64.5, -165.4, 40.0, 1)"
+        )
+    init_db(engine)
+
+    rows = _recipient_rows(engine)
+    assert [(r[0], r[2], r[3]) for r in rows] == [
+        (3, "sms", "+15551234567"),
+        (4, "email", "friend@example.com"),
+        (5, "email", "friend@example.com"),
+        (6, "sms", "friend@example.com"),
+    ]
+    by_sub = {r[0]: r[1] for r in rows}
+    assert by_sub[4] == by_sub[5] and len(set(by_sub.values())) == 3
+    tokens = {r[4] for r in rows}
+    assert len(tokens) == 3 and all(len(t) >= 43 for t in tokens)
+    assert "ix_subscriptions_recipient_id" in {
+        i["name"] for i in inspect(engine).get_indexes("subscriptions")
+    }
+    with engine.connect() as conn:
+        # The string every existing reader uses is untouched.
+        assert (
+            conn.execute(text("SELECT recipient FROM subscriptions ORDER BY id"))
+            .scalars()
+            .all()
+            == ["+15551234567"] + ["friend@example.com"] * 3
+        )
+
+    # A second start changes nothing: same rows, same tokens.
+    init_db(engine)
+    assert _recipient_rows(engine) == rows
+
+
+def test_a_subscription_without_a_recipient_is_linked_at_the_next_start(tmp_path):
+    from sqlalchemy.orm import sessionmaker
+
+    from aurora.db import Recipient, Subscription
+
+    engine = _pre_reach_db(tmp_path)
+    init_db(engine)
+    db = sessionmaker(bind=engine)()
+    known = db.query(Recipient).filter_by(address="friend@example.com").one()
+    assert known.created_at is not None and db.get(Subscription, 4).recipient_id
+    known_id = known.id
+    for recipient in ("friend@example.com", "new@example.com"):
+        db.add(
+            Subscription(
+                channel="email",
+                recipient=recipient,
+                address="Nome",
+                lat=64.5,
+                lon=-165.4,
+            )
+        )
+    db.commit()
+    db.close()
+
+    init_db(engine)
+    rows = _recipient_rows(engine)
+    assert all(r[1] is not None for r in rows)
+    assert rows[-2][1] == known_id and rows[-1][3] == "new@example.com"
+    assert len({r[1] for r in rows}) == 3
+
+
+def test_phone_era_database_also_gets_recipients(tmp_path):
+    engine = _old_db(tmp_path)
+    init_db(engine)
+    assert [(r[0], r[2], r[3]) for r in _recipient_rows(engine)] == [
+        (3, "sms", "+15551234567"),
+        (5, "sms", "+15557654321"),
+    ]
 
 
 def test_alert_log_gets_its_lookup_index(tmp_path):

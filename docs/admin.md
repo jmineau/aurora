@@ -38,6 +38,14 @@ These are always open, password or not:
 | `/sms/inbound` | The Twilio webhook (refuses requests Twilio did not sign) |
 | `/health` | `{"status": "ok"}` |
 
+## The member page is separate
+
+`/manage` and `/api/member/` are not behind the admin password. They are off
+(404) unless `PUBLIC_BASE_URL` is set. With it set, the page itself and
+`POST /api/member/link` are open, and everything else needs the token from a
+subscriber's own sign-in link and shows only that subscriber's places
+([how it works](service-design.md#member-sign-in)).
+
 ## Putting it on the internet
 
 Basic auth sends the password with every request, so use the admin page only

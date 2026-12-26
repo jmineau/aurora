@@ -81,9 +81,20 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   pairing by row id, test send, reload calibration) with a CSRF header check and
   an audit log; `AlertLog` gets `delivery_status`/`delivery_error` so the admin
   page can show failed sends (today a failed send shows only in the server log).
-- [ ] **Phase 3: public email sign-up**: `Recipient` table, double opt-in,
-  hashed manage/unsubscribe tokens, caps, privacy page. Needs a sending domain
-  with SPF/DKIM.
+- [~] **Member page.** An email subscriber signs in by a mailed link and
+  changes or pauses their own places ([how it works](service-design.md#member-sign-in)).
+  Left:
+  - [ ] Not opened in a browser yet, and no real mail client has opened the
+    link: one that drops the part after `#` would land on the sign-in form.
+  - [ ] Report a night from the page.
+  - [ ] Add and remove places.
+  - [ ] An unsubscribe link in every alert email.
+  - [ ] The admin page through the owner's member sign-in.
+  - [ ] SMS and inReach recipients have no way to be sent a link.
+  - [ ] The link limits (once an hour per address, 100 a day) are in memory and
+    reset on restart.
+- [ ] **Phase 3: public email sign-up**: double opt-in, caps, privacy page.
+  Needs a sending domain with SPF/DKIM.
 - [ ] **Count the daily Open-Meteo allowance.** Only the per-minute rate is
   limited; nothing counts the 5,000 an hour or 10,000 a day. Add a counter, and
   show it on the admin page, before raising the subscription count. If it gets
@@ -161,3 +172,5 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - Logged features match the scored ones, one label per alert, 15-minute mean Kp,
   signed Twilio webhook by default, smaller public budgets (#33).
 - The map scores cloud by layer, like a point check (#34).
+- Member page: sign-in by a mailed link, the `Recipient` table, changing and
+  pausing your own places (#36).

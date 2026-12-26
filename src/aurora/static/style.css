@@ -227,3 +227,13 @@ td.wrap { white-space: normal; min-width: 180px; }
 .pill.warn { color: var(--warn); border-color: var(--warn); }
 .pill.off { color: var(--text-2); }
 .empty { color: var(--text-2); padding: 10px 12px; font-size: 13px; }
+
+/* ── Member page (uses the admin page's frame) ────────────────────────────── */
+.notice { min-height: 1.4em; margin: 12px 0 0; font-weight: 600; }
+.places { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.place h3 { margin: 0 0 8px; font-size: 15px; overflow-wrap: anywhere; }
+.place label { display: block; margin: 0 0 10px; font-size: 13px; }
+.place input[type="number"] {
+  display: block; width: 7em; margin-top: 4px; font: inherit; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; min-height: 34px;
+}

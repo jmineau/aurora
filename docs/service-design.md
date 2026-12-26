@@ -4,8 +4,10 @@ How Aurora becomes a hosted service with a public dashboard, self-service
 alerts and an admin page, while staying something another person can run on
 their own Pi.
 
-The dashboard, its public API and a read-only admin page exist. Public sign-up,
-admin actions and the public address do not yet: those sections are proposals.
+The dashboard, its public API, a read-only admin page and a member page, where
+an email subscriber signs in by a mailed link and changes their own alerts,
+exist. Public sign-up, the unsubscribe link, admin actions and the public
+address do not yet: those sections are proposals.
 What is left to build is in the [roadmap](roadmap.md#web-service-auroramineaunet);
 choices that are the owner's are in
 [Decisions for the owner](#decisions-for-the-owner).
@@ -16,9 +18,10 @@ choices that are the owner's are in
 |---|---|
 | How is the Pi exposed? | **Cloudflare Tunnel**, with only the public paths routed. |
 | Admin authentication | **HTTP Basic auth with one password** (`ADMIN_PASSWORD`), off unless set, and `/admin` **not** routed through the public tunnel: reach it over Tailscale. |
-| Public sign-up | **Email only, double opt-in**, with a signed unsubscribe link in every alert. SMS and inReach stay admin-created. |
+| Member sign-in | **A link mailed to the subscriber** (`/manage#<token>`), no passwords. Built: see [Member sign-in](#member-sign-in). |
+| Public sign-up | **Email only, double opt-in**, with an unsubscribe link in every alert. SMS and inReach stay admin-created. |
 | Abuse limits | Edge rate limits per visitor, plus server-wide budgets in the app for anything that costs an upstream call or sends a message. |
-| Data model | Add a `Recipient` table (verification, tokens, caps); add delivery status to `AlertLog`; keep SQLite, in WAL mode. |
+| Data model | A `Recipient` table holds the address and its token (built); verification and caps join it with public sign-up. Add delivery status to `AlertLog`; keep SQLite, in WAL mode. |
 | First step before going public | **Set `ADMIN_PASSWORD`**, which locks the private JSON API (`/subscribe`, `/subscriptions/…`, `/pairings`, `/check`, `/report`, `/docs`). |
 
 ## What exists now
@@ -30,6 +33,10 @@ choices that are the owner's are in
   guarantees no subscriber data can appear in it.
 - **Admin page** at `/admin` ([Admin](admin.md)): read-only, recipients masked,
   404 unless `ADMIN_PASSWORD` is set.
+- **Member page** at `/manage`, with its JSON under `/api/member/`
+  ([what a subscriber sees](alerts.md#changing-your-alerts),
+  [the endpoints](http-api.md#member-endpoints)): a subscriber's own places,
+  404 unless `PUBLIC_BASE_URL` is set.
 
 ## Public pages and admin pages
 
@@ -38,7 +45,8 @@ The split is by **who the data belongs to**:
 | Surface | Audience | Contents | Auth |
 |---|---|---|---|
 | `/`, `/static/*`, `/api/public/*` | anyone | Space weather and model output only. Never a recipient, token, address of a subscription or log row. | none |
-| `/subscribe`, `/confirm/<token>`, `/manage/<token>`, `/unsubscribe/<token>` (phase 3) | a subscriber | Only that person's own subscriptions, reached by a secret link sent to their address. | possession of the link |
+| `/manage`, `/api/member/*` | a subscriber | Only that person's own subscriptions. The page itself holds no data. | the token from a link mailed to their address, sent as a header |
+| sign-up, `/confirm/<token>`, `/unsubscribe/<token>` (not built) | a subscriber | Confirming a sign-up; stopping the alerts. | possession of the link |
 | `/sms/inbound` | Twilio | Inbound SMS webhook. | Twilio signature |
 | `/admin`, `/api/admin/*` | the host | Everything about the instance, with recipients masked on screen. | admin password |
 | the private API: `/subscribe`, `/unsubscribe/{recipient}`, `/subscriptions/{recipient}`, `/pairings`, `/check`, `/report`, `/health`, `/docs`, `/openapi.json` | the host | Includes recipients and inReach tokens. | admin password when `ADMIN_PASSWORD` is set, **else none**; `/health` then answers strangers only `{"status": "ok"}` |
@@ -54,7 +62,10 @@ Rules that keep the split honest:
    knows a phone number list that person's locations; that shape must not
    become public.
 3. Every admin route hangs off one router with the auth dependency, so a new
-   route cannot forget it. A test enforces that too.
+   route cannot forget it. The member routes that need a token hang off one
+   router in the same way, and every query on it filters on the member the
+   token belongs to. A test enforces both, and lists by name the routes that
+   need no credentials.
 
 ## Admin authentication
 
@@ -97,6 +108,56 @@ Alternatives considered:
 | Session login form (password → signed cookie) | Nicer logout and CSRF story, more code. Reasonable upgrade in phase 2 if Basic auth's prompt becomes annoying. |
 | OAuth / passkeys | Too much machinery for one admin on a Pi. |
 
+## Member sign-in
+
+**Built: a subscriber signs in by opening a link mailed to the address their
+alerts go to. There are no passwords.**
+
+A subscriber's identity already is their address: the server has to reach it to
+send an alert. A link sent there proves the same thing a login would, and a
+login with a password would still need the address for a forgotten password.
+
+How the link works, and why:
+
+- **The link is `/manage#<token>`, not `/manage/<token>`.** A token in the path
+  is written to the server's access log and the proxy's, and can leave in a
+  `Referer` header. The part after `#` is never sent. The page's script reads
+  it and sends `Authorization: Bearer <token>` to `/api/member/*`. There is no
+  cookie, so a request from another site cannot act as the member, and the
+  member routes need no CSRF check. The member API answers
+  `Cache-Control: no-store`, and the page sends `Referrer-Policy: no-referrer`.
+- **Nobody has to keep the email.** The browser keeps the token in
+  `localStorage` after the first open, and the script takes it out of the
+  address bar. On a new device, or after "Sign out", entering the address at
+  `/manage` mails the link again. Whoever can read the mailbox can get in; that
+  is equally true of any password with "forgot my password". "New link" on the
+  page replaces the token, which stops every older link and every other
+  browser.
+- **Opening a link never changes anything.** Mail scanners fetch the links in a
+  message. `GET /manage` returns a page with no data, and every change is a
+  POST or PATCH with the token in a header. The unsubscribe and confirmation
+  links, when they are built, show a page with a button for the same reason.
+- **Tokens are stored as they are, not hashed** (`secrets.token_urlsafe(32)`).
+  The server mails the same link again on request, so it has to know the
+  token. A leaked database already holds the addresses, the places and the
+  inReach reply tokens; a working manage link adds little to that. With only a
+  hash, every "email me my link" would need a new token, and then either a
+  table of live tokens or signing out the browsers that are already in.
+- **"Email me my link" cannot be used against strangers.** It mails only an
+  address that is already an email recipient, at most once an hour per address
+  and 100 times a day for the whole server. The answer is the same either way
+  and the mail goes out after it, so neither the reply nor how long it takes
+  says who is subscribed. Both limits are kept in memory and reset when the
+  server restarts.
+- **Off unless `PUBLIC_BASE_URL` is set**, and the link is only mailed when
+  SMTP is configured (a collect-only server would write it to its log instead).
+  A self-hoster who sets neither exposes nothing new.
+
+What it does not cover yet: SMS and inReach recipients have a `Recipient` row
+and a token but no way to be sent the link, and a member cannot add or remove a
+place or report a night ([roadmap](roadmap.md#web-service-auroramineaunet)).
+Not tested: that every mail client keeps the `#` part of a link.
+
 ## Public sign-up and unsubscribe
 
 **Recommendation: open sign-up for email only, with double opt-in.**
@@ -109,12 +170,14 @@ Flow:
    (`/confirm/<token>`, valid 24 hours). The response is the same whether or
    not the address is already known, so the form cannot be used to test who is
    subscribed.
-3. Opening the link activates the subscription. Nothing is ever sent to an
-   address that did not confirm, apart from that one confirmation email.
+3. The link opens a page with a button, and the button activates the
+   subscription. Opening the link alone changes nothing, because mail scanners
+   open links. Nothing is ever sent to an address that did not confirm, apart
+   from that one confirmation email.
 4. Every alert email carries an unsubscribe link (`/unsubscribe/<token>`) and
-   a `List-Unsubscribe` header, and a manage link (`/manage/<token>`) for
-   changing the threshold or locations. Tokens are random, per recipient,
-   stored hashed.
+   a `List-Unsubscribe` header. That link can only stop the alerts, and it has
+   its own token. The manage link is not in alerts: it is mailed on request
+   ([Member sign-in](#member-sign-in)).
 5. Unsubscribing deletes the recipient's address (see
    [Data model](#what-must-change-in-the-data-model)).
 
@@ -207,13 +270,17 @@ ingress:
   - service: http_status:404
 ```
 
+The member page is not in this list. To let members in from the public name,
+add `manage$` and `api/member/` to the path rule and rate-limit
+`/api/member/link` per visitor at the edge.
+
 The path rule is the second lock. The first must be in the app (next section),
 because anything that can reach `localhost:8002` bypasses the tunnel's rules.
 
 ### Before the first public request
 
 The app has the locks: `ADMIN_PASSWORD` for the private API, signature checks on
-the Twilio webhook, a Content-Security-Policy on both pages, and SQLite in WAL
+the Twilio webhook, a Content-Security-Policy on every page, and SQLite in WAL
 mode. **Required before exposure**:
 
 1. Set `ADMIN_PASSWORD`.
@@ -221,30 +288,29 @@ mode. **Required before exposure**:
    verified against the public `https://` URL, not the tunnel's internal one.
 3. Run uvicorn with `--proxy-headers` and trust only the tunnel, so logs show
    real client addresses.
-4. Open both pages in a browser and look for anything the policy blocks.
+4. Open every page in a browser and look for anything the policy blocks.
 5. Decide the map tile source (see decisions): OpenStreetMap's own tile servers
    are for light use.
 
 ## What must change in the data model
 
-Today: `Subscription(channel, recipient, address, lat, lon, threshold, active,
-…)`, with the recipient string repeated on every row; `AlertLog`;
+Today: `Recipient(id, channel, address, manage_token, created_at)`, one row per
+address on a channel; `Subscription(channel, recipient, recipient_id, address,
+lat, lon, threshold, active, …)`, which still repeats the recipient string on
+every row, because the check cycle and the replies read it; `AlertLog`;
 `Observation`; `InReachConversation`. No migrations framework: each change is
 an idempotent step in `db._migrate`.
 
 Proposed, in the order needed:
 
-1. **`Recipient` table** (phase 3): `id, channel, address, verified_at,
-   manage_token_hash, created_at, source ("admin" | "public"), blocked,
-   last_alerted_at`. `Subscription` gains `recipient_id`. This is where
-   verification, the unsubscribe token, the per-recipient location cap and the
-   per-recipient send cap (today computed from `Subscription.last_alerted_at`)
-   live. Admin-created
-   recipients are inserted as verified. Migration: one `Recipient` per distinct
-   `(channel, recipient)` in `subscriptions`, then backfill `recipient_id`;
-   keep the old column until every reader has moved.
+1. **More on `Recipient`** (phase 3): `verified_at, source ("admin" |
+   "public"), blocked, last_alerted_at` and an unsubscribe token. This is where
+   verification, the per-recipient location cap and the per-recipient send cap
+   (today computed from `Subscription.last_alerted_at`) live. Admin-created
+   recipients are inserted as verified. Keep the `recipient` string on
+   `Subscription` until every reader has moved to `recipient_id`.
 2. **Pending state**: `Subscription.status` (`pending | active | paused`)
-   replacing the `active` boolean, plus `confirm_token_hash` and
+   replacing the `active` boolean, plus `confirm_token` and
    `confirm_expires_at` on `Recipient`. Pending rows are deleted on expiry.
 3. **Delivery outcome on `AlertLog`** (phase 2): `delivery_status`
    (`sent | collect_only | failed`), `delivery_error`, `channel`. Today a
@@ -255,10 +321,10 @@ Proposed, in the order needed:
    anonymous `(lat, lon, time, saw_aurora)` label for calibration. Today rows
    are only deactivated (which is right for SMS STOP/START, and should stay
    for admin-created SMS).
-5. **Tokens are stored hashed** (SHA-256 of a 32-byte random token is enough;
-   they are not passwords). A database leak then exposes no working links.
-6. **Admin audit log** (phase 2): `id, at, action, detail`, written by every
+5. **Admin audit log** (phase 2): `id, at, action, detail`, written by every
    state-changing admin action.
+
+Tokens are not hashed; [Member sign-in](#member-sign-in) has the reason.
 
 Not needed: user accounts, a sessions table, or a move off SQLite. The grid and
 all dashboard caches are in memory by design (one process); only cell

@@ -35,6 +35,28 @@ curl -u admin:PASSWORD -X POST http://localhost:8000/subscribe \
 - `channel` is `sms`, `email` or `inreach`. See [Channels](channels.md) for what
   each one needs.
 
+## Changing your alerts
+
+If the server's host has turned the member page on (`PUBLIC_BASE_URL`), email
+subscribers can change their own alerts at `/manage`. There is no password:
+
+1. Open `/manage` and enter the address your alerts go to.
+2. Open the link that arrives. That browser stays signed in, so the email does
+   not need to be kept.
+
+The page lists your places. For each you can change the threshold, set or
+clear the [drive limit](#worth-the-drive), and turn its alerts off or on.
+"Pause all alerts" turns every place off.
+
+Anyone who has the link can change your alerts, so do not forward it. "New
+link" on the page stops every older link and signs out every other browser.
+"Sign out" forgets you on that browser only; asking for the link again signs
+you back in. The link is mailed at most once an hour, and only to an address
+that already gets alerts.
+
+SMS and inReach subscribers cannot sign in yet: their alerts are changed by the
+host.
+
 ## How often you hear from it
 
 - **One alert per subscription per `ALERT_COOLDOWN_HOURS`** (default 6).
@@ -84,6 +106,7 @@ logging nights without an alert.
 
 SMS subscribers can text **STOP** (or STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT)
 to pause all their subscriptions, **START** to resume them, and **HELP** for a
-one-line description. Any subscription can be turned off with
+one-line description. Email subscribers can turn places off on the
+[member page](#changing-your-alerts). The host can turn any subscription off with
 [`DELETE /unsubscribe/…`](http-api.md#unsubscribe). Subscriptions are
 deactivated, never deleted, so their history stays with the calibration data.

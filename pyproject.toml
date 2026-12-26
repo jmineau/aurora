@@ -99,11 +99,12 @@ forbidden_modules = [
 # Only direct imports: grid reaches the database through calibration and
 # public_api through reach, both of which read rows but return none of them.
 # tests/test_dashboard.py checks the public responses themselves.
+# aurora.member reads and writes a signed-in member's rows, so it is kept out too.
 [[tool.importlinter.contracts]]
 name = "Public modules never import the database"
 type = "forbidden"
 source_modules = ["aurora.public_api", "aurora.grid", "aurora.nearby", "aurora.tonight", "aurora.factors.kp_outlook"]
-forbidden_modules = ["aurora.db"]
+forbidden_modules = ["aurora.db", "aurora.member"]
 allow_indirect_imports = true
 
 [tool.pyrefly]
