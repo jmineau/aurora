@@ -30,6 +30,8 @@ for _var in (
     os.environ[_var] = ""
 # Webhook tests post unsigned forms; test_only_twilio_signed_requests_are_accepted turns it on.
 os.environ["TWILIO_VALIDATE_SIGNATURE"] = "false"
+# No road lookups unless a test sets settings.osrm_url.
+os.environ["OSRM_URL"] = ""
 
 import pytest  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
@@ -47,7 +49,7 @@ def _offline_open_meteo(monkeypatch):
     """
     import httpx
 
-    from aurora import openmeteo
+    from aurora import openmeteo, roads
 
     async def _refuse(self, request):
         raise httpx.ConnectError("network is disabled in tests", request=request)
@@ -55,8 +57,10 @@ def _offline_open_meteo(monkeypatch):
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", _refuse)
     monkeypatch.setattr(openmeteo, "COST_PER_MINUTE", 10**9)
     openmeteo.reset()
+    roads.reset()
     yield
     openmeteo.reset()
+    roads.reset()
 
 
 @pytest.fixture()

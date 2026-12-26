@@ -73,6 +73,10 @@ class Settings(BaseSettings):
     # A site must beat the subscription's threshold, and the home score, by
     # this many points per hour of driving.
     reach_penalty_per_hour: float = 10.0
+    # OSRM server asked for the road nearest each site and the drive time from
+    # home (roads.py).  It is sent the coordinates of the subscription and of
+    # its sites.  Blank: no road check, drive times are straight-line estimates.
+    osrm_url: str = "https://router.project-osrm.org"
 
     # Validate the X-Twilio-Signature on the inbound-SMS webhook.  Without it
     # anyone who can reach the server can stop a number's alerts or add false

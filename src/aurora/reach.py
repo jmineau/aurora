@@ -18,10 +18,12 @@ drive.  Physical reasoning for what is fetched:
 
 Candidate sites are the nodes of a global ~25 km lattice (``grid_points``), so
 subscriptions with overlapping radii share ``ReachSite`` rows.  The grid knows
-nothing about roads, land ownership or water: the alert names the site and its
-coordinates and the user judges (shortcut: blind grid nodes; use a curated
-site list or a road/water mask when bad suggestions show up).  Drive time is straight-line distance x 1.4 at
-an average 80 km/h.
+nothing about land ownership or closures: the alert names the site and its
+coordinates and the user judges.  Roads come from ``roads.py``: a site farther
+than ``MAX_OFF_ROAD_KM`` from a drivable road, with no route, or beyond the
+drive limit by road is not suggested, and the drive time is the routed one.
+Without road data (``OSRM_URL`` blank, or the lookup failed) drive time is
+straight-line distance x 1.4 at an average 80 km/h and every node counts.
 
 The decision ("worth the drive"): a site's *worth* is its score minus
 ``REACH_PENALTY_PER_HOUR`` points per hour of driving.  A site is suggested when
@@ -48,7 +50,7 @@ from dataclasses import dataclass
 import httpx
 from sqlalchemy.orm import Session
 
-from aurora import geocoding, geometry, openmeteo
+from aurora import geocoding, geometry, openmeteo, roads
 from aurora.aurora import AuroraChecker, CheckResult
 from aurora.config import settings
 from aurora.db import ReachSite, Subscription
@@ -64,9 +66,10 @@ from aurora.factors.weather import WeatherResult
 log = logging.getLogger(__name__)
 
 GRID_KM = 25.0  # spacing of candidate sites
-# shortcut: straight-line distance x 1.4 at 80 km/h, no road network; use an OSRM table lookup when drive times mislead.
+# The estimate used to size the grid, and for drive time when there is no road data.
 DRIVE_FACTOR = 1.4
 SPEED_KMH = 80.0
+MAX_OFF_ROAD_KM = 2.0  # a site farther than this from a drivable road is not suggested
 MAX_DRIVE_MINUTES = (
     240  # largest max_drive_minutes /subscribe accepts (bounds the grid)
 )
@@ -266,6 +269,7 @@ class ReachPick:
     bearing_deg: float  # from the home point
     drive_minutes: float
     worth: float  # site score minus the drive penalty
+    road: tuple[float, float] | None = None  # nearest drivable (lat, lon), if known
 
 
 def _clear_sky() -> tuple[WeatherResult, AODResult]:
@@ -333,6 +337,10 @@ async def best_site(
             LightPollutionResult(bortle=site.bortle),
         )
 
+    road_of = await roads.lookup(
+        client, (sub.lat, sub.lon), {s.grid_key: (s.lat, s.lon) for s in sites}
+    )
+
     # Pre-screen with clear skies: no weather request for a site that could not
     # win even without cloud or aerosol.
     shortlist: list[tuple[float, ReachSite, float, float, object]] = []
@@ -342,7 +350,17 @@ async def best_site(
         distance = haversine_km(sub.lat, sub.lon, site.lat, site.lon)
         if distance < GRID_KM / 2:
             continue  # effectively the home point, which is scored already
-        minutes = drive_minutes(distance)
+        road = road_of.get(site.grid_key)
+        if road is None:
+            minutes = drive_minutes(distance)
+        elif (
+            road.drive_minutes is None
+            or road.drive_minutes > sub.max_drive_minutes
+            or road.off_road_km > MAX_OFF_ROAD_KM
+        ):
+            continue  # the grid is sized by the estimate; the road decides
+        else:
+            minutes = road.drive_minutes
         ovation = await fetch_ovation(
             client, site.lat, site.lon
         )  # cached grid: no HTTP
@@ -366,6 +384,7 @@ async def best_site(
         if worth < sub.threshold or worth <= home_score:
             continue
         if best is None or worth > best.worth:
+            road = road_of.get(site.grid_key)
             best = ReachPick(
                 site=site,
                 result=result,
@@ -375,6 +394,7 @@ async def best_site(
                 ),
                 drive_minutes=minutes,
                 worth=worth,
+                road=(road.lat, road.lon) if road else None,
             )
     log.info(
         "Reach sub=%d: %d site(s) in range, %d passed the clear-sky screen, best=%s",
