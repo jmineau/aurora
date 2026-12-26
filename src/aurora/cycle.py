@@ -22,8 +22,9 @@ from dataclasses import dataclass
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from aurora import messages, notify, reach
+from aurora import messages, reach
 from aurora.aurora import AuroraChecker, CheckResult
+from aurora.channels import notify
 from aurora.config import settings
 from aurora.db import AlertLog, Subscription, get_db, utcnow
 

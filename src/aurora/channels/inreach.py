@@ -44,9 +44,9 @@ import httpx
 from sqlalchemy.orm import Session
 
 from aurora import messages
+from aurora.channels.notify_base import NotifierError
 from aurora.config import settings
 from aurora.db import InReachConversation, SessionLocal, utcnow
-from aurora.notify_base import NotifierError
 
 log = logging.getLogger(__name__)
 

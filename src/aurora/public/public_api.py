@@ -43,17 +43,17 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from aurora import grid as grid_module
 from aurora import lattice, openmeteo
-from aurora import nearby as nearby_module
-from aurora import tonight as tonight_module
 from aurora.config import settings
 from aurora.factors import aod, light_pollution, terrain, weather
 from aurora.factors.kp_outlook import fetch_kp_outlook
 from aurora.geocoding import geocode
 from aurora.messages import site_timezone
+from aurora.public import grid as grid_module
+from aurora.public import nearby as nearby_module
+from aurora.public import tonight as tonight_module
 from aurora.score import FACTOR_NAMES
-from aurora.web_common import (
+from aurora.web.web_common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     Budget,
@@ -836,5 +836,5 @@ class _RecheckedStaticFiles(StaticFiles):
 
 
 def mount_static(app: FastAPI) -> None:
-    """Serve src/aurora/static at /static (CSS and JS for the pages; no secrets)."""
+    """Serve src/aurora/web/static at /static (CSS and JS for the pages; no secrets)."""
     app.mount("/static", _RecheckedStaticFiles(directory=STATIC_DIR), name="static")

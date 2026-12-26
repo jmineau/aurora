@@ -9,25 +9,20 @@ import asyncio
 import datetime as dt
 import json
 import re
+import subprocess
+import sys
 
 import httpx
 import pytest
 
-from aurora import (
-    admin,
-    grid,
-    member,
-    nearby,
-    openmeteo,
-    public_api,
-    tonight,
-    web_common,
-)
+from aurora import openmeteo
 from aurora.config import Settings, settings
 from aurora.db import AlertLog, InReachConversation, Subscription
 from aurora.factors import kp_outlook
 from aurora.factors.ovation import _build_interpolator
 from aurora.factors.weather import WeatherResult
+from aurora.public import grid, nearby, public_api
+from aurora.web import admin, member, web_common
 
 NIGHT = dt.datetime(2026, 12, 10, 8, 0, tzinfo=dt.UTC)  # 01:00 MST
 DAY = dt.datetime(2026, 12, 10, 20, 0, tzinfo=dt.UTC)  # 13:00 MST
@@ -926,15 +921,23 @@ class TestPublicLeaksNothing:
         ]:
             assert not banned & set(_keys(web.get(path).json())), path
 
-    def test_public_module_never_touches_the_database(self):
-        """The structural guarantee behind the two tests above."""
-        import inspect
+    def test_public_modules_never_load_the_database(self):
+        """
+        The structural guarantee behind the two tests above.
 
-        for module in (public_api, grid, kp_outlook, nearby, tonight):
-            src = inspect.getsource(module)
-            assert (
-                "aurora.db" not in src and "get_db" not in src and "Session" not in src
-            ), module.__name__
+        In a fresh interpreter, because it also covers what the import rule in
+        pyproject.toml does not see: a package's ``__init__.py`` runs first.
+        """
+        code = """
+import importlib, pkgutil, sys
+import aurora.factors.kp_outlook, aurora.public
+names = [m.name for m in pkgutil.iter_modules(aurora.public.__path__)]
+assert "public_api" in names
+for name in names:
+    importlib.import_module(f"aurora.public.{name}")
+assert "aurora.db" not in sys.modules
+"""
+        subprocess.run([sys.executable, "-c", code], check=True)
 
     def test_public_schema_has_no_subscriber_fields(self, web):
         schema = web.get("/openapi.json").json()
@@ -1133,7 +1136,7 @@ class TestLegacyLocked:
         assert web.get(path).status_code == 200
 
     def test_twilio_webhook_stays_open(self, web, monkeypatch):
-        from aurora import json_api
+        from aurora.web import json_api
 
         monkeypatch.setattr(json_api, "validate_twilio_signature", lambda *a: True)
         assert (
@@ -1303,7 +1306,7 @@ class TestNearby:
         assert near.near_calls == {"weather": len(sites), "aod": 1}
 
     def test_poleward_cloud_comes_from_the_neighbouring_site(self):
-        from aurora import lattice, nearby
+        from aurora import lattice
         from aurora.factors.weather import WeatherResult
 
         points = lattice.grid_points(41.7, -111.8, 100.0, 25.0)
@@ -1572,7 +1575,7 @@ class TestViewpoint:
     def rasters(self, monkeypatch):
         import numpy as np
 
-        from aurora import lattice, nearby
+        from aurora import lattice
         from aurora.factors import light_pollution, terrain
 
         nearby.reset_caches()

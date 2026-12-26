@@ -19,8 +19,8 @@ from typing import ClassVar
 
 from sqlalchemy.orm import Session
 
+from aurora.channels.notify_base import NotifierError
 from aurora.config import settings
-from aurora.notify_base import NotifierError
 
 log = logging.getLogger(__name__)
 

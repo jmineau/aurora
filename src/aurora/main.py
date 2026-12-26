@@ -24,19 +24,13 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI
 from fastapi.security import HTTPBasicCredentials
 
-from aurora import (
-    admin,
-    backfill,
-    cycle,
-    inbox,
-    json_api,
-    member,
-    notify,
-    public_api,
-)
+from aurora import backfill, cycle
+from aurora.channels import inbox, notify
 from aurora.config import settings
 from aurora.db import init_db
 from aurora.geocoding import init_cache
+from aurora.public import public_api
+from aurora.web import admin, json_api, member
 
 logging.basicConfig(
     level=logging.INFO,

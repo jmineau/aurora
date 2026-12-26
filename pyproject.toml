@@ -98,23 +98,20 @@ forbidden_modules = [
     "aurora.db",
     "aurora.main",
     "aurora.cycle",
-    "aurora.json_api",
+    "aurora.web",
+    "aurora.public",
     "aurora.calibration_fit",
-    "aurora.notify",
-    "aurora.sms",
-    "aurora.email_channel",
-    "aurora.inreach",
-    "aurora.inbox",
+    "aurora.channels",
 ]
 
 # Indirect imports count too: a public module may not import something that
 # imports the database.  tests/test_dashboard.py checks the public responses
-# themselves.  aurora.member reads and writes a signed-in member's rows, so it is kept out too.
+# themselves.  aurora.web.member reads and writes a signed-in member's rows, so it is kept out too.
 [[tool.importlinter.contracts]]
 name = "Public modules never import the database"
 type = "forbidden"
-source_modules = ["aurora.public_api", "aurora.grid", "aurora.nearby", "aurora.tonight", "aurora.factors.kp_outlook"]
-forbidden_modules = ["aurora.db", "aurora.member"]
+source_modules = ["aurora.public", "aurora.factors.kp_outlook"]
+forbidden_modules = ["aurora.db", "aurora.web.member"]
 
 [tool.pyrefly]
 project-includes = ["src"]

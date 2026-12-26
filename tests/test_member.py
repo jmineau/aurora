@@ -15,7 +15,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 import aurora.main as main
-from aurora import email_channel, inbox, json_api, lattice, member, web_common
+from aurora import lattice
+from aurora.channels import email_channel, inbox
 from aurora.config import Settings, settings
 from aurora.db import (
     AlertLog,
@@ -27,6 +28,7 @@ from aurora.db import (
     recipient_for,
     utcnow,
 )
+from aurora.web import json_api, member, web_common
 
 from .test_email_channel import FakeSMTP
 

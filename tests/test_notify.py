@@ -8,7 +8,7 @@ check-loop call site.  InReachNotifier's HTTP flow is in test_inreach.py.
 import httpx
 import pytest
 
-from aurora import notify
+from aurora.channels import notify
 from aurora.config import Settings
 
 TOKEN = "Zx9_kQ2-ab7LmN4pR8sT1uV"  # synthetic reply-link token

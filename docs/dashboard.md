@@ -48,7 +48,7 @@ no account and no configuration.
 
 ## How it is built
 
-The dashboard is plain HTML, CSS and JavaScript in `src/aurora/static/`, with
+The dashboard is plain HTML, CSS and JavaScript in `src/aurora/web/static/`, with
 Leaflet from a CDN and no build step. It reads only the public endpoints under
 `/api/public/` (listed in the [HTTP API](http-api.md#public-endpoints)), which
 never touch the database, so no subscriber data can reach the page. The page

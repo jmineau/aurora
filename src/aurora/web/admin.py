@@ -27,10 +27,10 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from aurora import notify
+from aurora.channels import notify
 from aurora.config import settings
 from aurora.db import AlertLog, InReachConversation, Observation, Subscription, get_db
-from aurora.web_common import (
+from aurora.web.web_common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     CalibrationOut,

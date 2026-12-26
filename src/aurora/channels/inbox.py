@@ -48,18 +48,18 @@ from typing import cast
 import httpx
 from sqlalchemy.orm import Session
 
-from aurora import notify
-from aurora.config import settings
-from aurora.db import SessionLocal, Subscription
-from aurora.feedback import parse_reply, record_observation
-from aurora.inreach import (
+from aurora.channels import notify
+from aurora.channels.inreach import (
     InReachNotifier,
     ReplyPage,
     extract_token,
     find_conversation,
     record_page,
 )
-from aurora.notify_base import NotifierError
+from aurora.channels.notify_base import NotifierError
+from aurora.config import settings
+from aurora.db import SessionLocal, Subscription
+from aurora.feedback import parse_reply, record_observation
 
 log = logging.getLogger(__name__)
 

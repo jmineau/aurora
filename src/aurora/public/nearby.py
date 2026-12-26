@@ -38,7 +38,7 @@ from typing import cast
 
 import httpx
 
-from aurora import geometry, grid, lattice
+from aurora import geometry, lattice
 from aurora.aurora import AuroraChecker
 from aurora.config import settings
 from aurora.factors import aod as aod_module
@@ -51,6 +51,7 @@ from aurora.factors.light_pollution import LightPollutionResult, fetch_light_pol
 from aurora.factors.ovation import OVATIONResult
 from aurora.factors.terrain import TerrainResult
 from aurora.factors.weather import WeatherResult
+from aurora.public import grid
 
 DRIVE_MINUTES = 180
 

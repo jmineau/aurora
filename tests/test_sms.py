@@ -7,7 +7,7 @@ No HTTP calls are made; the Twilio client is never constructed.
 import pytest
 from pydantic import ValidationError
 
-from aurora import sms
+from aurora.channels import sms
 from aurora.config import Settings
 
 TWILIO_VARS = ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER")

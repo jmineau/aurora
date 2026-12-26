@@ -15,10 +15,10 @@ import json
 import httpx
 import pytest
 
-from aurora import inreach, notify
+from aurora.channels import inreach, notify
+from aurora.channels.notify_base import NotifierError
 from aurora.config import Settings
 from aurora.db import InReachConversation, utcnow
-from aurora.notify_base import NotifierError
 
 from .garmin_fake import (
     BASE,
