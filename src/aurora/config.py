@@ -107,7 +107,7 @@ class Settings(BaseSettings):
     public_base_url: str = ""
 
     # Folder for the photos members attach to their reports (one JPEG per
-    # report, at most 1 MB).  Blank = no photos.  The folder must exist: the
+    # report, at most 3 MB).  Blank = no photos.  The folder must exist: the
     # server never creates it, so a drive that is not mounted refuses an
     # upload instead of filling the disk under the mount point.  For that, name
     # a folder below the mount point, not the mount point itself.

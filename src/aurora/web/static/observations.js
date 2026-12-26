@@ -72,7 +72,7 @@
   // ── The report's one photo ────────────────────────────────────────────────
   var shown = null;          // the observation in the detail
   var turn = 0;              // counts what the box was asked to show: a late answer is dropped
-  var PHOTO_BYTES = 1000000; // the server's limit (member.py)
+  var PHOTO_BYTES = 3000000; // the server's limit (member.py)
   function send(method, o, body) {
     return fetch("/api/member/observations/" + o.id + "/photo", {
       method: method,
@@ -116,12 +116,12 @@
       reader.readAsDataURL(blob);
     }).catch(function (e) { if (mine === turn) busy(false, e.message); });
   }
-  // At most 1600 px on the long side, as a JPEG.  Drawing it again also drops
+  // At most 2400 px on the long side, as a JPEG.  Drawing it again also drops
   // what the camera wrote into the file: where, when and with which phone.
   function shrink(file, quality) {
     // Inside a promise: a browser without createImageBitmap throws here.
     return Promise.resolve().then(function () { return createImageBitmap(file); }).then(function (pic) {
-      var scale = Math.min(1, 1600 / Math.max(pic.width, pic.height));
+      var scale = Math.min(1, 2400 / Math.max(pic.width, pic.height));
       var canvas = document.createElement("canvas");
       canvas.width = Math.round(pic.width * scale);
       canvas.height = Math.round(pic.height * scale);

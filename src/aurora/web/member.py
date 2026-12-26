@@ -132,10 +132,10 @@ _place_budget = Budget(per_minute=10, per_day=200)
 _LAST_REPORTS = 10
 # How many the page of all reports gets.
 _ALL_REPORTS = 1000
-# A photo: what the page's 1600 px JPEG comes to, with room.  observations.js
+# A photo: what the page's 2400 px JPEG comes to, with room.  observations.js
 # has the same number.
-_PHOTO_BYTES = 1_000_000
-# 200 MB a member at most.
+_PHOTO_BYTES = 3_000_000
+# 600 MB a member at most.
 _PHOTOS_PER_MEMBER = 200
 # How long a photo's body may take to arrive.
 _PHOTO_SECONDS = 60
@@ -813,7 +813,7 @@ async def _photo_body(
                 if len(data) > _PHOTO_BYTES:
                     raise HTTPException(
                         status_code=413,
-                        detail=f"A photo is at most {_PHOTO_BYTES // 1000} kB.",
+                        detail=f"A photo is at most {_PHOTO_BYTES // 1_000_000} MB.",
                     )
     except TimeoutError:
         raise HTTPException(
