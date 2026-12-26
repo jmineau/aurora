@@ -20,8 +20,9 @@ internet (see docs/service-design.md):
 * **No database access.**  Nothing here can return a subscriber, recipient,
   token or log row, because nothing here opens a session.
 * Every response is a Pydantic model; add fields deliberately.
-* Every endpoint is cached, and the two that can trigger upstream calls per
-  request (``/point``, ``/locate``) each have a server-wide budget.
+* Every endpoint is cached, and those that can trigger upstream calls per request
+  (``/point``, ``/tonight``, ``/nearby``, ``/locate``) take from server-wide
+  budgets.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ import io
 import logging
 import time
 from pathlib import Path
+from typing import Generic, TypeVar
 
 import httpx
 import numpy as np
@@ -44,7 +46,7 @@ from pydantic import BaseModel
 
 from aurora import grid as grid_module
 from aurora import nearby as nearby_module
-from aurora import reach
+from aurora import openmeteo, reach
 from aurora import tonight as tonight_module
 from aurora.config import settings
 from aurora.factors import aod, light_pollution, terrain, weather
@@ -400,9 +402,34 @@ async def oval(response: Response):
 
 _POINT_TTL_S = 600.0
 _POINT_CACHE_MAX = 500
-_point_cache: collections.OrderedDict[tuple[float, float], tuple[float, PointOut]] = (
-    collections.OrderedDict()
-)
+
+
+_V = TypeVar("_V")
+
+
+class PointCache(Generic[_V]):
+    """Answers by rounded (lat, lon), kept *ttl_s* seconds; the oldest go past *size*."""
+
+    def __init__(self, ttl_s: float, size: int) -> None:
+        self.ttl_s, self.size = ttl_s, size
+        self._data: dict[tuple[float, float], tuple[float, _V]] = {}
+
+    def get(self, key: tuple[float, float]) -> _V | None:
+        hit = self._data.get(key)
+        fresh = hit is not None and time.monotonic() - hit[0] < self.ttl_s
+        return hit[1] if hit is not None and fresh else None
+
+    def put(self, key: tuple[float, float], value: _V) -> None:
+        self._data.pop(key, None)  # so that the first entry is always the oldest
+        self._data[key] = (time.monotonic(), value)
+        if len(self._data) > self.size:
+            del self._data[next(iter(self._data))]
+
+    def clear(self) -> None:
+        self._data.clear()
+
+
+_point_cache: PointCache[PointOut] = PointCache(_POINT_TTL_S, _POINT_CACHE_MAX)
 
 
 class Budget:
@@ -452,6 +479,7 @@ def reset_caches() -> None:
     _tonight_cache.clear()
     _locate_cache.clear()
     _nearby_cache.clear()
+    _nearby_paid.clear()
     nearby_module.reset_caches()
     for budget in (_point_budget, _locate_budget, _nearby_budget):
         budget._calls.clear()
@@ -460,7 +488,7 @@ def reset_caches() -> None:
 def _too_many(wait: int, what: str) -> HTTPException:
     return HTTPException(
         status_code=429,
-        detail=f"Too many {what} right now. Try again shortly.",
+        detail=f"Too many {what} right now. Try again later.",
         headers={"Retry-After": str(wait)},
     )
 
@@ -477,13 +505,12 @@ async def point(
     lon: float = Query(ge=-180, le=180),
 ):
     key = (round(lat, 1), round(lon, 1))
-    now = time.monotonic()
     hit = _point_cache.get(key)
-    if hit is not None and now - hit[0] < _POINT_TTL_S:
+    if hit is not None:
         _cache(response, 300)
-        return hit[1]
+        return hit
 
-    wait = _point_budget.take(now)
+    wait = _point_budget.take()
     if wait is not None:
         raise _too_many(wait, "point checks")
     try:
@@ -515,9 +542,7 @@ async def point(
         forecast_time=d["forecast_time"],
         checked_at=d["checked_at"],
     )
-    _point_cache[key] = (now, out)
-    while len(_point_cache) > _POINT_CACHE_MAX:
-        _point_cache.popitem(last=False)
+    _point_cache.put(key, out)
     _cache(response, 300)
     return out
 
@@ -528,9 +553,7 @@ async def point(
 # point check does and draws on the point budget.
 
 _TONIGHT_TTL_S = 1800.0
-_tonight_cache: collections.OrderedDict[
-    tuple[float, float], tuple[float, TonightOut]
-] = collections.OrderedDict()
+_tonight_cache: PointCache[TonightOut] = PointCache(_TONIGHT_TTL_S, _POINT_CACHE_MAX)
 
 
 @api.get(
@@ -545,16 +568,14 @@ async def tonight(
     lon: float = Query(ge=-180, le=180),
 ):
     key = (round(lat, 1), round(lon, 1))
-    mono = time.monotonic()
     hit = _tonight_cache.get(key)
-    if hit is not None and mono - hit[0] < _TONIGHT_TTL_S:
+    if hit is not None:
         _cache(response, 600)
-        return hit[1]
+        return hit
 
     checked = _point_cache.get(key)
-    # Past the point cache's TTL the forecasts may have expired too.
-    if checked is None or mono - checked[0] >= _POINT_TTL_S:
-        wait = _point_budget.take(mono)
+    if checked is None:
+        wait = _point_budget.take()
         if wait is not None:
             raise _too_many(wait, "point checks")
     checker = request.app.state.checker
@@ -565,8 +586,8 @@ async def tonight(
             async def site():
                 if checked is not None:
                     return terrain.TerrainResult(
-                        elevation_m=checked[1].elevation_m,
-                        horizon_deg=checked[1].horizon_deg,
+                        elevation_m=checked.elevation_m,
+                        horizon_deg=checked.horizon_deg,
                     )
                 return await terrain.fetch_terrain(client, *key)
 
@@ -602,9 +623,7 @@ async def tonight(
         hours=[TonightHourOut(**vars(h)) for h in hours],
         best=top.time if top is not None and top.score >= 1 else None,
     )
-    _tonight_cache[key] = (mono, out)
-    while len(_tonight_cache) > _POINT_CACHE_MAX:
-        _tonight_cache.popitem(last=False)
+    _tonight_cache.put(key, out)
     _cache(response, 600)
     return out
 
@@ -613,9 +632,14 @@ async def tonight(
 
 _NEARBY_TTL_S = 600.0
 _NEARBY_CACHE_MAX = 50
-_nearby_cache: collections.OrderedDict[tuple[float, float], tuple[float, NearbyOut]] = (
-    collections.OrderedDict()
+_nearby_cache: PointCache[NearbyOut] = PointCache(_NEARBY_TTL_S, _NEARBY_CACHE_MAX)
+# Areas paid for recently: searching one again mostly reads cached forecasts, so it
+# is free.  A forecast lasts longer than this, so while an area is paid for each of
+# its sites is fetched at most once, provided that searches run one at a time.
+_nearby_paid: PointCache[bool] = PointCache(
+    openmeteo.FORECAST_TTL_S - _NEARBY_TTL_S, _NEARBY_CACHE_MAX
 )
+_nearby_lock = asyncio.Lock()
 
 
 @api.get(
@@ -630,37 +654,43 @@ async def nearby(
     lon: float = Query(ge=-180, le=180),
 ):
     key = (round(lat, 1), round(lon, 1))
-    now = time.monotonic()
     hit = _nearby_cache.get(key)
-    if hit is not None and now - hit[0] < _NEARBY_TTL_S:
+    if hit is not None:
         _cache(response, 300)
-        return hit[1]
+        return hit
 
-    wait = _nearby_budget.take(now)
-    if wait is not None:
-        raise _too_many(wait, "nearby searches")
-    checker = request.app.state.checker
-    try:
-        async with httpx.AsyncClient() as client:
-            sites = await nearby_module.sites_near(client, checker, *key)
-    except Exception as exc:
-        log.warning("Public nearby search failed at %s: %s", key, exc)
-        raise HTTPException(
-            status_code=502, detail="Upstream data is unavailable for this area."
-        ) from exc
+    async with _nearby_lock:
+        hit = _nearby_cache.get(key)  # another request may have just made it
+        if hit is not None:
+            _cache(response, 300)
+            return hit
+        paid = _nearby_paid.get(key)
+        if not paid:
+            wait = _nearby_budget.take()
+            if wait is not None:
+                raise _too_many(wait, "nearby searches")
+        checker = request.app.state.checker
+        try:
+            async with httpx.AsyncClient() as client:
+                sites = await nearby_module.sites_near(client, checker, *key)
+        except Exception as exc:
+            log.warning("Public nearby search failed at %s: %s", key, exc)
+            raise HTTPException(
+                status_code=502, detail="Upstream data is unavailable for this area."
+            ) from exc
 
-    out = NearbyOut(
-        lat=key[0],
-        lon=key[1],
-        computed_at=dt.datetime.now(dt.UTC),
-        calibrated=checker.calibration is not None,
-        spacing_km=reach.GRID_KM,
-        drive_minutes=nearby_module.DRIVE_MINUTES,
-        sites=[NearbySiteOut(**vars(s)) for s in sites],
-    )
-    _nearby_cache[key] = (now, out)
-    while len(_nearby_cache) > _NEARBY_CACHE_MAX:
-        _nearby_cache.popitem(last=False)
+        out = NearbyOut(
+            lat=key[0],
+            lon=key[1],
+            computed_at=dt.datetime.now(dt.UTC),
+            calibrated=checker.calibration is not None,
+            spacing_km=reach.GRID_KM,
+            drive_minutes=nearby_module.DRIVE_MINUTES,
+            sites=[NearbySiteOut(**vars(s)) for s in sites],
+        )
+        _nearby_cache.put(key, out)
+        if not paid:
+            _nearby_paid.put(key, True)
     _cache(response, 300)
     return out
 

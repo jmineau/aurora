@@ -157,7 +157,7 @@ class TestSettings:
     def test_all_or_none(self):
         assert not Settings().email_enabled
         assert Settings(smtp_host="h", smtp_user="u", smtp_password="p").email_enabled
-        with pytest.raises(ValueError, match="SMTP_HOST, SMTP_USER and SMTP_PASSWORD"):
+        with pytest.raises(ValueError, match="SMTP_HOST, SMTP_USER, SMTP_PASSWORD"):
             Settings(smtp_host="h")
 
 

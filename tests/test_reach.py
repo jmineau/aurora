@@ -14,7 +14,7 @@ from types import SimpleNamespace as NS
 import httpx
 import pytest
 
-from aurora import geocoding, messages, notify, reach
+from aurora import geocoding, messages, notify, openmeteo, reach
 from aurora.aurora import AuroraChecker
 from aurora.db import AlertLog, Observation, ReachSite, Subscription
 from aurora.factors import ovation as ovation_module
@@ -219,7 +219,8 @@ class FakeOpenMeteo:
                     ]
                 },
             )
-        hours = [f"2026-01-15T{h:02d}:00" for h in range(24)]
+        day = f"{dt.datetime.now(dt.UTC):%Y-%m-%d}"
+        hours = [f"{day}T{h:02d}:00" for h in range(24)]
         if endpoint == "forecast":
             locs = [
                 {
@@ -230,7 +231,6 @@ class FakeOpenMeteo:
                         "cloud_cover_low": [self.cloud(a, o)] * 24,
                         "cloud_cover_mid": [0.0] * 24,
                         "cloud_cover_high": [0.0] * 24,
-                        "precipitation": [0.0] * 24,
                         "total_column_integrated_water_vapour": [self.pwv_mm] * 24,
                     }
                 }
@@ -269,7 +269,6 @@ def _set_ovation(monkeypatch, probability: float) -> None:
 def world(memory_db, monkeypatch):
     """A storm night in N Utah with home under cloud and clear sky to the north."""
     _set_ovation(monkeypatch, 70.0)
-    monkeypatch.setattr(reach, "_conditions_cache", {})
     monkeypatch.setattr(
         reach,
         "fetch_light_pollution",
@@ -370,19 +369,17 @@ class TestSiteData:
             await reach.fill_static(client, sites)
         assert all(s.elevation_m is None for s in sites)
 
-    async def test_conditions_are_batched_and_cached_for_the_hour(self, world):
+    async def test_conditions_are_batched_and_cached(self, world, monkeypatch):
         sites = reach.ensure_sites(world.db, reach.grid_points(*HOME, 100.0, 25.0))
-        now = dt.datetime(2026, 1, 15, 8, 10, tzinfo=dt.UTC)
+        clock = {"now": 1000.0}
+        monkeypatch.setattr(openmeteo.time, "monotonic", lambda: clock["now"])
         async with world.meteo.client() as client:
-            got = await reach.fetch_conditions(client, sites, now)
+            got = await reach.fetch_conditions(client, sites)
             assert set(got) == {s.id for s in sites}
             n = len(sites)
-            # 50 sites per request: two points (overhead + poleward) each for cloud, one for AOD.
-            assert (
-                world.meteo.count("forecast")
-                == world.meteo.count("air-quality")
-                == -(-n // 50)
-            )
+            # 100 coordinates per request: two per site for cloud, one for AOD.
+            assert world.meteo.count("forecast") == -(-2 * n // 100)
+            assert world.meteo.count("air-quality") == -(-n // 100)
             assert sum(c for e, c in world.meteo.calls if e == "forecast") == 2 * n
 
             south = min(sites, key=lambda s: s.lat)
@@ -403,19 +400,27 @@ class TestSiteData:
             )
 
             calls = len(world.meteo.calls)
-            await reach.fetch_conditions(client, sites, now + dt.timedelta(minutes=30))
-            assert len(world.meteo.calls) == calls  # same clock hour: cache
-            await reach.fetch_conditions(client, sites[:3], now + dt.timedelta(hours=1))
-            assert (
-                len(world.meteo.calls) == calls + 2
-            )  # next hour: refetch (only what is asked)
+            clock["now"] += 1800
+            await reach.fetch_conditions(client, sites)
+            assert len(world.meteo.calls) == calls
+            clock["now"] += 3600
+            await reach.fetch_conditions(client, sites[:3])
+            assert world.meteo.calls[calls:] == [("forecast", 6), ("air-quality", 3)]
 
     async def test_failed_weather_batch_leaves_those_sites_out(self, world):
         sites = reach.ensure_sites(world.db, reach.grid_points(*HOME, 40.0, 25.0))
         world.meteo.fail.add("forecast")
         async with world.meteo.client() as client:
-            assert await reach.fetch_conditions(client, sites, NIGHT) == {}
+            assert await reach.fetch_conditions(client, sites) == {}
         assert world.meteo.count("air-quality") == 0
+
+    async def test_failed_fetch_keeps_the_sites_already_cached(self, world):
+        sites = reach.ensure_sites(world.db, reach.grid_points(*HOME, 40.0, 25.0))
+        async with world.meteo.client() as client:
+            await reach.fetch_conditions(client, sites[:2])
+            world.meteo.fail.add("forecast")
+            got = await reach.fetch_conditions(client, sites)
+        assert set(got) == {s.id for s in sites[:2]} and len(sites) > 2
 
 
 # ── Choosing the site ─────────────────────────────────────────────────────────
@@ -619,7 +624,7 @@ def cycle(world, monkeypatch):
     import aurora.main as main
 
     rec = _Recorder()
-    monkeypatch.setitem(notify._instances, "sms", rec)
+    monkeypatch.setitem(notify._REGISTRY, "sms", rec)
     monkeypatch.setattr(main, "checker", world.checker)
     monkeypatch.setattr(geocoding, "reverse_place", lambda lat, lon: "Preston ID")
     real_best_site = reach.best_site

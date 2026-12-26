@@ -427,11 +427,19 @@
         return r.json().catch(function () { return {}; }).then(function (body) {
           var err = new Error(typeof body.detail === "string" ? body.detail : "Request failed (" + r.status + ")");
           err.status = r.status;
+          err.retryAfter = Number(r.headers.get("Retry-After")) || 60;   // seconds
           throw err;
         });
       }
       return r.json();
     });
+  }
+
+  // The wait is a minute, or up to a day once a daily budget is spent.
+  function busy(what, err) {
+    var min = Math.ceil(err.retryAfter / 60);
+    return what + " is busy. Try again in " + (min < 2 ? "a minute"
+      : min < 120 ? min + " minutes" : "about " + Math.round(min / 60) + " hours") + ".";
   }
 
   var retryTimer = null;
@@ -580,7 +588,7 @@
       if (state.point !== token) return;
       box.textContent = "";
       box.appendChild(el("p", "hint", err.status === 429
-        ? "Tonight's outlook is busy. Try again in a minute." : "No outlook for tonight: " + err.message));
+        ? busy("Tonight's outlook", err) : "No outlook for tonight: " + err.message));
     });
   }
 
@@ -625,7 +633,7 @@
     }).catch(function (err) {
       $("near").textContent = "";
       $("near").appendChild(el("li", "hint", err.status === 429
-        ? "The nearby search is busy. Try again in a minute." : "Could not score this area: " + err.message));
+        ? busy("The nearby search", err) : "Could not score this area: " + err.message));
     });
   }
 
@@ -652,7 +660,7 @@
       if (state.point === token) showPoint(p, label);
     }).catch(function (err) {
       if (state.point !== token) return;
-      showMessage(err.status === 429 ? "The point check is busy. Try again in a minute." : "Could not check this point: " + err.message);
+      showMessage(err.status === 429 ? busy("The point check", err) : "Could not check this point: " + err.message);
     });
     if (window.matchMedia("(max-width: 800px)").matches) $("readout").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
@@ -678,7 +686,7 @@
       searchMsg("");
       selectPoint(r.lat, r.lon, true, q);
     }).catch(function (err) {
-      searchMsg(err.status === 429 ? "The place search is busy. Try again in a minute, or enter lat, lon." : err.message);
+      searchMsg(err.status === 429 ? busy("The place search", err) + " You can still enter lat, lon." : err.message);
     });
   });
 

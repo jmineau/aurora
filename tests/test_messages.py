@@ -100,11 +100,3 @@ def test_to_compact_text():
     )
     assert out == 'Kp 6 - at 15deg "bright" Montreal... x y'
     assert all(c in messages.GSM7_BASIC for c in out)
-
-
-def test_main_format_alert_is_the_compact_formatter():
-    import aurora.main as main
-
-    assert main._format_alert("x", D, "America/Denver") == messages.format_alert(
-        "x", D, "America/Denver"
-    )

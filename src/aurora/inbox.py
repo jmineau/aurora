@@ -23,7 +23,7 @@ against the tokens already stored.  Processed mail is marked seen; other mail
 in the folder is left alone.
 
 Email subscribers (``channel="email"``) reply to the alert directly: after the
-Garmin pass, ``_poll_email_replies`` reads unseen mail from each active email
+Garmin pass, ``_process_email_reply`` handles unseen mail from each active email
 subscriber's address, and a leading Y/N becomes an ``Observation`` with
 ``source="email_reply"``.  Anything else from them is marked seen and logged.  Nothing is ever sent back to the device from here
 (each message costs satellite allowance).
@@ -36,6 +36,7 @@ import email
 import email.message
 import email.policy
 import email.utils
+import functools
 import html
 import imaplib
 import logging
@@ -67,7 +68,7 @@ EMAIL_SOURCE = "email_reply"
 # Mail from an inReach or the Garmin Messenger app comes from garmin.com and
 # carries an inreachlink.com reply link; searching server-side for either keeps
 # us from downloading the rest of the mailbox.
-_SEARCH = ("UNSEEN", "OR", "FROM", '"garmin.com"', "BODY", '"inreachlink.com"')
+_GARMIN = ("OR", "FROM", '"garmin.com"', "BODY", '"inreachlink.com"')
 
 
 @dataclass(frozen=True)
@@ -223,64 +224,69 @@ def _connect() -> imaplib.IMAP4:
     return conn
 
 
-def _poll_email_replies(
+def _process_unseen(
     conn: imaplib.IMAP4,
     session_factory: Callable[[], Session],
-    results: list[InboxResult],
-) -> None:
-    """Y/N replies from email subscribers.  Mail from other senders is untouched."""
-    db = session_factory()
-    try:
-        addresses = [
-            r
-            for (r,) in db.query(Subscription.recipient)
-            .filter(Subscription.channel == "email", Subscription.active.is_(True))
-            .distinct()
-        ]
-    finally:
-        db.close()
-    for address in addresses:
-        typ, data = conn.uid("SEARCH", "UNSEEN", "FROM", f'"{address}"')
-        uids = data[0].split() if typ == "OK" and data and data[0] else []
-        for uid in uids:
-            typ, parts = conn.uid("FETCH", uid, "(BODY.PEEK[])")
-            raw = next((p[1] for p in parts or [] if isinstance(p, tuple)), None)
-            if typ != "OK" or raw is None:
-                log.warning("IMAP fetch of message %s failed; leaving it unseen.", uid)
-                continue
-            msg = email.message_from_bytes(raw, policy=email.policy.default)
-            # IMAP FROM is a substring match; require the exact sender.
-            if email.utils.parseaddr(str(msg.get("From", "")))[1].lower() != address:
-                continue
-            saw = parse_reply(message_text(msg))
-            db = session_factory()
-            try:
-                if saw is None:
-                    log.info(
-                        "Email from subscriber %s is not a Y/N reply; ignoring.",
-                        address,
-                    )
-                    results.append(InboxResult("message", address))
-                else:
-                    record_observation(
-                        db,
-                        saw_aurora=saw,
-                        observed_at=_sent_at(msg),
-                        recipient=address,
-                        source=EMAIL_SOURCE,
-                        link="reply",
-                    )
-                    log.info(
-                        "Email reply from %s recorded: saw_aurora=%s", address, saw
-                    )
-                    results.append(InboxResult("observation", address, saw))
-            except Exception:
-                log.exception("Could not process mail %s; leaving it unseen.", uid)
-                db.rollback()
-                continue
-            finally:
-                db.close()
+    criteria: tuple[str, ...],
+    handle: Callable[[Session, email.message.Message], InboxResult | None],
+) -> list[InboxResult]:
+    """
+    Run *handle* on every unseen message matching *criteria*.
+
+    A message is marked seen only after it was handled.  One that raised, or for
+    which *handle* returned None (not ours), stays unseen.
+    """
+    results: list[InboxResult] = []
+    typ, data = conn.uid("SEARCH", "UNSEEN", *criteria)
+    uids = data[0].split() if typ == "OK" and data and data[0] else []
+    for uid in uids:
+        typ, parts = conn.uid("FETCH", uid, "(BODY.PEEK[])")
+        raw = next((p[1] for p in parts or [] if isinstance(p, tuple)), None)
+        if typ != "OK" or raw is None:
+            log.warning("IMAP fetch of message %s failed; leaving it unseen.", uid)
+            continue
+        msg = email.message_from_bytes(raw, policy=email.policy.default)
+        db = session_factory()
+        try:
+            result = handle(db, msg)
+        except httpx.TransportError as exc:
+            # Garmin unreachable: the rest would fail too.  Retry next poll.
+            log.warning("Garmin reply page unreachable (%s); leaving mail unseen.", exc)
+            db.rollback()
+            break
+        except Exception:
+            log.exception("Could not process mail %s; leaving it unseen.", uid)
+            db.rollback()
+            continue
+        finally:
+            db.close()
+        if result is not None:
+            results.append(result)
             conn.uid("STORE", uid, "+FLAGS", r"(\Seen)")
+    return results
+
+
+def _process_email_reply(
+    db: Session, msg: email.message.Message, address: str
+) -> InboxResult | None:
+    """Record a Y/N reply from the email subscriber *address*; None for other senders."""
+    # IMAP FROM is a substring match; require the exact sender.
+    if email.utils.parseaddr(str(msg.get("From", "")))[1].lower() != address:
+        return None
+    saw = parse_reply(message_text(msg))
+    if saw is None:
+        log.info("Email from subscriber %s is not a Y/N reply; ignoring.", address)
+        return InboxResult("message", address)
+    record_observation(
+        db,
+        saw_aurora=saw,
+        observed_at=_sent_at(msg),
+        recipient=address,
+        source=EMAIL_SOURCE,
+        link="reply",
+    )
+    log.info("Email reply from %s recorded: saw_aurora=%s", address, saw)
+    return InboxResult("observation", address, saw)
 
 
 def poll_once(
@@ -288,45 +294,35 @@ def poll_once(
     session_factory: Callable[[], Session] = SessionLocal,
     resolve: Callable[[str], ReplyPage] | None = None,
 ) -> list[InboxResult]:
-    """
-    Process every unseen Garmin message in IMAP_FOLDER once.
-
-    A message is marked seen only after it was processed; one that raised stays
-    unseen and is tried again on the next poll.
-    """
-    results: list[InboxResult] = []
+    """Process every unseen Garmin message and subscriber reply in IMAP_FOLDER once."""
     conn = connect()
     try:
         typ, _ = conn.select(settings.imap_folder)
         if typ != "OK":
             raise imaplib.IMAP4.error(f"cannot select folder {settings.imap_folder!r}")
-        typ, data = conn.uid("SEARCH", *_SEARCH)
-        uids = data[0].split() if typ == "OK" and data and data[0] else []
-        for uid in uids:
-            typ, parts = conn.uid("FETCH", uid, "(BODY.PEEK[])")
-            raw = next((p[1] for p in parts or [] if isinstance(p, tuple)), None)
-            if typ != "OK" or raw is None:
-                log.warning("IMAP fetch of message %s failed; leaving it unseen.", uid)
-                continue
-            msg = email.message_from_bytes(raw, policy=email.policy.default)
-            db = session_factory()
-            try:
-                results.append(process_message(db, msg, resolve))
-            except httpx.TransportError as exc:
-                # Garmin unreachable: the rest would fail too.  Retry next poll.
-                log.warning(
-                    "Garmin reply page unreachable (%s); leaving mail unseen.", exc
-                )
-                db.rollback()
-                break
-            except Exception:
-                log.exception("Could not process mail %s; leaving it unseen.", uid)
-                db.rollback()
-                continue
-            finally:
-                db.close()
-            conn.uid("STORE", uid, "+FLAGS", r"(\Seen)")
-        _poll_email_replies(conn, session_factory, results)
+        results = _process_unseen(
+            conn,
+            session_factory,
+            _GARMIN,
+            lambda db, msg: process_message(db, msg, resolve),
+        )
+        db = session_factory()
+        try:
+            addresses = [
+                r
+                for (r,) in db.query(Subscription.recipient)
+                .filter(Subscription.channel == "email", Subscription.active.is_(True))
+                .distinct()
+            ]
+        finally:
+            db.close()
+        for address in addresses:
+            results += _process_unseen(
+                conn,
+                session_factory,
+                ("FROM", f'"{address}"'),
+                functools.partial(_process_email_reply, address=address),
+            )
     finally:
         with contextlib.suppress(Exception):
             conn.logout()

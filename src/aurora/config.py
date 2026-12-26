@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     inreach_timeout_seconds: float = 20.0
 
     # ── Email alerts (optional, SMTP) ─────────────────────────────────────────
-    # Free while SMS is still being sorted out: any mailbox works (a Gmail app
+    # Free, unlike SMS: any mailbox works (a Gmail app
     # password on smtp.gmail.com:587 is enough).  Set SMTP_HOST, SMTP_USER and
     # SMTP_PASSWORD together, or none to log email alerts instead of sending.
     # Port 465 uses implicit TLS; anything else uses STARTTLS.  SMTP_FROM
@@ -105,8 +105,8 @@ class Settings(BaseSettings):
     # ── Persistence ───────────────────────────────────────────────────────────
     database_url: str = "sqlite:///aurora.db"
 
-    # ── External API keys ─────────────────────────────────────────────────────
-    # Get a free key at https://portal.opentopography.org/requestApiKey
+    # Unused.  Kept because an unknown setting stops the server from starting, and
+    # older copies of .env.example had this one.
     opentopography_api_key: str = ""
 
     # ── Viewing geometry ──────────────────────────────────────────────────────
@@ -154,15 +154,6 @@ class Settings(BaseSettings):
         """True when email alerts are actually sent over SMTP."""
         return bool(self.smtp_host)
 
-    @model_validator(mode="after")
-    def _smtp_all_or_none(self) -> "Settings":
-        creds = [self.smtp_host, self.smtp_user, self.smtp_password]
-        if any(creds) and not all(creds):
-            raise ValueError(
-                "Set SMTP_HOST, SMTP_USER and SMTP_PASSWORD together, or none to run email collect-only."
-            )
-        return self
-
     @property
     def admin_enabled(self) -> bool:
         """True when the admin page is switched on (ADMIN_PASSWORD set)."""
@@ -199,27 +190,18 @@ class Settings(BaseSettings):
         return bool(self.imap_host)
 
     @model_validator(mode="after")
-    def _imap_all_or_none(self) -> "Settings":
-        creds = [self.imap_host, self.imap_user, self.imap_password]
-        if any(creds) and not all(creds):
-            raise ValueError(
-                "Set IMAP_HOST, IMAP_USER and IMAP_PASSWORD together, or none to disable the mailbox."
-            )
-        return self
-
-    @model_validator(mode="after")
-    def _twilio_all_or_none(self) -> "Settings":
-        # A half-filled Twilio config is almost certainly a mistake; fail loudly
-        # rather than silently dropping into collect-only mode.
-        creds = [
-            self.twilio_account_sid,
-            self.twilio_auth_token,
-            self.twilio_from_number,
-        ]
-        if any(creds) and not all(creds):
-            raise ValueError(
-                "Set all three TWILIO_* variables to send SMS, or none to run collect-only."
-            )
+    def _credentials_all_or_none(self) -> "Settings":
+        # A half-filled group is almost certainly a mistake; fail loudly rather
+        # than silently switching that service off.
+        for group in (
+            ("twilio_account_sid", "twilio_auth_token", "twilio_from_number"),
+            ("smtp_host", "smtp_user", "smtp_password"),
+            ("imap_host", "imap_user", "imap_password"),
+        ):
+            given = [bool(getattr(self, name)) for name in group]
+            if any(given) and not all(given):
+                names = ", ".join(group).upper()
+                raise ValueError(f"Set {names} together, or none of them.")
         return self
 
 

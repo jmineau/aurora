@@ -92,6 +92,5 @@ These change the score. Leave them alone until you have a reason; once a
 | `WEIGHT_LP` | `0.5` | Exponent on light pollution |
 | `WEIGHT_PWV` | `0.3` | Exponent on precipitable water |
 | `WEIGHT_HORIZ` | `0.0` | Exponent on the poleward horizon. 0 because the horizon is already applied in the viewing geometry |
-| `OPENTOPOGRAPHY_API_KEY` | _(blank)_ | Reserved for a future higher-resolution horizon; unused |
 
 See [The visibility model](scoring-model.md) for what each factor is.

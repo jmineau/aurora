@@ -225,10 +225,11 @@ class Observation(Base):
     source: Mapped[str] = mapped_column(String, default="report_api")
     note: Mapped[str | None] = mapped_column(String)
 
-    # Who/where.  phone and lat/lon are kept even when a subscription is linked,
-    # so ad-hoc reports (no subscription) are still usable.
+    # Who/where.  Kept even when a subscription is linked, so ad-hoc reports (no
+    # subscription) are still usable.
+    # ``phone``: on older SMS rows only, no longer written; use ``recipient``.
     phone: Mapped[str | None] = mapped_column(String, index=True)
-    # Channel-neutral sender (phone number or inReach token); used for linking.
+    # Sender address on any channel; used for linking.
     recipient: Mapped[str | None] = mapped_column(String, index=True)
     lat: Mapped[float | None] = mapped_column(Float)
     lon: Mapped[float | None] = mapped_column(Float)

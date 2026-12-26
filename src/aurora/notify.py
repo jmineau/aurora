@@ -14,12 +14,10 @@ owns these things about its channel:
   or None in collect-only mode (no credentials for that channel), in which
   case the message is logged instead.
 
-Adding a channel (for example plain email over SMTP, with replies read by the
-existing IMAP poller) means writing one class with those members (inReach
-lives in its own module, ``inreach.py``) and adding it to ``_REGISTRY``; the
-call site, the ``Subscription`` model, ``/subscribe`` and ``/health`` pick it
-up from there.  ``subject`` is unused by SMS and inReach
-and exists for such a channel.
+Adding a channel means writing one class with those members (inReach and email
+live in ``inreach.py`` and ``email_channel.py``) and adding it to ``_REGISTRY``;
+the call site, the ``Subscription`` model, ``/subscribe`` and ``/health`` pick it
+up from there.  Only email uses ``subject``.
 
 Failures: ``deliver()`` never raises.  It logs at ERROR and, if ``NTFY_URL`` is
 set, POSTs a one-line notice there, so a broken channel is noticed without a
@@ -58,7 +56,6 @@ __all__ = [
     "mask_recipient",
     "normalize_recipient",
     "normalize_token",
-    "notifier_class",
     "notify_failure",
 ]
 
@@ -117,18 +114,15 @@ def mask_recipient(recipient: str) -> str:
 
 # ── Registry ──────────────────────────────────────────────────────────────────
 
-_REGISTRY: dict[str, type] = {
-    TwilioSmsNotifier.channel: TwilioSmsNotifier,
-    InReachNotifier.channel: InReachNotifier,
-    EmailNotifier.channel: EmailNotifier,
+_REGISTRY: dict[str, Notifier] = {
+    n.channel: n for n in (TwilioSmsNotifier(), InReachNotifier(), EmailNotifier())
 }
 CHANNELS: tuple[str, ...] = tuple(_REGISTRY)
 DEFAULT_CHANNEL = TwilioSmsNotifier.channel
 
-_instances: dict[str, Notifier] = {}
 
-
-def notifier_class(channel: str) -> type:
+def get_notifier(channel: str) -> Notifier:
+    """Return the (shared) notifier for *channel*."""
     try:
         return _REGISTRY[channel]
     except KeyError:
@@ -137,15 +131,8 @@ def notifier_class(channel: str) -> type:
         ) from None
 
 
-def get_notifier(channel: str) -> Notifier:
-    """Return the (shared) notifier for *channel*."""
-    if channel not in _instances:
-        _instances[channel] = notifier_class(channel)()
-    return _instances[channel]
-
-
 def normalize_recipient(channel: str, recipient: str) -> str:
-    return notifier_class(channel).normalize(recipient)
+    return get_notifier(channel).normalize(recipient)
 
 
 def enabled_channels() -> dict[str, bool]:

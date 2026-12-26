@@ -147,7 +147,6 @@ def record_observation(
     *,
     saw_aurora: bool,
     observed_at: dt.datetime | None = None,
-    phone: str | None = None,
     recipient: str | None = None,
     subscription_id: int | None = None,
     lat: float | None = None,
@@ -160,9 +159,7 @@ def record_observation(
     """
     Persist an observation, linking it to the best AlertLog snapshot.
 
-    *recipient* is the subscriber's channel address (phone number or inReach
-    token); *phone* is accepted as a synonym for SMS callers and is also stored
-    in the ``phone`` column.
+    *recipient* is the subscriber's address as stored on ``Subscription``.
 
     *link* selects the strategy: ``"reply"`` links to the snapshot of the alert
     last sent to the recipient (for Y/N answers); ``"nearest"`` links to the
@@ -172,7 +169,6 @@ def record_observation(
     label, and the newest answer wins ("Y", then "N, sorry, it was clouds").
     """
     observed_at = _naive_utc(observed_at)
-    recipient = recipient or phone
     sub_ids = _subscription_ids(
         db, subscription_id=subscription_id, recipient=recipient
     )
@@ -213,7 +209,6 @@ def record_observation(
         intensity=intensity,
         source=source,
         note=note,
-        phone=phone,
         recipient=recipient,
         lat=lat,
         lon=lon,

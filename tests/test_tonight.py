@@ -224,9 +224,7 @@ class TestEndpoint:
         assert web.get("/api/public/tonight?lat=41.7&lon=-111.8").status_code == 200
         # A point check past its TTL no longer covers the outlook.
         public_api._tonight_cache.clear()
-        key = next(iter(public_api._point_cache))
-        checked_at, out = public_api._point_cache[key]
-        public_api._point_cache[key] = (checked_at - public_api._POINT_TTL_S, out)
+        monkeypatch.setattr(public_api._point_cache, "ttl_s", 0.0)
         assert web.get("/api/public/tonight?lat=41.7&lon=-111.8").status_code == 429
 
     def test_upstream_failure_is_502_without_detail(self, web, upstream, monkeypatch):

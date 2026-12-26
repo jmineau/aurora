@@ -77,7 +77,7 @@ class TestDeliver:
         assert d == notify.Delivery(ok=True, message_id="SM9")
 
     def test_failure_logs_error_and_posts_ntfy(self, monkeypatch, caplog):
-        monkeypatch.setitem(notify._instances, "inreach", _Boom())
+        monkeypatch.setitem(notify._REGISTRY, "inreach", _Boom())
         monkeypatch.setattr(
             notify,
             "settings",
@@ -100,7 +100,7 @@ class TestDeliver:
         assert TOKEN not in line and TOKEN[-4:] in line  # TOKEN masked
 
     def test_failure_without_ntfy_posts_nothing(self, monkeypatch):
-        monkeypatch.setitem(notify._instances, "inreach", _Boom())
+        monkeypatch.setitem(notify._REGISTRY, "inreach", _Boom())
         monkeypatch.setattr(notify, "settings", Settings(_env_file=None))
         monkeypatch.setattr(
             notify.httpx, "post", lambda *a, **k: pytest.fail("no ntfy")
@@ -138,7 +138,7 @@ async def test_send_alert_goes_through_channel_notifier(monkeypatch):
     from aurora.db import Subscription
 
     rec = _Recorder()
-    monkeypatch.setitem(notify._instances, "inreach", rec)
+    monkeypatch.setitem(notify._REGISTRY, "inreach", rec)
     sub = Subscription(
         channel="inreach",
         recipient=TOKEN,
@@ -172,7 +172,7 @@ async def test_sms_gets_the_same_compact_body(monkeypatch):
     from aurora.db import Subscription
 
     rec = _Recorder()
-    monkeypatch.setitem(notify._instances, "sms", rec)
+    monkeypatch.setitem(notify._REGISTRY, "sms", rec)
     sub = Subscription(
         channel="sms", recipient="+15551234567", address="N Utah", lat=41.7, lon=-111.8
     )

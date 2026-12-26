@@ -5,6 +5,7 @@ No network: NOAA and Open-Meteo are replaced by fakes (function-level, or an
 httpx.MockTransport for the batched fetchers), and the geocoder is stubbed.
 """
 
+import asyncio
 import datetime as dt
 import json
 import re
@@ -12,11 +13,12 @@ import re
 import httpx
 import pytest
 
-from aurora import admin, grid, public_api, tonight
+from aurora import admin, grid, nearby, openmeteo, public_api, tonight
 from aurora.config import Settings, settings
 from aurora.db import AlertLog, InReachConversation, Subscription
 from aurora.factors import kp_outlook
 from aurora.factors.ovation import _build_interpolator
+from aurora.factors.weather import WeatherResult
 
 NIGHT = dt.datetime(2026, 12, 10, 8, 0, tzinfo=dt.UTC)  # 01:00 MST
 DAY = dt.datetime(2026, 12, 10, 20, 0, tzinfo=dt.UTC)  # 13:00 MST
@@ -45,14 +47,11 @@ def make_sw(kp: float = 6.33, **kw) -> grid.SpaceWeather:
 def make_weather(
     n: int, cloud: float = 0.0, when: dt.datetime = NIGHT
 ) -> grid.CellWeather:
-    day = when.strftime("%Y-%m-%d")
-    times = [f"{day}T{h:02d}:00" for h in range(24)]
+    # A low deck: opaque, unlike the same cover of cirrus.
     return grid.CellWeather(
         fetched_at=when,
-        times=times,
-        cloud=[[cloud] * 24 for _ in range(n)],
-        aod_times=times,
-        aod=[[0.05] * 24 for _ in range(n)],
+        weather=[WeatherResult(cloud, cloud, 0.0, 0.0, 20.0)] * n,
+        aod=[0.05] * n,
     )
 
 
@@ -236,6 +235,15 @@ class TestComputeGrid:
     def test_overcast_is_zero(self):
         assert all(v == 0 for row in self._grid(cloud=100.0).score for v in row)
 
+    def test_overcast_cirrus_is_not_opaque(self):
+        """The map scores cloud by layer, like the click readout."""
+        n = len(SPEC.points())
+        cirrus = make_weather(n)
+        cirrus.weather = [WeatherResult(100.0, 0.0, 0.0, 100.0, 20.0)] * n
+        g = grid.compute_grid(SPEC, make_sw(), cirrus, [1500.0] * n, [3.0] * n, NIGHT)
+        assert 0 < g.score[1][0] < self._grid().score[1][0]
+        assert g.cloud[1][0] == 100  # the cloud layer still shows the total
+
     def test_daylight_is_zero(self):
         g = self._grid(when=DAY)
         assert all(v == 0 for row in g.score for v in row)
@@ -304,10 +312,13 @@ class TestBatchedFetch:
 
         def handler(request: httpx.Request) -> httpx.Response:
             lats = request.url.params["latitude"].split(",")
-            var = request.url.params["hourly"]
+            names = request.url.params["hourly"].split(",")
             seen.append((request.url.host, len(lats)))
             body = [
-                {"hourly": {"time": ["2026-12-10T08:00"], var: [float(la)]}}
+                {
+                    "hourly": {"time": ["2026-12-10T08:00"]}
+                    | {name: [float(la)] for name in names}
+                }
                 for la in lats
             ]
             return httpx.Response(200, json=body if len(body) > 1 else body[0])
@@ -315,13 +326,37 @@ class TestBatchedFetch:
         points = [(float(i) / 10, -100.0) for i in range(201)]
         async with self._client(handler) as client:
             w = await grid.fetch_cell_weather(client, points)
+            again = await grid.fetch_cell_weather(client, points)
         assert [n for _, n in seen] == [100, 100, 1, 100, 100, 1]
         assert (
             seen[0][0] == "api.open-meteo.com"
             and seen[-1][0] == "air-quality-api.open-meteo.com"
         )
-        assert [c[0] for c in w.cloud] == [p[0] for p in points]
-        assert len(w.aod) == 201 and w.times == ["2026-12-10T08:00"]
+        assert len(seen) == 6  # the second build reads the cache
+        assert [c.cloud_cover for c in w.weather] == [p[0] for p in points]
+        assert w.aod == again.aod == [p[0] for p in points]
+        assert abs(w.fetched_at - dt.datetime.now(dt.UTC)) < dt.timedelta(minutes=1)
+
+    async def test_forecasts_are_kept_for_six_hours(self, monkeypatch):
+        """Hourly, the map alone would use twice Open-Meteo's daily allowance."""
+        clock = [1000.0]
+        monkeypatch.setattr(openmeteo.time, "monotonic", lambda: clock[0])
+        seen = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request.url.host)
+            names = request.url.params["hourly"].split(",")
+            hourly = {"time": ["2026-12-10T08:00"]} | {name: [1.0] for name in names}
+            return httpx.Response(200, json={"hourly": hourly})
+
+        async with self._client(handler) as client:
+            await grid.fetch_cell_weather(client, [(40.0, -100.0)])
+            clock[0] += 5 * 3600
+            await grid.fetch_cell_weather(client, [(40.0, -100.0)])
+            assert len(seen) == 2  # cloud and AOD, once each
+            clock[0] += 3600 + 1
+            await grid.fetch_cell_weather(client, [(40.0, -100.0)])
+        assert len(seen) == 4
 
     async def test_wrong_location_count_is_an_error(self):
         def handler(request):
@@ -385,14 +420,6 @@ class TestBatchedFetch:
             < 600
         )
 
-    def test_hour_lookup_and_missing_values(self):
-        times = ["2026-12-10T07:00", "2026-12-10T08:00", "2026-12-10T09:00"]
-        when = NIGHT.replace(minute=40)
-        assert grid._at_hour(times, [1.0, 2.0, 3.0], when, -1.0) == 2.0
-        assert grid._at_hour(times, [1.0, None, 3.0], when, -1.0) == -1.0
-        w = make_weather(1)
-        assert w.covers(NIGHT) and not w.covers(NIGHT + dt.timedelta(days=2))
-
 
 # ── Public endpoints ──────────────────────────────────────────────────────────
 
@@ -450,12 +477,12 @@ class TestGridEndpoint:
         assert again["computed_at"] == d["computed_at"]
         assert web.calls == {"sw": 1, "weather": 1, "elevation": 1, "fail": False}
 
-    def test_rebuild_reuses_weather_and_static_inputs(self, web, monkeypatch):
+    def test_rebuild_reuses_static_inputs(self, web, monkeypatch):
         web.get("/api/public/grid")
         monkeypatch.setattr(grid, "GRID_TTL_S", 0)  # every request rebuilds the grid
         web.get("/api/public/grid")
         assert web.calls["sw"] == 2
-        assert web.calls["weather"] == 1 and web.calls["elevation"] == 1
+        assert web.calls["elevation"] == 1
 
     def test_upstream_down_with_nothing_cached_is_503(self, web):
         web.calls["fail"] = True
@@ -861,7 +888,7 @@ class TestPublicLeaksNothing:
         """The structural guarantee behind the two tests above."""
         import inspect
 
-        for module in (public_api, grid, kp_outlook, tonight):
+        for module in (public_api, grid, kp_outlook, nearby, tonight):
             src = inspect.getsource(module)
             assert (
                 "aurora.db" not in src and "get_db" not in src and "Session" not in src
@@ -1139,10 +1166,7 @@ class TestSettings:
 @pytest.fixture
 def near(web, monkeypatch):
     """Upstreams for /nearby: a low cloud deck south of 42N, clear north of it."""
-    from aurora import nearby
     from aurora.factors import terrain
-    from aurora.factors.aod import AODResult
-    from aurora.factors.weather import WeatherResult
 
     # No elevation raster unless a test installs one: elevation comes from the (fake) API.
     monkeypatch.setattr(terrain, "_raster", None)
@@ -1155,21 +1179,26 @@ def near(web, monkeypatch):
     )
     web.near_calls = {"weather": 0, "aod": 0}
 
-    async def fake_weather(client, points, now):
-        web.near_calls["weather"] += len(points)
-        return [
-            WeatherResult(
-                *([90.0, 90.0] if p.lat < 42.0 else [0.0, 0.0]), 0.0, 0.0, 20.0
+    async def fake_get(client, url, params, cost):
+        lats = [float(v) for v in str(params["latitude"]).split(",")]
+        web.near_calls["aod" if "air-quality" in url else "weather"] += len(lats)
+        locs = []
+        for lat in lats:
+            deck = 90.0 if lat < 42.0 else 0.0
+            values = {
+                "cloud_cover": deck,
+                "cloud_cover_low": deck,
+                "aerosol_optical_depth": 0.05,
+            }
+            locs.append(
+                {
+                    "hourly": {"time": ["2026-01-01T00:00"]}
+                    | {n: [values.get(n, 0.0)] for n in params["hourly"].split(",")}
+                }
             )
-            for p in points
-        ]
+        return httpx.Response(200, json=locs)
 
-    async def fake_aod(client, lat, lon, now):
-        web.near_calls["aod"] += 1
-        return AODResult(0.05)
-
-    monkeypatch.setattr(nearby, "fetch_weather", fake_weather)
-    monkeypatch.setattr(nearby, "fetch_aod", fake_aod)
+    monkeypatch.setattr(openmeteo, "get", fake_get)
     return web
 
 
@@ -1249,6 +1278,50 @@ class TestNearby:
         r = near.get("/api/public/nearby", params={"lat": 45.0, "lon": -111.8})
         assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
 
+    def test_searching_an_area_again_is_free_while_its_forecasts_last(
+        self, near, monkeypatch
+    ):
+        budget = public_api.Budget(per_minute=9, per_day=1)
+        monkeypatch.setattr(public_api, "_nearby_budget", budget)
+
+        def search(lat):
+            public_api._nearby_cache.clear()  # its ten minutes are over
+            params = {"lat": lat, "lon": -111.8}
+            return near.get("/api/public/nearby", params=params).status_code
+
+        assert search(41.7) == 200
+        calls = dict(near.near_calls)
+        assert search(41.7) == 200 and near.near_calls == calls
+        assert search(45.0) == 429  # another area costs
+        monkeypatch.setattr(public_api._nearby_paid, "ttl_s", 0.0)
+        assert search(41.7) == 429
+
+    async def test_simultaneous_free_searches_fetch_an_area_once(
+        self, near, monkeypatch
+    ):
+        """An area can be paid for while forecasts from an earlier search expire."""
+        fetch = openmeteo.get
+
+        async def slow_get(*args):
+            await asyncio.sleep(0.01)  # let the other requests in
+            return await fetch(*args)
+
+        monkeypatch.setattr(openmeteo, "get", slow_get)
+        monkeypatch.setattr(public_api, "_nearby_lock", asyncio.Lock())
+        params = {"lat": 41.7, "lon": -111.8}
+        assert near.get("/api/public/nearby", params=params).status_code == 200
+        near.near_calls["weather"] = 0
+        openmeteo.reset()  # the forecasts expire
+        public_api._nearby_cache.clear()
+        transport = httpx.ASGITransport(app=near.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+            answers = await asyncio.gather(
+                *(c.get("/api/public/nearby", params=params) for _ in range(5))
+            )
+        assert [r.status_code for r in answers] == [200] * 5
+        sites = len(answers[0].json()["sites"])
+        assert near.near_calls["weather"] == sites
+
     def test_overlapping_search_reuses_the_hour_s_weather(self, near):
         near.get("/api/public/nearby", params={"lat": 41.7, "lon": -111.8})
         first = near.near_calls["weather"]
@@ -1258,12 +1331,10 @@ class TestNearby:
         assert 0 < near.near_calls["weather"] - first < first / 2
 
     def test_upstream_failure_is_502_without_details(self, near, monkeypatch):
-        from aurora import nearby
-
-        async def boom(client, points, now):
+        async def boom(*args):
             raise httpx.ConnectError("secret upstream detail")
 
-        monkeypatch.setattr(nearby, "fetch_weather", boom)
+        monkeypatch.setattr(openmeteo, "get", boom)
         r = near.get("/api/public/nearby", params={"lat": 41.7, "lon": -111.8})
         assert r.status_code == 502 and "secret" not in r.text
 

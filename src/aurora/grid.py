@@ -10,10 +10,8 @@ through ``geometry.visible_aurora`` → ``FactorBundle`` → ``compute_score`` (
 What differs is where the inputs come from:
 
 * OVATION and Kp: the shared NOAA caches (one download serves every cell).
-* Cloud and AOD: one batched Open-Meteo request per 100 cells, holding two days
-  of hourly values, reused for six hours (``WEATHER_REFRESH_S``).  Each build just
-  indexes the current hour.  Requests go through the shared limiter
-  (``openmeteo.get``), which the alert checks use too.
+* Cloud, water vapour and AOD: batched Open-Meteo forecasts, reused for six
+  hours (``WEATHER_REFRESH_S``).  Each build just indexes the current hour.
 * Elevation: fetched once ever and kept in ``data/grid_elevation.json``.
 * Bortle: the local raster.  Moon and darkness: local ephemeris.
 
@@ -26,7 +24,6 @@ none of these is the limiting error):
   poleward line of sight (a subscription samples a second point 60 km poleward).
 * Bortle is the median of five points in the cell, so one city under the cell
   centre does not blacken the whole cell.
-* PWV uses the same mid-latitude default the live checker falls back to.
 
 The click-for-score readout does not use this grid: it runs a real point check.
 
@@ -52,20 +49,19 @@ from aurora import calibration as cal_module
 from aurora import geometry, openmeteo
 from aurora.calibration import Calibration
 from aurora.config import Settings, settings
+from aurora.factors import aod as aod_module
 from aurora.factors import light_pollution
 from aurora.factors import ovation as ovation_module
+from aurora.factors import terrain as terrain_module
+from aurora.factors import weather as weather_module
 from aurora.factors.kp import fetch_kp
 from aurora.factors.light_pollution import fetch_light_pollution
 from aurora.factors.moon import fetch_moon
-from aurora.score import FactorBundle, compute_score
+from aurora.factors.weather import WeatherResult
+from aurora.score import FactorBundle, compute_score, sightline_cloud_cover
 
 log = logging.getLogger(__name__)
 
-_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
-_AIR_QUALITY_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
-_ELEVATION_URL = "https://api.open-meteo.com/v1/elevation"
-_DEFAULT_PWV_MM = 20.0  # same fallback as factors/weather.py
-_DEFAULT_AOD = 0.1  # same fallback as factors/aod.py
 _OVAL_STEP_DEG = 2
 _OVAL_MIN_PROB = 10.0  # percent; also the "oval reaches down to" threshold
 GRID_TTL_S = 15 * 60  # how long a computed grid is served before a rebuild
@@ -183,78 +179,39 @@ def oval_cells(
 # ── Batched per-cell inputs ───────────────────────────────────────────────────
 
 
+# The map keeps its own forecasts: a coarse cell can use an older one than an
+# alert, which is what keeps the grid's share of the Open-Meteo allowance small.
+_cloud_forecasts = openmeteo.HourlyCache(
+    weather_module._URL,
+    weather_module._HOURLY_VARS,
+    ttl_s=WEATHER_REFRESH_S,
+    optional=weather_module._OPTIONAL_VARS,
+)
+_aod_forecasts = openmeteo.HourlyCache(
+    aod_module._URL, aod_module._HOURLY_VARS, ttl_s=WEATHER_REFRESH_S
+)
+
+
 @dataclass
 class CellWeather:
-    """Two days of hourly cloud and AOD for every cell (row-major)."""
+    """Current-hour cloud, water vapour and AOD for every cell (row-major)."""
 
-    fetched_at: dt.datetime
-    times: list[str]  # "YYYY-MM-DDTHH:00", UTC
-    cloud: list[list[float | None]]  # [cell][hour], percent
-    aod_times: list[str]
-    aod: list[list[float | None]]  # [cell][hour]
-
-    def covers(self, when: dt.datetime) -> bool:
-        return bool(self.times) and self.times[0] <= _hour_key(when) <= self.times[-1]
-
-
-def _hour_key(when: dt.datetime) -> str:
-    return when.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:00")
-
-
-def _at_hour(
-    times: list[str], series: list[float | None], when: dt.datetime, default: float
-) -> float:
-    """Value at the hourly step at or just before *when*; *default* if missing."""
-    key = _hour_key(when)
-    idx = max((i for i, t in enumerate(times) if t <= key), default=0)
-    value = series[idx] if idx < len(series) else None
-    return default if value is None else float(value)
-
-
-async def _fetch_hourly(
-    client: httpx.AsyncClient,
-    url: str,
-    variable: str,
-    points: list[tuple[float, float]],
-) -> tuple[list[str], list[list[float | None]]]:
-    """One hourly variable for many points, in requests of ``openmeteo.CHUNK`` coordinates."""
-    times: list[str] = []
-    series: list[list[float | None]] = []
-    for start in range(0, len(points), openmeteo.CHUNK):
-        chunk = points[start : start + openmeteo.CHUNK]
-        params = {
-            "latitude": ",".join(f"{la:.3f}" for la, _ in chunk),
-            "longitude": ",".join(f"{lo:.3f}" for _, lo in chunk),
-            "hourly": variable,
-            "forecast_days": 2,
-            "timezone": "UTC",
-        }
-        data = (await openmeteo.get(client, url, params, len(chunk))).json()
-        locs = data if isinstance(data, list) else [data]
-        if len(locs) != len(chunk):
-            raise ValueError(
-                f"Open-Meteo returned {len(locs)} locations for {len(chunk)} points"
-            )
-        for loc in locs:
-            times = times or list(loc["hourly"]["time"])
-            series.append(list(loc["hourly"][variable]))
-    return times, series
+    fetched_at: dt.datetime  # of the oldest forecast used
+    weather: list[WeatherResult]
+    aod: list[float]
 
 
 async def fetch_cell_weather(
     client: httpx.AsyncClient, points: list[tuple[float, float]]
 ) -> CellWeather:
-    """Cloud cover and AOD for every cell: 2 × ceil(n/100) Open-Meteo requests, paced."""
-    times, cloud = await _fetch_hourly(client, _FORECAST_URL, "cloud_cover", points)
-    aod_times, aod = await _fetch_hourly(
-        client, _AIR_QUALITY_URL, "aerosol_optical_depth", points
-    )
+    """Current-hour inputs of every cell; requests only what the caches lack."""
+    clouds = await _cloud_forecasts.get(client, points)
+    aods = await _aod_forecasts.get(client, points)
+    now = dt.datetime.now(dt.UTC)
     return CellWeather(
-        fetched_at=dt.datetime.now(dt.UTC),
-        times=times,
-        cloud=cloud,
-        aod_times=aod_times,
-        aod=aod,
+        fetched_at=_cloud_forecasts.oldest_fetch(points),
+        weather=[weather_module._parse_weather(loc, now) for loc in clouds],
+        aod=[aod_module._parse_aod(loc, now).aod for loc in aods],
     )
 
 
@@ -269,7 +226,7 @@ async def fetch_cell_elevation(
             "latitude": ",".join(f"{la:.3f}" for la, _ in chunk),
             "longitude": ",".join(f"{lo:.3f}" for _, lo in chunk),
         }
-        resp = await openmeteo.get(client, _ELEVATION_URL, params, len(chunk))
+        resp = await openmeteo.get(client, terrain_module._URL, params, len(chunk))
         out.extend(max(float(e or 0.0), 0.0) for e in resp.json()["elevation"])
     if len(out) != len(points):
         raise ValueError("Open-Meteo elevation count does not match the grid")
@@ -301,7 +258,7 @@ class GridSnapshot:
     lons: list[float]
     score: list[list[int]]  # 0–100, [lat][lon]
     aurora: list[list[int]]  # OVATION probability visible above the horizon, percent
-    cloud: list[list[int]]  # percent
+    cloud: list[list[int]]  # total cover, percent (the score uses the layers)
     dark: list[list[float]]  # darkness gate, 0 (day) – 1 (night)
     bortle: list[list[float]]  # light pollution, Bortle 1 (dark) – 9 (city)
     moon: list[list[int]]  # altitude-gated moonlight, percent
@@ -336,19 +293,22 @@ def compute_grid(
             profile = ovation_module.sample_poleward_profile(
                 sw.interp, la, lo, distances
             )
-            visible_prob, _ = geometry.visible_aurora(
+            visible_prob, visible_elev = geometry.visible_aurora(
                 profile, horizon_deg=0.0, height_m=height_m
             )
-            cover = _at_hour(weather.times, weather.cloud[i], when, 0.0)
+            w = weather.weather[i]
             bundle = FactorBundle(
                 ovation_prob=visible_prob,
                 kp_index=sw.kp,
-                cloud_cover=cover,
-                aod=_at_hour(weather.aod_times, weather.aod[i], when, _DEFAULT_AOD),
+                # One point stands in for both the overhead and the poleward sample.
+                cloud_cover=sightline_cloud_cover(
+                    w.overhead_layers, w.overhead_layers, visible_elev
+                ),
+                aod=weather.aod[i],
                 elevation_m=elevation_m[i],
                 moon_illumination=fetch_moon(when, la, lo).effective_illumination,
                 bortle=bortle[i],
-                pwv_mm=_DEFAULT_PWV_MM,
+                pwv_mm=w.pwv_mm,
                 horizon_deg=0.0,
                 lat=la,
                 lon=lo,
@@ -359,7 +319,7 @@ def compute_grid(
                 cal_module.apply_calibration(s, bundle, calibration)
             row_s.append(int(round(s.visibility_score)))
             row_a.append(int(round(visible_prob)))
-            row_c.append(int(round(cover)))
+            row_c.append(int(round(w.cloud_cover)))
             row_d.append(round(s.f_dark, 2))
             row_m.append(int(round(bundle.moon_illumination * 100)))
             row_h.append(round(bundle.aod, 2))
@@ -403,7 +363,6 @@ def compute_grid(
 # previous grid, or GridUnavailable ("warming up") when there is none yet.
 
 _grid_cache: GridSnapshot | None = None
-_weather_cache: tuple[GridSpec, CellWeather] | None = None
 _static_cache: tuple[GridSpec, list[float], list[float]] | None = (
     None  # spec, elevation, bortle
 )
@@ -421,33 +380,16 @@ _ELEVATION_CACHE = Path(__file__).parent.parent.parent / "data" / "grid_elevatio
 
 def reset_caches() -> None:
     """Forget everything cached in memory (tests; also after changing the grid settings)."""
-    global _grid_cache, _weather_cache, _static_cache, _build_task, _last_failure
+    global _grid_cache, _static_cache, _build_task, _last_failure
     if _build_task is not None and not _build_task.done():
         with contextlib.suppress(RuntimeError):  # its event loop is already closed
             _build_task.cancel()
-    _grid_cache = _weather_cache = _static_cache = _build_task = None
+    _grid_cache = _static_cache = _build_task = None
     _last_failure = None
-    openmeteo._spent.clear()
 
 
 def _age_s(then: dt.datetime, now: dt.datetime) -> float:
     return (now - then).total_seconds()
-
-
-async def _cell_weather(
-    client: httpx.AsyncClient, spec: GridSpec, now: dt.datetime
-) -> CellWeather:
-    global _weather_cache
-    cached = _weather_cache[1] if _weather_cache and _weather_cache[0] == spec else None
-    if (
-        cached is not None
-        and _age_s(cached.fetched_at, now) < WEATHER_REFRESH_S
-        and cached.covers(now)
-    ):
-        return cached
-    weather = await fetch_cell_weather(client, spec.points())
-    _weather_cache = (spec, weather)
-    return weather
 
 
 def _load_elevation(spec: GridSpec) -> list[float] | None:
@@ -492,7 +434,7 @@ async def _build(spec: GridSpec, calibration: Calibration | None) -> None:
     try:
         async with httpx.AsyncClient() as client:
             sw = await space_weather(client)
-            weather = await _cell_weather(client, spec, now)
+            weather = await fetch_cell_weather(client, spec.points())
             elevation, bortle = await _cell_static(client, spec)
         when = dt.datetime.now(dt.UTC)  # pacing may have taken a while
         # Pure CPU (ephemeris + interpolation per cell): keep it off the event loop.

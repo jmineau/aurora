@@ -73,7 +73,7 @@ exclude_also = [
     "def __repr__",
 ]
 
-# The layer rules from AGENTS.md ("Extensibility"), checked by `just imports`.
+# The layer rules from AGENTS.md ("Layers"), checked by `just imports`.
 [tool.importlinter]
 root_package = "aurora"
 include_external_packages = true  # so a contract can name fastapi, twilio, ...
@@ -102,7 +102,7 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 name = "Public modules never import the database"
 type = "forbidden"
-source_modules = ["aurora.public_api", "aurora.grid", "aurora.tonight", "aurora.factors.kp_outlook"]
+source_modules = ["aurora.public_api", "aurora.grid", "aurora.nearby", "aurora.tonight", "aurora.factors.kp_outlook"]
 forbidden_modules = ["aurora.db"]
 allow_indirect_imports = true
 

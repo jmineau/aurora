@@ -12,8 +12,8 @@ they share:
 * one **hourly-forecast cache** type (``HourlyCache``): a location's forecast is
   hourly data, so it is fetched for three days at once, kept for
   ``FORECAST_TTL_S`` and indexed by the hour each cycle, and many locations are
-  fetched in one request.  A subscription then costs 3 coordinates an hour
-  (72 a day) instead of 3 every cycle (288 a day).
+  fetched in one request.  A subscription costs 3 coordinates an hour, 72 a day,
+  however often it is checked.
 
 No FastAPI, no database.
 """
@@ -49,7 +49,7 @@ def client() -> httpx.AsyncClient:
     """
     Return an HTTP client that retries failed connects (never a read).
 
-    On the Pi about one check in thirty was lost to a connect timeout.
+    A connect timeout is common enough on a home connection to cost whole checks.
     """
     return httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(retries=2))
 
@@ -87,27 +87,62 @@ def _hour_key(when: dt.datetime) -> str:
     return when.strftime("%Y-%m-%dT%H:00")
 
 
-class HourlyCache:
-    """Hourly forecasts of one endpoint, per coordinate, fetched in batches."""
+def hour_index(times: list[str], when: dt.datetime) -> int:
+    """Index of the hourly UTC step at or just before *when* (naive means UTC)."""
+    key = _hour_key(when)
+    return max((i for i, t in enumerate(times) if t <= key), default=0)
 
-    def __init__(self, url: str, hourly: str) -> None:
-        self.url, self.hourly = url, hourly
+
+def _key(coord: tuple[float, float]) -> tuple[float, float]:
+    return round(coord[0], 4), round(coord[1], 4)
+
+
+class HourlyCache:
+    """
+    Hourly forecasts of one endpoint, per coordinate, fetched in batches.
+
+    An answer missing one of the *hourly* variables is refused rather than kept
+    for the whole TTL, unless the variable is in *optional*.
+    """
+
+    def __init__(
+        self,
+        url: str,
+        hourly: str,
+        ttl_s: float = FORECAST_TTL_S,
+        optional: tuple[str, ...] = (),
+    ) -> None:
+        self.url, self.hourly, self.ttl_s = url, hourly, ttl_s
+        self._required = [v for v in hourly.split(",") if v not in optional]
         self._data: dict[
             tuple[float, float], tuple[float, dict]
         ] = {}  # coord -> (fetched, location)
         _caches.append(self)
+
+    def _complete(self, loc: dict) -> bool:
+        """Return whether *loc* has hours, and a value slot for each in every variable."""
+        hourly = loc.get("hourly") or {}
+        n = len(hourly.get("time") or ())
+        return n > 0 and all(len(hourly.get(v) or ()) == n for v in self._required)
 
     def _usable(self, key: tuple[float, float], now: float) -> bool:
         """Return whether a forecast past its TTL can stand in for a failed refresh."""
         if key not in self._data:
             return False
         fetched, loc = self._data[key]
-        times = loc["hourly"]["time"]
-        return (
-            now - fetched < STALE_LIMIT_S
-            and bool(times)
-            and times[-1] >= _hour_key(dt.datetime.now(dt.UTC))
+        return now - fetched < STALE_LIMIT_S and loc["hourly"]["time"][-1] >= _hour_key(
+            dt.datetime.now(dt.UTC)
         )
+
+    def cached(self, coord: tuple[float, float]) -> dict | None:
+        """Return the location already held for *coord*, if still usable.  No request."""
+        key = _key(coord)
+        return self._data[key][1] if self._usable(key, time.monotonic()) else None
+
+    def oldest_fetch(self, coords: list[tuple[float, float]]) -> dt.datetime:
+        """Return when the oldest of the forecasts held for *coords* was fetched."""
+        age = time.monotonic() - min(self._data[_key(c)][0] for c in coords)
+        return dt.datetime.now(dt.UTC) - dt.timedelta(seconds=age)
 
     async def get(
         self, client: httpx.AsyncClient, coords: list[tuple[float, float]]
@@ -115,17 +150,17 @@ class HourlyCache:
         """
         Return the raw Open-Meteo location for each coordinate, in order.
 
-        Only coordinates with no forecast, or one older than FORECAST_TTL_S, are
+        Only coordinates with no forecast, or one older than the cache's TTL, are
         requested (CHUNK per request).  If that request fails, a forecast less
         than STALE_LIMIT_S old that still covers the current hour is used
         instead: a network blip then costs some freshness, not the check.
         """
         now = time.monotonic()
-        keys = [(round(lat, 4), round(lon, 4)) for lat, lon in coords]
+        keys = [_key(c) for c in coords]
         stale = [
             k
             for k in dict.fromkeys(keys)
-            if k not in self._data or now - self._data[k][0] > FORECAST_TTL_S
+            if k not in self._data or now - self._data[k][0] > self.ttl_s
         ]
         for start in range(0, len(stale), CHUNK):
             chunk = stale[start : start + CHUNK]
@@ -144,6 +179,8 @@ class HourlyCache:
                     raise ValueError(
                         f"Open-Meteo returned {len(locs)} locations for {len(chunk)} points"
                     )
+                if not all(map(self._complete, locs)):
+                    raise ValueError("Open-Meteo returned an incomplete forecast")
             except (httpx.HTTPError, ValueError) as exc:
                 if not all(self._usable(k, now) for k in chunk):
                     raise

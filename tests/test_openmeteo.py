@@ -116,6 +116,33 @@ class TestHourlyCache:
             with pytest.raises(httpx.HTTPStatusError):
                 await weather.fetch_weather(client, 41.0, -111.0)
 
+    async def test_an_answer_without_hours_is_not_cached(self):
+        empty = httpx.MockTransport(
+            lambda r: httpx.Response(200, json={"hourly": {"time": []}})
+        )
+        async with httpx.AsyncClient(transport=empty) as client:
+            with pytest.raises(ValueError, match="incomplete"):
+                await aod.fetch_aod(client, 41.0, -111.0)
+        assert aod.cached_aod(41.0, -111.0) is None
+
+    async def test_an_answer_missing_a_variable_is_not_cached(self, meteo):
+        """Kept, it would fail every check until the TTL ends; PWV has a default."""
+        drop = {"cloud_cover_low"}
+
+        def handler(request):
+            loc = meteo(request).json()
+            for name in drop:
+                del loc["hourly"][name]
+            return httpx.Response(200, json=loc)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            with pytest.raises(ValueError, match="incomplete"):
+                await weather.fetch_overhead(client, SUBS[:1])
+            drop.clear()
+            drop.add(weather._PWV_VAR)
+            (w,) = await weather.fetch_overhead(client, SUBS[:1])
+        assert w.low_cloud == 40.0 and w.pwv_mm == weather._DEFAULT_PWV_MM
+
     async def test_failure_with_nothing_cached_raises(self, meteo):
         meteo.fail = True
         async with meteo.client() as client:
@@ -127,6 +154,16 @@ class TestHourlyCache:
         async with meteo.client() as client:
             await aod.prefetch(client, SUBS[:20])
         assert len(aod._forecasts._data) == 5
+
+
+def test_hour_index_reads_the_utc_hour():
+    times = [f"2026-12-10T{h:02d}:00" for h in range(24)]
+    mst = dt.timezone(dt.timedelta(hours=-7))
+    assert (
+        openmeteo.hour_index(times, dt.datetime(2026, 12, 10, 1, 40, tzinfo=mst)) == 8
+    )
+    assert openmeteo.hour_index(times, dt.datetime(2026, 12, 10, 8, 40)) == 8
+    assert openmeteo.hour_index(times, dt.datetime(2026, 12, 9, tzinfo=UTC)) == 0
 
 
 class TestCycleBatches:

@@ -7,7 +7,6 @@ testing the scoring model inputs in test_score.py.
 """
 
 import datetime as dt
-import math
 
 import pytest
 
@@ -15,7 +14,6 @@ from aurora.factors import kp as kp_module
 from aurora.factors import ovation
 from aurora.factors.kp import _parse_latest_kp
 from aurora.factors.moon import fetch_moon
-from aurora.factors.terrain import _offset_point
 from aurora.factors.weather import (
     _ARCHIVE_URL,
     _DEFAULT_PWV_MM,
@@ -140,35 +138,6 @@ class TestMoon:
         assert r.effective_illumination > 0.0
 
 
-# ── Terrain geometry tests ────────────────────────────────────────────────────
-
-
-class TestTerrainGeometry:
-    def test_offset_point_north(self):
-        """A northward offset should increase latitude and leave longitude unchanged."""
-        new_lat, new_lon = _offset_point(50.0, 10.0, bearing_deg=0.0, distance_m=10_000)
-        assert new_lat > 50.0
-        assert abs(new_lon - 10.0) < 0.01
-
-    def test_offset_point_east(self):
-        """An eastward offset should increase longitude and leave latitude unchanged."""
-        new_lat, new_lon = _offset_point(
-            50.0, 10.0, bearing_deg=90.0, distance_m=10_000
-        )
-        assert new_lon > 10.0
-        assert abs(new_lat - 50.0) < 0.01
-
-    def test_offset_distance_is_consistent(self):
-        """The returned point should be approximately *distance_m* from the origin."""
-        lat, lon = 45.0, -93.0
-        new_lat, new_lon = _offset_point(lat, lon, bearing_deg=45.0, distance_m=20_000)
-        R = 6_371_000.0
-        dlat = math.radians(new_lat - lat) * R
-        dlon = math.radians(new_lon - lon) * R * math.cos(math.radians(lat))
-        computed = math.sqrt(dlat**2 + dlon**2)
-        assert abs(computed - 20_000) < 500  # within 500 m
-
-
 # ── Darkness gate tests (extended) ───────────────────────────────────────────
 
 
@@ -219,6 +188,34 @@ class TestWeatherLayers:
     def test_single_point_reuses_overhead(self):
         w = _combine(_loc(60, 60, 0, 0), self.WHEN)
         assert w.poleward_layers == w.overhead_layers
+
+    def test_null_cover_is_overcast_not_clear(self):
+        from aurora.score import sightline_cloud_cover
+
+        gap = _loc(None, None, None, None)
+        w = _combine([gap, gap], self.WHEN)
+        assert sightline_cloud_cover(
+            w.overhead_layers, w.poleward_layers, 10.0
+        ) == pytest.approx(100.0, abs=0.1)
+        # A known total still caps layers that are missing.
+        w = _combine(_loc(0, None, None, None), self.WHEN)
+        assert sightline_cloud_cover(w.overhead_layers, w.poleward_layers, 10.0) == 0.0
+
+    @pytest.mark.parametrize("gap", [(None,) * 4, (100, None, 0, 100)])
+    def test_archive_refuses_an_hour_without_cloud(self, gap):
+        import asyncio
+
+        import httpx
+
+        locs = [_loc(20, 20, 0, 0), _loc(*gap)]
+        transport = httpx.MockTransport(lambda r: httpx.Response(200, json=locs))
+
+        async def go():
+            async with httpx.AsyncClient(transport=transport) as client:
+                await fetch_weather_archive(client, 41.68, -112.71, self.WHEN)
+
+        with pytest.raises(ValueError, match="no archived cloud"):
+            asyncio.run(go())
 
     def test_missing_poleward_layers_fall_back_to_total(self):
         from aurora.factors.weather import WeatherResult

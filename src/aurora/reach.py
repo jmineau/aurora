@@ -4,7 +4,7 @@ Reach: "worth the drive" alerts.
 A subscription is one point, but many people will drive for aurora.  With
 ``Subscription.max_drive_minutes`` set, each check cycle also scores candidate
 sites around the home point and alerts on the best one when it is worth the
-drive.  Physical reasoning for what is fetched (docs/roadmap.md, "Reach"):
+drive.  Physical reasoning for what is fetched:
 
 * Kp and the moon's phase are the same everywhere within a ~3 h drive.
 * OVATION probability and the poleward horizon change with latitude; both are
@@ -12,8 +12,8 @@ drive.  Physical reasoning for what is fetched (docs/roadmap.md, "Reach"):
 * Bortle, elevation and the poleward terrain horizon are static: fetched once
   per site and cached on ``ReachSite`` (as on ``Subscription``).
 * Cloud and AOD vary most.  They are the only per-cycle fetches, batched (many
-  coordinates per Open-Meteo request) and cached for the clock hour, since the
-  data are hourly.
+  coordinates per Open-Meteo request) and served from the same forecast cache
+  as the subscriptions.
 
 Candidate sites are the nodes of a global ~25 km lattice (``grid_points``), so
 subscriptions with overlapping radii share ``ReachSite`` rows.  The grid knows
@@ -40,7 +40,6 @@ subscription's home point.
 
 from __future__ import annotations
 
-import datetime as dt
 import logging
 import math
 from dataclasses import dataclass
@@ -73,7 +72,6 @@ MAX_DRIVE_MINUTES = (
 # Most sites per subscription per cycle to fetch cloud/AOD for, after the
 # clear-sky pre-screen: one forecast request (2 points per site) and one AOD request.
 WEATHER_SITES = 50
-_STATIC_SITES_PER_REQUEST = 20  # x5 points (site + 4 poleward samples)
 _KM_PER_DEG_LAT = 111.195
 _MAX_GRID_LAT = 85.0  # the lattice's longitude step blows up at the poles
 
@@ -213,148 +211,47 @@ async def fill_static(client: httpx.AsyncClient, sites: list[ReachSite]) -> None
     """
     Fetch elevation and the poleward horizon for sites that lack them.
 
-    Same samples and angle as ``terrain.fetch_terrain`` (the site plus points
-    marching toward the geomagnetic pole), for many sites per request.  A failed
-    batch is logged and left for the next cycle.
+    A failed batch is logged and left for the next cycle.
     """
     todo = [s for s in sites if s.elevation_m is None or s.horizon_deg is None]
-    distances = terrain_module._SAMPLE_DISTANCES_M
-    per_site = 1 + len(distances)
-    for i in range(0, len(todo), _STATIC_SITES_PER_REQUEST):
-        batch = todo[i : i + _STATIC_SITES_PER_REQUEST]
-        lats: list[float] = []
-        lons: list[float] = []
-        for site in batch:
-            bearing = geometry.geomagnetic_pole_bearing(site.lat, site.lon)
-            pts = [(site.lat, site.lon)] + [
-                geometry.destination_point(site.lat, site.lon, bearing, d)
-                for d in distances
-            ]
-            lats += [p[0] for p in pts]
-            lons += [p[1] for p in pts]
+    step = terrain_module.SITES_PER_REQUEST
+    for i in range(0, len(todo), step):
+        batch = todo[i : i + step]
         try:
-            resp = await openmeteo.get(
-                client,
-                terrain_module._URL,
-                {
-                    "latitude": ",".join(f"{v:.5f}" for v in lats),
-                    "longitude": ",".join(f"{v:.5f}" for v in lons),
-                },
-                len(lats),
+            terrains = await terrain_module.fetch_terrains(
+                client, [(s.lat, s.lon) for s in batch]
             )
-            elevations = [float(e or 0.0) for e in resp.json()["elevation"]]
-            if len(elevations) != per_site * len(batch):
-                raise ValueError(
-                    f"expected {per_site * len(batch)} elevations, got {len(elevations)}"
-                )
         except (httpx.HTTPError, KeyError, ValueError) as exc:
             log.warning(
                 "Reach: elevation fetch failed for %d site(s): %s", len(batch), exc
             )
             continue
-        for j, site in enumerate(batch):
-            site_elev, *samples = elevations[j * per_site : (j + 1) * per_site]
-            horizon = max(
-                (
-                    math.degrees(math.atan2(e - site_elev, d))
-                    for e, d in zip(samples, distances, strict=False)
-                ),
-                default=0.0,
-            )
-            site.elevation_m = max(site_elev, 0.0)
-            site.horizon_deg = max(horizon, 0.0)
-
-
-# ── Per-cycle conditions: batched cloud + AOD, cached for the clock hour ──────
-
-# site id -> (hour bucket, weather, aod).  The Open-Meteo series are hourly and
-# the value "at or before now" is used, so a fetch is good until the hour turns.
-_conditions_cache: dict[int, tuple[str, WeatherResult, AODResult]] = {}
-
-
-async def _fetch_weather_batch(
-    client: httpx.AsyncClient, sites: list[ReachSite], now: dt.datetime
-) -> list[WeatherResult]:
-    """Overhead + poleward cloud for each site, in one request."""
-    lats: list[str] = []
-    lons: list[str] = []
-    for site in sites:
-        pair = weather_module._two_point_params(site.lat, site.lon)
-        lats.append(pair["latitude"])
-        lons.append(pair["longitude"])
-    resp = await openmeteo.get(
-        client,
-        weather_module._URL,
-        {
-            "latitude": ",".join(lats),
-            "longitude": ",".join(lons),
-            "hourly": weather_module._HOURLY_VARS,
-            "forecast_days": 1,
-            "timezone": "UTC",
-        },
-        2 * len(sites),
-    )
-    locs = openmeteo.locations(resp.json())
-    if len(locs) != 2 * len(sites):
-        raise ValueError(
-            f"expected {2 * len(sites)} weather locations, got {len(locs)}"
-        )
-    # The same parse as the single-site path: (overhead, poleward) per site.
-    return [
-        weather_module._combine(locs[2 * i : 2 * i + 2], now) for i in range(len(sites))
-    ]
-
-
-async def _fetch_aod_batch(
-    client: httpx.AsyncClient, sites: list[ReachSite], now: dt.datetime
-) -> list[AODResult]:
-    resp = await openmeteo.get(
-        client,
-        aod_module._URL,
-        {
-            "latitude": ",".join(f"{s.lat:.5f}" for s in sites),
-            "longitude": ",".join(f"{s.lon:.5f}" for s in sites),
-            "hourly": "aerosol_optical_depth",
-            "forecast_days": 1,
-            "timezone": "UTC",
-        },
-        len(sites),
-    )
-    locs = openmeteo.locations(resp.json())
-    if len(locs) != len(sites):
-        raise ValueError(f"expected {len(sites)} AOD locations, got {len(locs)}")
-    return [aod_module._parse_aod(loc, now) for loc in locs]
+        for site, t in zip(batch, terrains, strict=True):
+            site.elevation_m, site.horizon_deg = t.elevation_m, t.horizon_deg
 
 
 async def fetch_conditions(
-    client: httpx.AsyncClient, sites: list[ReachSite], now: dt.datetime
+    client: httpx.AsyncClient, sites: list[ReachSite]
 ) -> dict[int, tuple[WeatherResult, AODResult]]:
     """
-    Cloud and AOD for *sites* (by site id), fetching only what the hour's cache lacks.
+    Cloud and AOD for *sites* (by site id), from the shared forecast cache.
 
-    Sites whose batch failed are missing from the result.
+    When a fetch fails, sites whose forecast is already held are still returned
+    and the others are left out.
     """
-    bucket = now.strftime("%Y-%m-%dT%H")
-    for site_id in [k for k, v in _conditions_cache.items() if v[0] != bucket]:
-        del _conditions_cache[site_id]
-
-    todo = [s for s in sites if s.id not in _conditions_cache]
-    for i in range(0, len(todo), WEATHER_SITES):
-        batch = todo[i : i + WEATHER_SITES]
-        try:
-            weather = await _fetch_weather_batch(client, batch, now)
-            aod = await _fetch_aod_batch(client, batch, now)
-        except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
-            log.warning(
-                "Reach: cloud/AOD fetch failed for %d site(s): %s", len(batch), exc
-            )
-            continue
-        for site, w, a in zip(batch, weather, aod, strict=False):
-            _conditions_cache[site.id] = (bucket, w, a)
-
-    return {
-        s.id: _conditions_cache[s.id][1:] for s in sites if s.id in _conditions_cache
-    }
+    points = [(s.lat, s.lon) for s in sites]
+    try:
+        await weather_module.prefetch(client, points)
+        await aod_module.prefetch(client, points)
+    except (httpx.HTTPError, ValueError) as exc:
+        log.warning("Reach: cloud/AOD fetch failed: %s", exc)
+    out = {}
+    for site in sites:
+        weather = weather_module.cached_weather(site.lat, site.lon)
+        aod = aod_module.cached_aod(site.lat, site.lon)
+        if weather and aod:
+            out[site.id] = (weather, aod)
+    return out
 
 
 # ── The decision: best site worth the drive ───────────────────────────────────
@@ -459,9 +356,7 @@ async def best_site(
     shortlist.sort(key=lambda c: c[0], reverse=True)
     shortlist = shortlist[:WEATHER_SITES]
 
-    conditions = await fetch_conditions(
-        client, [c[1] for c in shortlist], dt.datetime.now(dt.UTC)
-    )
+    conditions = await fetch_conditions(client, [c[1] for c in shortlist])
 
     best: ReachPick | None = None
     for _, site, distance, minutes, ovation in shortlist:

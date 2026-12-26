@@ -39,8 +39,9 @@ f_cloud    = 1 - clip(cloud_cover / 100, 0, 1)
 f_aod      = exp(-aod * 2)       Beer-Lambert, airmass ≈ 2 at 30° elevation
 f_elev     = 0.5 + 0.5*(1 - exp(-elevation_m / 1500))
                → 0.5 at sea level, asymptotic toward 1.0 above ~3 km
-f_moon     = 1 - 0.8 * illumination_fraction
-               → 1.0 at new moon, 0.2 at full moon
+f_moon     = 1 - 0.8 * effective_illumination
+               illuminated fraction × sin(moon altitude), 0 with the moon down
+               → 1.0 with no moonlight, 0.2 with a full moon overhead
 f_lp       = clip((10 - bortle) / 9, 0.05, 1.0)
                → 1.0 at Bortle 1 (darkest), 0.11 at Bortle 9 (city centre)
 f_pwv      = exp(-pwv_mm / 40)   40 mm PWV ~ very humid tropical atmosphere
@@ -192,7 +193,7 @@ def effective_cloud_cover(
 
     The result never exceeds *total* (the model's own overlap of the layers is
     less than random overlap).  If the layer covers are missing, *total* is used
-    as before (every cloud opaque).
+    as it is (every cloud opaque).
     """
     if low is None and mid is None and high is None:
         return float(np.clip(total or 0.0, 0.0, 100.0))
@@ -220,8 +221,8 @@ def sightline_cloud_cover(
 
     *overhead* and *poleward* are (low, mid, high, total) covers in percent.
     The layer transmission model is applied at the overhead point and at the
-    poleward point, and the two are blended by the aurora's elevation exactly as
-    before (geometry.line_of_sight_cloud).  This is the ``cloud_cover`` scoring
+    poleward point, and the two are blended by the aurora's elevation
+    (geometry.line_of_sight_cloud).  This is the ``cloud_cover`` scoring
     input, for live checks and the backfill importer alike.
     """
     return geometry.line_of_sight_cloud(

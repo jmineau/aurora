@@ -26,6 +26,8 @@ from aurora import geometry, openmeteo
 _URL = "https://api.open-meteo.com/v1/elevation"
 # Poleward horizon sample distances — a near ridge blocks more sky than a far one.
 _SAMPLE_DISTANCES_M = [2_000, 5_000, 10_000, 20_000]
+_POINTS_PER_SITE = 1 + len(_SAMPLE_DISTANCES_M)
+SITES_PER_REQUEST = openmeteo.CHUNK // _POINTS_PER_SITE
 
 
 # Optional 0.1° elevation raster (data/download_elevation.py), laid out like the
@@ -83,61 +85,49 @@ class TerrainResult:
     horizon_deg: float  # poleward horizon obstruction angle, degrees
 
 
-def _offset_point(
-    lat: float, lon: float, bearing_deg: float, distance_m: float
-) -> tuple[float, float]:
-    """
-    Return the lat/lon of a point *distance_m* from (lat, lon) at *bearing_deg*.
-
-    Uses a flat-Earth approximation – sufficient for 20 km offsets.
-    """
-    R = 6_371_000.0  # Earth radius, metres
-    dlat = (distance_m / R) * math.cos(math.radians(bearing_deg)) * (180.0 / math.pi)
-    dlon = (
-        (distance_m / R)
-        * math.sin(math.radians(bearing_deg))
-        / math.cos(math.radians(lat))
-        * (180.0 / math.pi)
-    )
-    return lat + dlat, lon + dlon
-
-
 async def fetch_terrain(
     client: httpx.AsyncClient, lat: float, lon: float
 ) -> TerrainResult:
-    """
-    Fetch site elevation and estimate the poleward horizon at (lat, lon).
+    """Fetch site elevation and estimate the poleward horizon at (lat, lon)."""
+    return (await fetch_terrains(client, [(lat, lon)]))[0]
 
-    Sends a single request with the site coordinate plus sample points marching
-    toward the pole, and finds the maximum angular elevation to those samples —
-    the terrain obstruction in the direction the aurora appears from.
-    """
-    bearing = geometry.geomagnetic_pole_bearing(lat, lon)
-    sample_points = [
-        geometry.destination_point(lat, lon, bearing, d) for d in _SAMPLE_DISTANCES_M
-    ]
-    all_lats = [lat] + [p[0] for p in sample_points]
-    all_lons = [lon] + [p[1] for p in sample_points]
 
+async def fetch_terrains(
+    client: httpx.AsyncClient, sites: list[tuple[float, float]]
+) -> list[TerrainResult]:
+    """
+    ``fetch_terrain`` for up to ``SITES_PER_REQUEST`` sites, in one request.
+
+    Each site is sent with sample points marching toward the geomagnetic pole;
+    the horizon is the maximum angular elevation to those samples, the terrain
+    obstruction in the direction the aurora appears from.
+    """
+    points = []
+    for lat, lon in sites:
+        bearing = geometry.geomagnetic_pole_bearing(lat, lon)
+        points += [(lat, lon)] + [
+            geometry.destination_point(lat, lon, bearing, d)
+            for d in _SAMPLE_DISTANCES_M
+        ]
     params = {
-        "latitude": ",".join(f"{v:.5f}" for v in all_lats),
-        "longitude": ",".join(f"{v:.5f}" for v in all_lons),
+        "latitude": ",".join(f"{p[0]:.5f}" for p in points),
+        "longitude": ",".join(f"{p[1]:.5f}" for p in points),
     }
-    data = (await openmeteo.get(client, _URL, params, len(all_lats))).json()
+    data = (await openmeteo.get(client, _URL, params, len(points))).json()
+    elevations = [float(e or 0.0) for e in data["elevation"]]
+    if len(elevations) != len(points):
+        raise ValueError(f"expected {len(points)} elevations, got {len(elevations)}")
 
-    elevations: list[float] = [float(e or 0.0) for e in data["elevation"]]
-    site_elev = elevations[0]
-
-    # Angular elevation to each poleward sample point (negative = below site).
-    max_horizon = 0.0
-    for sample_elev, distance_m in zip(
-        elevations[1:], _SAMPLE_DISTANCES_M, strict=False
-    ):
-        angle_deg = math.degrees(math.atan2(sample_elev - site_elev, distance_m))
-        if angle_deg > max_horizon:
-            max_horizon = angle_deg
-
-    return TerrainResult(
-        elevation_m=max(site_elev, 0.0),
-        horizon_deg=max(max_horizon, 0.0),
-    )
+    out = []
+    for i in range(0, len(points), _POINTS_PER_SITE):
+        site_elev, *samples = elevations[i : i + _POINTS_PER_SITE]
+        horizon = max(
+            math.degrees(math.atan2(e - site_elev, d))
+            for e, d in zip(samples, _SAMPLE_DISTANCES_M, strict=True)
+        )
+        out.append(
+            TerrainResult(
+                elevation_m=max(site_elev, 0.0), horizon_deg=max(horizon, 0.0)
+            )
+        )
+    return out
