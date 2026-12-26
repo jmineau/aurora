@@ -12,8 +12,8 @@ nothing.  There are two ways in:
   the browser asks once and then sends them with the page's own fetches.
 - ``ADMIN_EMAIL`` with the member page on: the sign-in token of the member
   with that address, sent by the page in ``X-Member-Token``.  The page itself
-  is then served to anyone, since a link cannot carry a header and the page
-  holds no data.
+  (the ``page`` router) is then served to anyone, since a link cannot carry a
+  header and the page holds no data.
 
 Why Basic auth, and what must be added before this page gets buttons that
 change anything, is in docs/service-design.md.
@@ -93,7 +93,6 @@ def is_admin_member(member: Recipient | None) -> bool:
 
 
 def require_admin(
-    request: Request,
     credentials: HTTPBasicCredentials | None = Depends(basic),
     # Not Authorization: the browser already uses that header for the password.
     member_token: str | None = Header(default=None, alias="X-Member-Token"),
@@ -102,16 +101,28 @@ def require_admin(
     """404 when the admin page is off; else the password or the admin's sign-in."""
     if not settings.admin_page_enabled:
         raise HTTPException(status_code=404, detail="Not Found")
-    if settings.admin_member_enabled:
-        if request.url.path == "/admin":
-            return  # the page holds no data; admin.js sends the token with its fetch
-        if member_token and is_admin_member(
+    if (
+        settings.admin_member_enabled
+        and member_token
+        and is_admin_member(
             db.query(Recipient).filter(Recipient.manage_token == member_token).first()
-        ):
-            return
+        )
+    ):
+        return
     if not settings.admin_enabled:
         # No password to ask for, so no Basic challenge: the browser would prompt.
         raise HTTPException(status_code=401, detail="Admin sign-in required.")
+    _require_credentials(credentials)
+
+
+def require_admin_page(
+    credentials: HTTPBasicCredentials | None = Depends(basic),
+) -> None:
+    """For the page alone: open when the admin's sign-in is a way in, else the password."""
+    if not settings.admin_page_enabled:
+        raise HTTPException(status_code=404, detail="Not Found")
+    if settings.admin_member_enabled:
+        return  # a link cannot carry a header; admin.js sends the token with its fetch
     _require_credentials(credentials)
 
 
@@ -130,6 +141,8 @@ def require_admin_if_enabled(
 
 
 router = APIRouter(dependencies=[Depends(require_admin)])
+# The page alone, which holds no data.  Everything that returns data goes on `router`.
+page = APIRouter(dependencies=[Depends(require_admin_page)])
 
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
@@ -209,7 +222,7 @@ class AdminOverviewOut(BaseModel):
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
 
-@router.get("/admin", include_in_schema=False)
+@page.get("/admin", include_in_schema=False)
 def admin_page():
     return FileResponse(STATIC_DIR / "admin.html", headers=_PAGE_HEADERS)
 

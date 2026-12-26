@@ -6,6 +6,7 @@ A weight of 1.0 applies the factor linearly; higher values penalise that
 factor more harshly; 0.0 disables it entirely.
 """
 
+import re
 from pathlib import Path
 
 from pydantic import field_validator, model_validator
@@ -13,6 +14,11 @@ from pydantic_settings import BaseSettings
 
 # The repository's data/ folder: the rasters, the calibration and the elevation cache.
 DATA_DIR = Path(__file__).parent.parent.parent / "data"
+
+
+# What email_channel.normalize_address accepts, lower-cased.  That module imports
+# this one, so the pattern is repeated here; a test holds the two together.
+_EMAIL = re.compile(r"[a-z0-9._%+\-']+@[a-z0-9\-]+(?:\.[a-z0-9\-]+)+")
 
 
 class Settings(BaseSettings):
@@ -207,8 +213,10 @@ class Settings(BaseSettings):
     def _admin_email_form(cls, v: str) -> str:
         # Member addresses are stored lower-cased (email_channel.normalize_address).
         v = v.strip().lower()
-        if v and "@" not in v:
-            raise ValueError("ADMIN_EMAIL must be an email address (or blank).")
+        if v and not _EMAIL.fullmatch(v):
+            raise ValueError(
+                "ADMIN_EMAIL must be a plain address like name@example.com (or blank)."
+            )
         return v
 
     @model_validator(mode="after")

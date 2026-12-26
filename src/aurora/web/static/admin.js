@@ -111,7 +111,7 @@
     if (token) headers["X-Member-Token"] = token;
     fetch("/api/admin/overview", { headers: headers, cache: "no-store" })
       .then(function (r) {
-        if (r.status === 401) throw new Error("this page opens with the admin's sign-in on My alerts, or the admin password");
+        if (r.status === 401) throw new Error("this page needs the admin's sign-in or password");
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
       })
