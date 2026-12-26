@@ -3,12 +3,16 @@
 Every server publishes its full, current schema: interactive docs at `/docs`
 and the OpenAPI document at `/openapi.json`. This page is the overview.
 
-There are two kinds of endpoint:
+There are three kinds of endpoint:
 
 - **Private** endpoints manage subscriptions and observations. When
   `ADMIN_PASSWORD` is set they need HTTP Basic credentials (user `admin`);
   without it they are open to anyone who can reach the port. See
   [Admin page and access](admin.md).
+- **Member** endpoints, under `/api/member/`, are what the
+  [member page](alerts.md#changing-your-alerts) uses. They answer 404 unless
+  `PUBLIC_BASE_URL` is set, and each subscriber reaches only their own
+  subscriptions.
 - **Public** endpoints, under `/api/public/`, feed the dashboard. They are
   always open, cached, and never touch the database.
 
@@ -111,6 +115,34 @@ collect-only), plus `mailbox_enabled` and `ntfy_enabled`. With
 then Y/N answers to alerts. It needs no password, but a request that Twilio did
 not sign gets a 403 (see `TWILIO_VALIDATE_SIGNATURE` in
 [Configuration](configuration.md)).
+
+## Member endpoints
+
+With `PUBLIC_BASE_URL` unset they answer 404 (a body that is not valid JSON
+gets a 422 first). Their answers, and a 401, send `Cache-Control: no-store`.
+
+```text
+POST /api/member/link
+Content-Type: application/json
+
+{"email": "friend@example.com"}
+```
+
+Mails the sign-in link (`<PUBLIC_BASE_URL>/manage#<token>`) if the address
+already gets email alerts from this server, at most once an hour per address,
+and only when SMTP is configured. It needs no token, and the answer is the same
+`202` whether or not the address is known.
+
+The rest need the token from that link as `Authorization: Bearer <token>`, and
+answer 401 without a valid one. The token is never accepted in the path or the
+query.
+
+| Endpoint | Does |
+|---|---|
+| `GET /api/member/me` | The member's channel, address and subscriptions (`id`, `address`, `threshold`, `max_drive_minutes`, `active`) |
+| `PATCH /api/member/subscriptions/{id}` | Changes `threshold` (0–100), `max_drive_minutes` (up to 240; `0` or `null` turns [worth the drive](alerts.md#worth-the-drive) off) and `active`. Only the fields sent change. 404 for a subscription that is not the member's |
+| `POST /api/member/pause` | Turns all of the member's subscriptions off |
+| `POST /api/member/token` | Replaces the token and returns the new one. The old link stops working |
 
 ## Public endpoints
 

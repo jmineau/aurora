@@ -59,7 +59,7 @@ log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
 
-# For the two HTML pages.  Everything they load: their own files, Leaflet from
+# For the HTML pages.  Everything they load: their own files, Leaflet from
 # unpkg (pinned by SRI in the markup) and OpenStreetMap tiles.  No inline script
 # or style attribute is allowed, so the pages must not grow one (tested).
 # Leaflet positions elements through the CSSOM, which style-src does not govern.
@@ -884,5 +884,5 @@ def dashboard():
 
 
 def mount_static(app: FastAPI) -> None:
-    """Serve src/aurora/static at /static (CSS and JS for both pages; no secrets)."""
+    """Serve src/aurora/static at /static (CSS and JS for the pages; no secrets)."""
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

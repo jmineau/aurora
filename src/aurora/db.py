@@ -2,6 +2,11 @@
 SQLAlchemy ORM models.
 
 Tables:
+  Recipient    – one row per (channel, address): who alerts go to, and the
+                 token that signs that person in to the member page
+                 (member.py).  ``Subscription.recipient_id`` points here; the
+                 ``recipient`` string on each subscription stays, and the check
+                 cycle and the replies still read it.
   Subscription – one row per (channel, recipient, location).  ``channel`` names
                  the Notifier ("sms" or "inreach", see notify.py) and
                  ``recipient`` is its address (an E.164 phone number, or an
@@ -33,6 +38,7 @@ change to an existing table (``create_all`` only creates missing tables).
 
 import datetime as dt
 import logging
+import secrets
 from typing import cast
 
 from sqlalchemy import (
@@ -45,6 +51,7 @@ from sqlalchemy import (
     MetaData,
     String,
     Table,
+    UniqueConstraint,
     create_engine,
     inspect,
 )
@@ -52,6 +59,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
+    Session,
     mapped_column,
     relationship,
     sessionmaker,
@@ -84,6 +92,42 @@ class Base(DeclarativeBase):
     pass
 
 
+def new_token() -> str:
+    """Return a new link token: 32 random bytes, URL-safe."""
+    return secrets.token_urlsafe(32)
+
+
+class Recipient(Base):
+    """
+    Who alerts go to: one address on one channel.
+
+    ``manage_token`` is the secret in that person's sign-in link
+    (``/manage#<token>``).  It is stored as it is, not hashed, because the
+    server mails the same link again on request (docs/service-design.md).
+    """
+
+    __tablename__ = "recipients"
+    __table_args__ = (UniqueConstraint("channel", "address"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    channel: Mapped[str] = mapped_column(String)
+    address: Mapped[str] = mapped_column(String)
+    manage_token: Mapped[str] = mapped_column(String, unique=True, default=new_token)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime, default=utcnow, nullable=True
+    )
+
+
+def recipient_for(db: Session, channel: str, address: str) -> Recipient:
+    """Get the Recipient for an address, adding it (flushed, not committed) if new."""
+    row = db.query(Recipient).filter_by(channel=channel, address=address).first()
+    if row is None:
+        row = Recipient(channel=channel, address=address)
+        db.add(row)
+        db.flush()
+    return row
+
+
 class Subscription(Base):
     __tablename__ = "subscriptions"
 
@@ -91,6 +135,11 @@ class Subscription(Base):
     # Delivery channel (a key of notify._REGISTRY) and that channel's address.
     channel: Mapped[str] = mapped_column(String, default="sms", server_default="sms")
     recipient: Mapped[str] = mapped_column(String, index=True)
+    # The Recipient with the same (channel, recipient).  The member page finds a
+    # person's places by it; NULL rows are filled at the next start (_migrate).
+    recipient_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("recipients.id"), index=True
+    )
     address: Mapped[str] = mapped_column(String)
     lat: Mapped[float] = mapped_column(Float)
     lon: Mapped[float] = mapped_column(Float)
@@ -313,7 +362,10 @@ def _migrate_subscription_channel(bind: Engine) -> None:
     if cols is None or "recipient" in cols:
         return
     table = cast(Table, Subscription.__table__)
-    new = table.to_metadata(MetaData(), name="subscriptions_new")
+    scratch = MetaData()
+    # The copy's foreign key to recipients must resolve to emit the DDL.
+    cast(Table, Recipient.__table__).to_metadata(scratch)
+    new = table.to_metadata(scratch, name="subscriptions_new")
     keep = [c.name for c in table.columns if c.name in cols]
     with bind.connect() as conn:
         # PRAGMA foreign_keys is ignored inside a transaction: set it, then commit
@@ -386,11 +438,58 @@ def _migrate_alert_log_index(bind: Engine) -> None:
         )
 
 
+def _migrate_recipients(bind: Engine) -> None:
+    """
+    Add subscriptions.recipient_id and give every subscription its Recipient.
+
+    One ``recipients`` row per distinct (channel, recipient).  Only rows with
+    no ``recipient_id`` are touched, so a second run changes nothing and a
+    subscription added without one is picked up at the next start.
+    """
+    cols = _columns(bind, "subscriptions")
+    if cols is None:
+        return
+    cast(Table, Recipient.__table__).create(bind, checkfirst=True)
+    with bind.begin() as conn:
+        if "recipient_id" not in cols:
+            conn.exec_driver_sql(
+                "ALTER TABLE subscriptions ADD COLUMN recipient_id INTEGER "
+                "REFERENCES recipients (id)"
+            )
+        conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_subscriptions_recipient_id "
+            "ON subscriptions (recipient_id)"
+        )
+        pairs = conn.exec_driver_sql(
+            "SELECT DISTINCT channel, recipient FROM subscriptions "
+            "WHERE recipient_id IS NULL"
+        ).all()
+        for channel, address in pairs:
+            found = conn.exec_driver_sql(
+                "SELECT id FROM recipients WHERE channel = ? AND address = ?",
+                (channel, address),
+            ).scalar()
+            if found is None:
+                found = conn.exec_driver_sql(
+                    "INSERT INTO recipients (channel, address, manage_token, created_at) "
+                    "VALUES (?, ?, ?, CURRENT_TIMESTAMP)",
+                    (channel, address, new_token()),
+                ).lastrowid
+            conn.exec_driver_sql(
+                "UPDATE subscriptions SET recipient_id = ? "
+                "WHERE channel = ? AND recipient = ? AND recipient_id IS NULL",
+                (found, channel, address),
+            )
+    if pairs:
+        log.info("Migrated subscriptions: %d recipient(s) linked.", len(pairs))
+
+
 def _migrate(bind: Engine) -> None:
     _migrate_subscription_channel(bind)
     _migrate_observation_recipient(bind)
     _migrate_reach(bind)
     _migrate_alert_log_index(bind)
+    _migrate_recipients(bind)
 
 
 def init_db(bind: Engine | None = None) -> None:

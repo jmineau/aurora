@@ -13,6 +13,7 @@ GET    /pairings                   – inReach conversations waiting for /subscr
 GET    /health                     – scheduler, channel and calibration status
 GET    /                           – public dashboard (public_api.py; JSON under /api/public/)
 GET    /admin                      – admin page (admin.py; off unless ADMIN_PASSWORD is set)
+GET    /manage                     – member page (member.py; off unless PUBLIC_BASE_URL is set)
 
 The APScheduler background job fires every CHECK_INTERVAL_MINUTES and loops
 over every active Subscription.  If the composite visibility score meets the
@@ -55,7 +56,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from aurora import admin, inbox, messages, notify, public_api, reach
+from aurora import admin, inbox, member, messages, notify, public_api, reach
 from aurora.aurora import AuroraChecker, CheckResult
 from aurora.config import settings
 from aurora.db import (
@@ -64,6 +65,7 @@ from aurora.db import (
     Subscription,
     get_db,
     init_db,
+    recipient_for,
     utcnow,
 )
 from aurora.feedback import parse_reply, record_observation
@@ -453,13 +455,16 @@ app = FastAPI(
 # /health, /sms/inbound (Twilio-signed) and the public dashboard are not on it.
 legacy = APIRouter(dependencies=[Depends(admin.require_admin_if_enabled)])
 
-# Web front end: the public dashboard (/, /api/public/*) and the admin page
-# (/admin, /api/admin/*; 404 unless ADMIN_PASSWORD is set).  They reach the
+# Web front end: the public dashboard (/, /api/public/*), the admin page
+# (/admin, /api/admin/*; 404 unless ADMIN_PASSWORD is set) and the member page
+# (/manage, /api/member/*; 404 unless PUBLIC_BASE_URL is set).  They reach the
 # checker and scheduler through app.state rather than importing this module.
 app.state.checker = checker
 app.state.scheduler = scheduler
 app.include_router(public_api.router)
 app.include_router(admin.router)
+app.include_router(member.open)
+app.include_router(member.router)
 public_api.mount_static(app)
 
 
@@ -641,25 +646,29 @@ def subscribe(req: SubscribeRequest, db: Session = Depends(get_db)):
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    created: list[Subscription] = []
+    # Geocode first: nothing is written (no write lock held) during a slow lookup.
+    places: list[tuple[str, float, float]] = []
     for address in req.locations:
         try:
-            lat, lon = geocode(address)
+            places.append((address, *geocode(address)))
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        sub = Subscription(
+    owner = recipient_for(db, req.channel, recipient)
+    created = [
+        Subscription(
             channel=req.channel,
             recipient=recipient,
+            recipient_id=owner.id,
             address=address,
             lat=lat,
             lon=lon,
             threshold=req.threshold,
             max_drive_minutes=req.max_drive_minutes,
         )
-        db.add(sub)
-        created.append(sub)
-
+        for address, lat, lon in places
+    ]
+    db.add_all(created)
     db.commit()
     for sub in created:
         db.refresh(sub)

@@ -29,6 +29,7 @@ from zoneinfo import ZoneInfo
 MAX_CHARS = 160
 REPLY_PROMPT = "Saw it? Reply Y or N"
 ALERT_SUBJECT = "Aurora alert"
+SIGN_IN_SUBJECT = "Your aurora alerts sign-in link"
 
 # GSM 03.38 basic character set (escape excluded).
 GSM7_BASIC = frozenset(
@@ -219,3 +220,14 @@ def site_timezone(lat: float, lon: float) -> str | None:
 
         _tf = TimezoneFinder()
     return _tf.timezone_at(lat=lat, lng=lon)
+
+
+def format_sign_in(link: str) -> str:
+    """Body of the email that carries a member's sign-in link (email only)."""
+    return (
+        "Open this link to see and change your aurora alerts:\n\n"
+        f"{link}\n\n"
+        "The browser you open it in stays signed in.  Anyone who has this link "
+        "can change your alerts, so do not forward it.\n\n"
+        "If you did not ask for it, ignore this message: nothing has changed."
+    )

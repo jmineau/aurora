@@ -26,6 +26,7 @@ for _var in (
     "SMTP_PASSWORD",
     "SMTP_FROM",
     "ADMIN_PASSWORD",
+    "PUBLIC_BASE_URL",
 ):
     os.environ[_var] = ""
 # Webhook tests post unsigned forms; test_only_twilio_signed_requests_are_accepted turns it on.

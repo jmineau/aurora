@@ -13,7 +13,7 @@ import re
 import httpx
 import pytest
 
-from aurora import admin, grid, nearby, openmeteo, public_api, tonight
+from aurora import admin, grid, member, nearby, openmeteo, public_api, tonight
 from aurora.config import Settings, settings
 from aurora.db import AlertLog, InReachConversation, Subscription
 from aurora.factors import kp_outlook
@@ -797,7 +797,12 @@ class TestPage:
             and "integrity=" in r.text
         )
         assert "/static/app.js" in r.text
-        for path in ("/static/app.js", "/static/style.css", "/static/admin.js"):
+        for path in (
+            "/static/app.js",
+            "/static/style.css",
+            "/static/admin.js",
+            "/static/manage.js",
+        ):
             assert web.get(path).status_code == 200
 
     def test_csp_and_no_inline_script_or_style(self, web):
@@ -809,7 +814,7 @@ class TestPage:
             and "unsafe" not in csp
             and "frame-ancestors 'none'" in csp
         )
-        for name in ("index.html", "admin.html"):
+        for name in ("index.html", "admin.html", "manage.html"):
             html = (public_api.STATIC_DIR / name).read_text()
             assert (
                 "<script>" not in html
@@ -822,7 +827,7 @@ class TestPage:
 
     def test_page_scripts_never_use_innerhtml(self, web):
         """Untrusted text (inReach messages, place names) must go in via textContent."""
-        for path in ("/static/app.js", "/static/admin.js"):
+        for path in ("/static/app.js", "/static/admin.js", "/static/manage.js"):
             js = web.get(path).text
             assert "innerHTML" not in js and "document.write" not in js
 
@@ -1107,19 +1112,25 @@ class TestLegacyLocked:
         """A new route on the app itself is unguarded: make that a decision, not an accident."""
         import aurora.main as main
 
+        guards = (
+            admin.require_admin,
+            admin.require_admin_if_enabled,
+            member.require_member,
+        )
         bare = {
             r.path
             for r in main.app.routes
             if getattr(r, "dependant", None) is not None
-            and not any(
-                c.call in (admin.require_admin, admin.require_admin_if_enabled)
-                for c in r.dependant.dependencies
-            )
+            and not any(c.call in guards for c in r.dependant.dependencies)
         }
         assert {p for p in bare if not p.startswith("/api/public/")} == {
             "/",
             "/health",
             "/sms/inbound",
+            # member.open: the page holds no data, and the link request answers
+            # the same for every address.
+            "/manage",
+            "/api/member/link",
         }
 
 
@@ -1157,6 +1168,11 @@ class TestSettings:
         """New admin routes inherit the auth check; they can't forget it."""
         assert any(
             d.dependency is admin.require_admin for d in admin.router.dependencies
+        )
+
+    def test_member_router_is_guarded_as_a_whole(self):
+        assert any(
+            d.dependency is member.require_member for d in member.router.dependencies
         )
 
 

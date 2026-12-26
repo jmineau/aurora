@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>My aurora alerts</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/theme.js"></script>
+</head>
+<body class="admin-page">
+<header class="bar">
+  <h1>My aurora alerts</h1>
+  <div class="bar-end">
+    <a class="btn" href="/">Dashboard</a>
+  </div>
+</header>
+<div class="admin">
+  <p class="notice" id="message" role="status"></p>
+  <noscript><p>This page needs JavaScript.</p></noscript>
+  <section id="signin" hidden>
+    <h2>Sign in</h2>
+    <p>There is no password. Enter the email address your alerts go to and open the link that arrives. This browser then stays signed in.</p>
+    <form class="search" id="link-form">
+      <input id="email" type="email" autocomplete="email" required aria-label="Email address" placeholder="name@example.com">
+      <button type="submit" class="btn">Email me my link</button>
+    </form>
+  </section>
+  <section id="account" hidden>
+    <p>Signed in as <b id="who"></b>.</p>
+    <h2>My places</h2>
+    <div class="places" id="places"></div>
+    <h2>This browser and my link</h2>
+    <div class="actions">
+      <button type="button" class="btn" id="pause">Pause all alerts</button>
+      <button type="button" class="btn" id="new-link">New link</button>
+      <button type="button" class="btn" id="sign-out">Sign out</button>
+    </div>
+    <p class="fine">"New link" stops every older link and signs out every other browser; this one stays signed in. "Sign out" only forgets you on this browser.</p>
+  </section>
+</div>
+<script src="/static/manage.js"></script>
+</body>
+</html>

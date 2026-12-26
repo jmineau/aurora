@@ -85,7 +85,8 @@ src/aurora/
   inbox.py           IMAP poller: inReach pairing, email and inReach replies
   public_api.py      /api/public/* and the dashboard page; no DB
   admin.py           /admin, read-only, behind HTTP Basic auth
-  static/            the two pages: plain HTML, JS and CSS, no build step
+  member.py          /manage and /api/member/*: a subscriber's own alerts, by a mailed link
+  static/            the three pages: plain HTML, JS and CSS, no build step
 data/                scripts that build the rasters, and the CSV template for aurora-import.
                      The rasters (bortle.npy; optional elevation.npy, horizon.npy) are not in git
 docs/                the documentation site
@@ -168,6 +169,9 @@ else.
   sent, and snapshots are still logged.
 - Every channel gets the same text from `messages.py`: at most 160 characters,
   the characters common to ASCII and GSM-7, always ending with the Y/N prompt.
+- The one message that is not an alert is the member page's sign-in link
+  (`member._mail_link`). It calls the email notifier itself, only when SMTP is
+  configured: a collect-only send would write the link to the log.
 - `deliver()` never raises. It logs an error and posts a notice with the
   recipient masked to `NTFY_URL`. The cooldown starts on every attempt, failed or
   not, so a broken channel is not retried every cycle.
@@ -198,14 +202,25 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   public response. New public data is a new typed field, added on purpose.
 - Public endpoints are cached. Those that can cause upstream calls per request
   take from a server-wide `Budget`.
-- **A new route goes on the `legacy` router, `admin.router` or the public `api`
-  router, never on `app`.** `legacy` (the private JSON API and `/docs`) asks for
-  the admin password when `ADMIN_PASSWORD` is set and is open when it is not. A
-  test lists the only unguarded routes.
+- **A new route goes on the `legacy` router, `admin.router`, the public `api`
+  router or one of the two member routers, never on `app`.** `legacy` (the
+  private JSON API and `/docs`) asks for the admin password when
+  `ADMIN_PASSWORD` is set and is open when it is not. `member.router` needs a
+  member's token; `member.open` needs none, so a route there must hold no
+  subscriber data and answer the same whoever asks. A test lists the only
+  unguarded routes by name: a new one on `member.open` is added there on purpose.
+- **The member routes** (`member.py`) are 404 unless `PUBLIC_BASE_URL` is set.
+  A member is a `Recipient`, found by the bearer token from their link
+  (`/manage#<token>`). Every query on `member.router` filters on that
+  `Recipient.id`; an id that belongs to someone else answers like one that does
+  not exist. The token goes in a header, never in a path, a query or a cookie,
+  and a GET never changes anything: mail scanners open links.
+- `member.py` imports the database, so the public modules must not import it
+  (the import-linter contract names it).
 - The admin page is read-only, masks recipients and never returns an inReach
   token. **Before adding an admin route that changes state**, add the CSRF check
   from the design page: browsers send Basic credentials on cross-site requests.
-- Both pages run under `public_api.CONTENT_SECURITY_POLICY`: no inline script,
+- Every page runs under `public_api.CONTENT_SECURITY_POLICY`: no inline script,
   style or event handler, and a new external host must be added to the policy.
 - Build the DOM with `textContent`, never `innerHTML`: inReach messages and place
   names are untrusted.
