@@ -178,8 +178,9 @@ enforce the first and third layer rules.
 
 `score.py`, `geometry.py`, `factors/`, `AuroraChecker` and `calibration.py` never
 import FastAPI, Twilio or the database, not even through another module; training
-a calibration does, so it is apart in `calibration_fit.py`. Network I/O stays inside `fetch_*`, conversions to [0, 1] in
-`score.py`. A new input is one module under `factors/` in the same shape.
+a calibration does, so it is apart in `calibration_fit.py`. Network I/O stays
+inside `fetch_*`, conversions to [0, 1] in `score.py`. A new input is one module
+under `factors/` in the same shape.
 
 ### Channels
 
@@ -223,8 +224,9 @@ message costs the owner money:
 The design and what is not built yet: [service-design.md](docs/service-design.md).
 
 - **`public_api.py`, `grid.py`, `nearby.py` and `tonight.py` never import
-  `aurora.db`, directly or through another module.** That guarantees no recipient, token or log row can reach a
-  public response. New public data is a new typed field, added on purpose.
+  `aurora.db`, directly or through another module.** That guarantees no
+  recipient, token or log row can reach a public response. New public data is a
+  new typed field, added on purpose.
 - Public endpoints are cached. Those that can cause upstream calls per request
   take from a server-wide `Budget`.
 - **A new route goes on `json_api.legacy`, `admin.router`, the public `api`
@@ -236,6 +238,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   `POST /api/member/email/confirm` and `/undo`, which check the token mailed
   to the new or the old address themselves. A test lists the only unguarded
   routes by name: a new one on `member.open` is added there on purpose.
+  `json_api.open` is for the Twilio webhook alone, which checks its signature.
 - **The member routes** (`member.py`) are 404 unless `PUBLIC_BASE_URL` is set.
   A member is a `Recipient`, found by the bearer token from their link
   (`/account#<token>`). Every query on `member.router` filters on that

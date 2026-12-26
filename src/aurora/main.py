@@ -73,6 +73,13 @@ async def lifespan(app: FastAPI):
         "Aurora alert server started – checking every %d min.",
         settings.check_interval_minutes,
     )
+    cal = cycle.checker.calibration
+    if cal is not None:
+        log.info(
+            "Loaded calibration (n=%d, positives=%d) – scoring on P(saw).",
+            cal.n_samples,
+            cal.n_positive,
+        )
     for channel, enabled in notify.enabled_channels().items():
         if not enabled:
             log.warning(

@@ -250,3 +250,18 @@ def test_check_job_runs_at_start_and_runs_late_rather_than_never(
     assert job["misfire_grace_time"] is None
     assert job["coalesce"] is True
     assert before <= job["next_run_time"] <= dt.datetime.now(dt.UTC)
+
+
+def test_startup_says_that_a_calibration_is_in_use(api, monkeypatch, caplog):
+    # The checker is created on import, before logging is set up: a line logged
+    # there never reaches the journal.
+    from fastapi.testclient import TestClient
+
+    import aurora.main as main
+    from aurora.calibration import Calibration
+
+    cal = Calibration(0.0, {}, {}, l2=1.0, n_samples=40, n_positive=12)
+    monkeypatch.setattr(main.app.state.checker, "calibration", cal)
+    with TestClient(main.app):
+        pass
+    assert "Loaded calibration (n=40, positives=12)" in caplog.text
