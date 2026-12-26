@@ -53,8 +53,8 @@ The split is by **who the data belongs to**:
 
 Rules that keep the split honest:
 
-1. The public module (`public_api.py`, `grid.py`) never imports the database.
-   A test enforces it. Aggregates derived from subscribers (for example "42
+1. The public module (`public_api.py`, `grid.py`) never imports the database,
+   directly or through another module. A test enforces it. Aggregates derived from subscribers (for example "42
    people are subscribed") go through a deliberately written function with its
    own test, never a query in the public module.
 2. A subscriber is identified by a random token in a link, never by their phone
