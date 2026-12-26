@@ -225,3 +225,5 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - Member page: "My observations", reporting a night at one of your places,
   at a site an alert sent you to or anywhere else, with a daily look-up of
   the sky for reports elsewhere; one label per recipient and snapshot (#43).
+- Member page: my observations on a map, colored by what I saw or by how
+  recent, and all of them in a table with each report's sky (#46).

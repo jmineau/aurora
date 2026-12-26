@@ -664,7 +664,7 @@ def test_place_searches_come_out_of_one_allowance(
 
 
 def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
-    api, on, people, memory_db
+    api, on, people, memory_db, monkeypatch
 ):
     who, place = people[ME]
     theirs = people[OTHER][1]
@@ -768,6 +768,10 @@ def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
     assert (everything[10]["lat"], everything[10]["lon"]) == (41.93, -112.71)
     assert everything[10]["sky"]["score"] == 42.0
     assert "theirs" not in r.text and "Bozeman" not in r.text
+    # No more than the limit, the newest first.
+    monkeypatch.setattr(member, "_ALL_REPORTS", 3)
+    r = api.get("/api/member/observations", headers=bearer(who))
+    assert [o["note"] for o in r.json()] == ["mine 0", "mine 1", "mine 2"]
     # The other member sees their two and none of mine, on both.
     for path, key in (("me", "observations"), ("observations", None)):
         r = api.get(f"/api/member/{path}", headers=bearer(people[OTHER][0]))
@@ -1386,6 +1390,7 @@ def test_the_page_of_all_observations_is_served_like_the_member_page(api, on, pe
     # A dot on the member page's map links to its rows here, by the same key.
     key = 'o.lat.toFixed(3) + "," + o.lon.toFixed(3)'
     assert key in js and key in api.get("/static/account.js").text
+    assert 'href="#">Show all' in r.text and '"hashchange"' in js
     assert "location.hash" in js and '"/account/observations#" + p.key' in (
         api.get("/static/account.js").text
     )
@@ -1408,8 +1413,16 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     assert "leaflet@1.9.4" in page and page.count("integrity=") == 2
     assert 'id="places-map"' in page and 'id="dot-color"' in page
     assert 'referrerPolicy: "origin"' in js and ".bindPopup(box)" in js
+    # Leaflet inserts a string as HTML: the one pop-up is built from nodes.
+    assert 'var box = el("div");' in js
+    assert js.count("bindPopup(") == 1 and "bindTooltip" not in js
     for value in ("saw", "when"):
-        assert f'<option value="{value}">' in page and f"    {value}: {{" in js
+        assert f'<option value="{value}">' in page and f"{value}: {{" in js
+    # The map forgets a member who signs out, and drops an answer that comes
+    # back for another token.
+    assert js.count("forget();") == 2 and "if (token !== asked) return;" in js
+    # The page's own script runs before the one from the CDN.
+    assert page.index("/static/account.js") < page.index("leaflet.js")
     assert '"Somewhere else"' in js and "location:" in js
     assert 'id="report-form"' in api.get("/static/account.html").text
     # The token never goes into a URL or a cookie.

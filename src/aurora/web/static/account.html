@@ -48,7 +48,7 @@
       <button type="button" class="btn" id="report-open">Report a night</button>
       <a class="btn" href="/account/observations">Table</a>
     </div>
-    <div class="obs-map" id="places-map" role="application" aria-label="Map of the places you reported from. Click a place for its reports." hidden></div>
+    <div class="obs-map" id="places-map" role="region" aria-label="Map of the places you reported from. Click a place for its reports." hidden></div>
     <div class="place obs-key" id="dot-key" hidden>
       <label>Color the dots by
         <select id="dot-color">
@@ -100,8 +100,8 @@
     <button type="button" class="btn" id="email-cancel">Cancel</button>
   </form>
 </dialog>
+<script src="/static/account.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script src="/static/account.js"></script>
 </body>
 </html>

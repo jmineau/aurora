@@ -293,6 +293,7 @@ td.wrap { white-space: normal; min-width: 180px; }
 .obs-key .legend-ramp { flex: 1 1 16em; max-width: 26em; margin: 0; font-size: 12px; }
 .obs-key .legend-ramp i { background: var(--dot); }
 [data-theme="dark"] .leaflet-popup-content-wrapper, [data-theme="dark"] .leaflet-popup-tip { background: var(--surface); color: var(--text); }
+[data-theme="dark"] .leaflet-popup-content a { color: var(--accent); }
 .linklike { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
 .linklike:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0 0 12px; }

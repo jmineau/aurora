@@ -127,6 +127,11 @@ How the link works, and why:
   cookie, so a request from another site cannot act as the member, and the
   member routes need no CSRF check. The member API answers
   `Cache-Control: no-store`, and the page sends `Referrer-Policy: no-referrer`.
+  One exception: the map of a member's observations loads Leaflet from unpkg
+  and its tiles from OpenStreetMap, as the dashboard does. OpenStreetMap's
+  tile policy asks for a referrer, so the tiles send the site's origin and no
+  path. The tiles a browser asks for show OpenStreetMap roughly which region
+  the member's places are in.
 - **Nobody has to keep the email.** The browser keeps the token in
   `localStorage` after the first open, and the script takes it out of the
   address bar. On a new device, or after "Sign out", entering the address at

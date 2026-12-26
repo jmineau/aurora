@@ -36,6 +36,7 @@
     // Another tab may have stored a newer token ("Sign out everywhere else"): leave that one.
     try { if (localStorage.getItem(KEY) === token) localStorage.removeItem(KEY); } catch (e) {}
     token = null;
+    forget();
     show(false);
   }
 
@@ -127,7 +128,7 @@
   // 0 nothing, 1 camera only, 2 faint (a Y reply has no strength), 3 glow, 4 rays.
   function strength(o) {
     if (!o.saw_aurora) return o.intensity === 1 ? 1 : 0;
-    return Math.max(2, (o.intensity || 1) + 1);
+    return (o.intensity || 1) + 1;
   }
   function paint() {
     var by = COLORS[$("dot-color").value];
@@ -150,8 +151,23 @@
     });
   }
   $("dot-color").addEventListener("change", paint);
+  // The next person to sign in on this page must not see the last one's places.
+  function forget() {
+    spots = [];
+    if (dots) dots.clearLayers();
+    $("places-map").hidden = $("dot-key").hidden = true;
+  }
   function plot() {
+    // Leaflet loads after this script, so that a slow CDN cannot hold the page.
+    if (!window.L && document.readyState !== "complete") {
+      window.addEventListener("load", plot, { once: true });
+      return;
+    }
+    var asked = token;
+    if (!asked) return;
     api("GET", "/api/member/observations").then(function (list) {
+      // Signed out, or someone else signed in, while the server answered.
+      if (token !== asked) return;
       var byKey = {};
       spots = [];
       list.forEach(function (o) {
@@ -227,7 +243,6 @@
     me.subscriptions.forEach(function (s) { list.appendChild(place(s)); });
     choices(me);
     elsewhere();
-    plot();
   }
 
   $("link-form").addEventListener("submit", function (ev) {
@@ -314,7 +329,7 @@
   // or a mistyped link cannot replace a token that works.
   function load(fresh) {
     var saved = token;
-    if (fresh) token = fresh;
+    if (fresh) { token = fresh; forget(); }
     if (!token) { show(false); return; }
     // Once the server has answered, the token leaves the address bar and the history.
     function tidy() { if (fresh) history.replaceState(null, "", location.pathname); }
@@ -322,6 +337,7 @@
       if (fresh) keep(fresh);
       tidy();
       render(me);
+      plot();
     }).catch(function (e) {
       // Not a 401 (the server or the network failed): keep the token, and the link, for a reload.
       if (token) { say("Could not load your alerts. Reload the page to try again."); return; }
