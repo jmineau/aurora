@@ -750,16 +750,16 @@ class _Recorder:
 @pytest.fixture()
 def cycle(world, monkeypatch):
     """
-    main.check_all_subscriptions on the world above.
+    cycle.check_all_subscriptions on the world above.
 
     Home scored by the real assemble path, reach through the fake Open-Meteo, sends
     recorded.
     """
-    import aurora.main as main
+    from aurora import cycle
 
     rec = _Recorder()
     monkeypatch.setitem(notify._REGISTRY, "sms", rec)
-    monkeypatch.setattr(main, "checker", world.checker)
+    monkeypatch.setattr(cycle, "checker", world.checker)
     monkeypatch.setattr(geocoding, "reverse_place", lambda lat, lon: "Preston ID")
     real_best_site = reach.best_site
 
@@ -776,10 +776,10 @@ def cycle(world, monkeypatch):
         yield world.db
 
     monkeypatch.setattr(world.checker, "check", _check)
-    monkeypatch.setattr(main, "get_db", _db)
+    monkeypatch.setattr(cycle, "get_db", _db)
     monkeypatch.setattr(world.db, "close", lambda: None)
     world.sent = rec.sent
-    world.run = main.check_all_subscriptions
+    world.run = cycle.check_all_subscriptions
     return world
 
 

@@ -623,7 +623,7 @@ def point_checker(web, monkeypatch):
         seen.append((lat, lon))
         return FakeResult(lat, lon)
 
-    monkeypatch.setattr(main.checker, "check", check)
+    monkeypatch.setattr(main.app.state.checker, "check", check)
     return seen
 
 
@@ -677,7 +677,7 @@ class TestPoint:
         async def boom(lat, lon, **kw):
             raise RuntimeError("secret upstream url http://internal")
 
-        monkeypatch.setattr(main.checker, "check", boom)
+        monkeypatch.setattr(main.app.state.checker, "check", boom)
         r = web.get("/api/public/point", params={"lat": 1, "lon": 1})
         assert r.status_code == 502 and "internal" not in r.text
 
@@ -1133,9 +1133,9 @@ class TestLegacyLocked:
         assert web.get(path).status_code == 200
 
     def test_twilio_webhook_stays_open(self, web, monkeypatch):
-        import aurora.main as main
+        from aurora import json_api
 
-        monkeypatch.setattr(main, "validate_twilio_signature", lambda *a: True)
+        monkeypatch.setattr(json_api, "validate_twilio_signature", lambda *a: True)
         assert (
             web.post("/sms/inbound", data={"From": PHONE, "Body": "HELP"}).status_code
             == 200

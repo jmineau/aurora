@@ -15,7 +15,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 import aurora.main as main
-from aurora import email_channel, inbox, lattice, member, web_common
+from aurora import email_channel, inbox, json_api, lattice, member, web_common
 from aurora.config import Settings, settings
 from aurora.db import (
     AlertLog,
@@ -482,7 +482,7 @@ def places(monkeypatch):
         if text == "Snowville":
             return SNOWVILLE
         assert text[0].isdigit(), text
-        return main.geocode(text)
+        return json_api.geocode(text)
 
     monkeypatch.setattr(member, "geocode", geocode)
 
@@ -548,7 +548,7 @@ def test_a_report_somewhere_else_that_cannot_be_used_is_not_stored(
             raise ValueError("Could not geocode address")
         if text == "The search is down":
             raise TimeoutError("Nominatim did not answer")
-        return main.geocode(text)  # "lat,lon": no network
+        return json_api.geocode(text)  # "lat,lon": no network
 
     monkeypatch.setattr(member, "geocode", geocode)
     r = elsewhere(api, people[ME][0], where, when)
@@ -1267,7 +1267,7 @@ def test_subscribe_writes_nothing_when_a_place_is_not_found(
         assert not memory_db.new and memory_db.query(Recipient).count() == 0
         raise ValueError("Could not geocode address: 'Nowhere'")
 
-    monkeypatch.setattr(main, "geocode", geocode)
+    monkeypatch.setattr(json_api, "geocode", geocode)
     body = {"channel": "email", "recipient": ME, "locations": ["Nowhere"]}
     assert api.post("/subscribe", json=body).status_code == 422
     assert memory_db.query(Recipient).count() == 0

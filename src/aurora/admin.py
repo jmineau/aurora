@@ -37,7 +37,7 @@ from aurora.web_common import (
     calibration_out,
 )
 
-_basic = HTTPBasic(auto_error=False, realm="aurora admin")
+basic = HTTPBasic(auto_error=False, realm="aurora admin")
 _NO_STORE = {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
@@ -68,7 +68,7 @@ def _require_credentials(credentials: HTTPBasicCredentials | None) -> None:
         )
 
 
-def require_admin(credentials: HTTPBasicCredentials | None = Depends(_basic)) -> None:
+def require_admin(credentials: HTTPBasicCredentials | None = Depends(basic)) -> None:
     """404 when the admin page is not configured, 401 without valid credentials."""
     if not settings.admin_enabled:
         raise HTTPException(status_code=404, detail="Not Found")
@@ -76,10 +76,10 @@ def require_admin(credentials: HTTPBasicCredentials | None = Depends(_basic)) ->
 
 
 def require_admin_if_enabled(
-    credentials: HTTPBasicCredentials | None = Depends(_basic),
+    credentials: HTTPBasicCredentials | None = Depends(basic),
 ) -> None:
     """
-    For the legacy JSON API and the OpenAPI pages (main.py).
+    For the legacy JSON API and the OpenAPI pages (json_api.py).
 
     With ADMIN_PASSWORD set they need admin credentials; without it they stay
     open, as on a private tailnet.  An instance reachable from the internet

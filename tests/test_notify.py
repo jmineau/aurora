@@ -134,7 +134,7 @@ class _Recorder:
 
 
 async def test_send_alert_goes_through_channel_notifier(monkeypatch):
-    import aurora.main as main
+    from aurora import cycle
     from aurora.db import Subscription
 
     rec = _Recorder()
@@ -157,7 +157,7 @@ async def test_send_alert_goes_through_channel_notifier(monkeypatch):
         "moon_illumination": 0.4,
         "checked_at": "2026-11-06T06:10:00+00:00",
     }
-    delivery = await main._send_alert(sub, d)
+    delivery = await cycle._send_alert(sub, d)
     assert delivery.ok and delivery.message_id == "id-1"
     ((recipient, subject, body),) = rec.sent
     assert recipient == TOKEN and subject == "Aurora alert"
@@ -168,7 +168,7 @@ async def test_send_alert_goes_through_channel_notifier(monkeypatch):
 
 
 async def test_sms_gets_the_same_compact_body(monkeypatch):
-    import aurora.main as main
+    from aurora import cycle
     from aurora.db import Subscription
 
     rec = _Recorder()
@@ -183,7 +183,7 @@ async def test_sms_gets_the_same_compact_body(monkeypatch):
         "cloud_cover_pct": 10.0,
         "checked_at": "2026-11-06T08:10:00+00:00",
     }
-    await main._send_alert(sub, d)
+    await cycle._send_alert(sub, d)
     ((_, _, body),) = rec.sent
     assert (
         body
@@ -195,7 +195,7 @@ async def test_failed_send_still_logs_snapshot_and_starts_cooldown(
     memory_db, monkeypatch
 ):
     """A failed inReach send must not be retried every cycle (each costs money)."""
-    import aurora.main as main
+    from aurora import cycle
     from aurora.db import AlertLog, Subscription
     from tests.test_check_cycle import FakeResult
 
@@ -222,17 +222,17 @@ async def test_failed_send_still_logs_snapshot_and_starts_cooldown(
         attempts.append(s.recipient)
         return notify.Delivery(ok=False, error="boom")
 
-    monkeypatch.setattr(main.checker, "check", _check)
-    monkeypatch.setattr(main, "_send_alert", _fail)
+    monkeypatch.setattr(cycle.checker, "check", _check)
+    monkeypatch.setattr(cycle, "_send_alert", _fail)
 
     def _db():
         yield memory_db
 
-    monkeypatch.setattr(main, "get_db", _db)
+    monkeypatch.setattr(cycle, "get_db", _db)
     monkeypatch.setattr(memory_db, "close", lambda: None)
 
-    await main.check_all_subscriptions()
-    await main.check_all_subscriptions()  # second cycle: on cooldown, no new attempt
+    await cycle.check_all_subscriptions()
+    await cycle.check_all_subscriptions()  # second cycle: on cooldown, no new attempt
 
     assert attempts == [TOKEN]
     memory_db.refresh(sub)

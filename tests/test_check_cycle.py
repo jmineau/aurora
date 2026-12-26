@@ -49,9 +49,9 @@ def cycle(memory_db, monkeypatch):
     ``cycle.scores`` maps a subscription's latitude to its score;
     ``cycle.sent`` lists the subscription ids alerted.
     """
-    import aurora.main as main
+    from aurora import cycle as cycle_module
 
-    state = NS(scores={}, sent=[], db=memory_db, main=main)
+    state = NS(scores={}, sent=[], db=memory_db)
 
     async def _check(lat, lon, **_):
         return FakeResult(state.scores[lat])
@@ -63,13 +63,15 @@ def cycle(memory_db, monkeypatch):
     def _db():
         yield memory_db
 
-    monkeypatch.setattr(main.checker, "check", _check)
-    monkeypatch.setattr(main, "_send_alert", _send)
-    monkeypatch.setattr(main, "get_db", _db)
+    monkeypatch.setattr(cycle_module.checker, "check", _check)
+    monkeypatch.setattr(cycle_module, "_send_alert", _send)
+    monkeypatch.setattr(cycle_module, "get_db", _db)
     monkeypatch.setattr(memory_db, "close", lambda: None)
 
     def _settings(**overrides):
-        monkeypatch.setattr(main, "settings", Settings(_env_file=None, **overrides))
+        monkeypatch.setattr(
+            cycle_module, "settings", Settings(_env_file=None, **overrides)
+        )
 
     def _add(lat, score, *, recipient=PHONE, channel="sms", threshold=30.0, **kw):
         sub = Subscription(
@@ -91,7 +93,7 @@ def cycle(memory_db, monkeypatch):
 
     state.settings = _settings
     state.add = _add
-    state.run = main.check_all_subscriptions
+    state.run = cycle_module.check_all_subscriptions
     _settings()
     return state
 

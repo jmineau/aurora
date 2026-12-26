@@ -14,7 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from aurora.db import AlertLog, Base, Observation, Subscription
+from aurora.db import AlertLog, Base, Observation, Subscription, get_db
 from aurora.feedback import parse_reply, record_observation
 
 
@@ -356,7 +356,7 @@ class TestReportEndpoint:
         def _override_db():
             yield db
 
-        main.app.dependency_overrides[main.get_db] = _override_db
+        main.app.dependency_overrides[get_db] = _override_db
 
         try:
             with TestClient(main.app) as client:
@@ -388,7 +388,7 @@ class TestReportEndpoint:
         monkeypatch.setattr(main, "init_cache", lambda: None)
         monkeypatch.setattr(main.scheduler, "start", lambda: None)
         monkeypatch.setattr(main.scheduler, "shutdown", lambda **_: None)
-        main.app.dependency_overrides[main.get_db] = lambda: db
+        main.app.dependency_overrides[get_db] = lambda: db
         sub = _sub(db)
         when = dt.datetime(2026, 1, 15, 6, 0)
         home = _snapshot(db, sub, checked_at=when, alerted=False)
