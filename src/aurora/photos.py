@@ -14,7 +14,8 @@ The host looks after the public ones from the command line:
     aurora-photos list              the public photos, newest first
     aurora-photos remove NAME       stop showing one (it stays its member's); the name
                                     is in its address, /api/public/photos/NAME.jpg
-    aurora-photos bar ADDRESS       stop showing an address's photos, and it may share no more
+    aurora-photos bar ADDRESS       close an address's account: its photos come down, its
+                                    alerts stop, its sign-in links die and no new one is mailed
     aurora-photos allow ADDRESS     let it share again
 """
 
@@ -40,6 +41,7 @@ from aurora.db import (
     Recipient,
     SessionLocal,
     Subscription,
+    new_token,
     utcnow,
 )
 
@@ -228,6 +230,19 @@ def unlist(db: Session, folder: Path) -> None:
 # ── The host's command line ───────────────────────────────────────────────────
 
 
+def _close(db: Session, member: Recipient) -> None:
+    """Close *member*'s account; the caller commits.  Nothing is deleted."""
+    member.barred_at = utcnow()
+    # No way back in: the links they hold die here, an email change that was
+    # waiting goes with them, and member.request_link mails no new one.
+    member.manage_token = new_token()
+    member.pending_address = member.pending_token = member.pending_expires_at = None
+    member.undo_address = member.undo_token = member.undo_expires_at = None
+    db.query(Subscription).filter(Subscription.recipient_id == member.id).update(
+        {Subscription.active: False}
+    )
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Look after the public photos.")
     parser.add_argument("action", choices=("list", "remove", "bar", "allow"))
@@ -255,17 +270,25 @@ def main(argv: list[str] | None = None) -> None:
             who = db.query(Recipient).filter(Recipient.address == args.what).all()
             if not who:
                 parser.error(f"No one gets alerts at {args.what}.")
+            if args.action == "allow":
+                for member in who:
+                    member.barred_at = None
+                db.commit()
+                print(
+                    f"allow: {args.what} can ask for a sign-in link again."
+                    " Its alerts stay off until it turns them on."
+                )
+                return
             for member in who:
-                member.photo_barred_at = utcnow() if args.action == "bar" else None
-            found = (
-                shared.filter(Observation.recipient == args.what).all()
-                if args.action == "bar"
-                else []
-            )
+                _close(db, member)
+            found = shared.filter(Observation.recipient == args.what).all()
         for obs in found:
             obs.photo_public_at = None
         unlist(db, folder)
-        print(f"{args.action}: {args.what}; {len(found)} photo(s) no longer public.")
+        closed = "; its account is closed" if args.action == "bar" else ""
+        print(
+            f"{args.action}: {args.what}; {len(found)} photo(s) no longer public{closed}."
+        )
     finally:
         db.close()
 

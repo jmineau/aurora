@@ -152,8 +152,11 @@ How the link works, and why:
 - **Photos show at once; the host looks after them afterwards.** There is no
   approval step. `aurora-photos list` prints the public photos with the
   address that shared each, `remove NAME` takes one down (it stays its
-  member's own), and `bar ADDRESS` takes an address's photos down and
-  refuses its next share until `allow ADDRESS`. A new photo on a report is
+  member's own), and `bar ADDRESS` closes the account of someone who broke
+  the rules: its photos come down, its subscriptions are switched off, its
+  sign-in links stop working and `POST /api/member/link` mails it no new
+  one. Nothing is deleted. `allow ADDRESS` lets it ask for a link again; its
+  alerts stay off until it turns them on. A new photo on a report is
   always private again. To stop showing a photo the list is written before
   the row is committed, so a failure leaves it shown and says so, never
   hidden on the member's page and still public. The list is written again at

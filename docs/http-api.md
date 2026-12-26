@@ -165,7 +165,7 @@ the query.
 | `PUT /api/member/observations/{id}/photo` | The body is a JPEG of at most 3 MB: the member's photo of that night, replacing the one there (and private, even if that one was shared). The server draws it again, so nothing the camera wrote is kept. 204. 404 for a report that is not theirs or when `PHOTO_DIR` is unset, 413 when too large, 408 when the body takes more than a minute, 422 when not a JPEG or when the member already has 200 photos, 503 when the folder is missing or cannot be written |
 | `GET /api/member/observations/{id}/photo` | That photo as `image/jpeg`; 404 without one |
 | `DELETE /api/member/observations/{id}/photo` | Removes it. 204 |
-| `PUT /api/member/observations/{id}/photo/public` | Body `{"agree": true}` (to the photo rules): shows the photo to everyone. 204. 422 without the agreement, 403 for an address the host has barred, 404 without a photo or for a report with no place, 503 when the folder is away or the list cannot be written |
+| `PUT /api/member/observations/{id}/photo/public` | Body `{"agree": true}` (to the photo rules): shows the photo to everyone. 204. 422 without the agreement, 404 without a photo or for a report with no place, 503 when the folder is away or the list cannot be written |
 | `DELETE /api/member/observations/{id}/photo/public` | Stops showing it. 204. 503 when the list cannot be written: the photo is then still shown |
 | `PATCH /api/member/subscriptions/{id}` | Changes `threshold` (0–100), `max_drive_minutes` (up to 240; `0` or `null` turns [worth the drive](alerts.md#worth-the-drive) off) and `active`. Only the fields sent change. 404 for a subscription that is not the member's |
 | `POST /api/member/pause` | Turns all of the member's subscriptions off |

@@ -328,7 +328,7 @@ def test_observations_gets_the_photo_column(tmp_path):
     # Sharing a photo: when it was shared, and the member's agreement and bar.
     for table, columns in (
         ("observations", {"photo_public_at"}),
-        ("recipients", {"photo_terms_at", "photo_barred_at"}),
+        ("recipients", {"photo_terms_at", "barred_at"}),
     ):
         assert columns <= {c["name"] for c in inspect(engine).get_columns(table)}
 

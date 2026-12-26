@@ -1589,6 +1589,51 @@ def test_a_picture_too_large_to_unpack_is_refused(monkeypatch):
 # ── Showing a photo to everyone ───────────────────────────────────────────────
 
 
+def test_a_barred_address_loses_its_account_until_it_is_allowed(
+    api, on, smtp, people, memory_db, monkeypatch, tmp_path, capsys
+):
+    monkeypatch.setattr(settings, "photo_dir", str(tmp_path))
+    monkeypatch.setattr(photos, "SessionLocal", lambda: memory_db)
+    monkeypatch.setattr(memory_db, "close", lambda: None)
+    (who, place), (other, other_place) = people[ME], people[OTHER]
+    old_link = bearer(who)
+    # An email change is waiting: its link must not become a way back in.
+    who.pending_address, who.pending_token = "new@example.com", "waiting"
+    who.pending_expires_at = utcnow() + HOUR
+    memory_db.commit()
+    assert api.get("/api/member/me", headers=old_link).status_code == 200
+
+    with pytest.raises(SystemExit):
+        photos.main(["bar", "stranger@example.com"])
+    photos.main(["bar", ME])
+    for row in (who, place, other, other_place):
+        memory_db.refresh(row)
+    assert who.barred_at is not None and other.barred_at is None
+    # No alerts, at this address only.
+    assert place.active is False and other_place.active is True
+    # No way in: the link they hold is dead, the waiting change is gone, and
+    # no new link is mailed.  The answer is what a stranger gets.
+    assert api.get("/api/member/me", headers=old_link).status_code == 401
+    assert confirm(api, "waiting").status_code != 200
+    asked = ask(api, ME)
+    assert (asked.status_code, asked.json()) == (202, {"detail": member.LINK_ANSWER})
+    assert sent() == []
+    # Nobody else is touched.
+    assert api.get("/api/member/me", headers=bearer(other)).status_code == 200
+    assert ask(api, OTHER).status_code == 202 and len(sent()) == 1
+
+    capsys.readouterr()
+    photos.main(["allow", ME])
+    assert "no longer public" not in capsys.readouterr().out
+    memory_db.refresh(who)
+    assert who.barred_at is None
+    # A link is mailed again; the alerts stay off until the member turns them on.
+    assert ask(api, ME).status_code == 202 and len(sent()) == 2
+    r = api.get("/api/member/me", headers=bearer(who))
+    assert r.status_code == 200
+    assert [s["active"] for s in r.json()["subscriptions"]] == [False]
+
+
 def test_a_place_is_blurred_to_a_square_of_about_50_km():
     for lat, lon in ((41.7, -111.8), (64.84, -147.72), (-45.03, 168.66), (0.1, 0.1)):
         near = photos.blur(lat, lon)
@@ -1754,11 +1799,18 @@ def test_a_shared_photo_is_public_with_a_blurred_place_until_it_is_not(
     assert public().json() == []
     assert api.get(photo_path(old), headers=me).status_code == 200
     assert api.put(share, headers=me, json={"agree": True}).status_code == 204
+    # Breaking the rules costs the account: every photo down, and no way in.
     photos.main(["bar", ME])
+    assert "its account is closed" in capsys.readouterr().out
+    assert public().json() == [] and file(old.photo).status_code == 404
+    assert api.put(share, headers=me, json={"agree": True}).status_code == 401
     assert public().json() == []
-    r = api.put(share, headers=me, json={"agree": True})
-    assert r.status_code == 403 and public().json() == []
     photos.main(["allow", ME])
+    memory_db.refresh(who)
+    me = bearer(who)
+    # Allowed back, the photo is still theirs, and private.
+    assert api.get(photo_path(old), headers=me).status_code == 200
+    assert public().json() == []
     assert api.put(share, headers=me, json={"agree": True}).status_code == 204
     assert len(public().json()) == 1
 

@@ -127,10 +127,11 @@ class Recipient(Base):
     undo_address: Mapped[str | None] = mapped_column(String)
     undo_token: Mapped[str | None] = mapped_column(String)
     undo_expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
-    # Public photos: when the member first agreed to the photo rules, and when
-    # the host stopped them sharing (aurora-photos bar).
+    # When the member first agreed to the photo rules, and when the host
+    # closed the account for breaking them (aurora-photos bar): no alerts, no
+    # sign-in link, no public photos, until aurora-photos allow.
     photo_terms_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
-    photo_barred_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    barred_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 
 
 def recipient_for(db: Session, channel: str, address: str) -> Recipient:
@@ -437,7 +438,7 @@ def _migrate_new_columns(bind: Engine) -> None:
     email change: recipients.pending_* and recipients.undo_*.  A member's report
     away from their subscriptions: observations.place.  A member's photo of
     a night: observations.photo, and sharing it: observations.photo_public_at,
-    recipients.photo_terms_at and recipients.photo_barred_at.
+    recipients.photo_terms_at and recipients.barred_at.
     """
     added = []
     for table, column, ddl in (
@@ -453,7 +454,7 @@ def _migrate_new_columns(bind: Engine) -> None:
         ("observations", "photo", "VARCHAR"),
         ("observations", "photo_public_at", "DATETIME"),
         ("recipients", "photo_terms_at", "DATETIME"),
-        ("recipients", "photo_barred_at", "DATETIME"),
+        ("recipients", "barred_at", "DATETIME"),
     ):
         cols = _columns(bind, table)
         if cols is None or column in cols:

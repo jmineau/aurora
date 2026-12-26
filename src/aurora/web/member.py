@@ -571,7 +571,8 @@ def request_link(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     member = db.query(Recipient).filter_by(channel="email", address=address).first()
-    if member is not None and _may_mail(address):
+    # A closed account (aurora-photos bar) gets no way back in.
+    if member is not None and member.barred_at is None and _may_mail(address):
         link = f"{settings.public_base_url}/account#{member.manage_token}"
         # After the response, so a known address does not answer more slowly.
         background.add_task(
@@ -953,11 +954,6 @@ def share_photo(
     if not req.agree:
         raise HTTPException(
             status_code=422, detail="Agree to the photo rules to share a photo."
-        )
-    if member.photo_barred_at is not None:
-        raise HTTPException(
-            status_code=403,
-            detail="The host of this server has stopped photo sharing for this address.",
         )
     with photos.lock:
         obs = _my_observation(db, member, observation_id)
