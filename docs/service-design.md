@@ -132,15 +132,33 @@ How the link works, and why:
   tile policy asks for a referrer, so the tiles send the site's origin and no
   path. The tiles a browser asks for show OpenStreetMap roughly which region
   the member's places are in.
-- **A member's photos stay theirs.** A photo is a file in `PHOTO_DIR` under a
-  random name, which is kept on the report's row; the name is never the row's
-  id, because SQLite gives a deleted row's id to a later row. It is served
-  only by `GET /api/member/observations/{id}/photo`, to the member whose
-  report it is, as `image/jpeg` with `nosniff`. The server stores the bytes
-  as sent and checks only that they start like a JPEG and stay under 3 MB.
-  The page shrinks the picture on a canvas first, which drops the camera's
-  metadata; a client that skips the page keeps whatever it sends, in its own
-  file. No public page or other member can reach a photo.
+- **A member's photos are theirs until they share one.** A photo is two
+  files in `PHOTO_DIR`, the picture and a small one, under a random name
+  that is kept on the report's row. The name is never the row's id, because
+  SQLite gives a deleted row's id to a later row. The server draws every
+  upload again before it stores it (`photos.clean`): the files hold the
+  pixels, turned upright, and nothing the camera wrote, whatever client sent
+  them. A private photo is served only by
+  `GET /api/member/observations/{id}/photo`, to the member whose report it
+  is.
+- **A shared photo is on a list, not copied.** Ticking "Show this photo on
+  the public map" puts the photo in `public.json` in the same folder, with
+  the time, what was seen, the Kp of that night and the place as the centre
+  of a square of about 50 km (`photos.blur`). The public routes read that
+  file and never the database, and they serve a picture only if its name is
+  on the list, since private photos are in the same folder. The list has no
+  address, no typed place name and no note. Each share is an agreement to
+  the photo rules shown beside the box, and the first is recorded.
+- **Photos show at once; the host looks after them afterwards.** There is no
+  approval step. `aurora-photos list` prints the public photos with the
+  address that shared each, `remove NAME` takes one down (it stays its
+  member's own), and `bar ADDRESS` takes an address's photos down and
+  refuses its next share until `allow ADDRESS`. A new photo on a report is
+  always private again. To stop showing a photo the list is written before
+  the row is committed, so a failure leaves it shown and says so, never
+  hidden on the member's page and still public. The list is written again at
+  start and once a day, which also brings in a report's corrected answer or
+  a Kp that was looked up later.
 - **Nobody has to keep the email.** The browser keeps the token in
   `localStorage` after the first open, and the script takes it out of the
   address bar. On a new device, or after "Sign out", entering the address at

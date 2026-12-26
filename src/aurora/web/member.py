@@ -9,6 +9,7 @@ The member page: a subscriber signs in with a link and changes their own alerts.
     POST  /api/member/observations         I looked, at one of my places or elsewhere: saw it or not
     GET   /api/member/observations         all my reports, for the map and the table
     PUT   /api/member/observations/{id}/photo     my photo of that night (JPEG); also GET, DELETE
+    PUT   /api/member/observations/{id}/photo/public   show it to everyone; DELETE stops
     POST  /api/member/pause                turn all my subscriptions off
     POST  /api/member/token                new link; the old one stops working
     POST  /api/member/email                mail a confirm link to a new address
@@ -36,8 +37,6 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
-import secrets
-import threading
 import time
 from pathlib import Path
 
@@ -64,7 +63,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.query import RowReturningQuery
 from starlette.requests import ClientDisconnect
 
-from aurora import feedback, lattice, messages
+from aurora import feedback, lattice, messages, photos
 from aurora.channels import notify
 from aurora.channels.email_channel import normalize_address
 from aurora.config import settings
@@ -311,6 +310,8 @@ class ObservationOut(BaseModel):
     id: int
     photo: bool | None
     """Whether the report has a photo; None when this server keeps no photos."""
+    public: bool
+    """Whether the member shows that photo to everyone."""
 
 
 class AlertedSiteOut(BaseModel):
@@ -448,6 +449,7 @@ def _observations_out(
                 lon=lon,
                 id=obs.id,
                 photo=obs.photo is not None if settings.photo_dir else None,
+                public=obs.photo_public_at is not None,
                 sky=logged
                 and SkyOut(
                     score=logged.visibility_score,
@@ -761,11 +763,6 @@ def all_observations(
 
 # ── A photo of the night ──────────────────────────────────────────────────────
 
-# One upload or removal at a time: each reads the name on the row, writes and
-# then unlinks, and two at once would leave a file that no row names.
-# shortcut: one process, like Budget; a second worker needs a row lock.
-_photo_lock = threading.Lock()
-
 
 def _photo_dir() -> Path:
     if not settings.photo_dir:
@@ -836,16 +833,14 @@ def put_photo(
     db: Session = Depends(get_db),
 ):
     """
-    Keep the photo as a file in ``PHOTO_DIR`` and its name on the report.
+    Keep the photo as two files in ``PHOTO_DIR`` and their name on the report.
 
-    The file is stored as sent and only ever served back to its member, as
-    ``image/jpeg``; the page shrinks it and so drops what the camera wrote
-    into it.
+    The server draws the picture again (`photos.clean`), so the files hold
+    nothing the camera wrote into the upload.  A new photo is private, even
+    where the one it replaces was shared.
     """
     folder = _photo_dir()
-    if not data.startswith(b"\xff\xd8\xff"):
-        raise HTTPException(status_code=422, detail="The photo must be a JPEG.")
-    with _photo_lock:
+    with photos.lock:
         obs = _my_observation(db, member, observation_id)
         others = (
             db.query(Observation)
@@ -861,21 +856,35 @@ def put_photo(
                 status_code=422,
                 detail=f"You have {_PHOTOS_PER_MEMBER} photos. Remove one first.",
             )
-        # hex: a name that cannot start with "-".
-        old, new = obs.photo, folder / f"{secrets.token_hex(16)}.jpg"
         try:
-            new.write_bytes(data)
-            obs.photo = new.name
+            name = photos.store(folder, data)
+        except ValueError:
+            raise HTTPException(
+                status_code=422, detail="That file could not be read as a JPEG picture."
+            ) from None
+        except OSError as exc:
+            log.warning("Could not write a photo to %s: %s", folder, exc)
+            raise _photos_away() from None
+        old, was_public = obs.photo, obs.photo_public_at is not None
+        obs.photo, obs.photo_public_at = name, None
+        try:
             db.commit()
-        except Exception as exc:
-            # A full disk leaves part of a file, and a failed commit a whole one.
-            new.unlink(missing_ok=True)
-            if isinstance(exc, OSError):
-                log.warning("Could not write a photo to %s: %s", folder, exc)
-                raise _photos_away() from None
+        except Exception:
+            photos.remove(folder, name)
             raise
         if old:
-            (folder / old).unlink(missing_ok=True)
+            photos.remove(folder, old)
+        if was_public:
+            _relist(db, folder)
+
+
+def _relist(db: Session, folder: Path) -> None:
+    """Take a photo whose files are gone off the public list."""
+    try:
+        photos.write_public(db, folder)
+    except OSError as exc:
+        # The work is done and the name on the list has no file to serve.
+        log.warning("Could not write the list of shared photos: %s", exc)
 
 
 @router.get("/observations/{observation_id}/photo", summary="My photo of that night.")
@@ -887,8 +896,8 @@ def get_photo(
     folder = _photo_dir()
     obs = _my_observation(db, member, observation_id)
     try:
-        # "": a report with no photo names the folder, which is no file.
-        data = (folder / (obs.photo or "")).read_bytes()
+        # "": a report with no photo names a file that is not there.
+        data = photos.paths(folder, obs.photo or "")[0].read_bytes()
     except OSError:
         raise HTTPException(status_code=404, detail="No photo.") from None
     # A Response returned as it is does not get the router's headers.
@@ -907,12 +916,86 @@ def delete_photo(
 ):
     # 503 with the folder away: "removed" must mean the file is gone.
     folder = _photo_dir()
-    with _photo_lock:
+    with photos.lock:
         obs = _my_observation(db, member, observation_id)
-        old, obs.photo = obs.photo, None
+        old, was_public = obs.photo, obs.photo_public_at is not None
+        obs.photo = obs.photo_public_at = None
         db.commit()
         if old:
-            (folder / old).unlink(missing_ok=True)
+            photos.remove(folder, old)
+        if was_public:
+            _relist(db, folder)
+
+
+class ShareIn(BaseModel):
+    agree: bool
+    """To the photo rules, which the page shows beside the box."""
+
+
+@router.put(
+    "/observations/{observation_id}/photo/public",
+    status_code=204,
+    summary="Show my photo of that night to everyone, on the public map.",
+)
+def share_photo(
+    observation_id: int,
+    req: ShareIn,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Put the photo on the public list, with its place blurred to about 50 km.
+
+    Nothing is copied.  The member agrees to the photo rules with every
+    share; the first time is kept (``Recipient.photo_terms_at``).
+    """
+    folder = _photo_dir()
+    if not req.agree:
+        raise HTTPException(
+            status_code=422, detail="Agree to the photo rules to share a photo."
+        )
+    if member.photo_barred_at is not None:
+        raise HTTPException(
+            status_code=403,
+            detail="The host of this server has stopped photo sharing for this address.",
+        )
+    with photos.lock:
+        obs = _my_observation(db, member, observation_id)
+        home = db.get(Subscription, obs.subscription_id or 0)
+        if obs.photo is None or None in photos.place_of(obs, home):
+            raise HTTPException(status_code=404, detail="No photo with a place.")
+        # Before anything is committed (see _write).
+        if member.photo_terms_at is None and not _write(
+            db, member, {Recipient.photo_terms_at: utcnow()}
+        ):
+            raise _signed_out()
+        _share(db, obs, folder, True)
+
+
+def _share(db: Session, obs: Observation, folder: Path, public: bool) -> None:
+    try:
+        photos.share(db, obs, folder, public)
+    except OSError as exc:
+        # The list could not be written.  An unshare is undone with it, so
+        # the photo is still shown and its member is told so.
+        db.rollback()
+        log.warning("Could not write the list of shared photos: %s", exc)
+        raise _photos_away() from None
+
+
+@router.delete(
+    "/observations/{observation_id}/photo/public",
+    status_code=204,
+    summary="Stop showing my photo to everyone.",
+)
+def unshare_photo(
+    observation_id: int,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    folder = _photo_dir()
+    with photos.lock:
+        _share(db, _my_observation(db, member, observation_id), folder, False)
 
 
 @router.post(

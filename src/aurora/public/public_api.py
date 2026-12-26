@@ -31,6 +31,7 @@ import asyncio
 import datetime as dt
 import functools
 import io
+import json
 import logging
 import time
 from typing import Generic, TypeVar
@@ -38,7 +39,7 @@ from urllib.parse import urlsplit
 
 import httpx
 import numpy as np
-from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, Response
+from fastapi import APIRouter, FastAPI, HTTPException, Path, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -775,6 +776,83 @@ async def kp_outlook(response: Response):
 _locate_cache: dict[
     str, LocateOut
 ] = {}  # grows by at most the daily budget, like geocode's own cache
+
+
+# ── Photos members share ──────────────────────────────────────────────────────
+
+# How many photos one answer lists, the newest.
+_MAX_PHOTOS = 500
+
+
+class PhotoOut(BaseModel):
+    name: str
+    """Of the picture: /api/public/photos/<name>.jpg, and <name>_s.jpg for a small one."""
+    observed_at: dt.datetime
+    lat: float
+    lon: float
+    """The centre of a square of about 50 km that the place is in, not the place."""
+    saw_aurora: bool
+    intensity: int | None
+    kp: float | None
+
+
+def _shared_photos() -> list[dict]:
+    """
+    Read the list of shared photos that the member pages keep.
+
+    A file, not the database: the public pages never read that.
+    shortcut: read on every request, a few kB; cache it by mtime if it grows.
+    """
+    if not settings.photo_dir:
+        raise HTTPException(status_code=404, detail="This server shows no photos.")
+    try:
+        return json.loads(settings.public_photos.read_text())
+    except (OSError, ValueError):  # nothing shared yet, the folder away, a cut-off file
+        return []
+
+
+@api.get(
+    "/photos",
+    response_model=list[PhotoOut],
+    summary="The photos members chose to show, newest first, with blurred places.",
+)
+def shared_photos(
+    response: Response,
+    days: int = Query(1, ge=0, le=36500, description="How far back; 0 for all."),
+):
+    listed = _shared_photos()
+    if days:
+        since = (dt.datetime.now(dt.UTC) - dt.timedelta(days=days)).isoformat()
+        # Both are ISO times in UTC, so they compare as text.
+        listed = [p for p in listed if p["observed_at"] >= since[:19]]
+    _cache(response, 60)
+    return listed[:_MAX_PHOTOS]
+
+
+@api.get(
+    "/photos/{file}",
+    summary="A shared photo (<name>.jpg) or its small picture (<name>_s.jpg).",
+    response_class=Response,
+    responses={200: {"content": {"image/jpeg": {}}}},
+)
+def shared_photo(file: str = Path(pattern="^[0-9a-f]{32}(_s)?\\.jpg$")):
+    # Only what is on the list: a private photo's file is in the same folder.
+    name = file[:32]
+    if not any(p["name"] == name for p in _shared_photos()):
+        raise HTTPException(status_code=404, detail="No such photo.")
+    try:
+        data = (settings.public_photos.parent / file).read_bytes()
+    except OSError:
+        raise HTTPException(status_code=404, detail="No such photo.") from None
+    return Response(
+        data,
+        media_type="image/jpeg",
+        # Short: a photo its member stops sharing must stop showing.
+        headers={
+            "Cache-Control": "public, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @api.get("/locate", response_model=LocateOut, summary="Coordinates of a place name.")

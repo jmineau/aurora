@@ -98,8 +98,12 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     It and the map on the member page have not been opened in a browser.
   - [ ] A report takes one photo, added from its detail on the table page
     and not from the report form. Shrinking and sending it have not run in
-    a browser. Photos are not shown on the map, and a photo is no input to
-    the fit.
+    a browser. A photo is no input to the fit.
+  - [ ] Shared photos show at once, with no approval, and the host takes one
+    down from the command line (`aurora-photos`), not from the admin page.
+    Sharing is ticked for each photo; there is no "share all mine". Patches
+    of neighbouring areas overlap when the map is zoomed far out. The photo
+    layer of the dashboard has not been opened in a browser.
   - [ ] A report's time is read in the device's time zone, not the place's.
   - [ ] A member can label every logged check of a night, and a reply and a
     report one check apart land on two snapshots. The fit counts each as

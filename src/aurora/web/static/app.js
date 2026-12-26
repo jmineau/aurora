@@ -446,6 +446,7 @@
   var retryTimer = null;
 
   function refresh() {
+    loadPhotos();   // on its own: a server without photos is no problem to report
     var problems = [];
     var note = function (what) { return function (e) { problems.push(what + ": " + e.message); }; };
     return Promise.all([
@@ -702,6 +703,98 @@
       searchMsg("Location was not shared. Search for a place or click the map instead.");
     }, { maximumAge: 600000, timeout: 15000 });
   });
+
+  // ── Photos that members share ──────────────────────────────────────────────
+  // One soft patch per place.  A place is the centre of a square of about
+  // 50 km (the server blurs it), so the photos of one square share a patch.
+  var photoLayer = L.layerGroup().addTo(map);
+  var photos = [];
+  // The member page's words for what was seen (observations.js).
+  var SAW = ["Saw nothing", "Only the camera saw it", "Faint, by eye", "Plain glow, easy to see", "Rays, pillars or movement"];
+  function caption(p) {
+    // As on the member page: a Y reply has no strength and counts as faint.
+    var step = !p.saw_aurora ? (p.intensity === 1 ? 1 : 0) : (p.intensity || 1) + 1;
+    return new Date(p.observed_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) +
+      ". " + SAW[step] + (p.kp === null ? "." : ". Kp " + p.kp.toFixed(1) + ".");
+  }
+  function source(p, small) { return "/api/public/photos/" + p.name + (small ? "_s.jpg" : ".jpg"); }
+  function showOne(p, alone) {
+    $("photos-grid").hidden = true;
+    $("photo-one").hidden = false;
+    $("photo-back").hidden = alone;
+    // Emptied first: the last picture must not stand under the new caption.
+    $("photo-big").removeAttribute("src");
+    $("photo-big").src = source(p, false);
+    $("photo-caption").textContent = caption(p);
+    if (!alone) $("photo-back").focus();
+  }
+  function showPhotos(group) {
+    var grid = $("photos-grid");
+    grid.textContent = "";
+    grid.hidden = false;
+    $("photo-one").hidden = true;
+    $("photo-big").removeAttribute("src");
+    var at = group[0];
+    $("photos-title").textContent = (group.length === 1 ? "1 photo near " : group.length + " photos near ") + coord(at.lat, at.lon);
+    group.forEach(function (p) {
+      var open = el("button", "photo-thumb");
+      open.type = "button";
+      var img = open.appendChild(el("img"));
+      img.loading = "lazy";
+      img.alt = "Photo of the sky. " + caption(p);
+      img.src = source(p, true);
+      open.addEventListener("click", function () { showOne(p, false); });
+      grid.appendChild(open);
+    });
+    if (group.length === 1) showOne(at, true);
+    var d = $("photos");
+    if (d.showModal) d.showModal(); else d.setAttribute("open", "");
+  }
+  $("photo-back").addEventListener("click", function () {
+    $("photo-one").hidden = true;
+    $("photos-grid").hidden = false;
+  });
+  function drawPhotos() {
+    photoLayer.clearLayers();
+    $("photos-note").textContent = photos.length ? "" : "No photos from that time.";
+    if (!$("photos-toggle").checked) return;
+    var groups = {}, keys = [];
+    photos.forEach(function (p) {
+      var key = p.lat + "," + p.lon;
+      if (!groups[key]) { groups[key] = []; keys.push(key); }
+      groups[key].push(p);
+    });
+    keys.forEach(function (key) {
+      var group = groups[key];
+      var size = 36 + 4 * Math.min(group.length, 6);
+      var label = group.length === 1 ? "1 photo" : group.length + " photos";
+      var open = function () { showPhotos(group); };
+      // A node, not a string: Leaflet would insert a string as HTML.
+      var patch = L.marker([group[0].lat, group[0].lon], {
+        icon: L.divIcon({ className: "photo-patch", html: el("span", "", String(group.length)), iconSize: [size, size] }),
+        title: label
+      }).on("click", open).on("keypress", function (e) {
+        // Leaflet makes the patch a button for the keyboard, but Enter only opens a pop-up it knows.
+        if (e.originalEvent.key === "Enter") open();
+      }).addTo(photoLayer);
+      patch.getElement().setAttribute("aria-label", label + ". Show them.");
+    });
+  }
+  var photosAsked = 0;
+  function loadPhotos() {
+    var mine = ++photosAsked;
+    getJSON("/api/public/photos?days=" + $("photos-range").value).then(function (list) {
+      // A slower answer for a range chosen earlier.
+      if (mine !== photosAsked) return;
+      photos = list;
+      $("photos-row").hidden = false;
+      drawPhotos();
+    }).catch(function () {
+      // 404: this server shows no photos, and the row stays away.
+    });
+  }
+  $("photos-toggle").addEventListener("change", drawPhotos);
+  $("photos-range").addEventListener("change", loadPhotos);
 
   // ── Theme and about ────────────────────────────────────────────────────────
   $("theme").addEventListener("click", function () {

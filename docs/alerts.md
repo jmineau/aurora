@@ -95,9 +95,27 @@ logged that night or looked up later).
 If the server's host keeps photos (`PHOTO_DIR`), the detail also takes one
 photo of that night per report: "Add a photo", then "Replace the photo" or
 "Remove the photo". Your browser shrinks it before sending (2400 pixels on the
-long side, a JPEG of at most 3 MB), which also drops what the camera wrote
-into the file, such as where and when it was taken. Only you can see it, when
-signed in; the server's host can read the files on the server's disk.
+long side, a JPEG of at most 3 MB), and the server draws it again before
+keeping it, which drops what the camera wrote into the file, such as where
+and when it was taken. Only you can see it, when signed in; the server's host
+can read the files on the server's disk.
+
+To show a photo to everyone, tick "Show this photo on the public map" under
+it. It then appears on the dashboard's map with the date and time, what you
+saw and the Kp of that night, at a place blurred to about 50 km: never your address,
+your place's name or your note. Untick the box to take it back; a photo you
+replace is private again. By ticking the box you agree to the photo rules:
+
+- your own photo of the sky that night;
+- no faces and no personal details;
+- nothing offensive.
+
+The host can take a photo down and stop an address from sharing.
+
+On the dashboard, shared photos are soft patches on the map, one per area,
+with the number of photos there. Click a patch to see them. "Photos from"
+chooses how far back: the last 24 hours (the default), week, month, year, or
+all time.
 
 To get your alerts at another address, press "Change email" and enter it. A
 link is mailed to the new address and works for 24 hours; open it and press

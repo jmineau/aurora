@@ -24,7 +24,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI
 from fastapi.security import HTTPBasicCredentials
 
-from aurora import backfill, cycle
+from aurora import backfill, cycle, photos
 from aurora.channels import inbox, notify
 from aurora.config import settings
 from aurora.db import init_db
@@ -49,6 +49,8 @@ async def lifespan(app: FastAPI):
     """Initialise the database, geocode cache, and background scheduler."""
     init_db()
     init_cache()
+    # If the last run stopped between a photo's row and the public list.
+    photos.refresh()
     scheduler.add_job(
         cycle.check_all_subscriptions,
         "interval",
