@@ -1595,6 +1595,7 @@ def test_a_barred_address_loses_its_account_until_it_is_allowed(
     monkeypatch.setattr(settings, "photo_dir", str(tmp_path))
     monkeypatch.setattr(photos, "SessionLocal", lambda: memory_db)
     monkeypatch.setattr(memory_db, "close", lambda: None)
+    monkeypatch.setattr(photos, "init_db", lambda: None)
     (who, place), (other, other_place) = people[ME], people[OTHER]
     old_link = bearer(who)
     # An email change is waiting: its link must not become a way back in.
@@ -1666,6 +1667,7 @@ def test_a_shared_photo_is_public_with_a_blurred_place_until_it_is_not(
     # The host's command and the daily run open a session and close it.
     monkeypatch.setattr(photos, "SessionLocal", lambda: memory_db)
     monkeypatch.setattr(memory_db, "close", lambda: None)
+    monkeypatch.setattr(photos, "init_db", lambda: None)
     who, place = people[ME]
     logged = sky(memory_db, place, NIGHT)
     logged.kp_index = 5.3

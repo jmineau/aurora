@@ -41,6 +41,7 @@ from aurora.db import (
     Recipient,
     SessionLocal,
     Subscription,
+    init_db,
     new_token,
     utcnow,
 )
@@ -253,6 +254,8 @@ def main(argv: list[str] | None = None) -> None:
     if args.action != "list" and not args.what:
         parser.error(f"{args.action} needs a photo's name or an address.")
     folder = Path(settings.photo_dir)
+    # A server that was updated and not yet started again has the old columns.
+    init_db()
     db = SessionLocal()
     try:
         shared = db.query(Observation).filter(Observation.photo_public_at.is_not(None))
