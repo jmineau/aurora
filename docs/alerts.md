@@ -57,6 +57,13 @@ your device's time zone, within the last 7 days) and what you saw. Nights you
 saw nothing count as much as sightings. A report is refused when the sun was
 up at the place.
 
+Pick the place where you stood. After driving for a
+["worth the drive"](#worth-the-drive) alert that is not the place the alert
+was for: reply Y or N to the alert, which counts for the suggested site with
+the sky logged there, or choose "Somewhere else" and type where you stood
+(the alert gives the site's coordinates). A report under the home place would
+pair what you saw with the sky you drove away from.
+
 - **At one of your places** the report is linked to what the server logged
   about the sky there nearest that time, which is what the
   [calibration](calibration.md) learns from. It is refused when the server
