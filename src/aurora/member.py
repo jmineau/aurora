@@ -9,6 +9,7 @@ The member page: a subscriber signs in with a link and changes their own alerts.
     POST  /api/member/token                new link; the old one stops working
     POST  /api/member/email                mail a confirm link to a new address
     POST  /api/member/email/confirm        the new address agrees: change it
+    POST  /api/member/email/undo           the old address takes the change back
 
 **Off by default.**  With ``PUBLIC_BASE_URL`` unset every route here answers 404.
 
@@ -21,7 +22,8 @@ in docs/service-design.md.
 Two routers.  ``router`` needs a valid token and every query on it filters on
 that member's ``Recipient.id``.  ``open`` needs none: the page itself, which
 holds no data, the link request, which answers the same for any address, and
-the email confirmation, which needs the token mailed to the new address.
+the confirmation and the undo of an email change, which need the token mailed
+to the new and to the old address.
 """
 
 from __future__ import annotations
@@ -82,6 +84,10 @@ EMAIL_ANSWER = (
     "is opened and confirmed."
 )
 _CONFIRM_TTL = dt.timedelta(hours=24)
+# How long the old address can take a change back.  No second change in that
+# time, or whoever made the first could put the undo out of reach.
+_UNDO_TTL = dt.timedelta(days=7)
+_DEAD_LINK = "That link has been used or is too old."
 
 
 def reset() -> None:
@@ -277,6 +283,34 @@ def request_link(
     return LinkOut()
 
 
+def _move(db: Session, member: Recipient, new: str) -> None:
+    """
+    Make *new* the member's address everywhere it is stored; the caller commits.
+
+    Every sign-in link and a change that was waiting stop with it.  409, with
+    nothing changed, if another email recipient has the address.
+    """
+    old = member.address
+    member.address, member.manage_token = new, new_token()
+    member.pending_address = member.pending_token = member.pending_expires_at = None
+    try:
+        # UNIQUE (channel, address): refused if someone else gets alerts there.
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="That address already gets alerts from this server, so nothing was changed.",
+        ) from None
+    # The check cycle and the replies read these strings, not recipient_id.
+    db.query(Subscription).filter(
+        Subscription.channel == "email", Subscription.recipient == old
+    ).update({Subscription.recipient: new})
+    db.query(Observation).filter(Observation.recipient == old).update(
+        {Observation.recipient: new}
+    )
+
+
 @open.post(
     "/api/member/email/confirm",
     response_model=TokenOut,
@@ -303,36 +337,60 @@ def confirm_email(
         .first()
     )
     if member is None or member.pending_address is None:
-        raise HTTPException(
-            status_code=404,
-            detail="That link is used or too old. Ask for the change again from your alerts page.",
-        )
+        raise HTTPException(status_code=404, detail=_DEAD_LINK)
     old, new = member.address, member.pending_address
-    member.address, member.manage_token = new, new_token()
-    member.pending_address = member.pending_token = member.pending_expires_at = None
-    try:
-        # UNIQUE (channel, address): refused if someone else gets alerts there.
-        db.flush()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(
-            status_code=409,
-            detail="That address already gets alerts from this server, so nothing was changed.",
-        ) from None
-    # The check cycle and the replies read these strings, not recipient_id.
-    db.query(Subscription).filter(
-        Subscription.channel == "email", Subscription.recipient == old
-    ).update({Subscription.recipient: new})
-    db.query(Observation).filter(Observation.recipient == old).update(
-        {Observation.recipient: new}
-    )
+    _move(db, member, new)
+    member.undo_address, member.undo_token = old, new_token()
+    member.undo_expires_at = utcnow() + _UNDO_TTL
     db.commit()
     if settings.email_enabled:
+        link = f"{settings.public_base_url}/manage#undo={member.undo_token}"
         background.add_task(
             _mail,
             old,
             messages.EMAIL_CHANGED_SUBJECT,
-            messages.format_email_changed(notify.mask_recipient(new)),
+            messages.format_email_changed(notify.mask_recipient(new), link),
+        )
+    return TokenOut(token=member.manage_token)
+
+
+@open.post(
+    "/api/member/email/undo",
+    response_model=TokenOut,
+    tags=["member"],
+    summary="Undo an email change with the token mailed to the old address.",
+    dependencies=[Depends(_no_store)],
+)
+def undo_email(
+    req: ConfirmRequest, background: BackgroundTasks, db: Session = Depends(get_db)
+):
+    """
+    Move a member's alerts back to the address a change took them from.
+
+    Open for the reason the confirmation is: after the change the old mailbox
+    cannot sign in.  Returns the member's new sign-in token; the ones the
+    other address was given stop working.
+    """
+    member = (
+        db.query(Recipient)
+        .filter(
+            Recipient.undo_token == req.token,
+            Recipient.undo_expires_at > utcnow(),
+        )
+        .first()
+    )
+    if member is None or member.undo_address is None:
+        raise HTTPException(status_code=404, detail=_DEAD_LINK)
+    left, back = member.address, member.undo_address
+    _move(db, member, back)
+    member.undo_address = member.undo_token = member.undo_expires_at = None
+    db.commit()
+    if settings.email_enabled:
+        background.add_task(
+            _mail,
+            left,
+            messages.EMAIL_UNDONE_SUBJECT,
+            messages.format_email_undone(notify.mask_recipient(back)),
         )
     return TokenOut(token=member.manage_token)
 
@@ -393,6 +451,7 @@ def replace_token(
 ):
     member.manage_token = new_token()
     # Whoever had the old link may have asked for an email change with it.
+    # The undo of a confirmed change stays: it belongs to the old mailbox.
     member.pending_address = member.pending_token = member.pending_expires_at = None
     db.commit()
     # The link mailed within the last hour is dead now: let them ask for the new one.
@@ -428,6 +487,12 @@ def request_email_change(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if address == member.address:
         raise HTTPException(status_code=422, detail="That is already your address.")
+    if member.undo_expires_at and member.undo_expires_at > utcnow():
+        raise HTTPException(
+            status_code=409,
+            detail="Your address was changed in the last 7 days. It can be changed "
+            "again after that; until then the old address can undo the change.",
+        )
     # The hour is this member's own, not the one the address's sign-in link
     # uses: sharing it would show whether the address is a member's, and let
     # one member hold up another's sign-in link.  A space is in no address.

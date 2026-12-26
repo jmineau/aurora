@@ -395,7 +395,7 @@ def test_phone_era_database_also_gets_recipients(tmp_path):
     ]
 
 
-# The recipients table before a member could change their email address.
+# The recipients table before a member could change their email address (#36).
 PRE_PENDING_RECIPIENTS = """
 CREATE TABLE recipients (
     id INTEGER NOT NULL,
@@ -412,12 +412,19 @@ VALUES (7, 'email', 'friend@example.com', 'tok', '2026-12-25 00:00:00.000000')
 """
 
 
-def test_recipients_gets_the_pending_email_columns(tmp_path):
+def test_recipients_gets_the_email_change_columns(tmp_path):
     engine = _pre_reach_db(tmp_path)
     with engine.begin() as conn:
         for stmt in PRE_PENDING_RECIPIENTS.split(";"):
             conn.exec_driver_sql(stmt)
-    pending = {"pending_address", "pending_token", "pending_expires_at"}
+    pending = {
+        "pending_address",
+        "pending_token",
+        "pending_expires_at",
+        "undo_address",
+        "undo_token",
+        "undo_expires_at",
+    }
     assert not pending & {c["name"] for c in inspect(engine).get_columns("recipients")}
 
     for _ in range(2):  # idempotent
@@ -426,12 +433,16 @@ def test_recipients_gets_the_pending_email_columns(tmp_path):
         assert pending <= set(cols) and all(cols[name]["nullable"] for name in pending)
         with engine.connect() as conn:
             # The row and its token are kept, with no change waiting.
-            assert conn.execute(
-                text(
-                    "SELECT id, address, manage_token, pending_address, "
-                    "pending_token, pending_expires_at FROM recipients WHERE id = 7"
-                )
-            ).one() == (7, "friend@example.com", "tok", None, None, None)
+            assert (
+                conn.execute(
+                    text(
+                        "SELECT id, address, manage_token, pending_address, pending_token, "
+                        "pending_expires_at, undo_address, undo_token, undo_expires_at "
+                        "FROM recipients WHERE id = 7"
+                    )
+                ).one()
+                == (7, "friend@example.com", "tok") + (None,) * 6
+            )
     # The model can write them.
     from sqlalchemy.orm import sessionmaker
 

@@ -86,7 +86,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   ([how it works](service-design.md#member-sign-in)).
   Left:
   - [ ] Not opened in a browser yet, and no real mail client has opened the
-    sign-in link or the confirm link of an email change: one that drops the
+    sign-in link or the confirm and undo links of an email change: one that drops the
     part after `#` would land on the sign-in form.
   - [ ] Report a night from the page.
   - [ ] Add and remove places.
@@ -99,7 +99,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     member who fills it can tell from what is still mailed whether an address
     gets alerts here.
   - [ ] The page does not show an email change that is waiting, and the only
-    way to cancel one is "New link".
+    way to cancel one is "New link". After a change the address cannot be
+    changed again for 7 days, and the page does not say so until it is tried.
   - [ ] The member page's mails have the aurora mailbox as `Reply-To`, like an
     alert, so a subscriber's reply to one that starts with yes or no is read as
     a sighting label.
@@ -187,4 +188,5 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The map scores cloud by layer, like a point check (#34).
 - Member page: sign-in by a mailed link, the `Recipient` table, changing and
   pausing your own places (#36).
-- Member page: changing your own email address, confirmed from the new one (#39).
+- Member page: changing your own email address, confirmed from the new one and
+  undone from the old one for 7 days (#39).

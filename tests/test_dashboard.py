@@ -1128,11 +1128,13 @@ class TestLegacyLocked:
             "/health",
             "/sms/inbound",
             # member.open: the page holds no data, the link request answers
-            # the same for every address, and the confirm needs the token that
-            # was mailed to the new address.
+            # the same for every address, and the confirm and the undo of an
+            # email change need the token that was mailed to the new and to the
+            # old address.
             "/manage",
             "/api/member/link",
             "/api/member/email/confirm",
+            "/api/member/email/undo",
         }
 
 

@@ -136,8 +136,8 @@ How the link works, and why:
   same one.
 - **Opening a link never changes anything.** Mail scanners fetch the links in a
   message. `GET /manage` returns a page with no data, and every change is a
-  POST or PATCH with the token in a header. The confirm link of an email
-  change shows a page with a button for the same reason, and so will the
+  POST or PATCH with the token in a header. The confirm and undo links of an
+  email change show a page with a button for the same reason, and so will the
   unsubscribe and sign-up links when they are built.
 - **Tokens are stored as they are, not hashed** (`secrets.token_urlsafe(32)`).
   The server mails the same link again on request, so it has to know the
@@ -160,8 +160,8 @@ How the link works, and why:
   nobody can point alerts at a mailbox that did not agree. Confirming changes
   the address everywhere it is stored in one
   transaction, replaces the sign-in token, so links in the old mailbox stop
-  working, and mails a short notice to the old address with the new one
-  masked. The request does not look at whether the new address already gets
+  working, and mails a notice to the old address with the new one masked and
+  an undo link. The request does not look at whether the new address already gets
   alerts here, so its answer cannot say; that change is refused when it is
   confirmed, where only the owner of that mailbox sees the answer. A second
   request replaces the first, and "New link" cancels a change that is waiting.
@@ -172,13 +172,18 @@ How the link works, and why:
   A member who wanted to could still use up the day's cap by asking for
   changes, and the hour is per address as typed, so `name+1@` and `name+2@`
   reach one mailbox; members are people the host added.
-- **The mailbox is no longer the last word.** Before the email change, a link
-  that got out could always be undone from the mailbox: ask for the link, then
-  "New link". Now whoever holds a working sign-in link can move the alerts to
-  an address of their own, and so can a stranger who presses the button in a
-  mail sent to a mistyped address. The old address then gets only the notice:
-  its links are dead and asking for a new one mails nothing. The way back is
-  the host, who changes the address in the database.
+- **The old address can undo the change for 7 days.** Whoever holds a working
+  sign-in link can move the alerts to an address of their own, and so can a
+  stranger who presses the button in a mail sent to a mistyped address. After
+  that the old mailbox cannot sign in: its links are dead and asking for a new
+  one mails nothing. So the notice it gets carries `/manage#undo=<token>`,
+  which, again by a button, moves the alerts back, replaces the sign-in token
+  and tells the other address without a link. Nothing done from the new
+  address can stop it: "New link" leaves the undo alone, and a second change
+  is refused until the 7 days are over. The cost is that the old mailbox keeps
+  that power for a week, so a person who moves away from a mailbox someone
+  else reads can have the change undone by them; then, and after the 7 days,
+  the way back is the host, who changes the address in the database.
 - **Off unless `PUBLIC_BASE_URL` is set**, and the link is only mailed when
   SMTP is configured (a collect-only server would write it to its log instead).
   A self-hoster who sets neither exposes nothing new.
@@ -327,7 +332,8 @@ mode. **Required before exposure**:
 
 Today: `Recipient(id, channel, address, manage_token, created_at)`, one row per
 address on a channel, plus `pending_address`, `pending_token` and
-`pending_expires_at` while an email change waits for its confirmation;
+`pending_expires_at` while an email change waits for its confirmation, and
+`undo_address`, `undo_token` and `undo_expires_at` while one can be undone;
 `Subscription(channel, recipient, recipient_id, address,
 lat, lon, threshold, active, …)`, which still repeats the recipient string on
 every row, because the check cycle and the replies read it; `AlertLog`;

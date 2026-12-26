@@ -1,8 +1,9 @@
 /* Aurora member page: sign in with the link from an email, then change your own alerts.
    The link is /manage#<token>.  The part after # is never sent to a server; this
    script keeps it in localStorage and sends it as Authorization: Bearer.
-   /manage#confirm=<token> is the link mailed to a new address: it shows a
-   button, and only the button changes the address.
+   /manage#confirm=<token> is the link mailed to a new address, and
+   /manage#undo=<token> the one mailed to the old address afterwards: each
+   shows a button, and only the button changes the address.
    Everything is inserted with textContent (place names are untrusted text). */
 (function () {
   "use strict";
@@ -156,18 +157,33 @@
     });
   }
 
-  // The link mailed to a new address.  Opening it only shows the button.
-  var CONFIRM = "confirm=";
-  var confirming = null;
+  // The links of an email change.  Opening one only shows the button.
+  var LINKS = {
+    "confirm=": {
+      path: "/api/member/email/confirm",
+      title: "Confirm your new address",
+      text: "Press the button to have your aurora alerts sent to the address this link was mailed to. Nothing changes until you do.",
+      done: "Done. Your alerts now go to this address, and older sign-in links have stopped working."
+    },
+    "undo=": {
+      path: "/api/member/email/undo",
+      title: "Undo the change of address",
+      text: "Press the button to have your aurora alerts sent to this address again. Sign-in links mailed to the other address then stop working. Nothing changes until you do.",
+      done: "Done. Your alerts come to this address again, and sign-in links mailed to the other address have stopped working."
+    }
+  };
+  var link = null;       // the LINKS entry for the link that was opened
+  var linkToken = null;
   var yes = $("confirm-yes");
   yes.addEventListener("click", function () {
+    var done = link.done;
     yes.disabled = true;
-    api("POST", "/api/member/email/confirm", { token: confirming }).then(function (d) {
+    api("POST", link.path, { token: linkToken }).then(function (d) {
       // The answer is this member's new sign-in token: every older one has stopped.
       keep(d.token);
       history.replaceState(null, "", location.pathname);
       load(null);
-      say("Done. Your alerts now go to this address, and older sign-in links have stopped working.");
+      say(done);
     }).catch(function (e) {
       // The server said no, so the link is of no more use: back to the page.
       // A network failure (fetch's TypeError) keeps the link for another try.
@@ -181,10 +197,14 @@
 
   function start() {
     var hash = location.hash.slice(1);
-    if (hash.indexOf(CONFIRM) !== 0) { load(hash || null); return; }
-    confirming = hash.slice(CONFIRM.length);
+    var prefix = Object.keys(LINKS).filter(function (p) { return hash.indexOf(p) === 0; })[0];
+    if (!prefix) { load(hash || null); return; }
+    link = LINKS[prefix];
+    linkToken = hash.slice(prefix.length);
     show(false);
     $("signin").hidden = true;
+    $("confirm-title").textContent = link.title;
+    $("confirm-text").textContent = link.text;
     $("confirm").hidden = false;
   }
   // A link pasted into a tab that already shows this page only changes the hash.

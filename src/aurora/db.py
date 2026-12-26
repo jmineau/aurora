@@ -107,6 +107,8 @@ class Recipient(Base):
 
     The ``pending_*`` columns hold an email change that the new address has
     not confirmed yet (member.py); all three are NULL when there is none.
+    The ``undo_*`` columns hold the way back after a confirmed change: the
+    address it left, and the token in the undo link mailed there.
     """
 
     __tablename__ = "recipients"
@@ -122,6 +124,9 @@ class Recipient(Base):
     pending_address: Mapped[str | None] = mapped_column(String)
     pending_token: Mapped[str | None] = mapped_column(String)
     pending_expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    undo_address: Mapped[str | None] = mapped_column(String)
+    undo_token: Mapped[str | None] = mapped_column(String)
+    undo_expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 
 
 def recipient_for(db: Session, channel: str, address: str) -> Recipient:
@@ -417,7 +422,7 @@ def _migrate_new_columns(bind: Engine) -> None:
     Add the nullable columns newer than a table (NULL for existing rows).
 
     Reach: subscriptions.max_drive_minutes and alert_log.site_id.  A member's
-    email change: recipients.pending_*.
+    email change: recipients.pending_* and recipients.undo_*.
     """
     added = []
     for table, column, ddl in (
@@ -426,6 +431,9 @@ def _migrate_new_columns(bind: Engine) -> None:
         ("recipients", "pending_address", "VARCHAR"),
         ("recipients", "pending_token", "VARCHAR"),
         ("recipients", "pending_expires_at", "DATETIME"),
+        ("recipients", "undo_address", "VARCHAR"),
+        ("recipients", "undo_token", "VARCHAR"),
+        ("recipients", "undo_expires_at", "DATETIME"),
     ):
         cols = _columns(bind, table)
         if cols is None or column in cols:

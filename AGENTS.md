@@ -170,8 +170,8 @@ else.
 - Every channel gets the same text from `messages.py`: at most 160 characters,
   the characters common to ASCII and GSM-7, always ending with the Y/N prompt.
 - The messages that are not alerts are the member page's mails (`member._mail`):
-  the sign-in link, the confirm link of an email change and the notice to the
-  old address. They call the email notifier itself, only when SMTP is
+  the sign-in link, the confirm link of an email change and the notices after
+  it. They call the email notifier itself, only when SMTP is
   configured: a collect-only send would write the link to the log.
 - `deliver()` never raises. It logs an error and posts a notice with the
   recipient masked to `NTFY_URL`. The cooldown starts on every attempt, failed or
@@ -208,9 +208,9 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   private JSON API and `/docs`) asks for the admin password when
   `ADMIN_PASSWORD` is set and is open when it is not. `member.router` needs a
   member's token; `member.open` needs none, so a route there must hold no
-  subscriber data and answer the same whoever asks. The one exception is
-  `POST /api/member/email/confirm`, which checks the token mailed to the new
-  address itself. A test lists the only unguarded routes by name: a new one on
+  subscriber data and answer the same whoever asks. The exceptions are
+  `POST /api/member/email/confirm` and `/undo`, which check the token mailed
+  to the new or the old address themselves. A test lists the only unguarded routes by name: a new one on
   `member.open` is added there on purpose.
 - **The member routes** (`member.py`) are 404 unless `PUBLIC_BASE_URL` is set.
   A member is a `Recipient`, found by the bearer token from their link
@@ -220,8 +220,11 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   and a GET never changes anything: mail scanners open links.
 - **A member's address is stored three times**: `Recipient.address` and the
   `recipient` string on their `Subscription` and `Observation` rows, which the
-  check cycle and the replies read. `member.confirm_email` changes all three in
-  one transaction; anything else that renames a recipient must too.
+  check cycle and the replies read. `member._move` changes all three in one
+  transaction; anything else that renames a recipient must too.
+- **Nothing the signed-in member does may stop the undo of an email change**
+  (`Recipient.undo_*`): it is the old mailbox's way back from a change someone
+  else made. "New link" leaves it, and a second change waits until it expires.
 - `member.py` imports the database, so the public modules must not import it
   (the import-linter contract names it).
 - The admin page is read-only, masks recipients and never returns an inReach
