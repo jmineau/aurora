@@ -77,18 +77,31 @@ cycle the server also scores sites on a ~25 km grid within that drive, and when
 one is worth it, alerts on that site instead of home:
 
 ```text
-Aurora: Logan UT 41.92,-111.81 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. Saw it? Reply Y or N
+Aurora: Logan UT 41.924,-111.810 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. Saw it? Reply Y or N
 ```
 
-That is the site (the nearest town, or e.g. `85km NNE` if it has no name), its
-coordinates, the estimated drive, the chance there, then the chance at home.
+That is the site (the nearest town, or e.g. `85km NNE` if it has no name), the
+coordinates of the road beside it, the drive time, the chance there, then the
+chance at home.
 
 - A farther site has to score higher. Its worth is its score minus
   `REACH_PENALTY_PER_HOUR` (default 10) points per hour of driving; it is
   picked only when that worth clears your threshold **and** beats the home
   score. The best worth wins.
-- Drive time is an estimate: straight-line distance × 1.4 at 80 km/h. The grid
-  knows nothing about roads, water or land access, so check the coordinates.
+- Drive time is by road, from the [OSRM](https://project-osrm.org/) server in
+  `OSRM_URL`, which is sent your location's coordinates and the sites' once
+  each time the server starts. A site
+  more than 2 km from a drivable road, with no route, or farther by road than
+  your limit is never suggested, and the coordinates in the alert are the
+  nearest point on the road. The grid is still laid out by a straight-line
+  estimate (distance × 1.4 at 80 km/h), so a site that is closer by road than
+  that estimate can be missed.
+- If that server does not answer, or `OSRM_URL` is blank, the estimate is used
+  and every grid point counts, lakes and roadless ridges included.
+- Roads say nothing about land access, closures or the kind of road: check the
+  coordinates before you drive. The score is for the grid point, up to 2 km
+  from the road point you are sent to, where terrain may hide more of the
+  horizon.
 - It is still one alert per recipient per `RECIPIENT_ALERT_GAP_HOURS`.
 - Weather for the sites is fetched only at night, only for sites the aurora
   forecast could make worth it, and at most 50 per subscription.

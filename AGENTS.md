@@ -66,6 +66,7 @@ src/aurora/
   factors/           one module per input, each with fetch_*() -> *Result
   openmeteo.py       every Open-Meteo caller: rate limiter, HourlyCache, retries
   reach.py           "worth the drive": site lattice, batched weather, site choice
+  roads.py           OSRM table lookup: road nearest each reach site, drive time from home
   nearby.py          dashboard "best spots within 3 h": the reach lattice around a point; no DB
   tonight.py         dashboard hourly outlook at a point; no DB
   grid.py            dashboard map grid and oval summary, built in the background; no DB
@@ -227,6 +228,11 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
 
 ## Upstream data
 
+- **Road data (`roads.py`) is asked for once per home point per process** and
+  kept in memory: two requests for a 3 h radius, a second apart. The default
+  `OSRM_URL` is a public demo server (one request a second, no uptime promise),
+  so nothing may call it per cycle or per public request. Without an answer
+  reach falls back to the straight-line estimate; a failed lookup waits an hour.
 - **Every live Open-Meteo request goes through `openmeteo.get(client, url, params,
   cost)`**, cost being the number of coordinates. The free tier counts each
   coordinate as a call (600 a minute, 10,000 a day per IP), so all callers share

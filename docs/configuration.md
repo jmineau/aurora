@@ -49,6 +49,7 @@ Restart the server after changing `.env`.
 | `ALERT_COOLDOWN_HOURS` | `6` | Minimum gap between alerts for one subscription |
 | `RECIPIENT_ALERT_GAP_HOURS` | `6` | Minimum gap between alerts to one recipient across all their subscriptions |
 | `REACH_PENALTY_PER_HOUR` | `10` | [Worth the drive](alerts.md#worth-the-drive): score points a site must gain per hour of driving |
+| `OSRM_URL` | `https://router.project-osrm.org` | [OSRM](https://project-osrm.org/) server asked for the road nearest each drive site and the drive time from home. It is sent the subscription's coordinates and its sites'. The default is the public demo server: non-commercial use, at most one request a second, no uptime promise. Blank turns the road check off and drive times become straight-line estimates |
 
 ## Server
 

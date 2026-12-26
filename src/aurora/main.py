@@ -373,7 +373,8 @@ async def _send_alert(
             d,
             pick.drive_minutes,
             messages.site_timezone(site.lat, site.lon),
-            (site.lat, site.lon),
+            # Where to drive to: the road beside the grid node, when it is known.
+            pick.road or (site.lat, site.lon),
         )
     # Sends are blocking HTTP calls; keep them off the event loop.
     return await asyncio.to_thread(

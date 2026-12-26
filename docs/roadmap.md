@@ -36,12 +36,15 @@ Legend: `[ ]` to do · `[~]` partly built
 - [~] **Reach: "worth the drive" alerts.** Built ([how it works](alerts.md#worth-the-drive)),
   not yet run against live Open-Meteo.
   - [ ] **Live check.** First cycle of a new 3 h subscription: about 150 sites, 8
-    elevation requests, then cloud and AOD for at most 50 sites. Confirm the
+    elevation requests, 2 road requests, then cloud and AOD for at most 50 sites. Confirm the
     alert and tune `reach.WEATHER_SITES`.
-  - [ ] **Sites are blind grid nodes**: no roads, water, private land or
-    closures; a node can sit in a lake or on a roadless ridge. Options: a
-    curated site list, snapping to the nearest road, or a land/water mask.
-  - [ ] Real drive times (a free OSRM table lookup) instead of distance × 1.4.
+  - [ ] **Sites know roads, nothing else**: no private land, military ranges
+    or closures, and an unnamed track counts as a road. The road data is from a
+    public demo server with no uptime promise, held in memory, so it is asked
+    for again after every restart. Options: a curated site list, a land
+    ownership layer, storing the road data.
+  - [ ] The grid is sized by the straight-line estimate, so a site closer by
+    road than distance × 1.4 at 80 km/h is never considered.
   - [ ] Only the alerted site's snapshot is logged, so nothing records that a
     site *would have* alerted, and a `/report` never links to a site. Log the
     best site each cycle if the calibration needs it.
@@ -111,7 +114,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - [ ] **Viewpoint limits.** "Best spots" sees only the three rasters: no lakes,
   roads, land ownership or closures. A dark flat lake wins (it puts spots on the
   Great Salt Lake), and it favours summits. Needs a land/water mask and a
-  road-distance layer, or a curated site list. Reach alerts use the bare node.
+  road-distance layer, or a curated site list. Its drive times are still
+  straight-line estimates; reach alerts check roads (`roads.py`).
 - [ ] **Light pollution is modelled from a picture.** The raster spreads NASA's
   2016 night-lights image by Walker's distance law
   ([Light pollution](scoring-model.md#light-pollution)). The image is not
@@ -165,6 +169,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - Model: P(present) × P(visible | present); Kp flagged as repeating OVATION; moon
   altitude; layered cloud on the sight line; real water vapour.
 - Reach alerts; per-recipient send cap; STOP/START/HELP; one-segment alert text.
+- Reach alerts use drive times by road and skip sites with no road nearby (#37).
 - Channels: SMS, email, Garmin inReach; collect-only without credentials.
 - Dashboard, admin page, `/api/public/*`; elevation and horizon rasters; best
   spots; tonight's outlook.

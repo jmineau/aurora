@@ -132,7 +132,8 @@ by hand. That is what [calibration](calibration.md) does.
 - **It is a nowcast.** Alerts use conditions now, and only where it is dark
   now. The dashboard's hourly outlook for tonight is the one forecast, and it
   stands in a Kp-driven oval model for OVATION.
-- Drive times for [worth the drive](alerts.md#worth-the-drive) are straight
-  lines, not roads.
+- [Worth the drive](alerts.md#worth-the-drive) knows roads but not land
+  access or closures, and the dashboard's best spots still use straight-line
+  drive estimates.
 - The full list of known limitations and planned physics is the
   [roadmap](roadmap.md).
