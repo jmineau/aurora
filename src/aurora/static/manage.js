@@ -68,6 +68,7 @@
 
   function place(sub) {
     var form = el("form", "card place");
+    form.setAttribute("aria-label", sub.address);  // tells one place's "Save" from the next
     form.appendChild(el("h3", "", sub.address));
     var threshold = number(sub.threshold, 100, "any");
     var drive = number(sub.max_drive_minutes, 240, "1");

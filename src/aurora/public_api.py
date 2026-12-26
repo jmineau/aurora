@@ -2,7 +2,7 @@
 Public, read-only JSON for the dashboard, plus the page itself.
 
     GET /                         the dashboard (static HTML)
-    GET /api/public/conditions    Kp, OVATION summary, calibration status
+    GET /api/public/conditions    Kp, OVATION summary, calibration status, member page here
     GET /api/public/grid          coarse visibility grid for the map
     GET /api/public/oval          the OVATION auroral oval, thinned
     GET /api/public/point         full score at one point (click readout)
@@ -36,6 +36,7 @@ import logging
 import time
 from pathlib import Path
 from typing import Generic, TypeVar
+from urllib.parse import urlsplit
 
 import httpx
 import numpy as np
@@ -112,7 +113,7 @@ class ConditionsOut(BaseModel):
     ovation: OvationOut
     calibration: CalibrationOut
     member_page: bool = False
-    """True when this server has the member page, so the dashboard links to it."""
+    """True at the address the member page is opened at, so the dashboard links to it."""
 
 
 class GridOut(BaseModel):
@@ -332,7 +333,11 @@ async def conditions(request: Request, response: Response):
             north_edge_lat=north_edge,
         ),
         calibration=calibration_out(request),
-        member_page=settings.member_enabled,
+        # Only at the address the sign-in links use: a host may publish the
+        # dashboard under another name and keep /manage off it.
+        member_page=settings.member_enabled
+        and request.headers.get("host", "").lower()
+        == urlsplit(settings.public_base_url).netloc.lower(),
     )
 
 

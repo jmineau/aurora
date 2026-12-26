@@ -442,11 +442,22 @@ class TestConditions:
         }
         assert "max-age" in r.headers["cache-control"]
 
-    def test_says_whether_the_member_page_is_on(self, web, monkeypatch):
-        """The dashboard shows its "My alerts" link only where /manage exists."""
-        assert web.get("/api/public/conditions").json()["member_page"] is False
+    def test_says_whether_the_member_page_is_here(self, web, monkeypatch):
+        """
+        "My alerts" shows only at the address the sign-in links use.
+
+        Under another name the host may not publish /manage.
+        """
+
+        def member_page(host: str) -> bool:
+            r = web.get("/api/public/conditions", headers={"Host": host})
+            return r.json()["member_page"]
+
+        assert member_page("aurora.example.net") is False  # the page is off
         monkeypatch.setattr(settings, "public_base_url", "https://aurora.example.net")
-        assert web.get("/api/public/conditions").json()["member_page"] is True
+        assert member_page("aurora.example.net") is True
+        assert member_page("AURORA.example.net") is True
+        assert member_page("public.example.org") is False
         assert 'id="member-link" href="/manage" hidden' in web.get("/").text
 
     def test_upstream_down_is_503(self, web):
