@@ -86,7 +86,15 @@ def clean(data: bytes) -> tuple[bytes, bytes]:
                 raise ValueError("too many pixels")
             # Unpack a large one at a half, a quarter or an eighth, still
             # above what is kept: far less memory and time on a small machine.
-            picture.draft("RGB", (_SIDE, _SIDE))
+            shrink = max(picture.size) / _SIDE
+            if shrink > 1:
+                picture.draft(
+                    "RGB",
+                    (
+                        math.ceil(picture.width / shrink),
+                        math.ceil(picture.height / shrink),
+                    ),
+                )
             # Turn it upright before the note that says how is dropped.
             upright = ImageOps.exif_transpose(picture)
             if upright.mode != "RGB":
