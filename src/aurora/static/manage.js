@@ -51,9 +51,11 @@
         return r.json().catch(function () { return {}; }).then(function (d) {
           if (r.ok) return d;
           // The server's own sentence when it sent one (a validation error sends a list).
-          if (typeof d.detail === "string") throw new Error(d.detail);
-          if (r.status === 422) throw new Error("The server did not accept those values.");
-          throw new Error("That did not work (HTTP " + r.status + ").");
+          var e = new Error(typeof d.detail === "string" ? d.detail
+            : r.status === 422 ? "The server did not accept those values."
+            : "That did not work (HTTP " + r.status + ").");
+          e.status = r.status;
+          throw e;
         });
       });
   }
@@ -188,8 +190,8 @@
       say(done);
     }).catch(function (e) {
       // The server said no, so the link is of no more use: back to the page.
-      // A network failure (fetch's TypeError) keeps the link for another try.
-      if (!(e instanceof TypeError)) {
+      // A network failure (no status) or a server error keeps it for another try.
+      if (e.status < 500) {
         history.replaceState(null, "", location.pathname);
         load(null);
       }
@@ -204,6 +206,7 @@
     link = LINKS[prefix];
     linkToken = hash.slice(prefix.length);
     show(false);
+    say("");
     $("signin").hidden = true;
     $("confirm-title").textContent = link.title;
     $("confirm-text").textContent = link.text;

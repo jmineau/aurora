@@ -162,7 +162,7 @@ the query.
 | `GET /api/member/me` | The member's channel, address and subscriptions (`id`, `address`, `threshold`, `max_drive_minutes`, `active`) |
 | `PATCH /api/member/subscriptions/{id}` | Changes `threshold` (0–100), `max_drive_minutes` (up to 240; `0` or `null` turns [worth the drive](alerts.md#worth-the-drive) off) and `active`. Only the fields sent change. 404 for a subscription that is not the member's |
 | `POST /api/member/pause` | Turns all of the member's subscriptions off |
-| `POST /api/member/token` | Replaces the token and returns the new one. The old link stops working, and an email change that was waiting is cancelled |
+| `POST /api/member/token` | Replaces the token and returns the new one. The old link stops working, and an email change that was waiting is cancelled; the undo of a confirmed one is not |
 | `POST /api/member/email` | Body `{"email": …}`. Mails a confirm link to that address, at most once an hour per member and address, and answers `202` whether or not the address already gets alerts here. The member's address does not change until `POST /api/member/email/confirm`. 422 for something that is not a plain address or is the member's own; 409 for a member who is not an email recipient, and for 7 days after a change, while the old address can still undo it |
 
 ## Public endpoints

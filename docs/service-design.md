@@ -179,8 +179,10 @@ How the link works, and why:
   one mails nothing. So the notice it gets carries `/manage#undo=<token>`,
   which, again by a button, moves the alerts back, replaces the sign-in token
   and tells the other address without a link. Nothing done from the new
-  address can stop it: "New link" leaves the undo alone, and a second change
-  is refused until the 7 days are over. The cost is that the old mailbox keeps
+  address can stop it: "New link" leaves the undo alone, a second change is
+  refused until the 7 days are over, and a request that passed its token
+  check before the undo cannot write after it (every write to the row is
+  conditional on the token it read). The cost is that the old mailbox keeps
   that power for a week, so a person who moves away from a mailbox someone
   else reads can have the change undone by them; then, and after the 7 days,
   the way back is the host, who changes the address in the database.

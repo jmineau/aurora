@@ -119,12 +119,48 @@ def require_member(
         else None
     )
     if member is None:
-        raise HTTPException(
-            status_code=401,
-            detail="Sign in with the link from your email.",
-            headers=_NO_STORE | {"WWW-Authenticate": "Bearer"},
-        )
+        raise _signed_out()
     return member
+
+
+def _signed_out() -> HTTPException:
+    return HTTPException(
+        status_code=401,
+        detail="Sign in with the link from your email.",
+        headers=_NO_STORE | {"WWW-Authenticate": "Bearer"},
+    )
+
+
+_NO_PENDING = {
+    Recipient.pending_address: None,
+    Recipient.pending_token: None,
+    Recipient.pending_expires_at: None,
+}
+_NO_UNDO = {
+    Recipient.undo_address: None,
+    Recipient.undo_token: None,
+    Recipient.undo_expires_at: None,
+}
+
+
+def _write(db: Session, member: Recipient, values: dict) -> bool:
+    """
+    Change *member*'s row, but only if its sign-in token is still the one read.
+
+    A request reads the row and writes it in separate steps, and another
+    request can finish in between.  A confirm, an undo and "New link" each
+    replace the token, so a write that was decided before one of them does
+    nothing after it, and the caller refuses.  Call it before this request
+    commits anything: a commit makes ``member`` read the row again.
+    """
+    return bool(
+        db.query(Recipient)
+        .filter(
+            Recipient.id == member.id,
+            Recipient.manage_token == member.manage_token,
+        )
+        .update(values)
+    )
 
 
 def _no_store(response: Response) -> None:
@@ -283,25 +319,28 @@ def request_link(
     return LinkOut()
 
 
-def _move(db: Session, member: Recipient, new: str) -> None:
+def _move(db: Session, member: Recipient, new: str, undo: dict) -> str:
     """
     Make *new* the member's address everywhere it is stored; the caller commits.
 
-    Every sign-in link and a change that was waiting stop with it.  409, with
-    nothing changed, if another email recipient has the address.
+    Every sign-in link and a change that was waiting stop with it, and *undo*
+    sets or clears the way back.  Returns the new sign-in token.  404 if the
+    link was overtaken by another request, and 409, with nothing changed, if
+    another email recipient has the address.
     """
-    old = member.address
-    member.address, member.manage_token = new, new_token()
-    member.pending_address = member.pending_token = member.pending_expires_at = None
+    old, token = member.address, new_token()
+    values = {Recipient.address: new, Recipient.manage_token: token}
     try:
         # UNIQUE (channel, address): refused if someone else gets alerts there.
-        db.flush()
+        moved = _write(db, member, values | _NO_PENDING | undo)
     except IntegrityError:
         db.rollback()
         raise HTTPException(
             status_code=409,
             detail="That address already gets alerts from this server, so nothing was changed.",
         ) from None
+    if not moved:
+        raise HTTPException(status_code=404, detail=_DEAD_LINK)
     # The check cycle and the replies read these strings, not recipient_id.
     db.query(Subscription).filter(
         Subscription.channel == "email", Subscription.recipient == old
@@ -309,6 +348,9 @@ def _move(db: Session, member: Recipient, new: str) -> None:
     db.query(Observation).filter(Observation.recipient == old).update(
         {Observation.recipient: new}
     )
+    # Every sign-in link mailed there before is dead: let it ask for a new one.
+    _link_sent.pop(new, None)
+    return token
 
 
 @open.post(
@@ -338,20 +380,27 @@ def confirm_email(
     )
     if member is None or member.pending_address is None:
         raise HTTPException(status_code=404, detail=_DEAD_LINK)
-    old, new = member.address, member.pending_address
-    _move(db, member, new)
-    member.undo_address, member.undo_token = old, new_token()
-    member.undo_expires_at = utcnow() + _UNDO_TTL
+    old, new, undo = member.address, member.pending_address, new_token()
+    token = _move(
+        db,
+        member,
+        new,
+        {
+            Recipient.undo_address: old,
+            Recipient.undo_token: undo,
+            Recipient.undo_expires_at: utcnow() + _UNDO_TTL,
+        },
+    )
     db.commit()
     if settings.email_enabled:
-        link = f"{settings.public_base_url}/manage#undo={member.undo_token}"
+        link = f"{settings.public_base_url}/manage#undo={undo}"
         background.add_task(
             _mail,
             old,
             messages.EMAIL_CHANGED_SUBJECT,
             messages.format_email_changed(notify.mask_recipient(new), link),
         )
-    return TokenOut(token=member.manage_token)
+    return TokenOut(token=token)
 
 
 @open.post(
@@ -382,8 +431,7 @@ def undo_email(
     if member is None or member.undo_address is None:
         raise HTTPException(status_code=404, detail=_DEAD_LINK)
     left, back = member.address, member.undo_address
-    _move(db, member, back)
-    member.undo_address = member.undo_token = member.undo_expires_at = None
+    token = _move(db, member, back, _NO_UNDO)
     db.commit()
     if settings.email_enabled:
         background.add_task(
@@ -392,7 +440,7 @@ def undo_email(
             messages.EMAIL_UNDONE_SUBJECT,
             messages.format_email_undone(notify.mask_recipient(back)),
         )
-    return TokenOut(token=member.manage_token)
+    return TokenOut(token=token)
 
 
 # ── Signed in ─────────────────────────────────────────────────────────────────
@@ -449,14 +497,15 @@ def pause(member: Recipient = Depends(require_member), db: Session = Depends(get
 def replace_token(
     member: Recipient = Depends(require_member), db: Session = Depends(get_db)
 ):
-    member.manage_token = new_token()
+    token = new_token()
     # Whoever had the old link may have asked for an email change with it.
     # The undo of a confirmed change stays: it belongs to the old mailbox.
-    member.pending_address = member.pending_token = member.pending_expires_at = None
+    if not _write(db, member, {Recipient.manage_token: token} | _NO_PENDING):
+        raise _signed_out()
     db.commit()
     # The link mailed within the last hour is dead now: let them ask for the new one.
     _link_sent.pop(member.address, None)
-    return TokenOut(token=member.manage_token)
+    return TokenOut(token=token)
 
 
 @router.post(
@@ -500,11 +549,17 @@ def request_email_change(
     # Only when the mail goes out: a second request within the hour must not
     # replace the token in the mail that was sent.
     if _may_mail(key):
-        member.pending_address = address
-        member.pending_token = new_token()
-        member.pending_expires_at = utcnow() + _CONFIRM_TTL
+        token = new_token()
+        pending = {
+            Recipient.pending_address: address,
+            Recipient.pending_token: token,
+            Recipient.pending_expires_at: utcnow() + _CONFIRM_TTL,
+        }
+        if not _write(db, member, pending):
+            _link_sent.pop(key, None)
+            raise _signed_out()
         db.commit()
-        link = f"{settings.public_base_url}/manage#confirm={member.pending_token}"
+        link = f"{settings.public_base_url}/manage#confirm={token}"
         background.add_task(
             _mail,
             address,

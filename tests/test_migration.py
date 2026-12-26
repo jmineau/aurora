@@ -417,7 +417,7 @@ def test_recipients_gets_the_email_change_columns(tmp_path):
     with engine.begin() as conn:
         for stmt in PRE_PENDING_RECIPIENTS.split(";"):
             conn.exec_driver_sql(stmt)
-    pending = {
+    added = {
         "pending_address",
         "pending_token",
         "pending_expires_at",
@@ -425,12 +425,12 @@ def test_recipients_gets_the_email_change_columns(tmp_path):
         "undo_token",
         "undo_expires_at",
     }
-    assert not pending & {c["name"] for c in inspect(engine).get_columns("recipients")}
+    assert not added & {c["name"] for c in inspect(engine).get_columns("recipients")}
 
     for _ in range(2):  # idempotent
         init_db(engine)
         cols = {c["name"]: c for c in inspect(engine).get_columns("recipients")}
-        assert pending <= set(cols) and all(cols[name]["nullable"] for name in pending)
+        assert added <= set(cols) and all(cols[name]["nullable"] for name in added)
         with engine.connect() as conn:
             # The row and its token are kept, with no change waiting.
             assert (
@@ -451,6 +451,7 @@ def test_recipients_gets_the_email_change_columns(tmp_path):
     db = sessionmaker(bind=engine)()
     row = db.get(Recipient, 7)
     row.pending_address, row.pending_expires_at = "new@example.com", utcnow()
+    row.undo_address, row.undo_expires_at = "old@example.com", utcnow()
     db.commit()
     db.close()
 

@@ -105,7 +105,10 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     gets alerts here.
   - [ ] The page does not show an email change that is waiting, and the only
     way to cancel one is "New link". After a change the address cannot be
-    changed again for 7 days, and the page does not say so until it is tried.
+    changed again for 7 days unless it is undone, and the page does not say so
+    until it is tried.
+  - [ ] The undo link of an email change is mailed once. If that mail fails or
+    is deleted, nothing sends it again and the way back is the host.
   - [ ] The member page's mails have the aurora mailbox as `Reply-To`, like an
     alert, so a subscriber's reply to one that starts with yes or no is read as
     a sighting label.

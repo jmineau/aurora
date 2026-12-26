@@ -9,13 +9,17 @@ from email.message import EmailMessage
 from types import SimpleNamespace
 
 import pytest
-from fastapi import BackgroundTasks
+from fastapi import BackgroundTasks, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 import aurora.main as main
 from aurora import email_channel, inbox, member, public_api, reach
 from aurora.config import Settings, settings
 from aurora.db import (
     AlertLog,
+    Base,
     Observation,
     Recipient,
     Subscription,
@@ -603,6 +607,107 @@ def test_an_undo_is_refused_when_the_old_address_is_someone_elses_now(
     memory_db.refresh(place)
     assert (who.address, place.recipient) == (NEW, NEW)
     assert api.get("/api/member/me", headers=bearer(who)).status_code == 200
+
+
+# ── Two requests at once ──────────────────────────────────────────────────────
+#
+# A request checks its token and then writes, and another request can finish in
+# between.  These run the steps by hand, one session per request on a file
+# database, as the server has; the `api` fixture shares one session.
+
+
+@pytest.fixture
+def sessions(tmp_path, on, smtp):
+    """A session factory on a database where ME is an email recipient."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'member.db'}")
+    Base.metadata.create_all(engine)
+    make = sessionmaker(bind=engine)
+    with make() as db:
+        recipient_for(db, "email", ME)
+        db.commit()
+    yield make
+    engine.dispose()
+
+
+def stored(sessions) -> Recipient:
+    """The one recipient as the database has it now."""
+    with sessions() as db:
+        return db.query(Recipient).one()
+
+
+def signed_in(db, token) -> Recipient:
+    """The first step of a signed-in request: the token check."""
+    return member.require_member(
+        HTTPAuthorizationCredentials(scheme="Bearer", credentials=token), db
+    )
+
+
+def ask_change(db, who, email):
+    return member.request_email_change(
+        member.LinkRequest(email=email), BackgroundTasks(), who, db
+    )
+
+
+def press(route, sessions, token) -> str:
+    """Confirm or undo with *token*; returns the new sign-in token."""
+    with sessions() as db:
+        return route(member.ConfirmRequest(token=token), BackgroundTasks(), db).token
+
+
+def status(call, *args) -> int:
+    with pytest.raises(HTTPException) as refused:
+        call(*args)
+    return refused.value.status_code
+
+
+def test_a_new_link_checked_before_an_undo_cannot_write_after_it(sessions):
+    with sessions() as db:
+        ask_change(db, signed_in(db, stored(sessions).manage_token), NEW)
+    at_new = press(member.confirm_email, sessions, stored(sessions).pending_token)
+
+    # "New link" from the new address passes its token check...
+    with sessions() as in_flight:
+        who = signed_in(in_flight, at_new)
+        # ...the old mailbox undoes the change...
+        back = press(member.undo_email, sessions, stored(sessions).undo_token)
+        # ...and then its handler runs.
+        assert status(member.replace_token, who, in_flight) == 401
+
+    row = stored(sessions)
+    assert (row.address, row.manage_token) == (ME, back)
+
+
+def test_a_change_checked_before_the_confirm_cannot_write_after_it(sessions):
+    """Or the confirm after next would point the undo at another address."""
+    token = stored(sessions).manage_token
+    with sessions() as db:
+        ask_change(db, signed_in(db, token), NEW)
+
+    with sessions() as in_flight:
+        who = signed_in(in_flight, token)
+        press(member.confirm_email, sessions, stored(sessions).pending_token)
+        assert status(ask_change, in_flight, who, "third@example.com") == 401
+
+    row = stored(sessions)
+    assert (row.address, row.undo_address, row.pending_token) == (NEW, ME, None)
+
+
+def test_a_confirm_overtaken_by_a_new_link_changes_nothing(sessions):
+    token = stored(sessions).manage_token
+    with sessions() as db:
+        ask_change(db, signed_in(db, token), NEW)
+
+    with sessions() as confirming:
+        # The confirm has found the row by its token...
+        who = confirming.query(Recipient).one()
+        # ..."New link" cancels the change...
+        with sessions() as db:
+            newest = member.replace_token(signed_in(db, token), db).token
+        # ...and then the confirm writes.
+        assert status(member._move, confirming, who, NEW, member._NO_UNDO) == 404
+
+    row = stored(sessions)
+    assert (row.address, row.manage_token) == (ME, newest)
 
 
 def test_an_address_that_already_gets_alerts_is_refused_at_the_confirm(

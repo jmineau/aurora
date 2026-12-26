@@ -211,8 +211,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   member's token; `member.open` needs none, so a route there must hold no
   subscriber data and answer the same whoever asks. The exceptions are
   `POST /api/member/email/confirm` and `/undo`, which check the token mailed
-  to the new or the old address themselves. A test lists the only unguarded routes by name: a new one on
-  `member.open` is added there on purpose.
+  to the new or the old address themselves. A test lists the only unguarded
+  routes by name: a new one on `member.open` is added there on purpose.
 - **The member routes** (`member.py`) are 404 unless `PUBLIC_BASE_URL` is set.
   A member is a `Recipient`, found by the bearer token from their link
   (`/manage#<token>`). Every query on `member.router` filters on that
@@ -226,6 +226,11 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
 - **Nothing the signed-in member does may stop the undo of an email change**
   (`Recipient.undo_*`): it is the old mailbox's way back from a change someone
   else made. "New link" leaves it, and a second change waits until it expires.
+- **Write a `Recipient` row through `member._write`**, which changes it only if
+  the sign-in token is still the one the request read. FastAPI runs the token
+  check and the handler as separate steps, and a confirm, an undo or "New
+  link" can finish in between; each replaces the token, so a write decided
+  before one of them must not land after it.
 - `member.py` imports the database, so the public modules must not import it
   (the import-linter contract names it).
 - The admin page is read-only, masks recipients and never returns an inReach
