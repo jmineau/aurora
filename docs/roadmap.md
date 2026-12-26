@@ -96,11 +96,15 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     opened in a browser.
   - [ ] A report's time is read in the device's time zone, not the place's.
   - [ ] A member can label every logged check of a night, and a reply and a
-    report half an hour apart land on two snapshots. The fit counts each as
+    report one check apart land on two snapshots. The fit counts each as
     an independent label. Only daylight is refused: a report in twilight is
     kept, and the fit has no feature for how dark it was.
   - [ ] In the list of reports, a reply to a "worth the drive" alert shows the
     home place, not the site it was about.
+  - [ ] A report links to the nearest snapshot within 3 hours. Where the place
+    was not checked for a while (alerts off, the server down), that is the sky
+    of up to 3 hours earlier or later, and the daylight check looks at the
+    report's time, not the snapshot's.
   - [ ] Add and remove places.
   - [ ] An unsubscribe link in every alert email.
   - [ ] The admin page through the owner's member sign-in.
@@ -208,4 +212,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - Member page: changing your own email address, confirmed from the new one and
   undone from the old one for 7 days (#39).
 - Member page: "My observations", reporting a night at one of your places; one
-  label per recipient and snapshot (#PRNUM).
+  label per recipient and snapshot (#43).

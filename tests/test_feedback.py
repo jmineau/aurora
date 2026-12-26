@@ -211,14 +211,10 @@ class TestLinking:
             return obs.saw_aurora, obs.intensity, obs.note, obs.source
 
         page = {"observed_at": now, "source": "member_page"}
-        label("nearest", True, intensity=2, note="arc", **page)
-        # A bare Y that agrees keeps what the report said about it.
-        assert label("reply", True, source="sms_reply") == (
-            True,
-            2,
-            "arc",
-            "sms_reply",
-        )
+        looked = label("nearest", True, intensity=2, note="arc", **page)
+        # A bare Y that agrees leaves the report as it is, time looked included.
+        assert label("reply", True, source="sms_reply") == looked
+        assert db.query(Observation).one().observed_at == now
         # One that does not agree replaces it whole.
         assert label("reply", False, source="sms_reply") == (
             False,
@@ -378,5 +374,41 @@ class TestReportEndpoint:
             assert body["intensity"] == 2
             assert body["lat"] == pytest.approx(64.8)
             assert db.query(Observation).count() == 1
+        finally:
+            main.app.dependency_overrides.clear()
+
+    def test_a_second_report_for_a_recipient_replaces_unless_it_names_a_place(
+        self, db, monkeypatch
+    ):
+        from fastapi.testclient import TestClient
+
+        import aurora.main as main
+
+        monkeypatch.setattr(main, "init_db", lambda: None)
+        monkeypatch.setattr(main, "init_cache", lambda: None)
+        monkeypatch.setattr(main.scheduler, "start", lambda: None)
+        monkeypatch.setattr(main.scheduler, "shutdown", lambda **_: None)
+        main.app.dependency_overrides[main.get_db] = lambda: db
+        sub = _sub(db)
+        when = dt.datetime(2026, 1, 15, 6, 0)
+        home = _snapshot(db, sub, checked_at=when, alerted=False)
+        body = {"recipient": sub.recipient, "observed_at": f"{when.isoformat()}Z"}
+
+        try:
+            with TestClient(main.app) as client:
+                for saw in (False, True):
+                    r = client.post("/report", json=body | {"saw_aurora": saw})
+                    assert r.status_code == 201
+                (label,) = db.query(Observation).all()
+                assert label.saw_aurora is True and label.alert_log_id == home.id
+
+                # Seen somewhere else that night: not an answer about home.
+                r = client.post(
+                    "/report",
+                    json=body | {"saw_aurora": False, "location": "65.0,-147.0"},
+                )
+                assert r.status_code == 201 and r.json()["lat"] == pytest.approx(65.0)
+            db.refresh(label)
+            assert label.saw_aurora is True and db.query(Observation).count() == 2
         finally:
             main.app.dependency_overrides.clear()

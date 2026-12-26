@@ -92,6 +92,8 @@ _UNDO_TTL = dt.timedelta(days=7)
 _DEAD_LINK = "That link has been used or is too old."
 # How far back a night can be reported, and how many reports the page lists.
 _REPORT_WINDOW = dt.timedelta(days=7)
+# A phone's clock may be a little ahead of the server's.
+_CLOCK_SLACK = dt.timedelta(minutes=5)
 _LAST_REPORTS = 10
 
 
@@ -572,9 +574,11 @@ def report_observation(
     place within reach (it is logged only while the place's alerts are on).
     """
     sub = _own_subscription(db, member, req.subscription_id)
-    when = req.observed_at.astimezone(dt.UTC).replace(tzinfo=None)
-    if not dt.timedelta(0) <= utcnow() - when <= _REPORT_WINDOW:
+    # Before converting it: a time at the edge of the calendar cannot be made UTC.
+    age = utcnow().replace(tzinfo=dt.UTC) - req.observed_at
+    if not -_CLOCK_SLACK <= age <= _REPORT_WINDOW:
         raise HTTPException(status_code=422, detail="Give a time in the last 7 days.")
+    when = req.observed_at.astimezone(dt.UTC).replace(tzinfo=None)
     # The fit has no feature for daylight, so a "saw nothing" at noon would
     # teach it that those conditions hide the aurora.  Also catches am for pm.
     if _darkness(sub.lat, sub.lon, req.observed_at) == 0:

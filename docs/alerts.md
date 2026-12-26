@@ -57,9 +57,11 @@ saw nothing count as much as sightings. A report is linked to what the server
 logged about the sky at that place nearest that time, which is what the
 [calibration](calibration.md) learns from. So it is refused when the sun was up
 there, and when the server logged nothing for the place within 3 hours: it
-logs a place only while its alerts are on. Each logged time has one answer
-from you: a second report replaces the first, and so does a Y or N reply to
-the alert of that time. The section lists your last 10 reports and replies.
+logs a place only while its alerts are on. The server keeps one answer from
+you for each time it logged the place (every `CHECK_INTERVAL_MINUTES`): a
+later report for about the same time replaces it, and so does a Y or N reply
+that disagrees with it, when the alert was about the place itself at that
+time. The section lists your last 10 reports and replies.
 
 To get your alerts at another address, enter it under "My email address". A
 link is mailed to the new address and works for 24 hours; open it and press

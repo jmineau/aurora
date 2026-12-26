@@ -15,7 +15,8 @@ people actually saw, so that a score of 40 means a 40 % chance.
   conditions logged for the place nearest the time they looked, and refused
   if the sun was up or nothing was logged within 3 hours.
   A subscriber has one label per logged snapshot: answer again to correct it,
-  by a reply or a report, and the newest answer counts.
+  by a reply or a report, and the newest answer counts. A reply that only
+  repeats the label changes nothing.
   Sightings (and blank nights) can also be logged with
   [`POST /report`](http-api.md#report-a-sighting) or imported from a
   spreadsheet with past conditions reconstructed from reanalysis (see

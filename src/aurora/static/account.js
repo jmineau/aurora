@@ -163,6 +163,9 @@
     var when = new Date($("report-when").value);
     // A browser without a date and time picker shows a plain text field.
     if (isNaN(when)) { say("Enter the date and time like 2026-12-24T22:30."); return; }
+    // Two posts at once could both be stored for one logged time.
+    var send = ev.target.querySelector("button");
+    send.disabled = true;
     api("POST", "/api/member/observations", {
       subscription_id: Number($("report-place").value),
       observed_at: when.toISOString(),
@@ -173,7 +176,7 @@
       reports(list);
       $("report-form").reset();
       say("Reported. Thank you.");
-    }).catch(fail);
+    }).catch(fail).then(function () { send.disabled = false; });
   });
   $("sign-out").addEventListener("click", function () {
     signOut();

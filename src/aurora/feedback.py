@@ -24,7 +24,7 @@ Two linking strategies:
   closest snapshot in time (alerted or not) within a tolerance window.
 
 Either way a recipient has one label per snapshot: a newer answer replaces the
-older one, however each arrived, so the fit never counts a snapshot twice.
+older one, however each arrived, or the fit would count that snapshot twice.
 
 Datetimes are normalised to naive UTC to match the rest of the DB (see the
 datetime-hygiene item in docs/roadmap.md).
@@ -170,7 +170,8 @@ def record_observation(
 
     A recipient's second answer for the same snapshot updates the first one:
     one snapshot gives one label, and the newest answer wins ("Y", then "N,
-    sorry, it was clouds"), whether it came as a reply or as a report.
+    sorry, it was clouds"), whether it came as a reply or as a report.  A
+    report that names its own place (*lat*, *lon*) is always a new row.
     """
     observed_at = _naive_utc(observed_at)
     sub_ids = _subscription_ids(
@@ -179,22 +180,25 @@ def record_observation(
 
     find = _replied_alert_snapshot if link == "reply" else nearest_snapshot
     snapshot = find(db, sub_ids, observed_at)
-    earlier = snapshot and (
-        db.query(Observation)
-        .filter(
-            Observation.recipient == recipient,
-            Observation.alert_log_id == snapshot.id,
+    earlier = None
+    # A report that names its own place is not an answer about the snapshot's.
+    if snapshot is not None and lat is None and lon is None:
+        earlier = (
+            db.query(Observation)
+            .filter(
+                Observation.recipient == recipient,
+                Observation.alert_log_id == snapshot.id,
+            )
+            .order_by(Observation.id.desc())
+            .first()
         )
-        .order_by(Observation.id.desc())
-        .first()
-    )
     if earlier:
-        # A Y/N carries no strength or note: one that agrees keeps the report's.
+        # A Y/N that agrees adds nothing: it has no strength, note or time looked.
         if link != "reply" or saw_aurora != earlier.saw_aurora:
+            earlier.saw_aurora, earlier.observed_at = saw_aurora, observed_at
             earlier.intensity, earlier.note = intensity, note
-        earlier.saw_aurora, earlier.observed_at = saw_aurora, observed_at
-        earlier.source = source
-        db.commit()
+            earlier.source = source
+            db.commit()
         return earlier
 
     # A reply to a reach alert labels the site that was suggested: the linked

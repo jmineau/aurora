@@ -145,7 +145,9 @@ changing it:
 - **One label per recipient and snapshot.** `feedback.record_observation`
   replaces the recipient's earlier label on the snapshot it links to, whether
   each came as a reply or as a report, or the fit would count that snapshot
-  twice. A new way for a subscriber to answer goes through it.
+  twice. A Y/N that agrees with the label leaves it as it is, and a report
+  with its own `lat`/`lon` is always a new row. A new way for a subscriber to
+  answer goes through it.
 - A report from the member page links to the home snapshot of the chosen
   place nearest in time. It is refused, not stored, when none is within 3 h
   (an unlinked label does nothing) and when the sun was up there (the fit has

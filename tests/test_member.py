@@ -394,10 +394,13 @@ def test_a_place_that_is_someone_elses_is_refused_like_a_missing_one(
         # The clock is at NIGHT + 1 h: 7 days back is the limit, now is the other.
         (NIGHT + HOUR - dt.timedelta(days=7), None, 201),
         (NIGHT + HOUR - dt.timedelta(days=7, minutes=1), None, 422),
-        (NIGHT + HOUR, None, 201),
-        (NIGHT + HOUR + dt.timedelta(minutes=1), None, 422),
+        # A phone's clock may run up to 5 minutes ahead of the server's.
+        (NIGHT + HOUR + dt.timedelta(minutes=5), None, 201),
+        (NIGHT + HOUR + dt.timedelta(minutes=6), None, 422),
         # Noon: the fit would learn that a clear day hides the aurora.
         (NIGHT - 12 * HOUR, None, 422),
+        # Twilight, the sun about 5 degrees down: alerts go out then too.
+        (NIGHT - 6.25 * HOUR, None, 201),
         # Dark, but the place was not being checked within 3 hours of it.
         (NIGHT - 4 * HOUR, NIGHT - dt.timedelta(minutes=59), 409),
         (NIGHT - 4 * HOUR, NIGHT - HOUR, 201),
@@ -420,6 +423,9 @@ def test_a_report_the_fit_could_not_use_is_refused_and_not_stored(
     "body",
     [
         {"observed_at": NIGHT.isoformat()},  # no offset: which midnight?
+        # The ends of the calendar, which have no UTC time.
+        {"observed_at": "9999-12-31T23:59:59-23:59"},
+        {"observed_at": "0001-01-01T00:00:00+23:59"},
         {"saw_aurora": None},
         {"intensity": 4},
         {"intensity": -1},
