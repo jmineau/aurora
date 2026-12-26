@@ -68,7 +68,8 @@ up at the place.
 - **Somewhere else** nothing was logged. The report is saved and shows as
   waiting until the host runs `aurora-import --pending`, which looks the sky
   up in weather archives; those run some days behind. A second report for
-  the same place within half an hour replaces the first.
+  the same place in the same clock hour replaces the first: the archives are
+  hourly.
 
 The section lists your last 10 reports and replies.
 

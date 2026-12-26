@@ -103,7 +103,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     home place, not the site it was about.
   - [ ] A report "somewhere else" counts only after the host runs
     `aurora-import --pending`; nothing runs it on a schedule. Its aurora
-    strength is the Kp oval model, not OVATION. The same place given two ways
+    strength is the Kp oval model, not OVATION, and its haze is a typical
+    value when the aerosol archive does not answer. The same place given two ways
     (a name, then coordinates) is two labels, and so is a report "somewhere
     else" for a place that also has an alert.
   - [ ] A report links to the nearest snapshot within 3 hours. Where the place

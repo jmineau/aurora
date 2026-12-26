@@ -51,7 +51,7 @@ from aurora.factors.moon import fetch_moon
 from aurora.factors.terrain import fetch_terrain
 from aurora.factors.weather import fetch_weather_archive
 from aurora.geocoding import geocode
-from aurora.score import sightline_cloud_cover
+from aurora.score import _darkness, sightline_cloud_cover
 
 _DEFAULT_CSV = Path("data/observations.csv")
 _YES = {"y", "yes", "true", "1"}
@@ -235,8 +235,10 @@ async def link_pending(db, client: httpx.AsyncClient) -> list[str]:
     Reconstruct the conditions of every observation that waits for them.
 
     Those are the ones with coordinates and no snapshot: reports at a place the
-    server was not checking.  One the archives cannot answer yet (they run
-    days behind) stays as it is for the next run.  Returns a line per report.
+    server was not checking.  One the weather or the Kp archive cannot answer
+    yet (they run days behind) stays as it is for the next run, and so does
+    one made in daylight, which the fit has no feature for (``POST /report``
+    takes any time).  Returns a line per report.
     """
     waiting = (
         db.query(Observation)
@@ -251,15 +253,23 @@ async def link_pending(db, client: httpx.AsyncClient) -> list[str]:
     lines = []
     for obs in waiting:
         where = f"{obs.observed_at:%Y-%m-%d %H:%M} UTC @ {obs.lat:.3f},{obs.lon:.3f}"
+        if _darkness(obs.lat, obs.lon, obs.observed_at) == 0:
+            lines.append(f"left out (the sun was up): {where}")
+            continue
         try:
             factors = await reconstruct_factors(
                 client, obs.lat, obs.lon, obs.observed_at
             )
+            # Once linked a report is not looked at again, so not with a gap:
+            # the fit reads a missing Kp as "the aurora was fully there".
+            if factors["kp_index"] is None:
+                raise ValueError("the Kp archive did not answer")
+            obs.alert_log_id = _reconstructed(db, obs.observed_at, factors).id
+            db.commit()
         except Exception as exc:  # keep going; most often the archive lags
+            db.rollback()
             lines.append(f"still waiting: {where}: {type(exc).__name__}: {exc}")
             continue
-        obs.alert_log_id = _reconstructed(db, obs.observed_at, factors).id
-        db.commit()
         lines.append(f"linked: {where}")
     return lines
 

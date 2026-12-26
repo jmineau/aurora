@@ -58,8 +58,10 @@ uv run aurora-calibrate --drop kp   # the same without Kp
 that has a place but no snapshot (member reports "somewhere else", and
 `POST /report` with only a `location`), the way a
 [spreadsheet import](collecting-observations.md) does. The fit skips a report
-until then. A night the weather archive does not hold yet stays waiting for
-the next run.
+until then. A night the weather archive or the Kp archive does not answer
+for stays waiting for the next run, and a report made while the sun was up is
+left out each time: `POST /report` takes any time, and the fit has no feature
+for daylight. The run prints one line per report.
 
 With Docker: `docker compose run --rm aurora aurora-calibrate`.
 
