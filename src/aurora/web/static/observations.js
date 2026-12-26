@@ -65,8 +65,106 @@
       if (sky.moon_illumination !== null) line("Moonlight", sky.moon_illumination ? percent(sky.moon_illumination * 100) : "None (moon down or new)");
       line("The sky then", sky.reconstructed ? "Looked up later from weather archives" : "Logged by the server that night");
     }
+    photo(o);
     $("detail").showModal();
   }
+
+  // ── The report's one photo ────────────────────────────────────────────────
+  var shown = null;          // the observation in the detail
+  var turn = 0;              // counts what the box was asked to show: a late answer is dropped
+  var PHOTO_BYTES = 3000000; // the server's limit (member.py)
+  function send(method, o, body) {
+    return fetch("/api/member/observations/" + o.id + "/photo", {
+      method: method,
+      headers: { Authorization: "Bearer " + token },
+      body: body,
+      cache: "no-store"
+    }).then(function (r) {
+      if (r.ok) return r;
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        throw new Error(typeof j.detail === "string" ? j.detail : "That did not work (HTTP " + r.status + ").");
+      });
+    });
+  }
+  // One request at a time: the server would take two, and the box would not
+  // know which answer is the last.
+  function busy(on, text) {
+    $("photo-file").disabled = $("photo-remove").disabled = on;
+    $("photo-problem").textContent = text;
+  }
+  // A server that keeps no photos says photo: null, and the box stays away.
+  function photo(o) {
+    shown = o;
+    var mine = ++turn;
+    var img = $("detail-photo");
+    img.hidden = true;
+    img.removeAttribute("src");
+    $("photo-box").hidden = o.photo === null;
+    $("photo-remove").hidden = !o.photo;
+    $("photo-label").textContent = o.photo ? "Replace the photo:" : "Add a photo:";
+    busy(false, "");
+    if (!o.photo) return;
+    // Fetched with the token and shown as a data: address: an <img> cannot
+    // send the token, and the page's policy allows no blob: images.
+    send("GET", o).then(function (r) { return r.blob(); }).then(function (blob) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        if (mine !== turn) return;
+        img.src = reader.result;
+        img.hidden = false;
+      };
+      reader.readAsDataURL(blob);
+    }).catch(function (e) { if (mine === turn) busy(false, e.message); });
+  }
+  // At most 2400 px on the long side, as a JPEG.  Drawing it again also drops
+  // what the camera wrote into the file: where, when and with which phone.
+  function shrink(file, quality) {
+    // Inside a promise: a browser without createImageBitmap throws here.
+    return Promise.resolve().then(function () { return createImageBitmap(file); }).then(function (pic) {
+      var scale = Math.min(1, 2400 / Math.max(pic.width, pic.height));
+      var canvas = document.createElement("canvas");
+      canvas.width = Math.round(pic.width * scale);
+      canvas.height = Math.round(pic.height * scale);
+      canvas.getContext("2d").drawImage(pic, 0, 0, canvas.width, canvas.height);
+      pic.close();
+      return new Promise(function (done) { canvas.toBlob(done, "image/jpeg", quality); });
+    }, function () {
+      throw new Error("That file could not be read as a picture.");
+    }).then(function (blob) {
+      if (blob && blob.size <= PHOTO_BYTES) return blob;
+      // A noisy night sky compresses badly: once more, harder.
+      if (blob && quality > 0.5) return shrink(file, 0.5);
+      throw new Error("That picture could not be made small enough.");
+    });
+  }
+  // After a request for report o: show what is now true, unless the detail
+  // has moved on to another report.
+  function settle(o, mine, has, text) {
+    if (has !== null) o.photo = has;
+    if (mine !== turn) return;
+    photo(o);
+    busy(false, text);
+    // "Remove" hides itself: keep the keyboard somewhere.
+    $("photo-file").focus();
+  }
+  $("photo-file").addEventListener("change", function () {
+    var o = shown, mine = turn, file = this.files[0];
+    // Emptied now: picking the same file again after a failure must count.
+    this.value = "";
+    if (!o || !file) return;
+    busy(true, "Sending the photo...");
+    shrink(file, 0.8).then(function (blob) { return send("PUT", o, blob); }).then(function () {
+      settle(o, mine, true, "");
+    }, function (e) { settle(o, mine, null, e.message); });
+  });
+  $("photo-remove").addEventListener("click", function () {
+    var o = shown, mine = turn;
+    busy(true, "Removing the photo...");
+    send("DELETE", o).then(function () {
+      settle(o, mine, false, "");
+    }, function (e) { settle(o, mine, null, e.message); });
+  });
+  $("detail").addEventListener("close", function () { shown = null; turn += 1; });
 
   function table(rows, empty) {
     var box = $("table");

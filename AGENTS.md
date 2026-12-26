@@ -252,6 +252,10 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   not exist. Observations have no `recipient_id`: a member's own are the rows
   under their address (`Observation.recipient`). The token goes in a header, never in a path, a query or a cookie,
   and a GET never changes anything: mail scanners open links.
+- **A member's photo** is a file in `PHOTO_DIR` named by `Observation.photo`,
+  a random name and never the row's id. The server never creates the folder
+  (a drive that is not mounted must refuse the upload) and serves a photo
+  only to the member whose report it is.
 - **A member's address is stored three times**: `Recipient.address` and the
   `recipient` string on their `Subscription` and `Observation` rows, which the
   check cycle and the replies read. `member._move` changes all three in one

@@ -8,6 +8,7 @@ The member page: a subscriber signs in with a link and changes their own alerts.
     PATCH /api/member/subscriptions/{id}   threshold, drive limit, on or off
     POST  /api/member/observations         I looked, at one of my places or elsewhere: saw it or not
     GET   /api/member/observations         all my reports, for the map and the table
+    PUT   /api/member/observations/{id}/photo     my photo of that night (JPEG); also GET, DELETE
     POST  /api/member/pause                turn all my subscriptions off
     POST  /api/member/token                new link; the old one stops working
     POST  /api/member/email                mail a confirm link to a new address
@@ -32,11 +33,22 @@ to the new and to the old address.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import logging
+import secrets
+import threading
 import time
+from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Request,
+    Response,
+)
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import (
@@ -50,6 +62,7 @@ from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.query import RowReturningQuery
+from starlette.requests import ClientDisconnect
 
 from aurora import feedback, lattice, messages
 from aurora.channels import notify
@@ -119,6 +132,13 @@ _place_budget = Budget(per_minute=10, per_day=200)
 _LAST_REPORTS = 10
 # How many the page of all reports gets.
 _ALL_REPORTS = 1000
+# A photo: what the page's 2400 px JPEG comes to, with room.  observations.js
+# has the same number.
+_PHOTO_BYTES = 3_000_000
+# 600 MB a member at most.
+_PHOTOS_PER_MEMBER = 200
+# How long a photo's body may take to arrive.
+_PHOTO_SECONDS = 60
 # How many "worth the drive" alerts the page offers as places to report at.
 _LAST_SITES = 5
 # How long after its alert a report at the alert's site may be: that night.
@@ -288,6 +308,9 @@ class ObservationOut(BaseModel):
     """Where they stood: the report's own place, else the subscription's."""
     sky: SkyOut | None
     """None while not linked."""
+    id: int
+    photo: bool | None
+    """Whether the report has a photo; None when this server keeps no photos."""
 
 
 class AlertedSiteOut(BaseModel):
@@ -423,6 +446,8 @@ def _observations_out(
                 linked=logged is not None,
                 lat=lat,
                 lon=lon,
+                id=obs.id,
+                photo=obs.photo is not None if settings.photo_dir else None,
                 sky=logged
                 and SkyOut(
                     score=logged.visibility_score,
@@ -732,6 +757,162 @@ def all_observations(
 ):
     # shortcut: no paging, the newest 1000; page it when a member has more.
     return _observations_out(db, member, _ALL_REPORTS)
+
+
+# ── A photo of the night ──────────────────────────────────────────────────────
+
+# One upload or removal at a time: each reads the name on the row, writes and
+# then unlinks, and two at once would leave a file that no row names.
+# shortcut: one process, like Budget; a second worker needs a row lock.
+_photo_lock = threading.Lock()
+
+
+def _photo_dir() -> Path:
+    if not settings.photo_dir:
+        raise HTTPException(status_code=404, detail="This server keeps no photos.")
+    folder = Path(settings.photo_dir)
+    # Never created here: on a drive that is not mounted it is missing.
+    if not folder.is_dir():
+        log.warning("PHOTO_DIR %s is not a folder: photos are refused.", folder)
+        raise _photos_away()
+    return folder
+
+
+def _photos_away() -> HTTPException:
+    return HTTPException(status_code=503, detail="Photos are not available right now.")
+
+
+def _my_observation(db: Session, member: Recipient, observation_id: int) -> Observation:
+    obs = (
+        db.query(Observation)
+        .filter(
+            Observation.id == observation_id,
+            Observation.recipient == member.address,
+        )
+        .first()
+    )
+    if obs is None:
+        raise HTTPException(status_code=404, detail="No such report.")
+    return obs
+
+
+async def _photo_body(
+    request: Request,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+) -> bytes:
+    """Read at most a photo's worth of the body, and only for a signed-in member."""
+    # The token check left the session holding a pooled connection: give it
+    # back, or a few slow uploads would keep the check cycle waiting for one.
+    db.rollback()
+    data = bytearray()
+    try:
+        async with asyncio.timeout(_PHOTO_SECONDS):
+            async for chunk in request.stream():
+                data += chunk
+                if len(data) > _PHOTO_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"A photo is at most {_PHOTO_BYTES // 1_000_000} MB.",
+                    )
+    except TimeoutError:
+        raise HTTPException(
+            status_code=408, detail="The photo took too long to arrive."
+        ) from None
+    except ClientDisconnect:
+        raise HTTPException(status_code=400, detail="The upload stopped.") from None
+    return bytes(data)
+
+
+@router.put(
+    "/observations/{observation_id}/photo",
+    status_code=204,
+    summary="Attach my photo of that night to my report (a JPEG, replacing the one there).",
+)
+def put_photo(
+    observation_id: int,
+    data: bytes = Depends(_photo_body),
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Keep the photo as a file in ``PHOTO_DIR`` and its name on the report.
+
+    The file is stored as sent and only ever served back to its member, as
+    ``image/jpeg``; the page shrinks it and so drops what the camera wrote
+    into it.
+    """
+    folder = _photo_dir()
+    if not data.startswith(b"\xff\xd8\xff"):
+        raise HTTPException(status_code=422, detail="The photo must be a JPEG.")
+    with _photo_lock:
+        obs = _my_observation(db, member, observation_id)
+        others = (
+            db.query(Observation)
+            .filter(
+                Observation.recipient == member.address,
+                Observation.photo.is_not(None),
+                Observation.id != obs.id,
+            )
+            .count()
+        )
+        if others >= _PHOTOS_PER_MEMBER:
+            raise HTTPException(
+                status_code=422,
+                detail=f"You have {_PHOTOS_PER_MEMBER} photos. Remove one first.",
+            )
+        # hex: a name that cannot start with "-".
+        old, new = obs.photo, folder / f"{secrets.token_hex(16)}.jpg"
+        try:
+            new.write_bytes(data)
+            obs.photo = new.name
+            db.commit()
+        except Exception as exc:
+            # A full disk leaves part of a file, and a failed commit a whole one.
+            new.unlink(missing_ok=True)
+            if isinstance(exc, OSError):
+                log.warning("Could not write a photo to %s: %s", folder, exc)
+                raise _photos_away() from None
+            raise
+        if old:
+            (folder / old).unlink(missing_ok=True)
+
+
+@router.get("/observations/{observation_id}/photo", summary="My photo of that night.")
+def get_photo(
+    observation_id: int,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    folder = _photo_dir()
+    obs = _my_observation(db, member, observation_id)
+    try:
+        # "": a report with no photo names the folder, which is no file.
+        data = (folder / (obs.photo or "")).read_bytes()
+    except OSError:
+        raise HTTPException(status_code=404, detail="No photo.") from None
+    # A Response returned as it is does not get the router's headers.
+    return Response(data, media_type="image/jpeg", headers=_NO_STORE)
+
+
+@router.delete(
+    "/observations/{observation_id}/photo",
+    status_code=204,
+    summary="Remove my photo from my report.",
+)
+def delete_photo(
+    observation_id: int,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    # 503 with the folder away: "removed" must mean the file is gone.
+    folder = _photo_dir()
+    with _photo_lock:
+        obs = _my_observation(db, member, observation_id)
+        old, obs.photo = obs.photo, None
+        db.commit()
+        if old:
+            (folder / old).unlink(missing_ok=True)
 
 
 @router.post(

@@ -132,6 +132,15 @@ How the link works, and why:
   tile policy asks for a referrer, so the tiles send the site's origin and no
   path. The tiles a browser asks for show OpenStreetMap roughly which region
   the member's places are in.
+- **A member's photos stay theirs.** A photo is a file in `PHOTO_DIR` under a
+  random name, which is kept on the report's row; the name is never the row's
+  id, because SQLite gives a deleted row's id to a later row. It is served
+  only by `GET /api/member/observations/{id}/photo`, to the member whose
+  report it is, as `image/jpeg` with `nosniff`. The server stores the bytes
+  as sent and checks only that they start like a JPEG and stay under 3 MB.
+  The page shrinks the picture on a canvas first, which drops the camera's
+  metadata; a client that skips the page keeps whatever it sends, in its own
+  file. No public page or other member can reach a photo.
 - **Nobody has to keep the email.** The browser keeps the token in
   `localStorage` after the first open, and the script takes it out of the
   address bar. On a new device, or after "Sign out", entering the address at
