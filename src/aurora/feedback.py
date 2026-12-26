@@ -162,6 +162,7 @@ def record_observation(
     note: str | None = None,
     place: str | None = None,
     link: str = "nearest",
+    alert: AlertLog | None = None,
 ) -> Observation:
     """
     Persist an observation, linking it to the best AlertLog snapshot.
@@ -172,7 +173,8 @@ def record_observation(
     last sent to the recipient (for Y/N answers); ``"nearest"`` links to the
     closest snapshot in time to *observed_at* (for unsolicited reports);
     ``"later"`` links to nothing yet (a report at *lat*, *lon*, named *place*,
-    where nothing is logged).
+    where nothing is logged).  *alert* names the snapshot instead, when the
+    caller knows which alert the answer is about.
 
     A recipient's second answer for the same snapshot updates the first one:
     one snapshot gives one label, and the newest answer wins ("Y", then "N,
@@ -206,7 +208,7 @@ def record_observation(
         ).first()
     else:
         find = _replied_alert_snapshot if link == "reply" else nearest_snapshot
-        snapshot = find(db, sub_ids, observed_at)
+        snapshot = alert or find(db, sub_ids, observed_at)
         # A report that names its own place is not an answer about the snapshot's.
         if snapshot is not None and lat is None and lon is None:
             earlier = mine.filter(Observation.alert_log_id == snapshot.id).first()
@@ -219,11 +221,11 @@ def record_observation(
             db.commit()
         return earlier
 
-    # A reply to a reach alert labels the site that was suggested: the linked
+    # An answer to a reach alert labels the site that was suggested: the linked
     # snapshot carries that site's factors, and the observation its position.
+    # (Only an alert's snapshot has a site: "nearest" finds home snapshots.)
     if (
-        link == "reply"
-        and snapshot is not None
+        snapshot is not None
         and snapshot.site is not None
         and lat is None
         and lon is None

@@ -37,9 +37,9 @@
     <h2>My places</h2>
     <div class="places" id="places"></div>
     <h2>My observations</h2>
-    <p>Report every night you looked, also when you saw nothing: those count as much. Pick the place where you stood. If you drove somewhere after an alert, do not pick the place you drove from: choose "Somewhere else" and type where you stood. The alert gives the coordinates of the place it sent you to.</p>
+    <p>Report every night you looked, even when you saw nothing.</p>
     <form class="card place" id="report-form" aria-label="Report a night">
-      <label>Where you stood <select id="report-place"></select></label>
+      <label>Where you stood <select id="report-place" required></select></label>
       <label class="grow" hidden>Town or coordinates <input id="report-other" type="text" maxlength="200" placeholder="Snowville, UT or 41.92,-112.71"></label>
       <label>When you looked <input id="report-when" type="datetime-local" required></label>
       <label>What you saw
@@ -55,7 +55,6 @@
       <label class="grow">Note (optional) <input id="report-note" type="text" maxlength="500"></label>
       <button type="submit" class="btn">Report</button>
     </form>
-    <p class="fine">A report at one of your places is matched to what the server recorded about the sky there at that time, which is what the model learns from. For "Somewhere else" nothing was recorded: the sky is looked up from weather archives some days later, and until then the report shows as waiting. A second report for the same place and about the same time (somewhere else: within the same hour) replaces the first. Times are in this device's time zone.</p>
     <div class="places" id="reports"></div>
     <h2>My email address</h2>
     <form class="search" id="email-form">

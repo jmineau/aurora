@@ -121,9 +121,31 @@
     });
   }
 
-  // The typed place shows, and is needed, only for "Somewhere else" (no value).
+  // The place list asks first ("Choose"), so nobody reports under the place
+  // they drove away from: then my places, where an alert sent me, or anywhere.
+  function choices(me) {
+    var pick = $("report-place");
+    pick.textContent = "";
+    var ask = pick.appendChild(el("option", "", "Choose"));
+    ask.value = "";
+    ask.disabled = ask.selected = true;
+    function group(label, items) {
+      if (!items.length) return;
+      var g = pick.appendChild(document.createElement("optgroup"));
+      g.label = label;
+      items.forEach(function (i) { g.appendChild(el("option", "", i[1])).value = i[0]; });
+    }
+    group("My places", me.subscriptions.map(function (s) { return ["s" + s.id, s.address]; }));
+    group("Where an alert sent me", me.alerted_sites.map(function (a) {
+      var sent = new Date(a.sent_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      return ["a" + a.id, a.place + " (alert " + sent + ")"];
+    }));
+    pick.appendChild(el("option", "", "Somewhere else")).value = "other";
+  }
+
+  // The typed place shows, and is needed, only for "Somewhere else".
   function elsewhere() {
-    var on = !$("report-place").value;
+    var on = $("report-place").value === "other";
     $("report-other").parentNode.hidden = !on;
     $("report-other").required = on;
   }
@@ -136,10 +158,7 @@
     list.textContent = "";
     if (!me.subscriptions.length) list.appendChild(el("p", "empty", "You have no places yet."));
     me.subscriptions.forEach(function (s) { list.appendChild(place(s)); });
-    var pick = $("report-place");
-    pick.textContent = "";
-    me.subscriptions.forEach(function (s) { pick.appendChild(el("option", "", s.address)).value = s.id; });
-    pick.appendChild(el("option", "", "Somewhere else")).value = "";
+    choices(me);
     elsewhere();
     reports(me.observations);
   }
@@ -176,11 +195,13 @@
     // Two posts at once could both be stored for one logged time.
     var send = ev.target.querySelector("button");
     send.disabled = true;
-    var place = $("report-place").value;
+    var place = $("report-place").value;  // "s" or "a" and an id, or "other"
+    var id = Number(place.slice(1));
     api("POST", "/api/member/observations", {
-      // One of the two: a place of mine, or one I typed.
-      subscription_id: place ? Number(place) : undefined,
-      location: place ? undefined : $("report-other").value,
+      // One of the three: a place of mine, an alert's site, or one I typed.
+      subscription_id: place[0] === "s" ? id : undefined,
+      alert_id: place[0] === "a" ? id : undefined,
+      location: place === "other" ? $("report-other").value : undefined,
       observed_at: when.toISOString(),
       saw_aurora: saw[0] === "y",
       intensity: Number(saw[1]),

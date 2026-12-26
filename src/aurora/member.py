@@ -47,11 +47,14 @@ from pydantic import (
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.query import RowReturningQuery
 
 from aurora import feedback, messages, notify, reach
 from aurora.config import settings
 from aurora.db import (
+    AlertLog,
     Observation,
+    ReachSite,
     Recipient,
     Subscription,
     get_db,
@@ -111,6 +114,10 @@ _CLOCK_SLACK = dt.timedelta(minutes=5)
 # Place names typed into a report go to Nominatim, which allows one request a second.
 _place_budget = Budget(per_minute=10, per_day=200)
 _LAST_REPORTS = 10
+# How many "worth the drive" alerts the page offers as places to report at.
+_LAST_SITES = 5
+# How far from its alert a report at the alert's site may be: that night.
+_ALERT_NIGHT = dt.timedelta(hours=12)
 
 
 def reset() -> None:
@@ -228,6 +235,8 @@ class ObservationIn(BaseModel):
 
     subscription_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
     """The place: one of the member's own subscriptions, or"""
+    alert_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
+    """the site one of their "worth the drive" alerts sent them to, or"""
     location: str | None = Field(default=None, min_length=2, max_length=200)
     """a place name or "lat,lon" anywhere else."""
     observed_at: AwareDatetime
@@ -239,8 +248,9 @@ class ObservationIn(BaseModel):
 
     @model_validator(mode="after")
     def _one_place(self) -> ObservationIn:
-        if (self.subscription_id is None) == (self.location is None):
-            raise ValueError("Give subscription_id or location, one of the two.")
+        places = (self.subscription_id, self.alert_id, self.location)
+        if sum(p is not None for p in places) != 1:
+            raise ValueError("Give subscription_id, alert_id or location: one of them.")
         return self
 
 
@@ -248,7 +258,7 @@ class ObservationOut(BaseModel):
     observed_at: dt.datetime
     """UTC, with its offset."""
     place: str
-    """The place as the member typed it, in the report or when subscribing."""
+    """The place as the member typed it, in the report or when subscribing, or the site an alert sent them to."""
     saw_aurora: bool
     intensity: int | None
     note: str | None
@@ -256,10 +266,20 @@ class ObservationOut(BaseModel):
     """False while a report away from a subscription waits for its conditions."""
 
 
+class AlertedSiteOut(BaseModel):
+    id: int
+    """The ``alert_id`` to report with."""
+    place: str
+    sent_at: dt.datetime
+    """UTC, with its offset."""
+
+
 class MemberOut(BaseModel):
     channel: str
     address: str
     subscriptions: list[SubscriptionOut]
+    alerted_sites: list[AlertedSiteOut]
+    """Where the member's "worth the drive" alerts of the last 7 days sent them, newest first."""
     observations: list[ObservationOut]
     """The member's last reports and replies that the fit can use, newest first."""
 
@@ -304,7 +324,36 @@ def _member_out(db: Session, member: Recipient) -> MemberOut:
         channel=member.channel,
         address=member.address,
         subscriptions=[_subscription_out(s) for s in subs],
+        alerted_sites=[
+            AlertedSiteOut(
+                id=alert.id,
+                place=_site_name(site),
+                sent_at=alert.checked_at.replace(tzinfo=dt.UTC),
+            )
+            for alert, site in _site_alerts(db, member).limit(_LAST_SITES)
+        ],
         observations=_observations_out(db, member),
+    )
+
+
+def _site_name(site: ReachSite) -> str:
+    return site.name or f"{site.lat:.2f}, {site.lon:.2f}"
+
+
+def _site_alerts(
+    db: Session, member: Recipient
+) -> RowReturningQuery[tuple[AlertLog, ReachSite]]:
+    """Select the member's "worth the drive" alerts of the last 7 days, newest first."""
+    return (
+        db.query(AlertLog, ReachSite)
+        .join(Subscription, AlertLog.subscription_id == Subscription.id)
+        .join(ReachSite, AlertLog.site_id == ReachSite.id)
+        .filter(
+            Subscription.recipient_id == member.id,
+            AlertLog.alerted.is_(True),
+            AlertLog.checked_at >= utcnow() - _REPORT_WINDOW,
+        )
+        .order_by(AlertLog.checked_at.desc(), AlertLog.id.desc())
     )
 
 
@@ -312,8 +361,11 @@ def _observations_out(db: Session, member: Recipient) -> list[ObservationOut]:
     # An observation has no recipient_id: a member's own are the ones under
     # their address, which _move keeps in step with the Recipient row.
     rows = (
-        db.query(Observation, Subscription.address)
+        db.query(Observation, Subscription.address, ReachSite)
         .outerjoin(Subscription, Observation.subscription_id == Subscription.id)
+        # An answer to a "worth the drive" alert is about the site, not home.
+        .outerjoin(AlertLog, Observation.alert_log_id == AlertLog.id)
+        .outerjoin(ReachSite, AlertLog.site_id == ReachSite.id)
         .filter(
             Observation.recipient == member.address,
             # A reply that found no alert has neither, and never will.
@@ -327,6 +379,7 @@ def _observations_out(db: Session, member: Recipient) -> list[ObservationOut]:
             observed_at=obs.observed_at.replace(tzinfo=dt.UTC),
             # "?": a row put in by hand with a snapshot and no place.
             place=obs.place
+            or (site and _site_name(site))
             or home
             or (f"{obs.lat:.2f}, {obs.lon:.2f}" if obs.lat is not None else "?"),
             saw_aurora=obs.saw_aurora,
@@ -334,7 +387,7 @@ def _observations_out(db: Session, member: Recipient) -> list[ObservationOut]:
             note=obs.note,
             linked=obs.alert_log_id is not None,
         )
-        for obs, home in rows
+        for obs, home, site in rows
     ]
 
 
@@ -634,8 +687,9 @@ def report_observation(
     Store what the member saw as a label for the conditions of that time.
 
     At one of their own places the label goes on the snapshot logged for it
-    nearest in time, and replaces the member's earlier one on it.  Anywhere
-    else nothing was logged: the report is stored with its coordinates and
+    nearest in time, and replaces the member's earlier one on it.  At the site
+    an alert sent them to it goes on that alert's snapshot, as a Y/N reply
+    would.  Anywhere else nothing was logged: the report is stored with its coordinates and
     ``aurora-import --pending`` reconstructs the conditions later.
 
     Nothing is stored for a time the fit could not use: outside the last 7
@@ -647,10 +701,23 @@ def report_observation(
     if not -_CLOCK_SLACK <= age <= _REPORT_WINDOW:
         raise HTTPException(status_code=422, detail="Give a time in the last 7 days.")
     when = req.observed_at.astimezone(dt.UTC).replace(tzinfo=None)
-    sub = None
+    sub = alert = None
     if req.subscription_id is not None:
         sub = _own_subscription(db, member, req.subscription_id)
         name, lat, lon = sub.address, sub.lat, sub.lon
+    elif req.alert_id is not None:
+        found = _site_alerts(db, member).filter(AlertLog.id == req.alert_id).first()
+        if found is None:
+            # The same for one that does not exist, is too old or is someone else's.
+            raise HTTPException(status_code=404, detail="No such alert.")
+        alert, site = found
+        name, lat, lon = _site_name(site), site.lat, site.lon
+        # The label goes on the sky logged when the alert was sent.
+        if abs(when - alert.checked_at) > _ALERT_NIGHT:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Give a time within 12 hours of the alert for {name}.",
+            )
     else:
         name = req.location or ""  # the validator left exactly one of the two
         lat, lon = _locate(name)
@@ -677,7 +744,9 @@ def report_observation(
         "note": req.note or None,
         "source": "member_page",
     }
-    if sub is not None:
+    if alert is not None:
+        feedback.record_observation(db, alert=alert, **answer)
+    elif sub is not None:
         feedback.record_observation(
             db, subscription_id=sub.id, link="nearest", **answer
         )

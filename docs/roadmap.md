@@ -99,8 +99,9 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     report one check apart land on two snapshots. The fit counts each as
     an independent label. Only daylight is refused: a report in twilight is
     kept, and the fit has no feature for how dark it was.
-  - [ ] In the list of reports, a reply to a "worth the drive" alert shows the
-    home place, not the site it was about.
+  - [ ] A report or reply about a "worth the drive" alert counts with the sky
+    logged at the site when the alert was sent, which can be hours before
+    the person got there.
   - [ ] A report "somewhere else" counts only once the daily look-up has
     found its night in the archives, some days later. The look-up takes 100
     reports a day, oldest first, so 100 that never link (daylight ones from

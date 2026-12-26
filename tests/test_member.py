@@ -21,6 +21,7 @@ from aurora.db import (
     AlertLog,
     Base,
     Observation,
+    ReachSite,
     Recipient,
     Subscription,
     recipient_for,
@@ -193,6 +194,7 @@ def test_me_lists_only_my_own_subscriptions(api, on, people):
                 "active": True,
             }
         ],
+        "alerted_sites": [],
         "observations": [],
     }
     assert (
@@ -469,6 +471,58 @@ def test_a_second_report_for_the_same_snapshot_replaces_the_first(
         snapshot.id,
         later.id,
     }
+
+
+def drive_alert(db, sub, when, name="Snowville, UT") -> AlertLog:
+    """A "worth the drive" alert sent for *sub* at *when*: the site's snapshot."""
+    site = ReachSite(grid_key=f"25:{when}:{sub.id}", lat=41.93, lon=-112.71, name=name)
+    row = AlertLog(subscription_id=sub.id, checked_at=when, alerted=True, site=site)
+    db.add(row)
+    db.commit()
+    return row
+
+
+def test_a_report_at_the_site_an_alert_sent_me_to_labels_that_alert(
+    api, on, night, people, memory_db
+):
+    who, home = people[ME]
+    alert = drive_alert(memory_db, home, NIGHT - 2 * HOUR)
+    last_night = drive_alert(memory_db, home, NIGHT - 24 * HOUR, name=None)
+    # Not offered: too old, someone else's, and what was logged about home.
+    old = drive_alert(memory_db, home, NIGHT - 8 * 24 * HOUR)
+    theirs = drive_alert(memory_db, people[OTHER][1], NIGHT - HOUR)
+    sky(memory_db, home, NIGHT)
+
+    me = api.get("/api/member/me", headers=bearer(who)).json()
+    # A site that has no name yet goes by its coordinates.
+    assert me["alerted_sites"] == [
+        {"id": alert.id, "place": "Snowville, UT", "sent_at": "2026-01-15T05:00:00Z"},
+        {
+            "id": last_night.id,
+            "place": "41.93, -112.71",
+            "sent_at": "2026-01-14T07:00:00Z",
+        },
+    ]
+
+    r = report(api, who, None, alert_id=alert.id, intensity=3)
+    assert r.status_code == 201
+    assert [(o["place"], o["linked"]) for o in r.json()] == [("Snowville, UT", True)]
+    obs = memory_db.query(Observation).one()
+    assert (obs.alert_log_id, obs.subscription_id) == (alert.id, home.id)
+    assert (obs.lat, obs.lon, obs.observed_at) == (41.93, -112.71, NIGHT)
+    # One label per alert: a second report replaces it, as a reply would.
+    r = report(api, who, None, alert_id=alert.id, saw_aurora=False)
+    assert [o["saw_aurora"] for o in r.json()] == [False]
+
+    for body, status in (
+        ({"alert_id": old.id}, 404),
+        ({"alert_id": theirs.id}, 404),
+        ({"alert_id": alert.id, "subscription_id": home.id}, 422),
+        # The night after: the alert's sky says nothing about it.
+        ({"alert_id": last_night.id}, 422),
+    ):
+        assert report(api, who, None, **body).status_code == status, body
+    assert memory_db.query(Observation).count() == 1
 
 
 SNOWVILLE = (41.93, -112.71)
