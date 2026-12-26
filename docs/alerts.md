@@ -46,7 +46,8 @@ subscribers can change their own alerts at `/manage`. There is no password:
    not need to be kept.
 
 The page lists your places. For each you can change the threshold, set or
-clear the [drive limit](#worth-the-drive), and turn its alerts off or on.
+clear the [drive limit](#worth-the-drive) in hours of driving, and turn its
+alerts off or on.
 "Pause all alerts" turns every place off.
 
 Anyone who has the link can change your alerts, so do not forward it. "New
