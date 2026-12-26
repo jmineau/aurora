@@ -290,6 +290,7 @@
 
   // ── Header ─────────────────────────────────────────────────────────────────
   function showConditions(c) {
+    $("member-link").hidden = !c.member_page;
     $("kp").textContent = c.kp.value.toFixed(1);
     $("kp-level").textContent = c.kp.level;
     var edge = c.ovation.north_edge_lat;

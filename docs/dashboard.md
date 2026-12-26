@@ -49,4 +49,6 @@ The dashboard is plain HTML, CSS and JavaScript in `src/aurora/static/`, with
 Leaflet from a CDN and no build step. It reads only the public endpoints under
 `/api/public/` (listed in the [HTTP API](http-api.md#public-endpoints)), which
 never touch the database, so no subscriber data can reach the page. The page
-is served with a Content-Security-Policy that allows no inline script.
+is served with a Content-Security-Policy that allows no inline script. A
+browser asks the server about the page and each file in `/static/` before it
+reuses its copy, so an update shows on the next visit.

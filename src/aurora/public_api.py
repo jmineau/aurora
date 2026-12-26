@@ -111,6 +111,8 @@ class ConditionsOut(BaseModel):
     kp: KpOut
     ovation: OvationOut
     calibration: CalibrationOut
+    member_page: bool = False
+    """True when this server has the member page, so the dashboard links to it."""
 
 
 class GridOut(BaseModel):
@@ -330,6 +332,7 @@ async def conditions(request: Request, response: Response):
             north_edge_lat=north_edge,
         ),
         calibration=calibration_out(request),
+        member_page=settings.member_enabled,
     )
 
 
@@ -883,6 +886,20 @@ def dashboard():
     )
 
 
+class _RecheckedStaticFiles(StaticFiles):
+    """
+    Static files a browser asks about before it reuses its copy.
+
+    Without a ``Cache-Control`` a browser may keep a file for a tenth of its
+    age, so after an update a page ran its new HTML with the old stylesheet.
+    """
+
+    def file_response(self, *args, **kwargs) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def mount_static(app: FastAPI) -> None:
     """Serve src/aurora/static at /static (CSS and JS for the pages; no secrets)."""
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", _RecheckedStaticFiles(directory=STATIC_DIR), name="static")

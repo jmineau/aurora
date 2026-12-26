@@ -74,9 +74,9 @@
     var active = el("input");
     active.type = "checkbox";
     active.checked = sub.active;
-    form.appendChild(field("Alert me when the score is at least (0 to 100)", threshold));
-    form.appendChild(field("Also look within this many minutes of driving (0 is off, up to 240)", drive));
-    form.appendChild(field("Alerts on ", active));
+    form.appendChild(field("Alert at a score of (0 to 100)", threshold));
+    form.appendChild(field("Drive up to, in minutes (0 is off)", drive));
+    form.appendChild(field("Alerts on", active)).className = "check";
     var save = el("button", "btn", "Save");
     save.type = "submit";
     form.appendChild(save);
