@@ -109,6 +109,14 @@ async def test_single_subscription_alerts_as_before(cycle):
     assert sub.last_alerted_at is not None
 
 
+async def test_stored_bortle_follows_the_raster(cycle):
+    sub = cycle.add(40.0, 10.0)
+    sub.bortle = 7.0  # stored from an older raster
+    cycle.db.commit()
+    await cycle.run()
+    assert sub.bortle == 2.0  # what the check read
+
+
 async def test_only_best_scoring_location_is_alerted(cycle):
     low = cycle.add(40.0, 45.0)
     best = cycle.add(41.0, 80.0)

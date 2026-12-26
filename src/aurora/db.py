@@ -5,9 +5,9 @@ Tables:
   Subscription – one row per (channel, recipient, location).  ``channel`` names
                  the Notifier ("sms" or "inreach", see notify.py) and
                  ``recipient`` is its address (an E.164 phone number, or an
-                 inReach conversation key).  Static atmospheric
-                 factors (elevation, horizon, Bortle) are cached here after
-                 the first check so they don't need to be re-fetched.
+                 inReach conversation key).  Elevation and horizon
+                 are cached here after the first check so they don't need
+                 to be re-fetched; Bortle follows the raster every cycle.
   AlertLog     – one row per check cycle per subscription, whether or not an
                  alert was sent.  This is the feature store for calibration:
                  every row carries the full factor vector + score + outcome.
@@ -102,7 +102,7 @@ class Subscription(Base):
     )
     last_alerted_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 
-    # Static atmospheric factors cached after the first check.
+    # Elevation and horizon are cached after the first check; Bortle follows the raster.
     elevation_m: Mapped[float | None] = mapped_column(Float)
     horizon_deg: Mapped[float | None] = mapped_column(Float)
     bortle: Mapped[float | None] = mapped_column(Float)
@@ -175,8 +175,8 @@ class ReachSite(Base):
     A candidate viewing site: one node of the global reach grid.
 
     ``grid_key`` is ``"<spacing km>:<row>:<col>"`` (see ``reach.grid_points``),
-    so subscriptions with overlapping radii share rows.  Elevation, poleward
-    horizon and Bortle never change and are fetched once; ``name`` is a
+    so subscriptions with overlapping radii share rows.  Elevation and poleward
+    horizon are fetched once and Bortle follows the raster every cycle; ``name`` is a
     reverse-geocoded place name, looked up the first time the site is alerted.
     """
 

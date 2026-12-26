@@ -89,7 +89,7 @@ filled in: see [Channels](https://jmineau.github.io/aurora/channels.html) and
 
 Elevation data: Mapzen terrain tiles on the AWS Open Data registry (SRTM,
 GMTED2010, ETOPO1 and others; see <https://github.com/tilezen/joerd/blob/master/docs/attribution.md>).
-Light pollution: NASA Earth Observations (VIIRS night lights).
+Light pollution: NASA Earth Observatory, Earth at Night 2016 (VIIRS night lights).
 
 ## Development
 

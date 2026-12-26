@@ -9,8 +9,9 @@ drive.  Physical reasoning for what is fetched:
 * Kp and the moon's phase are the same everywhere within a ~3 h drive.
 * OVATION probability and the poleward horizon change with latitude; both are
   sampled per site from the one cached OVATION grid (no extra HTTP).
-* Bortle, elevation and the poleward terrain horizon are static: fetched once
-  per site and cached on ``ReachSite`` (as on ``Subscription``).
+* Elevation and the poleward terrain horizon are static: fetched once per site
+  and cached on ``ReachSite`` (as on ``Subscription``).  Bortle is read from
+  the raster every cycle (no HTTP).
 * Cloud and AOD vary most.  They are the only per-cycle fetches, batched (many
   coordinates per Open-Meteo request) and served from the same forecast cache
   as the subscriptions.
@@ -185,8 +186,8 @@ def ensure_sites(db: Session, points: list[GridPoint]) -> list[ReachSite]:
     """
     Return the ReachSite rows for *points*, creating the missing ones.
 
-    New rows get their Bortle class (a local raster read).  Elevation and horizon
-    are filled by fill_static.
+    Every row gets its Bortle class from the raster (a local read), so stored
+    sites follow a rebuilt raster.  Elevation and horizon are filled by fill_static.
     """
     if not points:
         return []
@@ -194,15 +195,13 @@ def ensure_sites(db: Session, points: list[GridPoint]) -> list[ReachSite]:
     rows = db.query(ReachSite).filter(ReachSite.grid_key.in_(keys)).all()
     existing = {r.grid_key: r for r in rows}
     for p in points:
+        bortle = fetch_light_pollution(p.lat, p.lon).bortle
         if p.key not in existing:
-            site = ReachSite(
-                grid_key=p.key,
-                lat=p.lat,
-                lon=p.lon,
-                bortle=fetch_light_pollution(p.lat, p.lon).bortle,
-            )
+            site = ReachSite(grid_key=p.key, lat=p.lat, lon=p.lon, bortle=bortle)
             db.add(site)
             existing[p.key] = site
+        else:
+            existing[p.key].bortle = bortle
     db.flush()
     return [existing[k] for k in keys]
 

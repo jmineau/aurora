@@ -45,7 +45,7 @@
     bortle: {
       title: function () { return "Light pollution (Bortle 1–9)"; },
       bins: [3, 4, 5, 6, 7], labels: ["3+", "4+", "5+", "6+", "7+"],
-      note: "No colour: dark sky (Bortle under 3). Drawn from the light-pollution raster, about 10 km per pixel.",
+      note: "No colour: dark sky (Bortle under 3). Sky glow modelled from night lights, about 10 km per pixel.",
       value: function (g, i, j) { return g.bortle[i][j]; },
       light: ["#fee6ce", "#fdd0a2", "#fdae6b", "#e6550d", "#a63603"],
       dark: ["#5a2a08", "#84400f", "#b35c18", "#e08a3c", "#fbc98f"]

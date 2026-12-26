@@ -96,6 +96,14 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   roads, land ownership or closures. A dark flat lake wins (it puts spots on the
   Great Salt Lake), and it favours summits. Needs a land/water mask and a
   road-distance layer, or a curated site list. Reach alerts use the bare node.
+- [ ] **Light pollution is modelled from a picture.** The raster spreads NASA's
+  2016 night-lights image by Walker's distance law
+  ([Light pollution](scoring-model.md#light-pollution)). The image is not
+  calibrated radiance, the constants are hand-set, terrain does not shade the
+  glow, and it is zenith brightness, not the sky toward the pole. Small towns
+  and high-latitude towns read about a class too dark. Better inputs: the
+  Falchi et al. 2016 sky-brightness atlas (CC BY-NC, 2.9 GB, by request from
+  GFZ) or calibrated VIIRS radiance.
 - [ ] **Horizon raster limits.** ~1 km tile pixels smooth narrow ridges (angles
   read low), and a cell median hides the valley-floor/summit difference.
 - [ ] **Map approximations** (`grid.py` docstring): flat poleward horizon,

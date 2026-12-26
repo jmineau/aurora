@@ -27,20 +27,23 @@ log = logging.getLogger(__name__)
 _RASTER_PATH = Path(__file__).parent.parent.parent.parent / "data" / "bortle.npy"
 _BORTLE_DEFAULT = 4.0  # fallback when raster is unavailable
 _grid: np.ndarray | None = None
+_warned = False  # the missing-raster warning is logged once, not per lookup
 
 
 def _load_grid() -> np.ndarray | None:
     """Load the Bortle raster on first use; return None if file is missing."""
-    global _grid
+    global _grid, _warned
     if _grid is not None:
         return _grid
     if not _RASTER_PATH.exists():
-        log.warning(
-            "Bortle raster not found at %s – run data/download_bortle.py to "
-            "generate it.  Using default Bortle %.0f.",
-            _RASTER_PATH,
-            _BORTLE_DEFAULT,
-        )
+        if not _warned:
+            _warned = True
+            log.warning(
+                "Bortle raster not found at %s – run data/download_bortle.py to "
+                "generate it.  Using default Bortle %.0f.",
+                _RASTER_PATH,
+                _BORTLE_DEFAULT,
+            )
         return None
     _grid = np.load(_RASTER_PATH)
     return _grid

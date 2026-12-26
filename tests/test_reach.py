@@ -351,6 +351,19 @@ class TestSiteData:
         assert reach.ensure_sites(world.db, points)[0].id == sites[0].id
         assert world.db.query(ReachSite).count() == len(points)
 
+    def test_stored_sites_follow_a_rebuilt_light_pollution_raster(
+        self, world, monkeypatch
+    ):
+        points = reach.grid_points(*HOME, 40.0, 25.0)
+        reach.ensure_sites(world.db, points)
+        world.db.commit()
+        monkeypatch.setattr(
+            reach,
+            "fetch_light_pollution",
+            lambda lat, lon: LightPollutionResult(bortle=6.0),
+        )
+        assert all(s.bortle == 6.0 for s in reach.ensure_sites(world.db, points))
+
     async def test_poleward_ridge_raises_the_horizon(self, world):
         site = reach.ensure_sites(world.db, reach.grid_points(*HOME, 20.0, 25.0))[0]
         # 350 m higher everywhere but the site itself: atan(350 / 2000 m) = 9.9 deg.
