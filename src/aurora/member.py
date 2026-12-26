@@ -1,7 +1,7 @@
 """
 The member page: a subscriber signs in with a link and changes their own alerts.
 
-    GET   /manage                          the page (static HTML)
+    GET   /account                         the page (static HTML)
     POST  /api/member/link                 mail me my sign-in link
     GET   /api/member/me                   my address and my subscriptions
     PATCH /api/member/subscriptions/{id}   threshold, drive limit, on or off
@@ -13,7 +13,7 @@ The member page: a subscriber signs in with a link and changes their own alerts.
 
 **Off by default.**  With ``PUBLIC_BASE_URL`` unset every route here answers 404.
 
-There are no passwords.  The link is ``<PUBLIC_BASE_URL>/manage#<token>``: the
+There are no passwords.  The link is ``<PUBLIC_BASE_URL>/account#<token>``: the
 part after ``#`` never reaches a server or a log.  The page's script keeps the
 token in the browser and sends it as ``Authorization: Bearer``; no cookie, so
 another site cannot act as the member.  Why, and what a leaked link can do, is
@@ -251,9 +251,9 @@ def _member_out(db: Session, member: Recipient) -> MemberOut:
 # ── Open: the page and the link request ───────────────────────────────────────
 
 
-@open.get("/manage", include_in_schema=False)
-def manage_page():
-    return FileResponse(STATIC_DIR / "manage.html", headers=_PAGE_HEADERS)
+@open.get("/account", include_in_schema=False)
+def account_page():
+    return FileResponse(STATIC_DIR / "account.html", headers=_PAGE_HEADERS)
 
 
 def _may_mail(key: str) -> bool:
@@ -307,7 +307,7 @@ def request_link(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     member = db.query(Recipient).filter_by(channel="email", address=address).first()
     if member is not None and _may_mail(address):
-        link = f"{settings.public_base_url}/manage#{member.manage_token}"
+        link = f"{settings.public_base_url}/account#{member.manage_token}"
         # After the response, so a known address does not answer more slowly.
         background.add_task(
             _mail,
@@ -393,7 +393,7 @@ def confirm_email(
     )
     db.commit()
     if settings.email_enabled:
-        link = f"{settings.public_base_url}/manage#undo={undo}"
+        link = f"{settings.public_base_url}/account#undo={undo}"
         background.add_task(
             _mail,
             old,
@@ -559,7 +559,7 @@ def request_email_change(
             _link_sent.pop(key, None)
             raise _signed_out()
         db.commit()
-        link = f"{settings.public_base_url}/manage#confirm={token}"
+        link = f"{settings.public_base_url}/account#confirm={token}"
         background.add_task(
             _mail,
             address,

@@ -98,7 +98,7 @@ class Settings(BaseSettings):
 
     # The address people reach this server at, e.g. https://aurora.example.net.
     # It is the start of the links the member page mails.  Blank = the
-    # member page (/manage, /api/member/*) answers 404.
+    # member page (/account, /api/member/*) answers 404.
     public_base_url: str = ""
 
     # Map grid: cell centres over this box.  Each cell costs Open-Meteo calls

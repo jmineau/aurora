@@ -446,7 +446,7 @@ class TestConditions:
         """
         "My alerts" shows only at the address the sign-in links use.
 
-        Under another name the host may not publish /manage.
+        Under another name the host may not publish /account.
         """
 
         def member_page(host: str) -> bool:
@@ -458,7 +458,7 @@ class TestConditions:
         assert member_page("aurora.example.net") is True
         assert member_page("AURORA.example.net") is True
         assert member_page("public.example.org") is False
-        assert 'id="member-link" href="/manage" hidden' in web.get("/").text
+        assert 'id="member-link" href="/account" hidden' in web.get("/").text
 
     def test_upstream_down_is_503(self, web):
         web.calls["fail"] = True
@@ -819,7 +819,7 @@ class TestPage:
             "/static/app.js",
             "/static/style.css",
             "/static/admin.js",
-            "/static/manage.js",
+            "/static/account.js",
         ):
             assert web.get(path).status_code == 200
 
@@ -842,7 +842,7 @@ class TestPage:
             and "unsafe" not in csp
             and "frame-ancestors 'none'" in csp
         )
-        for name in ("index.html", "admin.html", "manage.html"):
+        for name in ("index.html", "admin.html", "account.html"):
             html = (public_api.STATIC_DIR / name).read_text()
             assert (
                 "<script>" not in html
@@ -855,7 +855,7 @@ class TestPage:
 
     def test_page_scripts_never_use_innerhtml(self, web):
         """Untrusted text (inReach messages, place names) must go in via textContent."""
-        for path in ("/static/app.js", "/static/admin.js", "/static/manage.js"):
+        for path in ("/static/app.js", "/static/admin.js", "/static/account.js"):
             js = web.get(path).text
             assert "innerHTML" not in js and "document.write" not in js
 
@@ -1159,7 +1159,7 @@ class TestLegacyLocked:
             # the same for every address, and the confirm and the undo of an
             # email change need the token that was mailed to the new and to the
             # old address.
-            "/manage",
+            "/account",
             "/api/member/link",
             "/api/member/email/confirm",
             "/api/member/email/undo",

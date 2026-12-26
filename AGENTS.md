@@ -86,7 +86,7 @@ src/aurora/
   inbox.py           IMAP poller: inReach pairing, email and inReach replies
   public_api.py      /api/public/* and the dashboard page; no DB
   admin.py           /admin, read-only, behind HTTP Basic auth
-  member.py          /manage and /api/member/*: a subscriber's own alerts, by a mailed link
+  member.py          /account and /api/member/*: a subscriber's own alerts, by a mailed link
   static/            the three pages: plain HTML, JS and CSS, no build step
 data/                scripts that build the rasters, and the CSV template for aurora-import.
                      The rasters (bortle.npy; optional elevation.npy, horizon.npy) are not in git
@@ -215,7 +215,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   routes by name: a new one on `member.open` is added there on purpose.
 - **The member routes** (`member.py`) are 404 unless `PUBLIC_BASE_URL` is set.
   A member is a `Recipient`, found by the bearer token from their link
-  (`/manage#<token>`). Every query on `member.router` filters on that
+  (`/account#<token>`). Every query on `member.router` filters on that
   `Recipient.id`; an id that belongs to someone else answers like one that does
   not exist. The token goes in a header, never in a path, a query or a cookie,
   and a GET never changes anything: mail scanners open links.

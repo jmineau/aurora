@@ -334,7 +334,7 @@ async def conditions(request: Request, response: Response):
         ),
         calibration=calibration_out(request),
         # Only at the address the sign-in links use: a host may publish the
-        # dashboard under another name and keep /manage off it.
+        # dashboard under another name and keep /account off it.
         member_page=settings.member_enabled
         and request.headers.get("host", "").lower()
         == urlsplit(settings.public_base_url).netloc.lower(),
