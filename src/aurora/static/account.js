@@ -32,7 +32,7 @@
     $("account").hidden = !signedIn;
   }
   function signOut() {
-    // Another tab may have stored a newer token ("New link"): leave that one.
+    // Another tab may have stored a newer token ("Sign out everywhere else"): leave that one.
     try { if (localStorage.getItem(KEY) === token) localStorage.removeItem(KEY); } catch (e) {}
     token = null;
     show(false);
@@ -181,7 +181,7 @@
     }).catch(fail);
   });
   // The new address is asked for in a pop-up.  It closes on any answer, and
-  // the answer shows at the top of the page, beside the button that opened it.
+  // the answer shows in the message line, which stays in view (style.css).
   $("change-email").addEventListener("click", function () { $("email-dialog").showModal(); });
   $("email-cancel").addEventListener("click", function () { $("email-dialog").close(); });
   $("email-form").addEventListener("submit", function (ev) {

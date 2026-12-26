@@ -247,7 +247,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   transaction; anything else that renames a recipient must too.
 - **Nothing the signed-in member does may stop the undo of an email change**
   (`Recipient.undo_*`): it is the old mailbox's way back from a change someone
-  else made. "New link" leaves it, and a second change waits until it expires.
+  else made. "Sign out everywhere else" leaves it, and a second change waits until it expires.
 - **Write a `Recipient` row through `member._write`**, which changes it only if
   the sign-in token is still the one the request read. FastAPI runs the token
   check and the handler as separate steps, and a confirm, an undo or "New

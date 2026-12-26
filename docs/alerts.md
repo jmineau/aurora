@@ -93,7 +93,7 @@ the change is undone.
 Anyone who has the link can change your alerts, including the address they go
 to, so do not forward it. If your alerts were moved to an address that is not
 yours, use the undo link in the notice; after 7 days, ask the host to move
-them back. "New link" on the page stops every older link and signs out every
+them back. "Sign out everywhere else" on the page stops every older link and signs out every
 other browser.
 "Sign out" forgets you on that browser only; asking for the link again signs
 you back in. The link is mailed at most once an hour, and only to an address

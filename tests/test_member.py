@@ -994,7 +994,7 @@ def test_the_old_address_can_undo_the_change(api, on, smtp, people, memory_db):
 def test_whoever_made_the_change_cannot_put_the_undo_out_of_reach(
     api, on, smtp, people
 ):
-    """A second change, or "New link", from the new address must leave the undo working."""
+    """A second change, or "Sign out everywhere else", from the new address must leave the undo working."""
     who = people[ME][0]
     token = moved(api, who)
     before = len(sent())
@@ -1102,7 +1102,7 @@ def test_a_new_link_checked_before_an_undo_cannot_write_after_it(sessions):
         ask_change(db, signed_in(db, stored(sessions).manage_token), NEW)
     at_new = press(member.confirm_email, sessions, stored(sessions).pending_token)
 
-    # "New link" from the new address passes its token check...
+    # "Sign out everywhere else" from the new address passes its token check...
     with sessions() as in_flight:
         who = signed_in(in_flight, at_new)
         # ...the old mailbox undoes the change...
@@ -1137,7 +1137,7 @@ def test_a_confirm_overtaken_by_a_new_link_changes_nothing(sessions):
     with sessions() as confirming:
         # The confirm has found the row by its token...
         who = confirming.query(Recipient).one()
-        # ..."New link" cancels the change...
+        # ..."Sign out everywhere else" cancels the change...
         with sessions() as db:
             newest = member.replace_token(signed_in(db, token), db).token
         # ...and then the confirm writes.

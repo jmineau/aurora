@@ -33,9 +33,12 @@
     <button type="button" class="btn" id="confirm-yes">Send my alerts here</button>
   </section>
   <section id="account" hidden>
-    <p>Signed in as <b id="who"></b>. <button type="button" class="btn" id="change-email">Change email</button></p>
+    <p>Signed in as <b id="who"></b>.</p>
     <h2>My places</h2>
     <div class="places" id="places"></div>
+    <div class="actions">
+      <button type="button" class="btn" id="pause">Pause all alerts</button>
+    </div>
     <h2>My observations</h2>
     <p>Report every night you looked, even when you saw nothing.</p>
     <form class="card place" id="report-form" aria-label="Report a night">
@@ -56,13 +59,13 @@
       <button type="submit" class="btn">Report</button>
     </form>
     <div class="places" id="reports"></div>
-    <h2>This browser and my link</h2>
+    <h2>My account</h2>
     <div class="actions">
-      <button type="button" class="btn" id="pause">Pause all alerts</button>
-      <button type="button" class="btn" id="new-link">New link</button>
+      <button type="button" class="btn" id="change-email">Change email</button>
       <button type="button" class="btn" id="sign-out">Sign out</button>
+      <button type="button" class="btn" id="new-link">Sign out everywhere else</button>
     </div>
-    <p class="fine">"New link" stops every older link and signs out every other browser; this one stays signed in. "Sign out" only forgets you on this browser.</p>
+    <p class="fine">"Sign out everywhere else" also stops every sign-in link mailed to you so far.</p>
   </section>
 </div>
 <dialog id="email-dialog" aria-labelledby="email-title">

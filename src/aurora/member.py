@@ -179,7 +179,7 @@ def _write(db: Session, member: Recipient, values: dict) -> bool:
     Change *member*'s row, but only if its sign-in token is still the one read.
 
     A request reads the row and writes it in separate steps, and another
-    request can finish in between.  A confirm, an undo and "New link" each
+    request can finish in between.  A confirm, an undo and "Sign out everywhere else" each
     replace the token, so a write that was decided before one of them does
     nothing after it, and the caller refuses.  Call it before this request
     commits anything: a commit makes ``member`` read the row again.

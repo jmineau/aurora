@@ -124,7 +124,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     member who fills it can tell from what is still mailed whether an address
     gets alerts here.
   - [ ] The page does not show an email change that is waiting, and the only
-    way to cancel one is "New link". After a change the address cannot be
+    way to cancel one is "Sign out everywhere else". After a change the address cannot be
     changed again for 7 days unless it is undone, and the page does not say so
     until it is tried.
   - [ ] The undo link of an email change is mailed once. If that mail fails or
