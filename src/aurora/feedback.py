@@ -8,7 +8,7 @@ re-fetch that (conditions drift); instead we link the observation to the nearest
 ``AlertLog`` snapshot, since the check loop logs one snapshot per cycle per
 subscription regardless of whether an alert fired.
 
-Two linking strategies:
+Three linking strategies:
 
 * **reply** – a "Y/N" reply (SMS, email, or an inReach message via the
   mailbox) answers a specific alert, so we link to the snapshot of the alert
@@ -43,9 +43,6 @@ from aurora.db import AlertLog, Observation, Subscription, utcnow
 # How far from observed_at a snapshot may be and still be considered the same
 # night's conditions.
 _LINK_WINDOW = dt.timedelta(hours=3)
-# Reports "later" at one place this close in time are one label: the archives
-# their conditions come from are hourly.
-_SAME_SKY = dt.timedelta(minutes=30)
 # How far back an SMS reply may reach to find the alert it is answering.
 _REPLY_WINDOW = dt.timedelta(hours=24)
 
@@ -182,7 +179,7 @@ def record_observation(
     sorry, it was clouds"), whether it came as a reply or as a report.  A
     "nearest" report that names its own place (*lat*, *lon*) is always a new
     row.  A "later" report replaces the recipient's earlier one at the same
-    coordinates within half an hour.
+    coordinates in the same clock hour, which is one reconstructed snapshot.
     """
     observed_at = _naive_utc(observed_at)
     sub_ids = _subscription_ids(
@@ -196,14 +193,16 @@ def record_observation(
         .order_by(Observation.id.desc())
     )
     if link == "later":
-        # Never a subscription's snapshot: this is somewhere else.
+        # Never a subscription's snapshot: this is somewhere else.  The
+        # archives are hourly and take the hour at or before a time
+        # (openmeteo.hour_index), so one clock hour is one sky.
+        hour = observed_at.replace(minute=0, second=0, microsecond=0)
         earlier = mine.filter(
             Observation.subscription_id.is_(None),
             Observation.lat == lat,
             Observation.lon == lon,
-            Observation.observed_at.between(
-                observed_at - _SAME_SKY, observed_at + _SAME_SKY
-            ),
+            Observation.observed_at >= hour,
+            Observation.observed_at < hour + dt.timedelta(hours=1),
         ).first()
     else:
         find = _replied_alert_snapshot if link == "reply" else nearest_snapshot

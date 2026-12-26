@@ -21,7 +21,8 @@ another site cannot act as the member.  Why, and what a leaked link can do, is
 in docs/service-design.md.
 
 Two routers.  ``router`` needs a valid token and every query on it filters on
-that member's ``Recipient.id``.  ``open`` needs none: the page itself, which
+that member's ``Recipient.id`` (observations, which have none, on the member's
+address).  ``open`` needs none: the page itself, which
 holds no data, the link request, which answers the same for any address, and
 the confirmation and the undo of an email change, which need the token mailed
 to the new and to the old address.
@@ -58,9 +59,14 @@ from aurora.db import (
     utcnow,
 )
 from aurora.email_channel import normalize_address
-from aurora.geocoding import geocode
+from aurora.geocoding import geocode, parse_latlon
 from aurora.score import _darkness
-from aurora.web_common import CONTENT_SECURITY_POLICY, STATIC_DIR, Budget
+from aurora.web_common import (
+    CONTENT_SECURITY_POLICY,
+    STATIC_DIR,
+    Budget,
+    too_many,
+)
 
 log = logging.getLogger(__name__)
 
@@ -319,7 +325,10 @@ def _observations_out(db: Session, member: Recipient) -> list[ObservationOut]:
     return [
         ObservationOut(
             observed_at=obs.observed_at.replace(tzinfo=dt.UTC),
-            place=obs.place or home or f"{obs.lat:.2f}, {obs.lon:.2f}",
+            # "?": a row put in by hand with a snapshot and no place.
+            place=obs.place
+            or home
+            or (f"{obs.lat:.2f}, {obs.lon:.2f}" if obs.lat is not None else "?"),
             saw_aurora=obs.saw_aurora,
             intensity=obs.intensity,
             note=obs.note,
@@ -331,13 +340,11 @@ def _observations_out(db: Session, member: Recipient) -> list[ObservationOut]:
 
 def _locate(place: str) -> tuple[float, float]:
     """Coordinates of a place a member typed; 422 when there is no such place."""
-    wait = _place_budget.take()
-    if wait is not None:
-        raise HTTPException(
-            status_code=429,
-            detail="Too many place searches right now. Try again in a minute.",
-            headers={"Retry-After": str(wait)},
-        )
+    # Coordinates are not searched for, so they are never held up.
+    if parse_latlon(place) is None:
+        wait = _place_budget.take()
+        if wait is not None:
+            raise too_many(wait, "place searches")
     not_found = HTTPException(
         status_code=422,
         detail="That place was not found. Try a town nearby, or coordinates "

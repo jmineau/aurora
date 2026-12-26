@@ -187,8 +187,8 @@
       note: $("report-note").value
     }).then(function (list) {
       reports(list);
-      $("report-form").reset();
-      elsewhere();
+      // The place stays, for the next night there.
+      ["report-when", "report-saw", "report-note"].forEach(function (id) { $(id).value = ""; });
       say("Reported. Thank you.");
     }).catch(fail).then(function () { send.disabled = false; });
   });

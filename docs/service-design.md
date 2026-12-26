@@ -239,7 +239,7 @@ Three kinds of abuse, each with its own control:
 |---|---|
 | **Mail-bombing a third party** with confirmation emails | At most one confirmation email per address per 24 hours; a per-instance daily cap on confirmation emails (start at 50); pending rows expire after 24 hours and are deleted. |
 | **Filling the database or the check cycle** | At most 5 active locations per recipient; a per-instance cap on active subscriptions (see scaling below); a cap on pending rows. |
-| **Burning the upstream allowance** (Open-Meteo, Nominatim) | Built: `/point`, `/tonight`, `/nearby` and `/locate` are cached and have server-wide per-minute and per-day budgets; grid requests are paced. |
+| **Burning the upstream allowance** (Open-Meteo, Nominatim) | Built: `/point`, `/tonight`, `/nearby` and `/locate` are cached and have server-wide per-minute and per-day budgets; grid requests are paced. A place name typed into a member's report has its own server-wide budget. |
 | **Bots hammering the form** | Per-IP rate limit at the edge (Cloudflare: a free rate-limiting rule on `/api/public/subscriptions`); a honeypot field; add Cloudflare Turnstile only if bots actually show up. |
 
 The app's budgets are deliberately **server-wide, not per visitor**. What they

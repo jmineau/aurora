@@ -161,7 +161,9 @@ changing it:
   stores it with its coordinates, and `backfill.link_pending`
   (`aurora-import --pending`) gives it a reconstructed one. Never send it
   through `"nearest"`, which would put it on the member's home snapshot. A
-  newer one at the same coordinates within half an hour replaces it.
+  newer one at the same coordinates in the same clock hour (UTC) replaces it:
+  the archives are hourly. `link_pending` leaves a report waiting rather than
+  link it without Kp, and leaves out one made in daylight.
 - Whether a label is a true or false positive or negative is derived at fit time
   from `alerted` and `saw_aurora`, never stored.
 

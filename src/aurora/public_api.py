@@ -59,6 +59,7 @@ from aurora.web_common import (
     Budget,
     CalibrationOut,
     calibration_out,
+    too_many,
 )
 
 log = logging.getLogger(__name__)
@@ -430,14 +431,6 @@ def reset_caches() -> None:
         budget._calls.clear()
 
 
-def _too_many(wait: int, what: str) -> HTTPException:
-    return HTTPException(
-        status_code=429,
-        detail=f"Too many {what} right now. Try again later.",
-        headers={"Retry-After": str(wait)},
-    )
-
-
 @api.get(
     "/point",
     response_model=PointOut,
@@ -457,7 +450,7 @@ async def point(
 
     wait = _point_budget.take()
     if wait is not None:
-        raise _too_many(wait, "point checks")
+        raise too_many(wait, "point checks")
     try:
         result = await request.app.state.checker.check(*key)
     except Exception as exc:
@@ -522,7 +515,7 @@ async def tonight(
     if checked is None:
         wait = _point_budget.take()
         if wait is not None:
-            raise _too_many(wait, "point checks")
+            raise too_many(wait, "point checks")
     checker = request.app.state.checker
     now = dt.datetime.now(dt.UTC)
     try:
@@ -613,7 +606,7 @@ async def nearby(
         if not paid:
             wait = _nearby_budget.take()
             if wait is not None:
-                raise _too_many(wait, "nearby searches")
+                raise too_many(wait, "nearby searches")
         checker = request.app.state.checker
         try:
             async with httpx.AsyncClient() as client:
@@ -791,7 +784,7 @@ async def locate(response: Response, q: str = Query(min_length=2, max_length=80)
     if hit is None:
         wait = _locate_budget.take()
         if wait is not None:
-            raise _too_many(wait, "place searches")
+            raise too_many(wait, "place searches")
         try:
             lat, lon = await asyncio.to_thread(
                 geocode, query

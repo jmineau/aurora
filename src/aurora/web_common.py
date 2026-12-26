@@ -10,7 +10,7 @@ import collections
 import time
 from pathlib import Path
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from pydantic import BaseModel
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -80,3 +80,11 @@ class Budget:
             return int(60.0 - (now - recent[0])) + 1
         self._calls.append(now)
         return None
+
+
+def too_many(wait: int, what: str) -> HTTPException:
+    return HTTPException(
+        status_code=429,
+        detail=f"Too many {what} right now. Try again later.",
+        headers={"Retry-After": str(wait)},
+    )

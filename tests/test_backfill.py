@@ -194,6 +194,30 @@ class TestLinkPending:
         assert line.startswith("still waiting:") and "no archived cloud cover" in line
         assert row.alert_log_id is None and memory_db.query(AlertLog).count() == 0
 
+    def test_a_report_is_not_linked_without_kp_or_in_daylight(
+        self, memory_db, monkeypatch
+    ):
+        import asyncio
+
+        from aurora.factors.weather import WeatherResult
+
+        # The Kp archive answers None when it is down or does not hold the night.
+        _stub_fetches(monkeypatch, WeatherResult(0, 0, 0, 0, 6.0, 0, 0, 0, 0), kp=None)
+        noon = JULY3.replace(hour=19)
+        for when in (JULY3, noon):
+            memory_db.add(
+                Observation(observed_at=when, saw_aurora=False, lat=41.7, lon=-112.7)
+            )
+        memory_db.commit()
+
+        for _ in range(2):  # neither is given up on, nor linked
+            waiting, sun = asyncio.run(link_pending(memory_db, None))
+            assert waiting.startswith("still waiting: 2026-07-04 06:00 UTC")
+            assert "Kp archive" in waiting
+            assert sun.startswith("left out (the sun was up): 2026-07-04 19:00 UTC")
+        assert memory_db.query(AlertLog).count() == 0
+        assert memory_db.query(Observation.alert_log_id).distinct().all() == [(None,)]
+
 
 class TestLiveAndBackfillAgree:
     """Same raw inputs → same factor values from the live checker and the importer."""

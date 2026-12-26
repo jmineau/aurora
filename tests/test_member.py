@@ -515,9 +515,17 @@ def test_a_report_somewhere_else_waits_for_its_conditions(
     assert (obs.lat, obs.lon, obs.place) == (*SNOWVILLE, "Snowville")
     assert (obs.source, obs.observed_at) == ("member_page", NIGHT)
 
-    # The same place within half an hour is the same sky: the newer answer.
-    r = elsewhere(api, who, when=NIGHT + dt.timedelta(minutes=30), saw_aurora=False)
+    # The same place in the same clock hour is the same sky: the newer answer.
+    r = elsewhere(api, who, when=NIGHT + dt.timedelta(minutes=59), saw_aurora=False)
     assert [o["saw_aurora"] for o in r.json()] == [False]
+    # The next hour is its own label, however close, and so is another member's.
+    assert len(elsewhere(api, who, when=NIGHT + HOUR).json()) == 2
+    assert len(elsewhere(api, people[OTHER][0]).json()) == 1
+    memory_db.query(Observation).filter(
+        Observation.observed_at == NIGHT + HOUR
+    ).delete()
+    memory_db.query(Observation).filter(Observation.recipient == OTHER).delete()
+    memory_db.commit()
     # Coordinates need no search.  Later that night, and another place, are new.
     r = elsewhere(api, who, "41.93,-112.71", NIGHT - 2 * HOUR)
     assert [o["place"] for o in r.json()] == ["Snowville", "41.93,-112.71"]
@@ -564,9 +572,11 @@ def test_place_searches_come_out_of_one_allowance(
     assert elsewhere(api, who).status_code == 201
     r = elsewhere(api, who, when=NIGHT - 2 * HOUR)
     assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+    # Coordinates are not searched for, so they still work.
+    assert elsewhere(api, who, "41.93,-112.71", NIGHT - 2 * HOUR).status_code == 201
     # A time that is refused anyway does not use it up.
     assert elsewhere(api, who, when=NIGHT - 8 * 24 * HOUR).status_code == 422
-    assert memory_db.query(Observation).count() == 1
+    assert memory_db.query(Observation).count() == 2
 
 
 def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
@@ -575,6 +585,7 @@ def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
     who, place = people[ME]
     theirs = people[OTHER][1]
     logged = sky(memory_db, place, NIGHT)
+    logged_theirs = sky(memory_db, theirs, NIGHT)
     memory_db.add_all(
         [
             Observation(
@@ -615,6 +626,15 @@ def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
                 note="theirs",
                 recipient=OTHER,
                 subscription_id=theirs.id,
+                alert_log_id=logged_theirs.id,
+            ),
+            Observation(
+                observed_at=NIGHT,
+                saw_aurora=True,
+                note="theirs, away",
+                recipient=OTHER,
+                lat=41.93,
+                lon=-112.71,
             ),
             # A reply that found no alert has no place, and is of no use to the fit.
             Observation(observed_at=NIGHT, saw_aurora=True, note="lost", recipient=ME),
@@ -636,8 +656,14 @@ def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
         }
         assert (listed[9]["place"], listed[9]["linked"]) == ("41.93, -112.71", False)
         assert "theirs" not in r.text and "Bozeman" not in r.text
-    assert memory_db.query(Observation).count() == 13
-    assert memory_db.query(AlertLog).count() == 1
+    # The other member sees their two and none of mine.
+    r = api.get("/api/member/me", headers=bearer(people[OTHER][0]))
+    assert sorted(o["note"] for o in r.json()["observations"]) == [
+        "theirs",
+        "theirs, away",
+    ]
+    assert memory_db.query(Observation).count() == 14
+    assert memory_db.query(AlertLog).count() == 2
 
 
 # ── The token ─────────────────────────────────────────────────────────────────
