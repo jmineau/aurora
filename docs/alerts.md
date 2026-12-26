@@ -110,12 +110,13 @@ replace is private again. By ticking the box you agree to the photo rules:
 - no faces and no personal details;
 - nothing offensive.
 
-The host can take a photo down and stop an address from sharing.
+The host can take a photo down and stop an address from sharing. "Details
+and rules" beside the box says the same on the page.
 
 On the dashboard, shared photos are soft patches on the map, one per area,
-with the number of photos there. Click a patch to see them. "Photos from"
-chooses how far back: the last 24 hours (the default), week, month, year, or
-all time.
+with the number of photos there. Click a patch to see them. The list beside
+"Photos" chooses how far back: the last 24 hours (the default), week, month,
+year, or all time.
 
 To get your alerts at another address, press "Change email" and enter it. A
 link is mailed to the new address and works for 24 hours; open it and press
