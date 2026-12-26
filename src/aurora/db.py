@@ -281,7 +281,8 @@ class Observation(Base):
     # Optional ordinal strength: 0 nothing, 1 camera-only/faint, 2 visible glow,
     # 3 structured/bright.  Enables a graded model later; None if unspecified.
     intensity: Mapped[int | None] = mapped_column(Integer)
-    # How the label arrived: "sms_reply", "inreach_reply", "report_api", or "manual".
+    # How the newest answer arrived: "sms_reply", "email_reply", "inreach_reply",
+    # "member_page", "report_api", "backfill" or "manual".
     source: Mapped[str] = mapped_column(String, default="report_api")
     note: Mapped[str | None] = mapped_column(String)
 

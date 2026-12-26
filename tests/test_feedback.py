@@ -197,6 +197,43 @@ class TestLinking:
         reply(True)
         assert db.query(Observation).count() == 2
 
+    def test_one_label_per_recipient_and_snapshot_however_it_arrived(self, db):
+        sub = _sub(db)
+        now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
+        alert = _snapshot(db, sub, checked_at=now, alerted=True)
+
+        def label(link, saw, **more):
+            obs = record_observation(
+                db, saw_aurora=saw, recipient=sub.recipient, link=link, **more
+            )
+            assert db.query(Observation).count() == 1
+            assert obs.alert_log_id == alert.id
+            return obs.saw_aurora, obs.intensity, obs.note, obs.source
+
+        page = {"observed_at": now, "source": "member_page"}
+        label("nearest", True, intensity=2, note="arc", **page)
+        # A bare Y that agrees keeps what the report said about it.
+        assert label("reply", True, source="sms_reply") == (
+            True,
+            2,
+            "arc",
+            "sms_reply",
+        )
+        # One that does not agree replaces it whole.
+        assert label("reply", False, source="sms_reply") == (
+            False,
+            None,
+            None,
+            "sms_reply",
+        )
+        # And a report replaces a reply.
+        assert label("nearest", True, intensity=3, **page) == (
+            True,
+            3,
+            None,
+            "member_page",
+        )
+
     def test_reply_after_a_failed_alert_leaves_the_older_label_alone(self, db):
         """A send that timed out may have arrived: the reply may be about that one."""
         sub = _sub(db)

@@ -50,6 +50,17 @@ clear the [drive limit](#worth-the-drive) in hours of driving, and turn its
 alerts off or on.
 "Pause all alerts" turns every place off.
 
+Under "My observations" you can report a night you looked at one of your
+places, whether or not an alert came. Pick the place, the time you looked (in
+your device's time zone, within the last 7 days) and what you saw. Nights you
+saw nothing count as much as sightings. A report is linked to what the server
+logged about the sky at that place nearest that time, which is what the
+[calibration](calibration.md) learns from. So it is refused when the sun was up
+there, and when the server logged nothing for the place within 3 hours: it
+logs a place only while its alerts are on. Each logged time has one answer
+from you: a second report replaces the first, and so does a Y or N reply to
+the alert of that time. The section lists your last 10 reports and replies.
+
 To get your alerts at another address, enter it under "My email address". A
 link is mailed to the new address and works for 24 hours; open it and press
 the button on the page. Until then your alerts keep going to the old address.
@@ -125,8 +136,9 @@ Reply **Y** if you saw the aurora, **N** if you looked and did not. Any channel
 works: an SMS reply, an email reply, or a message from the inReach. Each reply
 is stored as an observation and linked to the conditions of the alert it
 answers; this is the data the model is fitted on, and "N" replies matter as
-much as "Y". See [Collecting observations](collecting-observations.md) for
-logging nights without an alert.
+much as "Y". A night without an alert can be reported on the
+[member page](#changing-your-alerts), or logged in a spreadsheet
+([Collecting observations](collecting-observations.md)).
 
 ## Stopping
 

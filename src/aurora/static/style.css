@@ -264,10 +264,17 @@ td.wrap { white-space: normal; min-width: 180px; }
 /* One row per place: its name, then the settings side by side; they wrap on a phone. */
 .places { display: grid; gap: 8px; }
 .place { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20px; }
+.place[hidden] { display: none; }
 .place h3 { flex: 1 1 12em; margin: 0 0 8px; font-size: 15px; overflow-wrap: anywhere; }
-.place label { font-size: 13px; }
+.place label { font-size: 13px; max-width: 100%; }
 .place label.check { display: flex; align-items: center; gap: 6px; min-height: 34px; }
-.place input[type="number"] {
-  display: block; width: 7em; margin-top: 4px; font: inherit; color: var(--text); background: var(--surface);
+.place input:not([type="checkbox"]), .place select {
+  display: block; max-width: 100%; margin-top: 4px; font: inherit; color: var(--text); background: var(--surface);
   border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; min-height: 34px;
 }
+.place input[type="number"] { width: 7em; }
+.place label.grow { flex: 1 1 14em; }
+.place label.grow input { width: 100%; }
+/* One row per report; the note takes what is left and wraps. */
+.report { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 13px; }
+.report .note { flex: 1 1 12em; color: var(--text-2); overflow-wrap: anywhere; }

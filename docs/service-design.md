@@ -5,8 +5,8 @@ alerts and an admin page, while staying something another person can run on
 their own Pi.
 
 The dashboard, its public API, a read-only admin page and a member page, where
-an email subscriber signs in by a mailed link and changes their own alerts,
-exist. Public sign-up, the unsubscribe link, admin actions and the public
+an email subscriber signs in by a mailed link, changes their own alerts and
+reports what they saw, exist. Public sign-up, the unsubscribe link, admin actions and the public
 address do not yet: those sections are proposals.
 What is left to build is in the [roadmap](roadmap.md#web-service-auroramineaunet);
 choices that are the owner's are in
@@ -35,8 +35,8 @@ choices that are the owner's are in
   404 unless `ADMIN_PASSWORD` is set.
 - **Member page** at `/account`, with its JSON under `/api/member/`
   ([what a subscriber sees](alerts.md#changing-your-alerts),
-  [the endpoints](http-api.md#member-endpoints)): a subscriber's own places,
-  404 unless `PUBLIC_BASE_URL` is set.
+  [the endpoints](http-api.md#member-endpoints)): a subscriber's own places
+  and their reports of what they saw, 404 unless `PUBLIC_BASE_URL` is set.
 
 ## Public pages and admin pages
 
@@ -45,7 +45,7 @@ The split is by **who the data belongs to**:
 | Surface | Audience | Contents | Auth |
 |---|---|---|---|
 | `/`, `/static/*`, `/api/public/*` | anyone | Space weather and model output, and whether the member page is at this address. Never a recipient, token, address of a subscription or log row. | none |
-| `/account`, `/api/member/*` | a subscriber | Only that person's own subscriptions. The page itself holds no data. | the token from a link mailed to their address, sent as a header |
+| `/account`, `/api/member/*` | a subscriber | Only that person's own subscriptions and observations. The page itself holds no data. | the token from a link mailed to their address, sent as a header |
 | sign-up, `/confirm/<token>`, `/unsubscribe/<token>` (not built) | a subscriber | Confirming a sign-up; stopping the alerts. | possession of the link |
 | `/sms/inbound` | Twilio | Inbound SMS webhook. | Twilio signature |
 | `/admin`, `/api/admin/*` | the host | Everything about the instance, with recipients masked on screen. | admin password |
@@ -192,7 +192,7 @@ How the link works, and why:
 
 What it does not cover yet: SMS and inReach recipients have a `Recipient` row
 and a token but no way to be sent the link, and a member cannot add or remove a
-place or report a night ([roadmap](roadmap.md#web-service-auroramineaunet)).
+place ([roadmap](roadmap.md#web-service-auroramineaunet)).
 Two email recipients cannot be merged into one from the page. Not tested: that
 every mail client keeps the `#` part of a link.
 

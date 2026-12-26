@@ -3,8 +3,9 @@ The member page: a subscriber signs in with a link and changes their own alerts.
 
     GET   /account                         the page (static HTML)
     POST  /api/member/link                 mail me my sign-in link
-    GET   /api/member/me                   my address and my subscriptions
+    GET   /api/member/me                   my address, subscriptions and last reports
     PATCH /api/member/subscriptions/{id}   threshold, drive limit, on or off
+    POST  /api/member/observations         I looked at one of my places: saw it or not
     POST  /api/member/pause                turn all my subscriptions off
     POST  /api/member/token                new link; the old one stops working
     POST  /api/member/email                mail a confirm link to a new address
@@ -35,11 +36,11 @@ import time
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from aurora import messages, notify, reach
+from aurora import feedback, messages, notify, reach
 from aurora.config import settings
 from aurora.db import (
     Observation,
@@ -51,6 +52,7 @@ from aurora.db import (
 )
 from aurora.email_channel import normalize_address
 from aurora.public_api import CONTENT_SECURITY_POLICY, STATIC_DIR, Budget
+from aurora.score import _darkness
 
 log = logging.getLogger(__name__)
 
@@ -88,6 +90,9 @@ _CONFIRM_TTL = dt.timedelta(hours=24)
 # time, or whoever made the first could put the undo out of reach.
 _UNDO_TTL = dt.timedelta(days=7)
 _DEAD_LINK = "That link has been used or is too old."
+# How far back a night can be reported, and how many reports the page lists.
+_REPORT_WINDOW = dt.timedelta(days=7)
+_LAST_REPORTS = 10
 
 
 def reset() -> None:
@@ -199,10 +204,35 @@ class SubscriptionOut(BaseModel):
     active: bool
 
 
+class ObservationIn(BaseModel):
+    model_config = {"str_strip_whitespace": True}
+
+    subscription_id: int = Field(ge=1, le=2**63 - 1)
+    """The place: one of the member's own subscriptions."""
+    observed_at: AwareDatetime
+    """When they looked.  A time without a UTC offset is refused: it would link to the wrong hour."""
+    saw_aurora: bool
+    intensity: int | None = Field(default=None, ge=0, le=3)
+    """0 nothing, 1 faint or camera only, 2 visible glow, 3 bright."""
+    note: str | None = Field(default=None, max_length=500)
+
+
+class ObservationOut(BaseModel):
+    observed_at: dt.datetime
+    """UTC, with its offset."""
+    place: str
+    """The subscription's place as it was typed when subscribing."""
+    saw_aurora: bool
+    intensity: int | None
+    note: str | None
+
+
 class MemberOut(BaseModel):
     channel: str
     address: str
     subscriptions: list[SubscriptionOut]
+    observations: list[ObservationOut]
+    """The member's last reports and replies that are linked to one of their places, newest first."""
 
 
 class SubscriptionPatch(BaseModel):
@@ -245,7 +275,45 @@ def _member_out(db: Session, member: Recipient) -> MemberOut:
         channel=member.channel,
         address=member.address,
         subscriptions=[_subscription_out(s) for s in subs],
+        observations=_observations_out(db, member),
     )
+
+
+def _observations_out(db: Session, member: Recipient) -> list[ObservationOut]:
+    rows = (
+        db.query(Observation, Subscription.address)
+        .join(Subscription, Observation.subscription_id == Subscription.id)
+        .filter(Subscription.recipient_id == member.id)
+        .order_by(Observation.observed_at.desc(), Observation.id.desc())
+        .limit(_LAST_REPORTS)
+    )
+    return [
+        ObservationOut(
+            observed_at=obs.observed_at.replace(tzinfo=dt.UTC),
+            place=place,
+            saw_aurora=obs.saw_aurora,
+            intensity=obs.intensity,
+            note=obs.note,
+        )
+        for obs, place in rows
+    ]
+
+
+def _own_subscription(
+    db: Session, member: Recipient, subscription_id: int
+) -> Subscription:
+    """Return the member's subscription with that id, or raise the 404."""
+    sub = (
+        db.query(Subscription)
+        .filter(
+            Subscription.id == subscription_id, Subscription.recipient_id == member.id
+        )
+        .first()
+    )
+    if sub is None:
+        # The same for an id that does not exist and for someone else's.
+        raise HTTPException(status_code=404, detail="No such subscription.")
+    return sub
 
 
 # ── Open: the page and the link request ───────────────────────────────────────
@@ -446,7 +514,11 @@ def undo_email(
 # ── Signed in ─────────────────────────────────────────────────────────────────
 
 
-@router.get("/me", response_model=MemberOut, summary="My address and subscriptions.")
+@router.get(
+    "/me",
+    response_model=MemberOut,
+    summary="My address, my subscriptions and my last reports.",
+)
 def me(member: Recipient = Depends(require_member), db: Session = Depends(get_db)):
     return _member_out(db, member)
 
@@ -462,16 +534,7 @@ def update_subscription(
     member: Recipient = Depends(require_member),
     db: Session = Depends(get_db),
 ):
-    sub = (
-        db.query(Subscription)
-        .filter(
-            Subscription.id == subscription_id, Subscription.recipient_id == member.id
-        )
-        .first()
-    )
-    if sub is None:
-        # The same for an id that does not exist and for someone else's.
-        raise HTTPException(status_code=404, detail="No such subscription.")
+    sub = _own_subscription(db, member, subscription_id)
     for name, value in patch.model_dump(exclude_unset=True).items():
         setattr(sub, name, value)
     db.commit()
@@ -487,6 +550,57 @@ def pause(member: Recipient = Depends(require_member), db: Session = Depends(get
     )
     db.commit()
     return _member_out(db, member)
+
+
+@router.post(
+    "/observations",
+    response_model=list[ObservationOut],
+    status_code=201,
+    summary="Report whether I saw the aurora at one of my places. Returns my last reports.",
+)
+def report_observation(
+    req: ObservationIn,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Store what the member saw as the label of the conditions logged then.
+
+    The label goes on the snapshot of that place nearest in time, and replaces
+    the member's earlier one on it.  Nothing is stored for a time the fit could
+    not use: outside the last 7 days, in daylight, or with no snapshot of the
+    place within reach (it is logged only while the place's alerts are on).
+    """
+    sub = _own_subscription(db, member, req.subscription_id)
+    when = req.observed_at.astimezone(dt.UTC).replace(tzinfo=None)
+    if not dt.timedelta(0) <= utcnow() - when <= _REPORT_WINDOW:
+        raise HTTPException(status_code=422, detail="Give a time in the last 7 days.")
+    # The fit has no feature for daylight, so a "saw nothing" at noon would
+    # teach it that those conditions hide the aurora.  Also catches am for pm.
+    if _darkness(sub.lat, sub.lon, req.observed_at) == 0:
+        raise HTTPException(
+            status_code=422,
+            detail=f"The sun was up at {sub.address} then. Check the date and the time.",
+        )
+    if feedback.nearest_snapshot(db, [sub.id], when) is None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Not saved: the server has no record of the sky at {sub.address} "
+            "within 3 hours of that time. It keeps one only while the place's "
+            "alerts are on.",
+        )
+    feedback.record_observation(
+        db,
+        saw_aurora=req.saw_aurora,
+        observed_at=when,
+        recipient=member.address,
+        subscription_id=sub.id,
+        intensity=req.intensity,
+        note=req.note or None,
+        source="member_page",
+        link="nearest",
+    )
+    return _observations_out(db, member)
 
 
 @router.post(

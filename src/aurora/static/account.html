@@ -36,6 +36,25 @@
     <p>Signed in as <b id="who"></b>.</p>
     <h2>My places</h2>
     <div class="places" id="places"></div>
+    <h2>My observations</h2>
+    <form class="card place" id="report-form" aria-label="Report a night">
+      <label>Place <select id="report-place" required></select></label>
+      <label>When you looked <input id="report-when" type="datetime-local" required></label>
+      <label>What you saw
+        <select id="report-saw" required>
+          <option value="" selected disabled>Choose</option>
+          <option value="n0">Saw nothing</option>
+          <option value="n1">Only the camera saw it</option>
+          <option value="y1">Faint, by eye</option>
+          <option value="y2">Clear glow or arc</option>
+          <option value="y3">Bright or moving</option>
+        </select>
+      </label>
+      <label class="grow">Note (optional) <input id="report-note" type="text" maxlength="500"></label>
+      <button type="submit" class="btn">Report</button>
+    </form>
+    <p class="fine">Report every night you looked, also when you saw nothing: those count as much. A report is matched to what the server recorded about the sky at that place and time, which is what the model learns from. A second report for the same time replaces the first. Times are in this device's time zone.</p>
+    <div class="places" id="reports"></div>
     <h2>My email address</h2>
     <form class="search" id="email-form">
       <input id="new-email" type="email" autocomplete="email" required aria-label="New email address" placeholder="new@example.com">

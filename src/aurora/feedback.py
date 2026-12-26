@@ -23,6 +23,9 @@ Two linking strategies:
 * **nearest** – an unsolicited report at some ``observed_at`` links to the
   closest snapshot in time (alerted or not) within a tolerance window.
 
+Either way a recipient has one label per snapshot: a newer answer replaces the
+older one, however each arrived, so the fit never counts a snapshot twice.
+
 Datetimes are normalised to naive UTC to match the rest of the DB (see the
 datetime-hygiene item in docs/roadmap.md).
 """
@@ -88,7 +91,7 @@ def _subscription_ids(
     return []
 
 
-def _nearest_snapshot(
+def nearest_snapshot(
     db: Session, sub_ids: list[int], observed_at: dt.datetime
 ) -> AlertLog | None:
     """Closest AlertLog (any outcome) to *observed_at* within _LINK_WINDOW."""
@@ -165,32 +168,34 @@ def record_observation(
     last sent to the recipient (for Y/N answers); ``"nearest"`` links to the
     closest snapshot in time to *observed_at* (for unsolicited reports).
 
-    A second reply to the same alert updates the first one: one alert gives one
-    label, and the newest answer wins ("Y", then "N, sorry, it was clouds").
+    A recipient's second answer for the same snapshot updates the first one:
+    one snapshot gives one label, and the newest answer wins ("Y", then "N,
+    sorry, it was clouds"), whether it came as a reply or as a report.
     """
     observed_at = _naive_utc(observed_at)
     sub_ids = _subscription_ids(
         db, subscription_id=subscription_id, recipient=recipient
     )
 
-    if link == "reply":
-        snapshot = _replied_alert_snapshot(db, sub_ids, observed_at)
-        earlier = snapshot and (
-            db.query(Observation)
-            .filter(
-                Observation.recipient == recipient,
-                Observation.alert_log_id == snapshot.id,
-                # Replies only: a /report may carry an intensity and a note.
-                Observation.source == source,
-            )
-            .first()
+    find = _replied_alert_snapshot if link == "reply" else nearest_snapshot
+    snapshot = find(db, sub_ids, observed_at)
+    earlier = snapshot and (
+        db.query(Observation)
+        .filter(
+            Observation.recipient == recipient,
+            Observation.alert_log_id == snapshot.id,
         )
-        if earlier:
-            earlier.saw_aurora, earlier.observed_at = saw_aurora, observed_at
-            db.commit()
-            return earlier
-    else:
-        snapshot = _nearest_snapshot(db, sub_ids, observed_at)
+        .order_by(Observation.id.desc())
+        .first()
+    )
+    if earlier:
+        # A Y/N carries no strength or note: one that agrees keeps the report's.
+        if link != "reply" or saw_aurora != earlier.saw_aurora:
+            earlier.intensity, earlier.note = intensity, note
+        earlier.saw_aurora, earlier.observed_at = saw_aurora, observed_at
+        earlier.source = source
+        db.commit()
+        return earlier
 
     # A reply to a reach alert labels the site that was suggested: the linked
     # snapshot carries that site's factors, and the observation its position.

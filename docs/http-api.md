@@ -94,7 +94,8 @@ Content-Type: application/json
 
 Records an observation for [calibration](calibration.md) and links it to the
 nearest logged conditions snapshot. Give `phone` or `recipient` to link it to a
-subscriber's snapshots, and/or `location`. `observed_at` is UTC and defaults to
+subscriber's snapshots, and/or `location`. A recipient has one observation per
+snapshot: a newer report or reply replaces it. `observed_at` is UTC and defaults to
 now; `intensity` is 0 (nothing), 1 (faint or camera only), 2 (visible glow) or
 3 (bright).
 
@@ -159,9 +160,10 @@ the query.
 
 | Endpoint | Does |
 |---|---|
-| `GET /api/member/me` | The member's channel, address and subscriptions (`id`, `address`, `threshold`, `max_drive_minutes`, `active`) |
+| `GET /api/member/me` | The member's channel, address, subscriptions (`id`, `address`, `threshold`, `max_drive_minutes`, `active`) and `observations`: their last 10 reports and replies that are linked to one of their subscriptions, newest first (`observed_at` in UTC, `place`, `saw_aurora`, `intensity`, `note`) |
 | `PATCH /api/member/subscriptions/{id}` | Changes `threshold` (0–100), `max_drive_minutes` (up to 240; `0` or `null` turns [worth the drive](alerts.md#worth-the-drive) off) and `active`. Only the fields sent change. 404 for a subscription that is not the member's |
 | `POST /api/member/pause` | Turns all of the member's subscriptions off |
+| `POST /api/member/observations` | Body `{"subscription_id": …, "observed_at": …, "saw_aurora": …}` and optionally `intensity` (0 to 3, as for [`POST /report`](#report-a-sighting)) and `note` (up to 500 characters). Records what the member saw at that subscription's place and links it to the nearest snapshot logged for it, within 3 hours. `observed_at` needs a UTC offset and must be in the last 7 days. The member has one observation per snapshot: a newer one replaces it. Answers `201` with the same list as `observations` above. 404 for a subscription that is not the member's; 422 for a time outside the 7 days or when the sun was up at the place; 409 when no snapshot is within 3 hours. Nothing is stored on a refusal |
 | `POST /api/member/token` | Replaces the token and returns the new one. The old link stops working, and an email change that was waiting is cancelled; the undo of a confirmed one is not |
 | `POST /api/member/email` | Body `{"email": …}`. Mails a confirm link to that address, at most once an hour per member and address, and answers `202` whether or not the address already gets alerts here. The member's address does not change until `POST /api/member/email/confirm`. 422 for something that is not a plain address or is the member's own; 409 for a member who is not an email recipient, and for 7 days after a change, while the old address can still undo it |
 

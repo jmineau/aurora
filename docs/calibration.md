@@ -10,7 +10,12 @@ people actually saw, so that a score of 40 means a 40 % chance.
   score, for every subscription, whether or not an alert went out.
 - **Labels.** Each alert asks "Saw it? Reply Y or N". A reply on any channel
   becomes an observation linked to the conditions of the alert it answers.
-  Reply again to correct it: the newest answer to an alert counts.
+  A subscriber can also report a night, with or without an alert, on the
+  [member page](alerts.md#changing-your-alerts); that is linked to the
+  conditions logged for the place nearest the time they looked, and refused
+  if the sun was up or nothing was logged within 3 hours.
+  A subscriber has one label per logged snapshot: answer again to correct it,
+  by a reply or a report, and the newest answer counts.
   Sightings (and blank nights) can also be logged with
   [`POST /report`](http-api.md#report-a-sighting) or imported from a
   spreadsheet with past conditions reconstructed from reanalysis (see

@@ -4,7 +4,7 @@
    /account#confirm=<token> is the link mailed to a new address, and
    /account#undo=<token> the one mailed to the old address afterwards: each
    shows a button, and only the button changes the address.
-   Everything is inserted with textContent (place names are untrusted text). */
+   Everything is inserted with textContent (place names and notes are untrusted text). */
 (function () {
   "use strict";
   // /static/account.html is this page without its headers: never run in a frame.
@@ -103,6 +103,23 @@
     return form;
   }
 
+  // One row per report: when, where, what, and the note if there is one.
+  function reports(list) {
+    var box = $("reports");
+    box.textContent = "";
+    if (!list.length) box.appendChild(el("p", "empty", "No reports yet."));
+    list.forEach(function (o) {
+      var row = el("div", "card report");
+      row.appendChild(el("span", "", new Date(o.observed_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })));
+      row.appendChild(el("span", "", o.place));
+      // The form's own words for it; a Y or N reply has no strength.
+      var said = $("report-saw").querySelector('option[value="' + (o.saw_aurora ? "y" : "n") + o.intensity + '"]');
+      row.appendChild(el("b", "", said ? said.textContent : o.saw_aurora ? "Saw it" : "Saw nothing"));
+      if (o.note) row.appendChild(el("span", "note", o.note));
+      box.appendChild(row);
+    });
+  }
+
   function render(me) {
     show(true);
     $("who").textContent = me.address;
@@ -110,6 +127,11 @@
     list.textContent = "";
     if (!me.subscriptions.length) list.appendChild(el("p", "empty", "You have no places yet."));
     me.subscriptions.forEach(function (s) { list.appendChild(place(s)); });
+    var pick = $("report-place");
+    pick.textContent = "";
+    me.subscriptions.forEach(function (s) { pick.appendChild(el("option", "", s.address)).value = s.id; });
+    $("report-form").hidden = !me.subscriptions.length;
+    reports(me.observations);
   }
 
   $("link-form").addEventListener("submit", function (ev) {
@@ -133,6 +155,25 @@
     ev.preventDefault();
     api("POST", "/api/member/email", { email: $("new-email").value })
       .then(function (d) { say(d.detail); }).catch(fail);
+  });
+  $("report-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var saw = $("report-saw").value;  // "y" or "n", then the strength
+    // The field holds this device's clock time; the server gets the instant.
+    var when = new Date($("report-when").value);
+    // A browser without a date and time picker shows a plain text field.
+    if (isNaN(when)) { say("Enter the date and time like 2026-12-24T22:30."); return; }
+    api("POST", "/api/member/observations", {
+      subscription_id: Number($("report-place").value),
+      observed_at: when.toISOString(),
+      saw_aurora: saw[0] === "y",
+      intensity: Number(saw[1]),
+      note: $("report-note").value
+    }).then(function (list) {
+      reports(list);
+      $("report-form").reset();
+      say("Reported. Thank you.");
+    }).catch(fail);
   });
   $("sign-out").addEventListener("click", function () {
     signOut();

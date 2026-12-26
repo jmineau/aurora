@@ -86,7 +86,7 @@ src/aurora/
   inbox.py           IMAP poller: inReach pairing, email and inReach replies
   public_api.py      /api/public/* and the dashboard page; no DB
   admin.py           /admin, read-only, behind HTTP Basic auth
-  member.py          /account and /api/member/*: a subscriber's own alerts, by a mailed link
+  member.py          /account and /api/member/*: a subscriber's own alerts and reports, by a mailed link
   static/            the three pages: plain HTML, JS and CSS, no build step
 data/                scripts that build the rasters, and the CSV template for aurora-import.
                      The rasters (bortle.npy; optional elevation.npy, horizon.npy) are not in git
@@ -142,6 +142,14 @@ changing it:
   cap makes it unique per cycle, so
   `AlertLog.alerted` must be True only for the snapshot whose alert was sent (or
   would have been, when collect-only).
+- **One label per recipient and snapshot.** `feedback.record_observation`
+  replaces the recipient's earlier label on the snapshot it links to, whether
+  each came as a reply or as a report, or the fit would count that snapshot
+  twice. A new way for a subscriber to answer goes through it.
+- A report from the member page links to the home snapshot of the chosen
+  place nearest in time. It is refused, not stored, when none is within 3 h
+  (an unlinked label does nothing) and when the sun was up there (the fit has
+  no feature for daylight).
 - Whether a label is a true or false positive or negative is derived at fit time
   from `alerted` and `saw_aurora`, never stored.
 

@@ -5,6 +5,10 @@ wasn't. A log of only sightings can't calibrate anything; the single most useful
 thing you can do is **record the blank nights too**. A "clear sky, looked north,
 saw nothing" entry is as valuable as a photo.
 
+An email subscriber can report a night at one of their places on the
+[member page](alerts.md#changing-your-alerts) instead. The spreadsheet is for
+everything else: nights before the server ran, and places nobody subscribed.
+
 Fill in [`data/observations_template.csv`](https://github.com/jmineau/aurora/blob/main/data/observations_template.csv) — one row per
 time someone actually looked at the sky. Delete the three EXAMPLE rows first.
 
