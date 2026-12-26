@@ -7,16 +7,14 @@ historical — the alert server wasn't running then — there is no logged snaps
 so we *reconstruct* the factor vector for each observation's time and place from
 reanalysis and store it as a (``backfilled``) ``AlertLog`` the observation links to.
 
-Phase 1 reconstructs the atmospheric/visibility and static factors:
+It reconstructs the atmospheric/visibility and static factors:
 
   cloud (ERA5 archive) · PWV · AOD (CAMS archive) · elevation · poleward horizon
   · Bortle · moon
 
-The **space-weather** factors (OVATION probability, Kp) are left NULL — historical
-OVATION isn't archived and reconstructing it is a separate track (see
-docs/roadmap.md).  The fit imputes those NULLs to neutral, so backfilled rows
-calibrate the *visibility* half of the model — the part a photo (which proves the
-aurora was present) is best suited to.
+and the space weather: archived Kp, and a Kp-driven oval model in place of
+OVATION, which isn't archived (``space_weather.py``).  An observation whose
+weather or Kp the archives cannot give is not stored: run the import again later.
 
 CSV columns: observed_at_local, lat, lon, place, saw, intensity, notes.  Local
 time is resolved to UTC using the time zone at the coordinate.
@@ -166,7 +164,8 @@ async def reconstruct_factors(
     Reconstruct all factors at (lat, lon, when) from reanalysis + Kp archive.
 
     Space weather (ovation_prob, kp_index) comes from the archived-Kp oval model
-    (aurora.space_weather); it is None only if the Kp archive was unreachable.
+    (aurora.space_weather).  ValueError without a Kp: the fit reads a missing one
+    as "the aurora was fully there".
     """
     weather, aod, terrain, kp = await asyncio.gather(
         fetch_weather_archive(client, lat, lon, when),
@@ -174,21 +173,20 @@ async def reconstruct_factors(
         fetch_terrain(client, lat, lon),
         sw.fetch_kp_archive(client, when),
     )
+    if kp is None:
+        raise ValueError("the Kp archive did not answer")
     moon = fetch_moon(when, lat, lon)
     lp = fetch_light_pollution(lat, lon)
 
     # Space weather: model the oval from Kp and project it through the same
     # geometry the live OVATION sampler uses.
-    if kp is not None:
-        height_m = settings.aurora_emission_km * 1000.0
-        profile = sw.modeled_poleward_profile(
-            lat, lon, kp, geometry.sample_distances(height_m)
-        )
-        ovation_prob, aurora_elev = geometry.visible_aurora(
-            profile, terrain.horizon_deg, height_m
-        )
-    else:
-        ovation_prob, aurora_elev = None, None
+    height_m = settings.aurora_emission_km * 1000.0
+    profile = sw.modeled_poleward_profile(
+        lat, lon, kp, geometry.sample_distances(height_m)
+    )
+    ovation_prob, aurora_elev = geometry.visible_aurora(
+        profile, terrain.horizon_deg, height_m
+    )
 
     # Effective opaque cloud along the line of sight to the aurora (its
     # reconstructed elevation) — the same layer model live scoring uses.
@@ -270,10 +268,6 @@ async def link_pending(
             factors = await reconstruct_factors(
                 client, obs.lat, obs.lon, obs.observed_at
             )
-            # Once linked a report is not looked at again, so not with a gap:
-            # the fit reads a missing Kp as "the aurora was fully there".
-            if factors["kp_index"] is None:
-                raise ValueError("the Kp archive did not answer")
             obs.alert_log_id = _reconstructed(db, obs.observed_at, factors).id
             db.commit()
         except Exception as exc:  # keep going; most often the archive lags
@@ -308,11 +302,9 @@ async def import_row(db, client: httpx.AsyncClient, row: ObsRow) -> str:
     )
     db.commit()
     seen = "SAW" if row.saw else "none"
-    ovation = factors["ovation_prob"]
-    ov_str = f"{ovation:.0f}%" if ovation is not None else "n/a"
     return (
         f"imported [{seen}] {row.observed_at_local} @ {lat:.3f},{lon:.3f}  "
-        f"aurora={ov_str} Kp={factors['kp_index']} cloud={factors['cloud_cover']:.0f}% "
+        f"aurora={factors['ovation_prob']:.0f}% Kp={factors['kp_index']} cloud={factors['cloud_cover']:.0f}% "
         f"moon={factors['moon_illumination']:.2f}"
     )
 

@@ -10,7 +10,7 @@ import datetime as dt
 
 import pytest
 
-from aurora.backfill import ObsRow, link_pending, parse_csv, resolve_utc
+from aurora.backfill import ObsRow, import_row, link_pending, parse_csv, resolve_utc
 from aurora.db import AlertLog, Observation
 
 
@@ -134,6 +134,28 @@ class TestReconstructFactors:
         assert f["kp_index"] == 7.3
         assert f["ovation_prob"] > 50.0
         assert f["cloud_cover"] == 0.0
+
+
+class TestImportRow:
+    def test_a_row_without_kp_is_not_stored_and_the_next_run_imports_it(
+        self, memory_db, monkeypatch
+    ):
+        import asyncio
+
+        from aurora.factors.weather import WeatherResult
+
+        row = ObsRow("2026-07-04 00:00", *UTAH, None, True, 3, None)
+        clear = WeatherResult(0, 0, 0, 0, 6.0, 0, 0, 0, 0)
+        # The Kp archive answers None when it is down or does not hold the night.
+        _stub_fetches(monkeypatch, clear, kp=None)
+        with pytest.raises(ValueError, match="Kp archive"):
+            asyncio.run(import_row(memory_db, None, row))
+        assert memory_db.query(Observation).count() == 0
+        assert memory_db.query(AlertLog).count() == 0
+
+        _stub_fetches(monkeypatch, clear)
+        assert asyncio.run(import_row(memory_db, None, row)).startswith("imported")
+        assert memory_db.query(AlertLog).one().kp_index == 7.3
 
 
 class TestLinkPending:

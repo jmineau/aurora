@@ -48,8 +48,9 @@ For each row it resolves the local time to UTC (from the coordinate's time zone)
 reconstructs the sky conditions at that time and place from reanalysis (ERA5 cloud
 + PWV, CAMS aerosol, terrain, moon, light pollution), and stores a labelled
 `Observation` the calibration fit trains on. Re-running is safe — already-imported
-rows are skipped. You don't need the alert server running to collect; a spreadsheet
-is enough.
+rows are skipped. A row whose cloud or Kp the archives cannot give (they run days
+behind) prints an error and is not stored: run the import again later. You don't
+need the alert server running to collect; a spreadsheet is enough.
 
 Space weather (OVATION probability, Kp) is reconstructed from the archived Kp
 index plus an auroral-oval model (`space_weather.py`), so backfilled rows carry a

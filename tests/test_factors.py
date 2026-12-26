@@ -57,8 +57,10 @@ class TestKpParsing:
         ]
         assert _parse_latest_kp(data) == pytest.approx(5.0)
 
-    def test_empty_is_zero(self):
-        assert _parse_latest_kp([]) == 0.0
+    @pytest.mark.parametrize("data", [[], [{"time_tag": "t", "estimated_kp": None}]])
+    def test_a_feed_without_a_value_is_an_error_not_quiet(self, data):
+        with pytest.raises(ValueError, match="no Kp"):
+            _parse_latest_kp(data)
 
 
 # ── Weather PWV extraction (regression: missing series must not IndexError) ────
@@ -405,7 +407,9 @@ class TestKpStaleFallback:
         then = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=10)
         monkeypatch.setattr(kp_module, "_cache", (4.33, then))
 
-    @pytest.mark.parametrize("response", [(503, b""), (200, b'[{"time_tag": "2026-')])
+    @pytest.mark.parametrize(
+        "response", [(503, b""), (200, b'[{"time_tag": "2026-'), (200, b"[]")]
+    )
     async def test_failed_refresh_uses_the_last_value(self, cached_kp, response):
         import httpx
 

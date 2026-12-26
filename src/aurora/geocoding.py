@@ -7,6 +7,7 @@ Nominatim results are cached to disk so repeated lookups across restarts
 don't hit the API.
 """
 
+import logging
 import pickle
 import re
 from pathlib import Path
@@ -15,17 +16,27 @@ from typing import cast
 from geopy.geocoders import Nominatim
 from geopy.location import Location
 
+log = logging.getLogger(__name__)
+
 _CACHE_FILE = Path("geocode_cache.pkl")
 _cache: dict[str, tuple[float, float]] = {}
 _geolocator = Nominatim(user_agent="aurora-alert-server/1.0")
 
 
 def init_cache() -> None:
-    """Load the geocode cache from disk (call once at server startup)."""
+    """
+    Load the geocode cache from disk (call once at server startup).
+
+    An unreadable file (a power cut during a save) is ignored: its places are
+    looked up again, and the next save replaces it.
+    """
     global _cache
     if _CACHE_FILE.exists():
-        with _CACHE_FILE.open("rb") as fh:
-            _cache = pickle.load(fh)
+        try:
+            with _CACHE_FILE.open("rb") as fh:
+                _cache = pickle.load(fh)
+        except Exception as exc:  # pickle raises almost anything on a damaged file
+            log.warning("Ignoring the unreadable %s: %s", _CACHE_FILE, exc)
 
 
 def _save_cache() -> None:

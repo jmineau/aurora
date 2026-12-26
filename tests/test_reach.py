@@ -531,6 +531,19 @@ class TestBestSite:
             world.meteo.count("forecast") == 0 and world.meteo.count("air-quality") == 0
         )
 
+    async def test_the_database_is_not_locked_while_elevations_are_fetched(self, world):
+        connection = world.db.connection().connection.driver_connection
+        locked = []
+
+        def elevation(lat, lon):
+            # SQLite holds its one write lock from the first insert to the commit.
+            locked.append(connection.in_transaction)
+            return 1500.0
+
+        world.meteo.elevation = elevation
+        await world.best(world.add_sub(), await world.home_result())
+        assert locked and not any(locked)
+
     async def test_static_factors_are_not_refetched_next_cycle(self, world):
         sub = world.add_sub()
         home = await world.home_result()

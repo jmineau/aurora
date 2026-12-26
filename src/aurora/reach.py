@@ -217,6 +217,7 @@ async def best_site(
         sub.lat, sub.lon, lattice.radius_km(sub.max_drive_minutes), lattice.GRID_KM
     )
     sites = ensure_sites(db, points)
+    db.commit()  # new rows hold SQLite's write lock, and the fetch can take minutes
     await fill_static(client, sites)
     db.commit()  # keep the cached static factors whatever happens next
 

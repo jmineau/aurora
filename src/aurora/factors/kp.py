@@ -45,14 +45,16 @@ def _parse_latest_kp(data: list[dict]) -> float:
 
     Each entry is a dict: {"time_tag", "kp_index", "estimated_kp", "kp"}.  Prefer
     the real-time estimated Kp; fall back to the integer kp_index; skip entries
-    with neither; 0.0 if there is no value at all.
+    with neither.  No value at all is a ValueError: it does not mean a quiet sky.
     """
     values = [
         float(val)
         for entry in data
         if (val := entry.get("estimated_kp", entry.get("kp_index"))) is not None
     ][-_WINDOW_MIN:]
-    return statistics.fmean(values) if values else 0.0
+    if not values:
+        raise ValueError("no Kp value in the SWPC feed")
+    return statistics.fmean(values)
 
 
 async def fetch_kp(client: httpx.AsyncClient) -> KpResult:
