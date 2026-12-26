@@ -1,6 +1,8 @@
 /* Aurora member page: sign in with the link from an email, then change your own alerts.
    The link is /manage#<token>.  The part after # is never sent to a server; this
    script keeps it in localStorage and sends it as Authorization: Bearer.
+   /manage#confirm=<token> is the link mailed to a new address: it shows a
+   button, and only the button changes the address.
    Everything is inserted with textContent (place names are untrusted text). */
 (function () {
   "use strict";
@@ -24,6 +26,7 @@
     try { localStorage.setItem(KEY, t); } catch (e) {}
   }
   function show(signedIn) {
+    $("confirm").hidden = true;
     $("signin").hidden = signedIn;
     $("account").hidden = !signedIn;
   }
@@ -44,9 +47,13 @@
           signOut();
           throw new Error("That link no longer works. Ask for a new one.");
         }
-        if (r.status === 422) throw new Error("The server did not accept those values.");
-        if (!r.ok) throw new Error("That did not work (HTTP " + r.status + ").");
-        return r.json();
+        return r.json().catch(function () { return {}; }).then(function (d) {
+          if (r.ok) return d;
+          // The server's own sentence when it sent one (a validation error sends a list).
+          if (typeof d.detail === "string") throw new Error(d.detail);
+          if (r.status === 422) throw new Error("The server did not accept those values.");
+          throw new Error("That did not work (HTTP " + r.status + ").");
+        });
       });
   }
 
@@ -117,6 +124,11 @@
       say("Done. Older links and other browsers are signed out; this one stays signed in.");
     }).catch(fail);
   });
+  $("email-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    api("POST", "/api/member/email", { email: $("new-email").value })
+      .then(function (d) { say(d.detail); }).catch(fail);
+  });
   $("sign-out").addEventListener("click", function () {
     signOut();
     say("Signed out on this browser.");
@@ -143,8 +155,29 @@
       else say(e.message);
     });
   }
-  function fromLink() { return location.hash.length > 1 ? location.hash.slice(1) : null; }
+
+  // The link mailed to a new address.  Opening it only shows the button.
+  var CONFIRM = "confirm=";
+  var confirming = null;
+  $("confirm-yes").addEventListener("click", function () {
+    api("POST", "/api/member/email/confirm", { token: confirming }).then(function (d) {
+      // The answer is this member's new sign-in token: every older one has stopped.
+      keep(d.token);
+      history.replaceState(null, "", location.pathname);
+      say("Done. Your alerts now go to this address, and older sign-in links have stopped working.");
+      load(null);
+    }).catch(fail);
+  });
+
+  function start() {
+    var hash = location.hash.slice(1);
+    if (hash.indexOf(CONFIRM) !== 0) { load(hash || null); return; }
+    confirming = hash.slice(CONFIRM.length);
+    show(false);
+    $("signin").hidden = true;
+    $("confirm").hidden = false;
+  }
   // A link pasted into a tab that already shows this page only changes the hash.
-  window.addEventListener("hashchange", function () { if (fromLink()) load(fromLink()); });
-  load(fromLink());
+  window.addEventListener("hashchange", function () { if (location.hash.length > 1) start(); });
+  start();
 })();

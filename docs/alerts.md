@@ -48,6 +48,12 @@ The page lists your places. For each you can change the threshold, set or
 clear the [drive limit](#worth-the-drive), and turn its alerts off or on.
 "Pause all alerts" turns every place off.
 
+To get your alerts at another address, enter it under "My email address". A
+link is mailed to the new address and works for 24 hours; open it and press
+the button on the page. Until then your alerts keep going to the old address,
+so a mistyped address changes nothing. Afterwards the old address gets a short
+notice, and sign-in links that were mailed to it stop working.
+
 Anyone who has the link can change your alerts, so do not forward it. "New
 link" on the page stops every older link and signs out every other browser.
 "Sign out" forgets you on that browser only; asking for the link again signs

@@ -169,8 +169,9 @@ else.
   sent, and snapshots are still logged.
 - Every channel gets the same text from `messages.py`: at most 160 characters,
   the characters common to ASCII and GSM-7, always ending with the Y/N prompt.
-- The one message that is not an alert is the member page's sign-in link
-  (`member._mail_link`). It calls the email notifier itself, only when SMTP is
+- The messages that are not alerts are the member page's mails (`member._mail`):
+  the sign-in link, the confirm link of an email change and the notice to the
+  old address. They call the email notifier itself, only when SMTP is
   configured: a collect-only send would write the link to the log.
 - `deliver()` never raises. It logs an error and posts a notice with the
   recipient masked to `NTFY_URL`. The cooldown starts on every attempt, failed or
@@ -207,14 +208,20 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   private JSON API and `/docs`) asks for the admin password when
   `ADMIN_PASSWORD` is set and is open when it is not. `member.router` needs a
   member's token; `member.open` needs none, so a route there must hold no
-  subscriber data and answer the same whoever asks. A test lists the only
-  unguarded routes by name: a new one on `member.open` is added there on purpose.
+  subscriber data and answer the same whoever asks. The one exception is
+  `POST /api/member/email/confirm`, which checks the token mailed to the new
+  address itself. A test lists the only unguarded routes by name: a new one on
+  `member.open` is added there on purpose.
 - **The member routes** (`member.py`) are 404 unless `PUBLIC_BASE_URL` is set.
   A member is a `Recipient`, found by the bearer token from their link
   (`/manage#<token>`). Every query on `member.router` filters on that
   `Recipient.id`; an id that belongs to someone else answers like one that does
   not exist. The token goes in a header, never in a path, a query or a cookie,
   and a GET never changes anything: mail scanners open links.
+- **A member's address is stored three times**: `Recipient.address` and the
+  `recipient` string on their `Subscription` and `Observation` rows, which the
+  check cycle and the replies read. `member.confirm_email` changes all three in
+  one transaction; anything else that renames a recipient must too.
 - `member.py` imports the database, so the public modules must not import it
   (the import-linter contract names it).
 - The admin page is read-only, masks recipients and never returns an inReach

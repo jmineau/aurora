@@ -1127,10 +1127,12 @@ class TestLegacyLocked:
             "/",
             "/health",
             "/sms/inbound",
-            # member.open: the page holds no data, and the link request answers
-            # the same for every address.
+            # member.open: the page holds no data, the link request answers
+            # the same for every address, and the confirm needs the token that
+            # was mailed to the new address.
             "/manage",
             "/api/member/link",
+            "/api/member/email/confirm",
         }
 
 

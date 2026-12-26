@@ -30,6 +30,8 @@ MAX_CHARS = 160
 REPLY_PROMPT = "Saw it? Reply Y or N"
 ALERT_SUBJECT = "Aurora alert"
 SIGN_IN_SUBJECT = "Your aurora alerts sign-in link"
+EMAIL_CONFIRM_SUBJECT = "Confirm your new address for aurora alerts"
+EMAIL_CHANGED_SUBJECT = "Your aurora alerts moved to a new address"
 
 # GSM 03.38 basic character set (escape excluded).
 GSM7_BASIC = frozenset(
@@ -230,4 +232,28 @@ def format_sign_in(link: str) -> str:
         "The browser you open it in stays signed in.  Anyone who has this link "
         "can change your alerts, so do not forward it.\n\n"
         "If you did not ask for it, ignore this message: nothing has changed."
+    )
+
+
+def format_email_confirm(link: str) -> str:
+    """Body of the email that asks a new address to confirm an email change."""
+    return (
+        "Someone who gets aurora alerts asked to have them sent to this "
+        "address from now on.\n\n"
+        "If that was you, open this link and press the button on the page:\n\n"
+        f"{link}\n\n"
+        "The link works for 24 hours.  Until the button is pressed the alerts "
+        "keep going to the old address.\n\n"
+        "If it was not you, ignore this message: nothing has changed."
+    )
+
+
+def format_email_changed(new_address: str) -> str:
+    """Body of the notice to the old address after a change; *new_address* is masked."""
+    return (
+        f"Your aurora alerts now go to {new_address} and no longer to this "
+        "address.  The change was made from your alerts page and confirmed "
+        "from the new address.  Sign-in links mailed to this address have "
+        "stopped working.\n\n"
+        "If you did not do this, tell the person who runs the server."
     )

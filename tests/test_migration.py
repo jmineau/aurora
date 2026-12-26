@@ -395,6 +395,55 @@ def test_phone_era_database_also_gets_recipients(tmp_path):
     ]
 
 
+# The recipients table before a member could change their email address.
+PRE_PENDING_RECIPIENTS = """
+CREATE TABLE recipients (
+    id INTEGER NOT NULL,
+    channel VARCHAR NOT NULL,
+    address VARCHAR NOT NULL,
+    manage_token VARCHAR NOT NULL,
+    created_at DATETIME,
+    PRIMARY KEY (id),
+    UNIQUE (channel, address),
+    UNIQUE (manage_token)
+);
+INSERT INTO recipients (id, channel, address, manage_token, created_at)
+VALUES (7, 'email', 'friend@example.com', 'tok', '2026-12-25 00:00:00.000000')
+"""
+
+
+def test_recipients_gets_the_pending_email_columns(tmp_path):
+    engine = _pre_reach_db(tmp_path)
+    with engine.begin() as conn:
+        for stmt in PRE_PENDING_RECIPIENTS.split(";"):
+            conn.exec_driver_sql(stmt)
+    pending = {"pending_address", "pending_token", "pending_expires_at"}
+    assert not pending & {c["name"] for c in inspect(engine).get_columns("recipients")}
+
+    for _ in range(2):  # idempotent
+        init_db(engine)
+        cols = {c["name"]: c for c in inspect(engine).get_columns("recipients")}
+        assert pending <= set(cols) and all(cols[name]["nullable"] for name in pending)
+        with engine.connect() as conn:
+            # The row and its token are kept, with no change waiting.
+            assert conn.execute(
+                text(
+                    "SELECT id, address, manage_token, pending_address, "
+                    "pending_token, pending_expires_at FROM recipients WHERE id = 7"
+                )
+            ).one() == (7, "friend@example.com", "tok", None, None, None)
+    # The model can write them.
+    from sqlalchemy.orm import sessionmaker
+
+    from aurora.db import Recipient, utcnow
+
+    db = sessionmaker(bind=engine)()
+    row = db.get(Recipient, 7)
+    row.pending_address, row.pending_expires_at = "new@example.com", utcnow()
+    db.commit()
+    db.close()
+
+
 def test_alert_log_gets_its_lookup_index(tmp_path):
     fresh = create_engine(f"sqlite:///{tmp_path / 'fresh.db'}")
     for engine in (_pre_reach_db(tmp_path), fresh):

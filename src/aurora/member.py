@@ -7,6 +7,8 @@ The member page: a subscriber signs in with a link and changes their own alerts.
     PATCH /api/member/subscriptions/{id}   threshold, drive limit, on or off
     POST  /api/member/pause                turn all my subscriptions off
     POST  /api/member/token                new link; the old one stops working
+    POST  /api/member/email                mail a confirm link to a new address
+    POST  /api/member/email/confirm        the new address agrees: change it
 
 **Off by default.**  With ``PUBLIC_BASE_URL`` unset every route here answers 404.
 
@@ -18,11 +20,13 @@ in docs/service-design.md.
 
 Two routers.  ``router`` needs a valid token and every query on it filters on
 that member's ``Recipient.id``.  ``open`` needs none: the page itself, which
-holds no data, and the link request, which answers the same for any address.
+holds no data, the link request, which answers the same for any address, and
+the email confirmation, which needs the token mailed to the new address.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import time
 
@@ -30,11 +34,19 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from aurora import messages, notify, reach
 from aurora.config import settings
-from aurora.db import Recipient, Subscription, get_db, new_token
+from aurora.db import (
+    Observation,
+    Recipient,
+    Subscription,
+    get_db,
+    new_token,
+    utcnow,
+)
 from aurora.email_channel import normalize_address
 from aurora.public_api import CONTENT_SECURITY_POLICY, STATIC_DIR, Budget
 
@@ -51,9 +63,10 @@ _PAGE_HEADERS = {
     "Content-Security-Policy": CONTENT_SECURITY_POLICY,
 }
 
-# The link request is open to anyone who can reach the server, and each mail
-# comes out of the allowance the alerts need: one an hour per address, and a
-# cap for the whole server (5 a minute, 100 a day).
+# The link request is open to anyone who can reach the server, and the confirm
+# link of an email change goes to an address a member typed.  Each mail comes
+# out of the allowance the alerts need: one of either kind an hour per address,
+# and a cap for the whole server (5 a minute, 100 a day).
 # shortcut: in memory, so both reset on restart; move to the database if a restart is ever used to get around them.
 _LINK_GAP_S = 3600.0
 _link_sent: dict[str, float] = {}
@@ -62,6 +75,12 @@ LINK_ANSWER = (
     "If that address gets alerts from this server, a sign-in link is on its way. "
     "It is sent at most once an hour."
 )
+EMAIL_ANSWER = (
+    "A confirmation link is on its way to that address, unless it was mailed "
+    "in the last hour. Your alerts keep going to the old address until the "
+    "link is opened and confirmed."
+)
+_CONFIRM_TTL = dt.timedelta(hours=24)
 
 
 def reset() -> None:
@@ -122,6 +141,10 @@ class LinkRequest(BaseModel):
 
 class LinkOut(BaseModel):
     detail: str = LINK_ANSWER
+
+
+class ConfirmRequest(BaseModel):
+    token: str = Field(max_length=100)
 
 
 class SubscriptionOut(BaseModel):
@@ -190,16 +213,29 @@ def manage_page():
     return FileResponse(STATIC_DIR / "manage.html", headers=_PAGE_HEADERS)
 
 
-def _mail_link(address: str, token: str) -> None:
-    """Send the sign-in link.  Not an alert, so it does not go through deliver()."""
-    link = f"{settings.public_base_url}/manage#{token}"
+def _may_mail(address: str) -> bool:
+    """Take one link mail to *address* from the limits; False if it may not go."""
+    now = time.monotonic()
+    if now - _link_sent.get(address, -_LINK_GAP_S) < _LINK_GAP_S:
+        return False
+    if not settings.email_enabled:
+        # Collect-only would write the link to the log; a link must only be mailed.
+        log.warning("A member link was asked for, but SMTP is not configured.")
+        return False
+    if _link_budget.take() is not None:
+        log.warning("Member link not sent: the server-wide cap is reached.")
+        return False
+    _link_sent[address] = now
+    return True
+
+
+def _mail(address: str, subject: str, body: str) -> None:
+    """Send a member mail.  Not an alert, so it does not go through deliver()."""
     try:
-        notify.get_notifier("email").send(
-            address, messages.SIGN_IN_SUBJECT, messages.format_sign_in(link)
-        )
+        notify.get_notifier("email").send(address, subject, body)
     except Exception as exc:
         log.error(
-            "Sign-in link to %s was not sent: %s", notify.mask_recipient(address), exc
+            '"%s" to %s was not sent: %s', subject, notify.mask_recipient(address), exc
         )
         # Let them ask again; the server-wide cap still bounds the retries.
         _link_sent.pop(address, None)
@@ -227,19 +263,75 @@ def request_link(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     member = db.query(Recipient).filter_by(channel="email", address=address).first()
-    now = time.monotonic()
-    if member is None or now - _link_sent.get(address, -_LINK_GAP_S) < _LINK_GAP_S:
-        return LinkOut()
-    if not settings.email_enabled:
-        # Collect-only would write the link to the log; a link must only be mailed.
-        log.warning("Sign-in link asked for, but SMTP is not configured.")
-    elif _link_budget.take() is not None:
-        log.warning("Sign-in link not sent: the server-wide cap is reached.")
-    else:
-        _link_sent[address] = now
+    if member is not None and _may_mail(address):
+        link = f"{settings.public_base_url}/manage#{member.manage_token}"
         # After the response, so a known address does not answer more slowly.
-        background.add_task(_mail_link, address, member.manage_token)
+        background.add_task(
+            _mail, address, messages.SIGN_IN_SUBJECT, messages.format_sign_in(link)
+        )
     return LinkOut()
+
+
+@open.post(
+    "/api/member/email/confirm",
+    response_model=TokenOut,
+    tags=["member"],
+    summary="Confirm an email change with the token mailed to the new address.",
+    dependencies=[Depends(_no_store)],
+)
+def confirm_email(
+    req: ConfirmRequest, background: BackgroundTasks, db: Session = Depends(get_db)
+):
+    """
+    Move a member's alerts to the address that was mailed this token.
+
+    Open, because the new mailbox may be read in a browser that is not signed
+    in: holding the token is the proof.  Returns the member's new sign-in
+    token, since every older one stops working.
+    """
+    member = (
+        db.query(Recipient)
+        .filter(
+            Recipient.pending_token == req.token,
+            Recipient.pending_expires_at > utcnow(),
+        )
+        .first()
+    )
+    if member is None or member.pending_address is None:
+        raise HTTPException(
+            status_code=404,
+            detail="That link is used or too old. Ask for the change again from your alerts page.",
+        )
+    old, new = member.address, member.pending_address
+    member.address, member.manage_token = new, new_token()
+    member.pending_address = member.pending_token = member.pending_expires_at = None
+    try:
+        # UNIQUE (channel, address): refused if someone else gets alerts there.
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="That address already gets alerts from this server, so nothing was changed.",
+        ) from None
+    # The check cycle and the replies read these strings, not recipient_id.
+    db.query(Subscription).filter(
+        Subscription.channel == "email", Subscription.recipient == old
+    ).update({Subscription.recipient: new})
+    db.query(Observation).filter(Observation.recipient == old).update(
+        {Observation.recipient: new}
+    )
+    db.commit()
+    # The confirm mail used the new address's hour: let it ask for its sign-in link.
+    _link_sent.pop(new, None)
+    if settings.email_enabled:
+        background.add_task(
+            _mail,
+            old,
+            messages.EMAIL_CHANGED_SUBJECT,
+            messages.format_email_changed(notify.mask_recipient(new)),
+        )
+    return TokenOut(token=member.manage_token)
 
 
 # ── Signed in ─────────────────────────────────────────────────────────────────
@@ -297,7 +389,54 @@ def replace_token(
     member: Recipient = Depends(require_member), db: Session = Depends(get_db)
 ):
     member.manage_token = new_token()
+    # Whoever had the old link may have asked for an email change with it.
+    member.pending_address = member.pending_token = member.pending_expires_at = None
     db.commit()
     # The link mailed within the last hour is dead now: let them ask for the new one.
     _link_sent.pop(member.address, None)
     return TokenOut(token=member.manage_token)
+
+
+@router.post(
+    "/email",
+    response_model=LinkOut,
+    status_code=202,
+    summary="Mail a confirm link to a new address. Nothing changes until it is confirmed.",
+)
+def request_email_change(
+    req: LinkRequest,
+    background: BackgroundTasks,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Start an email change: the new address gets a link and has to agree.
+
+    Whether the address already belongs to another member is not looked at
+    here, so the answer cannot say; that change is refused at the confirm.
+    """
+    if member.channel != "email":
+        raise HTTPException(
+            status_code=409, detail="Only an email address can be changed here."
+        )
+    try:
+        address = normalize_address(req.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if address == member.address:
+        raise HTTPException(status_code=422, detail="That is already your address.")
+    # Only when the mail goes out: a second request within the hour must not
+    # replace the token in the mail that was sent.
+    if _may_mail(address):
+        member.pending_address = address
+        member.pending_token = new_token()
+        member.pending_expires_at = utcnow() + _CONFIRM_TTL
+        db.commit()
+        link = f"{settings.public_base_url}/manage#confirm={member.pending_token}"
+        background.add_task(
+            _mail,
+            address,
+            messages.EMAIL_CONFIRM_SUBJECT,
+            messages.format_email_confirm(link),
+        )
+    return LinkOut(detail=EMAIL_ANSWER)
