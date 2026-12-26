@@ -227,8 +227,9 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
 - **Reach** pre-screens sites with a clear-sky score and fetches weather only for
   those that could still win, so a quiet night costs nothing. A new factor must
   be set to its clearest value in that screen, or good sites are dropped.
-- Per-site static values (elevation, horizon, Bortle) are fetched once and stored
-  on `Subscription` or `ReachSite`.
+- Per-site elevation and horizon are fetched once and stored on `Subscription`
+  or `ReachSite`. The Bortle class is read from the raster every cycle and the
+  stored copy updated, so rebuilding `data/bortle.npy` reaches existing rows.
 
 ## Conventions
 

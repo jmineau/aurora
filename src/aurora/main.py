@@ -24,9 +24,9 @@ RECIPIENT_ALERT_GAP_HOURS, for the best-scoring location.  A subscription with
 the drive (``reach.py``).
 With IMAP configured a second job polls the aurora mailbox (``inbox.py``).
 
-Static factors (elevation, horizon elevation, Bortle class) are fetched once
-on the first check and cached in the database row so subsequent checks only
-hit the dynamic-data APIs (OVATION, Kp, weather, AOD).
+Elevation and horizon are fetched once on the first check and cached in the
+database row so subsequent checks only hit the dynamic-data APIs (OVATION, Kp,
+weather, AOD).  The Bortle class is read from the local raster every check.
 """
 
 import asyncio
@@ -155,16 +155,16 @@ async def check_all_subscriptions() -> None:
                     sub.lon,
                     elevation_m=sub.elevation_m,
                     horizon_deg=sub.horizon_deg,
-                    bortle=sub.bortle,
                 )
 
-                # Persist static factors on the first check.
-                if sub.elevation_m is None or sub.bortle is None:
+                # Terrain is stored on the first check.  The Bortle class is a
+                # local raster read, so the row follows a rebuilt raster.
+                bortle = result.light_pollution.bortle
+                if sub.elevation_m is None or sub.bortle != bortle:
                     if sub.elevation_m is None:
                         sub.elevation_m = result.terrain.elevation_m
                         sub.horizon_deg = result.terrain.horizon_deg
-                    if sub.bortle is None:
-                        sub.bortle = result.light_pollution.bortle
+                    sub.bortle = bortle
                     db.commit()
                 scored.append(_Scored(sub, result, await _reach_pick(db, sub, result)))
             except Exception:

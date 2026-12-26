@@ -420,3 +420,72 @@ class TestKpStaleFallback:
         async with httpx.AsyncClient(transport=_failing([], (503, b""))) as client:
             with pytest.raises(httpx.HTTPStatusError):
                 await kp_module.fetch_kp(client)
+
+
+# ── Light-pollution raster: night lights spread into sky glow ─────────────────
+
+
+class TestSkyGlowRaster:
+    """data/download_bortle.py: the maths that turns night lights into Bortle classes."""
+
+    @pytest.fixture(scope="class")
+    def script(self):
+        import importlib.util
+        from pathlib import Path
+
+        spec = importlib.util.spec_from_file_location(
+            "download_bortle",
+            Path(__file__).parent.parent / "data" / "download_bortle.py",
+        )
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    @staticmethod
+    def _cell(lat, lon):
+        return round((90 - lat) / 0.1), round((lon + 180) / 0.1)
+
+    def test_a_city_lights_the_sky_of_the_dark_fields_around_it(self, script):
+        import numpy as np
+
+        pixels = np.zeros((1800, 3600))
+        i, j = self._cell(40.8, -111.9)
+        pixels[i - 1 : i + 2, j - 1 : j + 2] = 255.0  # a city about 30 km across
+        bortle = script.ratio_to_bortle(script.sky_brightness_ratio(pixels))
+        # 0, 25, 85 and 170 km east of the centre: unlit ground, fading glow.
+        assert bortle[i, j] > bortle[i, j + 3] > bortle[i, j + 10] > bortle[i, j + 20]
+        assert bortle[i, j] > 7.0
+        assert bortle[i, j + 3] > 5.0  # the field beside the city is not a dark site
+        assert bortle[i, j + 20] < 3.0
+        assert bortle[i, j + 40] == 1.0  # 340 km: beyond the cut-off
+        assert bortle[self._cell(-30.0, 20.0)] == 1.0
+
+    def test_distance_is_in_km_so_cells_narrow_toward_the_pole(self, script):
+        import numpy as np
+
+        pixels = np.zeros((1800, 3600))
+        i, j = self._cell(60.0, 10.0)  # cos 60° = 0.5: a cell is half as wide as tall
+        pixels[i, j] = 255.0
+        ratio = script.sky_brightness_ratio(pixels)
+        assert ratio[i, j + 6] == pytest.approx(ratio[i + 3, j], rel=0.05)
+        assert ratio[i, j + 3] > 2 * ratio[i + 3, j]
+
+    def test_glow_crosses_the_date_line(self, script):
+        import numpy as np
+
+        pixels = np.zeros((1800, 3600))
+        i = self._cell(0.0, 0.0)[0]
+        pixels[i, 0] = 255.0  # 180°W
+        ratio = script.sky_brightness_ratio(pixels)
+        assert ratio[i, 3599] == pytest.approx(ratio[i, 1])
+        assert ratio[i, 3599] > 0
+
+    def test_class_follows_the_sky_brightness(self, script):
+        import numpy as np
+
+        ratio = np.array([0.0, 0.05, 1.0, 10 ** (0.4 * 4.0) - 1.0, 1e4])
+        bortle = script.ratio_to_bortle(ratio)
+        assert bortle[0] == 1.0  # natural sky
+        assert bortle[3] == pytest.approx(8.0)  # 18.0 mag/arcsec²
+        assert bortle[4] == 9.0
+        assert list(bortle) == sorted(bortle)

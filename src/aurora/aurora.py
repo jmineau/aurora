@@ -1,11 +1,11 @@
 """
 AuroraChecker – orchestrates all factor fetches and returns a scored result.
 
-Static factors (elevation, horizon, Bortle) are expensive to fetch but
-never change.  The checker accepts them as optional keyword arguments; if
-provided (from the Subscription cache in the DB), the relevant API calls
-are skipped.  If absent, they are fetched and returned so the caller can
-persist them.
+Elevation and horizon are expensive to fetch but never change.  The checker
+accepts them as optional keyword arguments; if provided (from the Subscription
+cache in the DB), the API call is skipped.  If absent, they are fetched and
+returned so the caller can persist them.  The Bortle class is a local raster
+read, done on every check.
 
 Dynamic factors: OVATION and Kp sit behind short TTL caches; cloud and AOD are
 hourly forecasts kept for an hour per location (``openmeteo.HourlyCache``) and
@@ -174,14 +174,13 @@ class AuroraChecker:
         *,
         elevation_m: float | None = None,
         horizon_deg: float | None = None,
-        bortle: float | None = None,
     ) -> CheckResult:
         """
         Run a full aurora visibility check at (lat, lon).
 
-        If *elevation_m*, *horizon_deg*, or *bortle* are supplied they are
-        used directly, avoiding the corresponding API calls.  Pass None to
-        force a fresh fetch (e.g. on first check for a new subscription).
+        If *elevation_m* and *horizon_deg* are supplied they are used directly,
+        avoiding the terrain API call.  Pass None to force a fresh fetch (e.g.
+        on first check for a new subscription).
         """
         when = dt.datetime.now(dt.UTC)
 
@@ -199,8 +198,7 @@ class AuroraChecker:
                 terrain_here(client),
             )
 
-        lp = None if bortle is None else LightPollutionResult(bortle=bortle)
-        return self.assemble(lat, lon, when, ovation, kp, weather, aod, terrain, lp)
+        return self.assemble(lat, lon, when, ovation, kp, weather, aod, terrain)
 
     def assemble(
         self,

@@ -33,12 +33,34 @@ hand-set weights, not a measured probability.
 | $f_\text{pwv}$ | Open-Meteo total column water vapour | $e^{-\text{pwv}/40\,\text{mm}}$ | A humidity proxy for haze and thin cloud. Water vapour does not absorb at the auroral lines, so its weight is small |
 | $f_\text{elev}$ | Open-Meteo elevation | $0.5 + 0.5(1 - e^{-z/1500\,\text{m}})$ | Higher sites sit above more of the haze and low cloud |
 | $f_\text{moon}$ | Moon phase and altitude (`astral`, local) | $1 - 0.8\,m$, with $m$ = illuminated fraction × sin(altitude) | Moonlight brightens the sky background; 0 when the moon is down |
-| $f_\text{lp}$ | NASA Black Marble night lights → Bortle class | $(10 - B)/9$, at least 0.05 | Light pollution |
+| $f_\text{lp}$ | NASA night lights, spread into sky glow → Bortle class $B$ | $(10 - B)/9$, at least 0.05 | Light pollution (see [Light pollution](#light-pollution)) |
 | $f_\text{horiz}$ | Open-Meteo elevation toward the pole | $1 - h/20°$ | Terrain blocking the poleward sky. Weight 0 by default, because the horizon already acts in the viewing geometry |
 
-Elevation, horizon and Bortle class do not change, so they are fetched once per
-place and stored. Everything else is fetched every cycle (cloud and aerosol
-from an hourly forecast kept for an hour).
+Elevation and horizon do not change, so they are fetched once per place and
+stored. The Bortle class is read from a local raster. Everything else is
+fetched every cycle (cloud and aerosol from an hourly forecast kept for an
+hour).
+
+## Light pollution
+
+What hides a faint aurora is the brightness of the sky, not the light on the
+ground where you stand: a dark field 20 km from a city is still under that
+city's glow. The raster (`data/download_bortle.py`) is therefore built in three
+steps from NASA's 2016 night-lights image, 0.1° a cell:
+
+1. **Light leaving each cell.** The image is a picture, not a radiance
+   product, so radiance is taken as (pixel / 255)^1.5, times the cell's area.
+2. **Sky glow.** Each cell brightens the zenith sky around it in proportion to
+   distance^−2.5 (Walker's law, measured out to about 100 km from cities),
+   softened inside 5 km and cut off at 250 km. One constant sets the scale:
+   central Salt Lake City reads 18.0 mag/arcsec².
+3. **Bortle class.** The glow is added to a natural sky of 22.0 mag/arcsec²
+   and the total read against approximate zenith brightness for each class.
+
+The exponent, the scale and the class boundaries are set by hand and checked
+against a few dozen places, not fitted. Terrain does not shade the glow. It is
+the brightness overhead, while the aurora is watched low toward the pole, where
+a city in that direction matters more than one behind you.
 
 ## Viewing geometry
 

@@ -185,8 +185,8 @@ def ensure_sites(db: Session, points: list[GridPoint]) -> list[ReachSite]:
     """
     Return the ReachSite rows for *points*, creating the missing ones.
 
-    New rows get their Bortle class (a local raster read).  Elevation and horizon
-    are filled by fill_static.
+    Every row gets its Bortle class from the raster (a local read), so stored
+    sites follow a rebuilt raster.  Elevation and horizon are filled by fill_static.
     """
     if not points:
         return []
@@ -194,15 +194,13 @@ def ensure_sites(db: Session, points: list[GridPoint]) -> list[ReachSite]:
     rows = db.query(ReachSite).filter(ReachSite.grid_key.in_(keys)).all()
     existing = {r.grid_key: r for r in rows}
     for p in points:
+        bortle = fetch_light_pollution(p.lat, p.lon).bortle
         if p.key not in existing:
-            site = ReachSite(
-                grid_key=p.key,
-                lat=p.lat,
-                lon=p.lon,
-                bortle=fetch_light_pollution(p.lat, p.lon).bortle,
-            )
+            site = ReachSite(grid_key=p.key, lat=p.lat, lon=p.lon, bortle=bortle)
             db.add(site)
             existing[p.key] = site
+        else:
+            existing[p.key].bortle = bortle
     db.flush()
     return [existing[k] for k in keys]
 
