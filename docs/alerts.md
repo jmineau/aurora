@@ -80,7 +80,18 @@ left.
   the same place in the same clock hour replaces the first: the archives are
   hourly.
 
-The section lists your last 10 reports and replies.
+The section lists your last 10 reports and replies. "All my observations"
+opens a page with all of them (the newest 1000), in two views:
+
+- **Table:** when, where, what you saw, the chance the server gave at that
+  time, and your note.
+- **Map:** one dot per place you reported from, green where you saw the aurora
+  at least once. Click a dot for that place's reports.
+
+Click a report's time for its detail: the place and its coordinates, your
+note, and the sky the server has for it (chance, cloud, Kp, moonlight, and
+whether it was logged that night or looked up later). The map's tiles come
+from OpenStreetMap, as on the dashboard.
 
 To get your alerts at another address, press "Change email" and enter it. A
 link is mailed to the new address and works for 24 hours; open it and press

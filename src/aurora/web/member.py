@@ -115,6 +115,8 @@ _CLOCK_SLACK = dt.timedelta(minutes=5)
 # Place names typed into a report go to Nominatim, which allows one request a second.
 _place_budget = Budget(per_minute=10, per_day=200)
 _LAST_REPORTS = 10
+# How many the page of all reports gets.
+_ALL_REPORTS = 1000
 # How many "worth the drive" alerts the page offers as places to report at.
 _LAST_SITES = 5
 # How long after its alert a report at the alert's site may be: that night.
@@ -255,6 +257,20 @@ class ObservationIn(BaseModel):
         return self
 
 
+class SkyOut(BaseModel):
+    """What the snapshot an observation is linked to says about the sky."""
+
+    score: float | None
+    """The visibility score, 0 to 100; none for a reconstructed snapshot."""
+    cloud_cover: float | None
+    """Percent."""
+    kp_index: float | None
+    moon_illumination: float | None
+    """0 to 1, and 0 while the moon is down."""
+    reconstructed: bool
+    """True when it was looked up later in the archives, not logged that night."""
+
+
 class ObservationOut(BaseModel):
     observed_at: dt.datetime
     """UTC, with its offset."""
@@ -265,6 +281,11 @@ class ObservationOut(BaseModel):
     note: str | None
     linked: bool
     """False while a report away from a subscription waits for its conditions."""
+    lat: float | None
+    lon: float | None
+    """Where they stood: the report's own place, else the subscription's."""
+    sky: SkyOut | None
+    """None while not linked."""
 
 
 class AlertedSiteOut(BaseModel):
@@ -358,11 +379,13 @@ def _site_alerts(
     )
 
 
-def _observations_out(db: Session, member: Recipient) -> list[ObservationOut]:
+def _observations_out(
+    db: Session, member: Recipient, limit: int = _LAST_REPORTS
+) -> list[ObservationOut]:
     # An observation has no recipient_id: a member's own are the ones under
     # their address, which _move keeps in step with the Recipient row.
     rows = (
-        db.query(Observation, Subscription.address, ReachSite)
+        db.query(Observation, Subscription, AlertLog, ReachSite)
         .outerjoin(Subscription, Observation.subscription_id == Subscription.id)
         # An answer to a "worth the drive" alert is about the site, not home.
         .outerjoin(AlertLog, Observation.alert_log_id == AlertLog.id)
@@ -373,23 +396,39 @@ def _observations_out(db: Session, member: Recipient) -> list[ObservationOut]:
             or_(Observation.alert_log_id.is_not(None), Observation.lat.is_not(None)),
         )
         .order_by(Observation.observed_at.desc(), Observation.id.desc())
-        .limit(_LAST_REPORTS)
+        .limit(limit)
     )
-    return [
-        ObservationOut(
-            observed_at=obs.observed_at.replace(tzinfo=dt.UTC),
-            # "?": a row put in by hand with a snapshot and no place.
-            place=obs.place
-            or (site and _site_name(site))
-            or home
-            or (f"{obs.lat:.2f}, {obs.lon:.2f}" if obs.lat is not None else "?"),
-            saw_aurora=obs.saw_aurora,
-            intensity=obs.intensity,
-            note=obs.note,
-            linked=obs.alert_log_id is not None,
+    out = []
+    for obs, home, logged, site in rows:
+        # A report elsewhere, and an answer about a site, carry their own place.
+        lat, lon = obs.lat, obs.lon
+        if lat is None and home is not None:
+            lat, lon = home.lat, home.lon
+        out.append(
+            ObservationOut(
+                observed_at=obs.observed_at.replace(tzinfo=dt.UTC),
+                # "?": a row put in by hand with a snapshot and no place.
+                place=obs.place
+                or (site and _site_name(site))
+                or (home and home.address)
+                or (f"{obs.lat:.2f}, {obs.lon:.2f}" if obs.lat is not None else "?"),
+                saw_aurora=obs.saw_aurora,
+                intensity=obs.intensity,
+                note=obs.note,
+                linked=logged is not None,
+                lat=lat,
+                lon=lon,
+                sky=logged
+                and SkyOut(
+                    score=logged.visibility_score,
+                    cloud_cover=logged.cloud_cover,
+                    kp_index=logged.kp_index,
+                    moon_illumination=logged.moon_illumination,
+                    reconstructed=bool(logged.backfilled),
+                ),
+            )
         )
-        for obs, home, site in rows
-    ]
+    return out
 
 
 def _locate(place: str) -> tuple[float, float]:
@@ -443,6 +482,11 @@ def _own_subscription(
 @open.get("/account", include_in_schema=False)
 def account_page():
     return FileResponse(STATIC_DIR / "account.html", headers=_PAGE_HEADERS)
+
+
+@open.get("/account/observations", include_in_schema=False)
+def observations_page():
+    return FileResponse(STATIC_DIR / "observations.html", headers=_PAGE_HEADERS)
 
 
 def _may_mail(key: str) -> bool:
@@ -671,6 +715,18 @@ def pause(member: Recipient = Depends(require_member), db: Session = Depends(get
     )
     db.commit()
     return _member_out(db, member)
+
+
+@router.get(
+    "/observations",
+    response_model=list[ObservationOut],
+    summary="All my reports and replies that the fit can use, newest first.",
+)
+def all_observations(
+    member: Recipient = Depends(require_member), db: Session = Depends(get_db)
+):
+    # shortcut: no paging, the newest 1000; page it when a member has more.
+    return _observations_out(db, member, _ALL_REPORTS)
 
 
 @router.post(

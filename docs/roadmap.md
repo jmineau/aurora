@@ -94,6 +94,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     `#` would land on the sign-in form. The dashboard's "My alerts" link has
     not been seen on a phone, and the "My observations" form has not been
     opened in a browser.
+  - [ ] The page of all observations gets the newest 1000 and is not paged.
+    Its map and its detail pop-up have not been opened in a browser.
   - [ ] A report's time is read in the device's time zone, not the place's.
   - [ ] A member can label every logged check of a night, and a reply and a
     report one check apart land on two snapshots. The fit counts each as

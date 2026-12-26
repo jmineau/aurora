@@ -846,7 +846,7 @@ class TestPage:
             and "unsafe" not in csp
             and "frame-ancestors 'none'" in csp
         )
-        for name in ("index.html", "admin.html", "account.html"):
+        for name in ("index.html", "admin.html", "account.html", "observations.html"):
             html = (web_common.STATIC_DIR / name).read_text()
             assert (
                 "<script>" not in html
@@ -859,7 +859,12 @@ class TestPage:
 
     def test_page_scripts_never_use_innerhtml(self, web):
         """Untrusted text (inReach messages, place names) must go in via textContent."""
-        for path in ("/static/app.js", "/static/admin.js", "/static/account.js"):
+        for path in (
+            "/static/app.js",
+            "/static/admin.js",
+            "/static/account.js",
+            "/static/observations.js",
+        ):
             js = web.get(path).text
             assert "innerHTML" not in js and "document.write" not in js
 
@@ -1167,11 +1172,12 @@ class TestLegacyLocked:
             "/",
             "/health",
             "/sms/inbound",
-            # member.open: the page holds no data, the link request answers
+            # member.open: the pages hold no data, the link request answers
             # the same for every address, and the confirm and the undo of an
             # email change need the token that was mailed to the new and to the
             # old address.
             "/account",
+            "/account/observations",
             "/api/member/link",
             "/api/member/email/confirm",
             "/api/member/email/undo",
