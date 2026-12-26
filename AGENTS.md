@@ -269,6 +269,10 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
 - The admin page is read-only, masks recipients and never returns an inReach
   token. **Before adding an admin route that changes state**, add the CSRF check
   from the design page: browsers send Basic credentials on cross-site requests.
+- `admin.require_admin` passes with the password or with the sign-in token of
+  the member `ADMIN_EMAIL` names (`X-Member-Token`). With `ADMIN_EMAIL` set,
+  `GET /admin` is served to anyone, so the page must stay free of data. The
+  legacy JSON API takes the password only (`require_admin_if_enabled`).
 - Every page runs under `web_common.CONTENT_SECURITY_POLICY`: no inline script,
   style or event handler, and a new external host must be added to the policy.
 - Build the DOM with `textContent`, never `innerHTML`: inReach messages and place

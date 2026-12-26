@@ -17,7 +17,7 @@ choices that are the owner's are in
 | Question | Recommendation |
 |---|---|
 | How is the Pi exposed? | **Cloudflare Tunnel**, with only the public paths routed. |
-| Admin authentication | **HTTP Basic auth with one password** (`ADMIN_PASSWORD`), off unless set, and `/admin` **not** routed through the public tunnel: reach it over Tailscale. |
+| Admin authentication | **HTTP Basic auth with one password** (`ADMIN_PASSWORD`), or **the owner's own member sign-in** (`ADMIN_EMAIL`); off unless one is set, and `/admin` **not** routed through the public tunnel: reach it over Tailscale. |
 | Member sign-in | **A link mailed to the subscriber** (`/account#<token>`), no passwords. Built: see [Member sign-in](#member-sign-in). |
 | Public sign-up | **Email only, double opt-in**, with an unsubscribe link in every alert. SMS and inReach stay admin-created. |
 | Abuse limits | Edge rate limits per visitor, plus server-wide budgets in the app for anything that costs an upstream call or sends a message. |
@@ -72,7 +72,10 @@ Rules that keep the split honest:
 
 **Recommendation: HTTP Basic auth against one password in `.env`
 (`ADMIN_PASSWORD`, user name `admin`), disabled when the password is unset.** This
-is what is built.
+is what is built. The owner can also name their own member address in
+`ADMIN_EMAIL`: their [member sign-in](#member-sign-in) then opens the admin
+page, which sends the token in `X-Member-Token` (`Authorization` is where the
+browser puts the password). The private JSON API takes the password only.
 
 Why this and not something richer:
 

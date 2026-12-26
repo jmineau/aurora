@@ -4,12 +4,19 @@ Admin page for whoever hosts this instance: read-only skeleton.
     GET /admin                 the page (static HTML)
     GET /api/admin/overview    health, channels, subscriptions, pairings, alert log
 
-**Off by default.**  With ``ADMIN_PASSWORD`` unset every route here answers 404,
-so an instance that never configured it exposes nothing.  With it set, both
-routes need HTTP Basic credentials (user ``admin``, that password); the
-browser asks once and then sends them with the page's own fetches.  Why Basic
-auth, and what must be added before this page gets buttons that change
-anything, is in docs/service-design.md.
+**Off by default.**  With ``ADMIN_PASSWORD`` and ``ADMIN_EMAIL`` unset every
+route here answers 404, so an instance that never configured it exposes
+nothing.  There are two ways in:
+
+- ``ADMIN_PASSWORD``: HTTP Basic credentials (user ``admin``, that password);
+  the browser asks once and then sends them with the page's own fetches.
+- ``ADMIN_EMAIL`` with the member page on: the sign-in token of the member
+  with that address, sent by the page in ``X-Member-Token``.  The page itself
+  is then served to anyone, since a link cannot carry a header and the page
+  holds no data.
+
+Why Basic auth, and what must be added before this page gets buttons that
+change anything, is in docs/service-design.md.
 
 Even for the admin, recipients are masked and inReach reply tokens and
 conversation ids are never sent in full: they are capabilities (anyone holding
@@ -21,7 +28,7 @@ from __future__ import annotations
 import datetime as dt
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
@@ -29,7 +36,14 @@ from sqlalchemy.orm import Session
 
 from aurora.channels import notify
 from aurora.config import settings
-from aurora.db import AlertLog, InReachConversation, Observation, Subscription, get_db
+from aurora.db import (
+    AlertLog,
+    InReachConversation,
+    Observation,
+    Recipient,
+    Subscription,
+    get_db,
+)
 from aurora.web.web_common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
@@ -68,10 +82,36 @@ def _require_credentials(credentials: HTTPBasicCredentials | None) -> None:
         )
 
 
-def require_admin(credentials: HTTPBasicCredentials | None = Depends(basic)) -> None:
-    """404 when the admin page is not configured, 401 without valid credentials."""
-    if not settings.admin_enabled:
+def is_admin_member(member: Recipient | None) -> bool:
+    """Return True when this member is the one ADMIN_EMAIL names."""
+    return bool(
+        settings.admin_member_enabled
+        and member is not None
+        and member.channel == notify.EmailNotifier.channel
+        and member.address == settings.admin_email
+    )
+
+
+def require_admin(
+    request: Request,
+    credentials: HTTPBasicCredentials | None = Depends(basic),
+    # Not Authorization: the browser already uses that header for the password.
+    member_token: str | None = Header(default=None, alias="X-Member-Token"),
+    db: Session = Depends(get_db),
+) -> None:
+    """404 when the admin page is off; else the password or the admin's sign-in."""
+    if not settings.admin_page_enabled:
         raise HTTPException(status_code=404, detail="Not Found")
+    if settings.admin_member_enabled:
+        if request.url.path == "/admin":
+            return  # the page holds no data; admin.js sends the token with its fetch
+        if member_token and is_admin_member(
+            db.query(Recipient).filter(Recipient.manage_token == member_token).first()
+        ):
+            return
+    if not settings.admin_enabled:
+        # No password to ask for, so no Basic challenge: the browser would prompt.
+        raise HTTPException(status_code=401, detail="Admin sign-in required.")
     _require_credentials(credentials)
 
 

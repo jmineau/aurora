@@ -2,8 +2,9 @@
 
 ## Turning it on
 
-The admin page is off unless `ADMIN_PASSWORD` is set; every admin URL then
-answers 404. Set a long random password in `.env` and restart:
+The admin page is off unless `ADMIN_PASSWORD` or `ADMIN_EMAIL` is set; until
+then every admin URL answers 404. Set a long random password in `.env` and
+restart:
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(24))"
@@ -16,6 +17,30 @@ ADMIN_PASSWORD=<what that printed>
 `/admin` then asks for the user name `admin` and that password (HTTP Basic
 auth) and shows service health, channel status, subscriptions with recipients
 masked, pending inReach pairings and recent alerts. It is read-only.
+
+## Opening it with your own sign-in
+
+If you get alerts from your own instance by email, you can open the admin page
+without typing the password. Set your address, with the
+[member page](alerts.md#changing-your-alerts) on:
+
+```ini
+PUBLIC_BASE_URL=https://aurora.example.net
+ADMIN_EMAIL=you@example.net
+```
+
+After you sign in at `/account`, the page shows an "Admin" link. The admin page
+then loads with the sign-in that browser already holds. Anyone else who opens
+`/admin` gets the empty page and no data.
+
+- Whoever can read that mailbox can open the admin page: a sign-in link mailed
+  to it is all it takes. The page is read-only and masks recipients.
+- The sign-in does not open the private JSON API below. That takes the
+  password, so set `ADMIN_PASSWORD` as well before the server is reachable from
+  the internet.
+- A browser keeps a sign-in per address. If you reach the server under two
+  names (a public one and a tailnet one), sign in under the one you open
+  `/admin` on.
 
 ## What the password locks
 
