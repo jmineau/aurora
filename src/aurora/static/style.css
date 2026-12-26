@@ -56,7 +56,7 @@ a { color: var(--accent); }
 .bar-end { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 /* On a narrow header the "Updated" text wraps, never a button. */
 .bar-end .btn { flex: none; white-space: nowrap; }
-.updated { font-size: 13px; color: var(--text-2); }
+.updated { font-size: 13px; color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
 
 .btn {
   font: inherit; font-size: 13px; color: var(--text); background: var(--surface-2);

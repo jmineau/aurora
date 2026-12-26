@@ -50,8 +50,8 @@ clear the [drive limit](#worth-the-drive) in hours of driving, and turn its
 alerts off or on.
 "Pause all alerts" turns every place off.
 
-Under "My observations" you can report a night you looked, whether or not an
-alert came. Choose where you stood: one of your places, a site a
+Under "My observations", "Report a night" opens a form for a night you
+looked, whether or not an alert came. Choose where you stood: one of your places, a site a
 ["worth the drive"](#worth-the-drive) alert sent you to in the last 7 days (the newest five are listed), or
 "Somewhere else" and type the place (a town, or coordinates like
 `41.92,-112.71`). Then give the time you looked (in your device's time zone,

@@ -28,6 +28,7 @@
   }
   function show(signedIn) {
     $("confirm").hidden = true;
+    $("signed").hidden = !signedIn;
     $("signin").hidden = signedIn;
     $("account").hidden = !signedIn;
   }
@@ -180,10 +181,14 @@
       say("Done. Older links and other browsers are signed out; this one stays signed in.");
     }).catch(fail);
   });
+  // A pop-up: the *open* button shows it, the *cancel* button or Esc closes it.
+  function popup(dialog, open, cancel) {
+    $(open).addEventListener("click", function () { $(dialog).showModal(); });
+    $(cancel).addEventListener("click", function () { $(dialog).close(); });
+  }
   // The new address is asked for in a pop-up.  It closes on any answer, and
   // the answer shows in the message line, which stays in view (style.css).
-  $("change-email").addEventListener("click", function () { $("email-dialog").showModal(); });
-  $("email-cancel").addEventListener("click", function () { $("email-dialog").close(); });
+  popup("email-dialog", "change-email", "email-cancel");
   $("email-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
     $("email-dialog").close();
@@ -193,13 +198,19 @@
         say(d.detail);
       }).catch(fail);
   });
+  // A night is reported in a pop-up too.  It stays open on a refusal, with
+  // the reason in it, so the time or place can be corrected and sent again.
+  popup("report-dialog", "report-open", "report-cancel");
+  function problem(text) { $("report-problem").textContent = text; }
+  $("report-dialog").addEventListener("close", function () { problem(""); });
   $("report-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
+    problem("");
     var saw = $("report-saw").value;  // "y" or "n", then the strength
     // The field holds this device's clock time; the server gets the instant.
     var when = new Date($("report-when").value);
     // A browser without a date and time picker shows a plain text field.
-    if (isNaN(when)) { say("Enter the date and time like 2026-12-24T22:30."); return; }
+    if (isNaN(when)) { problem("Enter the date and time like 2026-12-24T22:30."); return; }
     // Two posts at once could both be stored for one logged time.
     var send = ev.target.querySelector("button");
     send.disabled = true;
@@ -218,8 +229,14 @@
       reports(list);
       // The place stays: the next report is most often for the same one.
       ["report-when", "report-saw", "report-note"].forEach(function (id) { $(id).value = ""; });
+      $("report-dialog").close();
       say("Reported. Thank you.");
-    }).catch(fail).then(function () { send.disabled = false; });
+    }).catch(function (e) {
+      // Signed out meanwhile (401): the page is the sign-in form now.
+      if (token) { problem(e.message); return; }
+      $("report-dialog").close();
+      fail(e);
+    }).then(function () { send.disabled = false; });
   });
   $("sign-out").addEventListener("click", function () {
     signOut();
