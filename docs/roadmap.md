@@ -36,7 +36,7 @@ Legend: `[ ]` to do · `[~]` partly built
 - [~] **Reach: "worth the drive" alerts.** Built ([how it works](alerts.md#worth-the-drive)),
   not yet run against live Open-Meteo.
   - [ ] **Live check.** First cycle of a new 3 h subscription: about 150 sites, 8
-    elevation requests, then cloud and AOD for at most 50 sites. Confirm the
+    elevation requests, 2 road requests, then cloud and AOD for at most 50 sites. Confirm the
     alert and tune `reach.WEATHER_SITES`.
   - [ ] **Sites know roads, nothing else**: no private land, military ranges
     or closures, and an unnamed track counts as a road. The road data is from a

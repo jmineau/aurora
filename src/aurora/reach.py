@@ -22,6 +22,9 @@ nothing about land ownership or closures: the alert names the site and its
 coordinates and the user judges.  Roads come from ``roads.py``: a site farther
 than ``MAX_OFF_ROAD_KM`` from a drivable road, with no route, or beyond the
 drive limit by road is not suggested, and the drive time is the routed one.
+The alert gives the road point, but the site is scored at the node: cloud,
+aerosol and sky glow hold over those 2 km, elevation and the poleward horizon
+may not (a ridge node can snap to a canyon road).
 Without road data (``OSRM_URL`` blank, or the lookup failed) drive time is
 straight-line distance x 1.4 at an average 80 km/h and every node counts.
 

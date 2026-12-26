@@ -56,6 +56,7 @@ def _offline_open_meteo(monkeypatch):
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", _refuse)
     monkeypatch.setattr(openmeteo, "COST_PER_MINUTE", 10**9)
+    monkeypatch.setattr(roads, "_PAUSE_S", 0.0)
     openmeteo.reset()
     roads.reset()
     yield

@@ -126,7 +126,7 @@ class TestReachAlertText:
             "Logan UT", SITE_D, "SLC", HOME_D, 80.0, "America/Denver", (41.924, -111.81)
         )
         assert text == (
-            "Aurora: Logan UT 41.92,-111.81 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. "
+            "Aurora: Logan UT 41.924,-111.810 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. "
             "Saw it? Reply Y or N"
         )
         _one_line(text)
@@ -142,7 +142,7 @@ class TestReachAlertText:
             (42.49, -111.5),
         )
         assert text.startswith(
-            "Aurora: 85km NNE 42.49,-111.50 (45min) 62/100. N Utah 15/100. Kp 6.3"
+            "Aurora: 85km NNE 42.490,-111.500 (45min) 62/100. N Utah 15/100. Kp 6.3"
         )
         _one_line(text)
 
@@ -172,14 +172,14 @@ class TestReachAlertText:
             "Tromsø", SITE_D, "Bodø", HOME_D, 30.0, "Europe/Oslo", (69.65, 18.96)
         )
         _one_line(text)
-        assert "Troms 69.65,18.96 (30min)" in text
+        assert "Troms 69.650,18.960 (30min)" in text
 
     def test_no_name_falls_back_to_coordinates(self):
         text = messages.format_reach_alert(
             "", SITE_D, "", HOME_D, 30.0, None, (42.5, -111.5)
         )
-        assert text.startswith("Aurora: 42.50,-111.50 (30min) 62%. Home 15%.")
-        assert "48.00,-68.98" in messages.format_reach_alert(
+        assert text.startswith("Aurora: 42.500,-111.500 (30min) 62%. Home 15%.")
+        assert "48.000,-68.980" in messages.format_reach_alert(
             "x" * 300, SITE_D, "y" * 300, HOME_D, 30.0, "America/Denver", (48.0, -68.98)
         )
         _one_line(text)
@@ -207,6 +207,7 @@ class FakeOpenMeteo:
         # drive takes *slow* times the straight-line estimate.
         self.off_road_m = lambda lat, lon: 300.0
         self.slow = 1.0
+        self.no_route = lambda lat, lon: False
 
     def _osrm(self, request: httpx.Request) -> httpx.Response:
         points = [
@@ -233,7 +234,9 @@ class FakeOpenMeteo:
                 ],
                 "durations": [
                     [
-                        reach.drive_minutes(reach.haversine_km(*home, lat, lon))
+                        None
+                        if self.no_route(lat, lon)
+                        else reach.drive_minutes(reach.haversine_km(*home, lat, lon))
                         * 60.0
                         * self.slow
                         for lat, lon in points
@@ -617,6 +620,19 @@ class TestBestSite:
         second = await world.best(sub, home)
         assert second is not None and second.site.id != first.site.id
 
+        # No route to it at all: the same.
+        roads.reset()
+        world.meteo.off_road_m = lambda lat, lon: 300.0
+        world.meteo.no_route = lambda lat, lon: (
+            (lat, lon)
+            == (
+                first.site.lat,
+                first.site.lon,
+            )
+        )
+        third = await world.best(sub, home)
+        assert third is not None and third.site.id != first.site.id
+
         # Every drive takes three times the estimate: the clear sites, about
         # 1.5 h away in a straight line, are now past the 3 h limit.
         roads.reset()
@@ -801,8 +817,8 @@ class TestCycle:
 
         ((_, body),) = cycle.sent
         site = cycle.db.query(AlertLog).filter(AlertLog.alerted).one().site
-        assert f"{site.lat + ROAD_OFFSET:.2f},{site.lon + ROAD_OFFSET:.2f}" in body
-        assert f"{site.lat:.2f},{site.lon:.2f}" not in body
+        assert f"{site.lat + ROAD_OFFSET:.3f},{site.lon + ROAD_OFFSET:.3f}" in body
+        assert f"{site.lat:.3f},{site.lon:.3f}" not in body
 
     async def test_failed_send_logs_no_site_snapshot(self, cycle, monkeypatch):
         monkeypatch.setattr(notify, "deliver", lambda *a: notify.Delivery(ok=False))
