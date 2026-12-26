@@ -19,7 +19,7 @@ PRESENCE_FACTORS / VISIBILITY_FACTORS.
 
 Numerically this is still one weighted product of nine factors (the grouping
 only brackets it), so log(score/100) stays linear in the log-factors and the
-calibration fit (aurora.calibration) is unchanged.
+calibration fit (aurora.calibration_fit) is unchanged.
 
 f_dark is a hard gate (0 in daylight, 0–1 through twilight, 1 at night) and
 is never raised to an exponent – if the sun is above the horizon the score is
@@ -138,7 +138,7 @@ def _darkness(lat: float, lon: float, when: dt.datetime) -> float:
 # Each maps a raw factor value to a [0, 1] transmittance.  They are exposed as
 # standalone functions (not inlined in compute_score) so the calibration code can
 # reuse exactly the same conversions when building the log-transmittance feature
-# vector x_i = log(f_i).  See aurora.calibration and AGENTS.md (Calibration).
+# vector x_i = log(f_i).  See aurora.calibration_fit and AGENTS.md (Calibration).
 
 
 def f_ovation(ovation_prob: float) -> float:
@@ -295,7 +295,7 @@ def transmittances(bundle: FactorBundle) -> dict[str, float]:
 # there is aurora above the observer's horizon; the second whether a person can
 # see it through the atmosphere and sky background.  Together they are exactly
 # FACTOR_NAMES.  (kp sits with ovation because both measure the geomagnetic
-# driver — see the double-count note in aurora.calibration.)
+# driver — see the double-count note in aurora.calibration_fit.)
 PRESENCE_FACTORS: tuple[str, ...] = ("ovation", "kp")
 
 # Known double-count: factor -> the factor it largely repeats.  OVATION Prime is

@@ -3,7 +3,7 @@ Fine grid around one point: "where within a 3 h drive is best right now?"
 
 The dashboard's continental grid (grid.py) has cells hundreds of km wide, which
 says whether anything is happening but not where to drive.  This scores the
-~25 km reach lattice (reach.grid_points) within a 3 h drive of a clicked point,
+~25 km reach lattice (lattice.grid_points) within a 3 h drive of a clicked point,
 through the same ``AuroraChecker.assemble`` path as alerts and reach sites.
 
 Each lattice cell is represented by its best *viewpoint*, not its node
@@ -38,7 +38,7 @@ from typing import cast
 
 import httpx
 
-from aurora import geometry, grid, reach
+from aurora import geometry, grid, lattice
 from aurora.aurora import AuroraChecker
 from aurora.config import settings
 from aurora.factors import aod as aod_module
@@ -92,7 +92,7 @@ _CLEAR_HORIZON_DEG = 2.0
 _RASTER_STEP = 0.1
 
 
-def viewpoint(p: reach.GridPoint) -> tuple[float, float]:
+def viewpoint(p: lattice.GridPoint) -> tuple[float, float]:
     """
     Return the best place to stand inside lattice cell *p*, from the rasters (no I/O).
 
@@ -111,7 +111,7 @@ def viewpoint(p: reach.GridPoint) -> tuple[float, float]:
         light_pollution._load_grid() is not None
         or terrain_module.load_horizon_raster() is not None
     ):
-        half_lat = reach.GRID_KM / 2 / reach._KM_PER_DEG_LAT
+        half_lat = lattice.GRID_KM / 2 / lattice.KM_PER_DEG_LAT
         half_lon = half_lat / math.cos(math.radians(p.lat))
         lat0, lon0 = round(p.lat, 1), round(p.lon, 1)
         n, m = int(half_lat / _RASTER_STEP) + 1, int(half_lon / _RASTER_STEP) + 1
@@ -136,7 +136,7 @@ def viewpoint(p: reach.GridPoint) -> tuple[float, float]:
                     (
                         max(horizon, _CLEAR_HORIZON_DEG),
                         light_pollution.fetch_light_pollution(lat, lon).bortle,
-                        reach.haversine_km(p.lat, p.lon, lat, lon),
+                        lattice.haversine_km(p.lat, p.lon, lat, lon),
                         (lat, lon),
                     )
                 )
@@ -147,7 +147,7 @@ def viewpoint(p: reach.GridPoint) -> tuple[float, float]:
 
 
 def _with_poleward(
-    points: list[reach.GridPoint], overhead: list[WeatherResult]
+    points: list[lattice.GridPoint], overhead: list[WeatherResult]
 ) -> list[WeatherResult]:
     """
     Each site's weather, with the poleward sample taken from the nearest site poleward.
@@ -163,7 +163,9 @@ def _with_poleward(
         )
         j = min(
             range(len(points)),
-            key=lambda k: reach.haversine_km(plat, plon, points[k].lat, points[k].lon),
+            key=lambda k: lattice.haversine_km(
+                plat, plon, points[k].lat, points[k].lon
+            ),
         )
         pole = overhead[j]
         out.append(
@@ -186,7 +188,9 @@ async def sites_near(
 ) -> list[Site]:
     """Return the best viewpoint of every lattice cell within DRIVE_MINUTES of (lat, lon), scored for now."""
     now = dt.datetime.now(dt.UTC)
-    nodes = reach.grid_points(lat, lon, reach.radius_km(DRIVE_MINUTES), reach.GRID_KM)
+    nodes = lattice.grid_points(
+        lat, lon, lattice.radius_km(DRIVE_MINUTES), lattice.GRID_KM
+    )
     if not nodes:
         return []
     # From here on each cell is its viewpoint: same key, the viewpoint's coordinates.
@@ -239,7 +243,7 @@ async def sites_near(
             TerrainResult(elevation_m=_elevation[p.key], horizon_deg=horizon),
             LightPollutionResult(bortle=fetch_light_pollution(p.lat, p.lon).bortle),
         )
-        km = reach.haversine_km(lat, lon, p.lat, p.lon)
+        km = lattice.haversine_km(lat, lon, p.lat, p.lon)
         sites.append(
             Site(
                 lat=node.lat,
@@ -256,8 +260,10 @@ async def sites_near(
                 elevation=int(round(_elevation[p.key])),
                 horizon=round(horizon, 1),
                 distance_km=int(round(km)),
-                drive_minutes=int(round(reach.drive_minutes(km))),
-                bearing=reach.compass(geometry.initial_bearing(lat, lon, p.lat, p.lon)),
+                drive_minutes=int(round(lattice.drive_minutes(km))),
+                bearing=lattice.compass(
+                    geometry.initial_bearing(lat, lon, p.lat, p.lon)
+                ),
             )
         )
     return sites

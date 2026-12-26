@@ -15,7 +15,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 import aurora.main as main
-from aurora import email_channel, inbox, member, public_api, reach
+from aurora import email_channel, inbox, json_api, lattice, member, web_common
 from aurora.config import Settings, settings
 from aurora.db import (
     AlertLog,
@@ -285,7 +285,7 @@ def test_patch_changes_only_the_fields_that_are_sent(api, on, people, memory_db)
         {"threshold": -1},
         {"threshold": None},
         {"active": None},
-        {"max_drive_minutes": reach.MAX_DRIVE_MINUTES + 1},
+        {"max_drive_minutes": lattice.MAX_DRIVE_MINUTES + 1},
         {"max_drive_minutes": -5},
     ],
 )
@@ -545,7 +545,7 @@ def places(monkeypatch):
         if text == "Snowville":
             return SNOWVILLE
         assert text[0].isdigit(), text
-        return main.geocode(text)
+        return json_api.geocode(text)
 
     monkeypatch.setattr(member, "geocode", geocode)
 
@@ -619,7 +619,7 @@ def test_a_report_somewhere_else_that_cannot_be_used_is_not_stored(
             raise ValueError("Could not geocode address")
         if text == "The search is down":
             raise TimeoutError("Nominatim did not answer")
-        return main.geocode(text)  # "lat,lon": no network
+        return json_api.geocode(text)  # "lat,lon": no network
 
     monkeypatch.setattr(member, "geocode", geocode)
     r = elsewhere(api, people[ME][0], where, when)
@@ -630,7 +630,7 @@ def test_a_report_somewhere_else_that_cannot_be_used_is_not_stored(
 def test_place_searches_come_out_of_one_allowance(
     api, on, night, places, people, memory_db, monkeypatch
 ):
-    monkeypatch.setattr(member, "_place_budget", public_api.Budget(1, 1))
+    monkeypatch.setattr(member, "_place_budget", web_common.Budget(1, 1))
     who = people[ME][0]
     assert elsewhere(api, who).status_code == 201
     r = elsewhere(api, who, when=NIGHT - 2 * HOUR)
@@ -810,7 +810,7 @@ def test_a_new_token_lets_the_new_link_be_mailed_within_the_hour(api, on, smtp, 
 def test_the_server_wide_cap_stops_the_mail_not_the_answer(
     api, on, smtp, people, monkeypatch
 ):
-    monkeypatch.setattr(member, "_link_budget", public_api.Budget(1, 1))
+    monkeypatch.setattr(member, "_link_budget", web_common.Budget(1, 1))
     assert ask(api, ME).status_code == ask(api, OTHER).status_code == 202
     assert [m["To"] for m in sent()] == [ME]
 
@@ -1222,7 +1222,7 @@ def test_a_change_request_cannot_show_who_is_a_member(
 ):
     """The confirm mail must not share its hour with the address's sign-in link."""
     # More mails than the server sends in a minute; the cap has its own test.
-    monkeypatch.setattr(member, "_link_budget", public_api.Budget(100, 100))
+    monkeypatch.setattr(member, "_link_budget", web_common.Budget(100, 100))
     who = people[ME][0]
     change(api, who, NEW)
     first = confirm_token(sent()[0])
@@ -1249,7 +1249,7 @@ def test_a_change_request_cannot_show_who_is_a_member(
 def test_confirm_mails_count_against_the_server_wide_cap(
     api, on, smtp, people, monkeypatch
 ):
-    monkeypatch.setattr(member, "_link_budget", public_api.Budget(1, 1))
+    monkeypatch.setattr(member, "_link_budget", web_common.Budget(1, 1))
     who = people[ME][0]
     change(api, who, "a@example.com")
     assert change(api, who, "b@example.com").status_code == 202
@@ -1304,7 +1304,7 @@ def test_the_page_holds_no_data_and_sends_no_referrer(api, on, people):
     r = api.get("/account")
     assert r.status_code == 200 and "/static/account.js" in r.text
     assert r.headers["referrer-policy"] == "no-referrer"
-    assert r.headers["content-security-policy"] == public_api.CONTENT_SECURITY_POLICY
+    assert r.headers["content-security-policy"] == web_common.CONTENT_SECURITY_POLICY
     assert r.headers["x-frame-options"] == "DENY"
     assert OTHER not in r.text and "Logan" not in r.text
 
@@ -1324,7 +1324,7 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     # The token never goes into a URL or a cookie.
     assert "document.cookie" not in js and "?token" not in js
     # The drive limit the form offers, in hours, is the one the server accepts.
-    assert f", {reach.MAX_DRIVE_MINUTES} / 60," in js
+    assert f", {lattice.MAX_DRIVE_MINUTES} / 60," in js
 
 
 # ── Legacy POST /subscribe ────────────────────────────────────────────────────
@@ -1356,7 +1356,7 @@ def test_subscribe_writes_nothing_when_a_place_is_not_found(
         assert not memory_db.new and memory_db.query(Recipient).count() == 0
         raise ValueError("Could not geocode address: 'Nowhere'")
 
-    monkeypatch.setattr(main, "geocode", geocode)
+    monkeypatch.setattr(json_api, "geocode", geocode)
     body = {"channel": "email", "recipient": ME, "locations": ["Nowhere"]}
     assert api.post("/subscribe", json=body).status_code == 422
     assert memory_db.query(Recipient).count() == 0

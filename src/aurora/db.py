@@ -234,7 +234,7 @@ class ReachSite(Base):
     """
     A candidate viewing site: one node of the global reach grid.
 
-    ``grid_key`` is ``"<spacing km>:<row>:<col>"`` (see ``reach.grid_points``),
+    ``grid_key`` is ``"<spacing km>:<row>:<col>"`` (see ``lattice.grid_points``),
     so subscriptions with overlapping radii share rows.  Elevation and poleward
     horizon are fetched once and Bortle follows the raster every cycle; ``name`` is a
     reverse-geocoded place name, looked up the first time the site is alerted.

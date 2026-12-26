@@ -13,7 +13,16 @@ import re
 import httpx
 import pytest
 
-from aurora import admin, grid, member, nearby, openmeteo, public_api, tonight
+from aurora import (
+    admin,
+    grid,
+    member,
+    nearby,
+    openmeteo,
+    public_api,
+    tonight,
+    web_common,
+)
 from aurora.config import Settings, settings
 from aurora.db import AlertLog, InReachConversation, Subscription
 from aurora.factors import kp_outlook
@@ -614,7 +623,7 @@ def point_checker(web, monkeypatch):
         seen.append((lat, lon))
         return FakeResult(lat, lon)
 
-    monkeypatch.setattr(main.checker, "check", check)
+    monkeypatch.setattr(main.app.state.checker, "check", check)
     return seen
 
 
@@ -668,14 +677,14 @@ class TestPoint:
         async def boom(lat, lon, **kw):
             raise RuntimeError("secret upstream url http://internal")
 
-        monkeypatch.setattr(main.checker, "check", boom)
+        monkeypatch.setattr(main.app.state.checker, "check", boom)
         r = web.get("/api/public/point", params={"lat": 1, "lon": 1})
         assert r.status_code == 502 and "internal" not in r.text
 
 
 class TestBudget:
     def test_minute_and_day_caps(self):
-        b = public_api.Budget(per_minute=2, per_day=3)
+        b = web_common.Budget(per_minute=2, per_day=3)
         assert b.take(0.0) is None and b.take(1.0) is None
         assert b.take(2.0) == 59  # minute cap: wait until the first call ages out
         assert b.take(61.0) is None  # third of the day
@@ -843,7 +852,7 @@ class TestPage:
             and "frame-ancestors 'none'" in csp
         )
         for name in ("index.html", "admin.html", "account.html"):
-            html = (public_api.STATIC_DIR / name).read_text()
+            html = (web_common.STATIC_DIR / name).read_text()
             assert (
                 "<script>" not in html
                 and "<style" not in html
@@ -997,7 +1006,7 @@ class TestAdminAuth:
         assert r.status_code == 200 and "/static/admin.js" in r.text
         assert r.headers["cache-control"] == "no-store"
         assert (
-            r.headers["content-security-policy"] == public_api.CONTENT_SECURITY_POLICY
+            r.headers["content-security-policy"] == web_common.CONTENT_SECURITY_POLICY
         )
 
     def test_overview_masks_recipients_and_tokens(self, web, seeded):
@@ -1124,9 +1133,9 @@ class TestLegacyLocked:
         assert web.get(path).status_code == 200
 
     def test_twilio_webhook_stays_open(self, web, monkeypatch):
-        import aurora.main as main
+        from aurora import json_api
 
-        monkeypatch.setattr(main, "validate_twilio_signature", lambda *a: True)
+        monkeypatch.setattr(json_api, "validate_twilio_signature", lambda *a: True)
         assert (
             web.post("/sms/inbound", data={"From": PHONE, "Body": "HELP"}).status_code
             == 200
@@ -1294,10 +1303,10 @@ class TestNearby:
         assert near.near_calls == {"weather": len(sites), "aod": 1}
 
     def test_poleward_cloud_comes_from_the_neighbouring_site(self):
-        from aurora import nearby, reach
+        from aurora import lattice, nearby
         from aurora.factors.weather import WeatherResult
 
-        points = reach.grid_points(41.7, -111.8, 100.0, 25.0)
+        points = lattice.grid_points(41.7, -111.8, 100.0, 25.0)
         overhead = [
             WeatherResult(
                 *([90.0, 90.0] if p.lat < 42.0 else [0.0, 0.0]), 0.0, 0.0, 20.0
@@ -1329,7 +1338,7 @@ class TestNearby:
     def test_searching_an_area_again_is_free_while_its_forecasts_last(
         self, near, monkeypatch
     ):
-        budget = public_api.Budget(per_minute=9, per_day=1)
+        budget = web_common.Budget(per_minute=9, per_day=1)
         monkeypatch.setattr(public_api, "_nearby_budget", budget)
 
         def search(lat):
@@ -1563,7 +1572,7 @@ class TestViewpoint:
     def rasters(self, monkeypatch):
         import numpy as np
 
-        from aurora import nearby, reach
+        from aurora import lattice, nearby
         from aurora.factors import light_pollution, terrain
 
         nearby.reset_caches()
@@ -1575,7 +1584,7 @@ class TestViewpoint:
         monkeypatch.setattr(light_pollution, "_grid", bortle)
         monkeypatch.setattr(terrain, "_horizon", horizon)
         monkeypatch.setattr(terrain, "_raster", elevation)
-        node = reach.grid_points(41.7, -111.8, 13.0, reach.GRID_KM)[0]
+        node = lattice.grid_points(41.7, -111.8, 13.0, lattice.GRID_KM)[0]
 
         def cell(dlat, dlon):
             """(row, col) of the raster cell offset from the node's own cell."""

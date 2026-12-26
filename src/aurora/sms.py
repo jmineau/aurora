@@ -23,7 +23,7 @@ OPT_OUT_KEYWORDS = frozenset(
 )
 OPT_IN_KEYWORDS = frozenset({"START", "UNSTOP"})
 # "YES" is also an opt-in keyword, but it is our "saw it" reply too: it only
-# resubscribes a number whose subscriptions are all stopped (see main.sms_inbound).
+# resubscribes a number whose subscriptions are all stopped (see json_api.sms_inbound).
 AMBIGUOUS_OPT_IN = "YES"
 HELP_KEYWORDS = frozenset({"HELP", "INFO"})
 

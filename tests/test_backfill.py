@@ -271,13 +271,13 @@ class TestLiveAndBackfillAgree:
         import aurora.aurora as live
         from aurora import geometry
         from aurora import space_weather as sw
+        from aurora.cycle import _snapshot
         from aurora.db import Subscription
         from aurora.factors.aod import AODResult
         from aurora.factors.kp import KpResult
         from aurora.factors.ovation import OVATIONResult
         from aurora.factors.terrain import TerrainResult
         from aurora.factors.weather import WeatherResult
-        from aurora.main import _snapshot
         from aurora.score import f_cloud, f_ovation, f_pwv
 
         monkeypatch.setattr(live.settings, "aurora_emission_km", height_km)

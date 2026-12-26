@@ -49,7 +49,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.query import RowReturningQuery
 
-from aurora import feedback, messages, notify, reach
+from aurora import feedback, lattice, messages, notify
 from aurora.config import settings
 from aurora.db import (
     AlertLog,
@@ -63,13 +63,13 @@ from aurora.db import (
 )
 from aurora.email_channel import normalize_address
 from aurora.geocoding import geocode, parse_latlon
-from aurora.public_api import (
+from aurora.score import _darkness
+from aurora.web_common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     Budget,
-    _too_many,
+    too_many,
 )
-from aurora.score import _darkness
 
 log = logging.getLogger(__name__)
 
@@ -289,7 +289,7 @@ class SubscriptionPatch(BaseModel):
 
     threshold: float = Field(default=30.0, ge=0, le=100)
     max_drive_minutes: int | None = Field(
-        default=None, ge=0, le=reach.MAX_DRIVE_MINUTES
+        default=None, ge=0, le=lattice.MAX_DRIVE_MINUTES
     )
     """Reach radius in minutes of driving; null or 0 turns reach off."""
     active: bool = True
@@ -397,7 +397,7 @@ def _locate(place: str) -> tuple[float, float]:
     if parse_latlon(place) is None:
         wait = _place_budget.take()
         if wait is not None:
-            raise _too_many(wait, "place searches")
+            raise too_many(wait, "place searches")
     not_found = HTTPException(
         status_code=422,
         detail="That place was not found. Try a town nearby, or coordinates "

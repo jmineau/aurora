@@ -13,7 +13,7 @@ Three linking strategies:
 * **reply** – a "Y/N" reply (SMS, email, or an inReach message via the
   mailbox) answers a specific alert, so we link to the snapshot of the alert
   that was sent to that recipient.  ``AlertLog.alerted`` marks exactly that
-  snapshot: the per-recipient send cap (``main._select_alerts``) sends one
+  snapshot: the per-recipient send cap (``cycle._select_alerts``) sends one
   alert per recipient per cycle, for its best-scoring location, and only that
   location's snapshot is flagged.  So the reply goes to the newest alerted
   snapshot across all the recipient's subscriptions, unless a later alert

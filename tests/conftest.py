@@ -90,6 +90,8 @@ def api(memory_db, monkeypatch):
     from fastapi.testclient import TestClient
 
     import aurora.main as main
+    from aurora import json_api
+    from aurora.db import get_db
 
     monkeypatch.setattr(main, "init_db", lambda: None)
     monkeypatch.setattr(main, "init_cache", lambda: None)
@@ -99,9 +101,9 @@ def api(memory_db, monkeypatch):
     def _db():
         yield memory_db
 
-    main.app.dependency_overrides[main.get_db] = _db
+    main.app.dependency_overrides[get_db] = _db
     # /sms/inbound opens its own session via get_db() rather than Depends.
-    monkeypatch.setattr(main, "get_db", _db)
+    monkeypatch.setattr(json_api, "get_db", _db)
     try:
         with TestClient(main.app) as client:
             yield client

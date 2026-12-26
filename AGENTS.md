@@ -59,18 +59,21 @@ factor. The formulas are in [scoring-model.md](docs/scoring-model.md).
 
 ```
 src/aurora/
-  main.py            FastAPI app: private endpoints, the check cycle, who is alerted
+  main.py            FastAPI app: the routers, the background jobs, /health
+  cycle.py           the check cycle: score every subscription, who is alerted, send, log
   aurora.py          AuroraChecker: check() fetches the factors, assemble() scores fetched ones (no I/O)
   score.py           the score, the f_* conversions, the cloud layer model
   geometry.py        poleward projection, sight-line extinction, visible_aurora()
   factors/           one module per input, each with fetch_*() -> *Result
   openmeteo.py       every Open-Meteo caller: rate limiter, HourlyCache, retries
-  reach.py           "worth the drive": site lattice, batched weather, site choice
+  reach.py           "worth the drive": sites in the database, batched weather, site choice
+  lattice.py         the ~25 km site lattice, distances, estimated drive times (pure)
   roads.py           OSRM table lookup: road nearest each reach site, drive time from home
   nearby.py          dashboard "best spots within 3 h": the reach lattice around a point; no DB
   tonight.py         dashboard hourly outlook at a point; no DB
   grid.py            dashboard map grid and oval summary, built in the background; no DB
-  calibration.py     fit P(saw | conditions) from Observations; aurora-calibrate
+  calibration.py     load a fitted calibration and apply it to a score; no DB
+  calibration_fit.py fit P(saw | conditions) from Observations; aurora-calibrate
   backfill.py        reconstruct past conditions for sightings in a CSV and for stored reports without a snapshot; aurora-import
   space_weather.py   Kp oval model, a stand-in for OVATION where there is none
   config.py          Settings, from the environment and .env
@@ -85,6 +88,8 @@ src/aurora/
   inreach.py         Garmin inReach notifier
   inbox.py           IMAP poller: inReach pairing, email and inReach replies
   public_api.py      /api/public/* and the dashboard page; no DB
+  web_common.py      what the pages share: security policy, static folder, Budget; no DB
+  json_api.py        the private JSON API, /docs, and the Twilio webhook
   admin.py           /admin, read-only, behind HTTP Basic auth
   member.py          /account and /api/member/*: a subscriber's own alerts and reports, by a mailed link
   static/            the three pages: plain HTML, JS and CSS, no build step
@@ -175,13 +180,15 @@ enforce the first and third layer rules.
 
 ### Core
 
-`score.py`, `geometry.py` and `factors/` never import FastAPI, Twilio or the
-database. Network I/O stays inside `fetch_*`, conversions to [0, 1] in
-`score.py`. A new input is one module under `factors/` in the same shape.
+`score.py`, `geometry.py`, `factors/`, `AuroraChecker` and `calibration.py` never
+import FastAPI, Twilio or the database, not even through another module; training
+a calibration does, so it is apart in `calibration_fit.py`. Network I/O stays
+inside `fetch_*`, conversions to [0, 1] in `score.py`. A new input is one module
+under `factors/` in the same shape.
 
 ### Channels
 
-`main._send_alert` is the only call site, through
+`cycle._send_alert` is the only call site, through
 `notify.deliver(channel, recipient, subject, body)`. A new channel is one class
 implementing `notify_base.Notifier`, added to `_REGISTRY` in `notify.py`, plus a
 way to accept its replies. No Twilio, Garmin or phone-number assumption anywhere
@@ -198,7 +205,7 @@ else.
 - `deliver()` never raises. It logs an error and posts a notice with the
   recipient masked to `NTFY_URL`. The cooldown starts on every attempt, failed or
   not, so a broken channel is not retried every cycle.
-- Who is alerted is decided once per cycle in `main._select_alerts`, after every
+- Who is alerted is decided once per cycle in `cycle._select_alerts`, after every
   subscription is scored: threshold and cooldown, then one alert per (channel,
   recipient) per `RECIPIENT_ALERT_GAP_HOURS`, the best location winning.
 - Email replies need an exact sender check: IMAP `FROM` is a substring match.
@@ -221,11 +228,12 @@ message costs the owner money:
 The design and what is not built yet: [service-design.md](docs/service-design.md).
 
 - **`public_api.py`, `grid.py`, `nearby.py` and `tonight.py` never import
-  `aurora.db`.** That guarantees no recipient, token or log row can reach a
-  public response. New public data is a new typed field, added on purpose.
+  `aurora.db`, directly or through another module.** That guarantees no
+  recipient, token or log row can reach a public response. New public data is a
+  new typed field, added on purpose.
 - Public endpoints are cached. Those that can cause upstream calls per request
   take from a server-wide `Budget`.
-- **A new route goes on the `legacy` router, `admin.router`, the public `api`
+- **A new route goes on `json_api.legacy`, `admin.router`, the public `api`
   router or one of the two member routers, never on `app`.** `legacy` (the
   private JSON API and `/docs`) asks for the admin password when
   `ADMIN_PASSWORD` is set and is open when it is not. `member.router` needs a
@@ -234,6 +242,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   `POST /api/member/email/confirm` and `/undo`, which check the token mailed
   to the new or the old address themselves. A test lists the only unguarded
   routes by name: a new one on `member.open` is added there on purpose.
+  `json_api.open` is for the Twilio webhook alone, which checks its signature.
 - **The member routes** (`member.py`) are 404 unless `PUBLIC_BASE_URL` is set.
   A member is a `Recipient`, found by the bearer token from their link
   (`/account#<token>`). Every query on `member.router` filters on that
@@ -258,7 +267,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
 - The admin page is read-only, masks recipients and never returns an inReach
   token. **Before adding an admin route that changes state**, add the CSRF check
   from the design page: browsers send Basic credentials on cross-site requests.
-- Every page runs under `public_api.CONTENT_SECURITY_POLICY`: no inline script,
+- Every page runs under `web_common.CONTENT_SECURITY_POLICY`: no inline script,
   style or event handler, and a new external host must be added to the policy.
 - Build the DOM with `textContent`, never `innerHTML`: inReach messages and place
   names are untrusted.

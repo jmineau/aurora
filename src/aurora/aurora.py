@@ -14,7 +14,6 @@ read at the current hour.  All async fetches are gathered concurrently.
 
 import asyncio
 import datetime as dt
-import logging
 from dataclasses import dataclass
 
 import httpx
@@ -38,8 +37,6 @@ from aurora.score import (
     compute_score,
     sightline_cloud_cover,
 )
-
-log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -141,12 +138,6 @@ class AuroraChecker:
 
     def __init__(self) -> None:
         self.calibration: Calibration | None = Calibration.load()
-        if self.calibration is not None:
-            log.info(
-                "Loaded calibration (n=%d, positives=%d) – scoring on P(saw).",
-                self.calibration.n_samples,
-                self.calibration.n_positive,
-            )
 
     def reload_calibration(self) -> None:
         """Re-read data/calibration.json (e.g. after running aurora-calibrate)."""

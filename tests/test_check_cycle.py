@@ -49,9 +49,9 @@ def cycle(memory_db, monkeypatch):
     ``cycle.scores`` maps a subscription's latitude to its score;
     ``cycle.sent`` lists the subscription ids alerted.
     """
-    import aurora.main as main
+    from aurora import cycle as cycle_module
 
-    state = NS(scores={}, sent=[], db=memory_db, main=main)
+    state = NS(scores={}, sent=[], db=memory_db)
 
     async def _check(lat, lon, **_):
         return FakeResult(state.scores[lat])
@@ -63,13 +63,15 @@ def cycle(memory_db, monkeypatch):
     def _db():
         yield memory_db
 
-    monkeypatch.setattr(main.checker, "check", _check)
-    monkeypatch.setattr(main, "_send_alert", _send)
-    monkeypatch.setattr(main, "get_db", _db)
+    monkeypatch.setattr(cycle_module.checker, "check", _check)
+    monkeypatch.setattr(cycle_module, "_send_alert", _send)
+    monkeypatch.setattr(cycle_module, "get_db", _db)
     monkeypatch.setattr(memory_db, "close", lambda: None)
 
     def _settings(**overrides):
-        monkeypatch.setattr(main, "settings", Settings(_env_file=None, **overrides))
+        monkeypatch.setattr(
+            cycle_module, "settings", Settings(_env_file=None, **overrides)
+        )
 
     def _add(lat, score, *, recipient=PHONE, channel="sms", threshold=30.0, **kw):
         sub = Subscription(
@@ -91,7 +93,7 @@ def cycle(memory_db, monkeypatch):
 
     state.settings = _settings
     state.add = _add
-    state.run = main.check_all_subscriptions
+    state.run = cycle_module.check_all_subscriptions
     _settings()
     return state
 
@@ -252,3 +254,18 @@ def test_check_job_runs_at_start_and_runs_late_rather_than_never(
     assert jobs["link_pending"]["hour"] == 12
     # A minute late is still that day's run.
     assert jobs["link_pending"]["misfire_grace_time"] is None
+
+
+def test_startup_says_that_a_calibration_is_in_use(api, monkeypatch, caplog):
+    # The checker is created on import, before logging is set up: a line logged
+    # there never reaches the journal.
+    from fastapi.testclient import TestClient
+
+    import aurora.main as main
+    from aurora.calibration import Calibration
+
+    cal = Calibration(0.0, {}, {}, l2=1.0, n_samples=40, n_positive=12)
+    monkeypatch.setattr(main.app.state.checker, "calibration", cal)
+    with TestClient(main.app):
+        pass
+    assert "Loaded calibration (n=40, positives=12)" in caplog.text

@@ -179,7 +179,7 @@ class TestCycleBatches:
     async def test_cycle_prefetches_every_subscription_once(
         self, memory_db, monkeypatch
     ):
-        import aurora.main as main
+        from aurora import cycle
         from aurora.db import Subscription
         from tests.test_check_cycle import FakeResult
 
@@ -210,11 +210,11 @@ class TestCycleBatches:
                 )
             )
         memory_db.commit()
-        monkeypatch.setattr(main.checker, "prefetch", _prefetch)
-        monkeypatch.setattr(main.checker, "check", _check)
-        monkeypatch.setattr(main, "get_db", _db)
+        monkeypatch.setattr(cycle.checker, "prefetch", _prefetch)
+        monkeypatch.setattr(cycle.checker, "check", _check)
+        monkeypatch.setattr(cycle, "get_db", _db)
         monkeypatch.setattr(memory_db, "close", lambda: None)
-        await main.check_all_subscriptions()
+        await cycle.check_all_subscriptions()
         assert seen == [[(40.0, -111.0), (41.0, -111.0)]]
         from aurora.db import AlertLog
 
