@@ -16,7 +16,7 @@ drive.  Physical reasoning for what is fetched:
   coordinates per Open-Meteo request) and served from the same forecast cache
   as the subscriptions.
 
-Candidate sites are the nodes of a global ~25 km lattice (``grid_points``), so
+Candidate sites are the nodes of a global ~25 km lattice (``lattice.grid_points``), so
 subscriptions with overlapping radii share ``ReachSite`` rows.  The grid knows
 nothing about land ownership or closures: the alert names the site and its
 coordinates and the user judges.  Roads come from ``roads.py``: a site farther
@@ -47,13 +47,12 @@ subscription's home point.
 from __future__ import annotations
 
 import logging
-import math
 from dataclasses import dataclass
 
 import httpx
 from sqlalchemy.orm import Session
 
-from aurora import geocoding, geometry, openmeteo, roads
+from aurora import geocoding, geometry, lattice, openmeteo, roads
 from aurora.aurora import AuroraChecker, CheckResult
 from aurora.config import settings
 from aurora.db import ReachSite, Subscription
@@ -68,42 +67,13 @@ from aurora.factors.weather import WeatherResult
 
 log = logging.getLogger(__name__)
 
-GRID_KM = 25.0  # spacing of candidate sites
-# The estimate used to size the grid, and for drive time when there is no road data.
-DRIVE_FACTOR = 1.4
-SPEED_KMH = 80.0
 MAX_OFF_ROAD_KM = 2.0  # a site farther than this from a drivable road is not suggested
-MAX_DRIVE_MINUTES = (
-    240  # largest max_drive_minutes /subscribe accepts (bounds the grid)
-)
 # Most sites per subscription per cycle to fetch cloud/AOD for, after the
 # clear-sky pre-screen: one forecast request (2 points per site) and one AOD request.
 WEATHER_SITES = 50
-_KM_PER_DEG_LAT = 111.195
-_MAX_GRID_LAT = 85.0  # the lattice's longitude step blows up at the poles
 
 
-# ── Pure: distance, drive time, the worth-the-drive rule, the grid ────────────
-
-
-def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Great-circle distance in km."""
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    a = (
-        math.sin((p2 - p1) / 2) ** 2
-        + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
-    )
-    return 2 * geometry.R_EARTH_M / 1000.0 * math.asin(min(1.0, math.sqrt(a)))
-
-
-def drive_minutes(distance_km: float) -> float:
-    """Estimated drive time: straight-line distance x detour factor at an average speed."""
-    return distance_km * DRIVE_FACTOR / SPEED_KMH * 60.0
-
-
-def radius_km(max_drive_minutes: float) -> float:
-    """Straight-line distance reachable in *max_drive_minutes* (inverse of drive_minutes)."""
-    return max_drive_minutes / 60.0 * SPEED_KMH / DRIVE_FACTOR
+# ── The worth-the-drive rule ──────────────────────────────────────────────────
 
 
 def drive_penalty(minutes: float) -> float:
@@ -115,80 +85,10 @@ def drive_penalty(minutes: float) -> float:
     return settings.reach_penalty_per_hour * minutes / 60.0
 
 
-def compass(bearing_deg: float) -> str:
-    """16-point compass name of a bearing."""
-    names = (
-        "N",
-        "NNE",
-        "NE",
-        "ENE",
-        "E",
-        "ESE",
-        "SE",
-        "SSE",
-        "S",
-        "SSW",
-        "SW",
-        "WSW",
-        "W",
-        "WNW",
-        "NW",
-        "NNW",
-    )
-    return names[int((bearing_deg % 360.0) / 22.5 + 0.5) % 16]
-
-
-@dataclass(frozen=True)
-class GridPoint:
-    key: str  # "<spacing km>:<row>:<col>" on the global lattice
-    lat: float
-    lon: float
-
-
-def grid_points(
-    lat: float, lon: float, radius: float, spacing_km: float
-) -> list[GridPoint]:
-    """
-    Nodes of the global lattice within *radius* km of (lat, lon).
-
-    Rows are *spacing_km* apart in latitude (row r at r·dlat); within a row the
-    columns are spaced dlat / cos(row latitude) in longitude, i.e. about
-    *spacing_km* on the ground.  The lattice is anchored at (0, 0), not at the
-    home point, so nearby subscriptions get the same nodes.  Not handled: the
-    antimeridian and latitudes beyond 85 degrees.
-    """
-    if radius <= 0 or spacing_km <= 0:
-        return []
-    dlat = spacing_km / _KM_PER_DEG_LAT
-    reach_deg = radius / _KM_PER_DEG_LAT
-    points: list[GridPoint] = []
-    for row in range(
-        math.floor((lat - reach_deg) / dlat), math.ceil((lat + reach_deg) / dlat) + 1
-    ):
-        row_lat = row * dlat
-        if abs(row_lat) > _MAX_GRID_LAT:
-            continue
-        dlon = dlat / math.cos(math.radians(row_lat))
-        span = reach_deg / math.cos(math.radians(row_lat))
-        for col in range(
-            math.floor((lon - span) / dlon), math.ceil((lon + span) / dlon) + 1
-        ):
-            col_lon = col * dlon
-            if haversine_km(lat, lon, row_lat, col_lon) <= radius:
-                points.append(
-                    GridPoint(
-                        f"{spacing_km:g}:{row}:{col}",
-                        round(row_lat, 5),
-                        round(col_lon, 5),
-                    )
-                )
-    return points
-
-
 # ── Sites: DB rows with cached static factors ─────────────────────────────────
 
 
-def ensure_sites(db: Session, points: list[GridPoint]) -> list[ReachSite]:
+def ensure_sites(db: Session, points: list[lattice.GridPoint]) -> list[ReachSite]:
     """
     Return the ReachSite rows for *points*, creating the missing ones.
 
@@ -313,7 +213,9 @@ async def best_site(
         async with openmeteo.client() as own:
             return await best_site(db, checker, sub, home, client=own)
 
-    points = grid_points(sub.lat, sub.lon, radius_km(sub.max_drive_minutes), GRID_KM)
+    points = lattice.grid_points(
+        sub.lat, sub.lon, lattice.radius_km(sub.max_drive_minutes), lattice.GRID_KM
+    )
     sites = ensure_sites(db, points)
     await fill_static(client, sites)
     db.commit()  # keep the cached static factors whatever happens next
@@ -350,12 +252,12 @@ async def best_site(
     for site in sites:
         if site.elevation_m is None or site.horizon_deg is None or site.bortle is None:
             continue
-        distance = haversine_km(sub.lat, sub.lon, site.lat, site.lon)
-        if distance < GRID_KM / 2:
+        distance = lattice.haversine_km(sub.lat, sub.lon, site.lat, site.lon)
+        if distance < lattice.GRID_KM / 2:
             continue  # effectively the home point, which is scored already
         road = road_of.get(site.grid_key)
         if road is None:
-            minutes = drive_minutes(distance)
+            minutes = lattice.drive_minutes(distance)
         elif (
             road.drive_minutes is None
             or road.drive_minutes > sub.max_drive_minutes
@@ -427,4 +329,4 @@ def site_label(pick: ReachPick) -> str:
             log.warning(
                 "Reach: reverse geocoding failed for site %s: %s", site.grid_key, exc
             )
-    return site.name or f"{pick.distance_km:.0f}km {compass(pick.bearing_deg)}"
+    return site.name or f"{pick.distance_km:.0f}km {lattice.compass(pick.bearing_deg)}"

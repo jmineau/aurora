@@ -15,7 +15,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 import aurora.main as main
-from aurora import email_channel, inbox, member, public_api, reach
+from aurora import email_channel, inbox, lattice, member, public_api
 from aurora.config import Settings, settings
 from aurora.db import (
     AlertLog,
@@ -283,7 +283,7 @@ def test_patch_changes_only_the_fields_that_are_sent(api, on, people, memory_db)
         {"threshold": -1},
         {"threshold": None},
         {"active": None},
-        {"max_drive_minutes": reach.MAX_DRIVE_MINUTES + 1},
+        {"max_drive_minutes": lattice.MAX_DRIVE_MINUTES + 1},
         {"max_drive_minutes": -5},
     ],
 )
@@ -1235,7 +1235,7 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     # The token never goes into a URL or a cookie.
     assert "document.cookie" not in js and "?token" not in js
     # The drive limit the form offers, in hours, is the one the server accepts.
-    assert f", {reach.MAX_DRIVE_MINUTES} / 60," in js
+    assert f", {lattice.MAX_DRIVE_MINUTES} / 60," in js
 
 
 # ── Legacy POST /subscribe ────────────────────────────────────────────────────

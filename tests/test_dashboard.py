@@ -1294,10 +1294,10 @@ class TestNearby:
         assert near.near_calls == {"weather": len(sites), "aod": 1}
 
     def test_poleward_cloud_comes_from_the_neighbouring_site(self):
-        from aurora import nearby, reach
+        from aurora import lattice, nearby
         from aurora.factors.weather import WeatherResult
 
-        points = reach.grid_points(41.7, -111.8, 100.0, 25.0)
+        points = lattice.grid_points(41.7, -111.8, 100.0, 25.0)
         overhead = [
             WeatherResult(
                 *([90.0, 90.0] if p.lat < 42.0 else [0.0, 0.0]), 0.0, 0.0, 20.0
@@ -1563,7 +1563,7 @@ class TestViewpoint:
     def rasters(self, monkeypatch):
         import numpy as np
 
-        from aurora import nearby, reach
+        from aurora import lattice, nearby
         from aurora.factors import light_pollution, terrain
 
         nearby.reset_caches()
@@ -1575,7 +1575,7 @@ class TestViewpoint:
         monkeypatch.setattr(light_pollution, "_grid", bortle)
         monkeypatch.setattr(terrain, "_horizon", horizon)
         monkeypatch.setattr(terrain, "_raster", elevation)
-        node = reach.grid_points(41.7, -111.8, 13.0, reach.GRID_KM)[0]
+        node = lattice.grid_points(41.7, -111.8, 13.0, lattice.GRID_KM)[0]
 
         def cell(dlat, dlon):
             """(row, col) of the raster cell offset from the node's own cell."""

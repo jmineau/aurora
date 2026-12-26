@@ -47,7 +47,7 @@ from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from aurora import feedback, messages, notify, reach
+from aurora import feedback, lattice, messages, notify
 from aurora.config import settings
 from aurora.db import (
     Observation,
@@ -263,7 +263,7 @@ class SubscriptionPatch(BaseModel):
 
     threshold: float = Field(default=30.0, ge=0, le=100)
     max_drive_minutes: int | None = Field(
-        default=None, ge=0, le=reach.MAX_DRIVE_MINUTES
+        default=None, ge=0, le=lattice.MAX_DRIVE_MINUTES
     )
     """Reach radius in minutes of driving; null or 0 turns reach off."""
     active: bool = True

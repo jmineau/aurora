@@ -56,7 +56,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from aurora import admin, inbox, member, messages, notify, public_api, reach
+from aurora import admin, inbox, lattice, member, messages, notify, public_api, reach
 from aurora.aurora import AuroraChecker, CheckResult
 from aurora.config import settings
 from aurora.db import (
@@ -505,9 +505,9 @@ class SubscribeRequest(BaseModel):
     def validate_max_drive_minutes(cls, v: int | None) -> int | None:
         if v is None or v == 0:
             return None
-        if not 0 < v <= reach.MAX_DRIVE_MINUTES:
+        if not 0 < v <= lattice.MAX_DRIVE_MINUTES:
             raise ValueError(
-                f"max_drive_minutes must be between 0 and {reach.MAX_DRIVE_MINUTES}."
+                f"max_drive_minutes must be between 0 and {lattice.MAX_DRIVE_MINUTES}."
             )
         return v
 

@@ -46,8 +46,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from aurora import grid as grid_module
+from aurora import lattice, openmeteo
 from aurora import nearby as nearby_module
-from aurora import openmeteo, reach
 from aurora import tonight as tonight_module
 from aurora.config import settings
 from aurora.factors import aod, light_pollution, terrain, weather
@@ -692,7 +692,7 @@ async def nearby(
             lon=key[1],
             computed_at=dt.datetime.now(dt.UTC),
             calibrated=checker.calibration is not None,
-            spacing_km=reach.GRID_KM,
+            spacing_km=lattice.GRID_KM,
             drive_minutes=nearby_module.DRIVE_MINUTES,
             sites=[NearbySiteOut(**vars(s)) for s in sites],
         )
