@@ -133,16 +133,37 @@ already gets email alerts from this server, at most once an hour per address,
 and only when SMTP is configured. It needs no token, and the answer is the same
 `202` whether or not the address is known.
 
-The rest need the token from that link as `Authorization: Bearer <token>`, and
-answer 401 without a valid one. The token is never accepted in the path or the
-query.
+```text
+POST /api/member/email/confirm
+Content-Type: application/json
+
+{"token": "<the token from a /manage#confirm=<token> link>"}
+```
+
+Finishes an [email change](service-design.md#member-sign-in). It needs no
+sign-in token: the token mailed to the new address is the proof. It moves the
+member's alerts to that address and returns `{"token": …}`, the member's new
+sign-in token; every older sign-in link stops working, and the old address is
+mailed a notice with an undo link (`/manage#undo=<token>`). 404 for a token
+that is wrong, used or older than 24 hours; 409, with nothing changed, when the
+address already gets email alerts from this server.
+
+`POST /api/member/email/undo` takes the token from the undo link in the same
+body, for 7 days after the change. It moves the alerts back to the old address,
+returns the member's new sign-in token and mails the other address a notice.
+The same 404 and 409.
+
+The rest need the token from the sign-in link as `Authorization: Bearer <token>`,
+and answer 401 without a valid one. The token is never accepted in the path or
+the query.
 
 | Endpoint | Does |
 |---|---|
 | `GET /api/member/me` | The member's channel, address and subscriptions (`id`, `address`, `threshold`, `max_drive_minutes`, `active`) |
 | `PATCH /api/member/subscriptions/{id}` | Changes `threshold` (0–100), `max_drive_minutes` (up to 240; `0` or `null` turns [worth the drive](alerts.md#worth-the-drive) off) and `active`. Only the fields sent change. 404 for a subscription that is not the member's |
 | `POST /api/member/pause` | Turns all of the member's subscriptions off |
-| `POST /api/member/token` | Replaces the token and returns the new one. The old link stops working |
+| `POST /api/member/token` | Replaces the token and returns the new one. The old link stops working, and an email change that was waiting is cancelled; the undo of a confirmed one is not |
+| `POST /api/member/email` | Body `{"email": …}`. Mails a confirm link to that address, at most once an hour per member and address, and answers `202` whether or not the address already gets alerts here. The member's address does not change until `POST /api/member/email/confirm`. 422 for something that is not a plain address or is the member's own; 409 for a member who is not an email recipient, and for 7 days after a change, while the old address can still undo it |
 
 ## Public endpoints
 

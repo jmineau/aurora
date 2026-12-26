@@ -136,8 +136,9 @@ How the link works, and why:
   same one.
 - **Opening a link never changes anything.** Mail scanners fetch the links in a
   message. `GET /manage` returns a page with no data, and every change is a
-  POST or PATCH with the token in a header. The unsubscribe and confirmation
-  links, when they are built, show a page with a button for the same reason.
+  POST or PATCH with the token in a header. The confirm and undo links of an
+  email change show a page with a button for the same reason, and so will the
+  unsubscribe and sign-up links when they are built.
 - **Tokens are stored as they are, not hashed** (`secrets.token_urlsafe(32)`).
   The server mails the same link again on request, so it has to know the
   token. A leaked database already holds the addresses, the places and the
@@ -151,6 +152,40 @@ How the link works, and why:
   and the mail goes out after it, so neither the reply nor how long it takes
   says who is subscribed. Both limits are kept in memory and reset when the
   server restarts.
+- **A new address has to agree before alerts go to it.** A signed-in member
+  enters a new address and the server mails it a link,
+  `/manage#confirm=<token>`, good for 24 hours. The page that link opens shows
+  a button, and only the button changes anything. So a mistyped address
+  changes nothing unless whoever reads that mailbox presses the button, and
+  nobody can point alerts at a mailbox that did not agree. Confirming changes
+  the address everywhere it is stored in one
+  transaction, replaces the sign-in token, so links in the old mailbox stop
+  working, and mails a notice to the old address with the new one masked and
+  an undo link. The request does not look at whether the new address already gets
+  alerts here, so its answer cannot say; that change is refused when it is
+  confirmed, where only the owner of that mailbox sees the answer. A second
+  request replaces the first, and "New link" cancels a change that is waiting.
+  The confirm mail goes to an address someone typed, so it is limited like
+  the sign-in link: once an hour per member and address, out of the same cap
+  for the whole server. Its hour is not the one the address's sign-in link
+  uses, or a member could tell from it whether an address gets alerts here.
+  A member who wanted to could still use up the day's cap by asking for
+  changes, and the hour is per address as typed, so `name+1@` and `name+2@`
+  reach one mailbox; members are people the host added.
+- **The old address can undo the change for 7 days.** Whoever holds a working
+  sign-in link can move the alerts to an address of their own, and so can a
+  stranger who presses the button in a mail sent to a mistyped address. After
+  that the old mailbox cannot sign in: its links are dead and asking for a new
+  one mails nothing. So the notice it gets carries `/manage#undo=<token>`,
+  which, again by a button, moves the alerts back, replaces the sign-in token
+  and tells the other address without a link. Nothing done from the new
+  address can stop it: "New link" leaves the undo alone, a second change is
+  refused until the 7 days are over, and a request that passed its token
+  check before the undo cannot write after it (every write to the row is
+  conditional on the token it read). The cost is that the old mailbox keeps
+  that power for a week, so a person who moves away from a mailbox someone
+  else reads can have the change undone by them; then, and after the 7 days,
+  the way back is the host, who changes the address in the database.
 - **Off unless `PUBLIC_BASE_URL` is set**, and the link is only mailed when
   SMTP is configured (a collect-only server would write it to its log instead).
   A self-hoster who sets neither exposes nothing new.
@@ -158,7 +193,8 @@ How the link works, and why:
 What it does not cover yet: SMS and inReach recipients have a `Recipient` row
 and a token but no way to be sent the link, and a member cannot add or remove a
 place or report a night ([roadmap](roadmap.md#web-service-auroramineaunet)).
-Not tested: that every mail client keeps the `#` part of a link.
+Two email recipients cannot be merged into one from the page. Not tested: that
+every mail client keeps the `#` part of a link.
 
 ## Public sign-up and unsubscribe
 
@@ -297,7 +333,10 @@ mode. **Required before exposure**:
 ## What must change in the data model
 
 Today: `Recipient(id, channel, address, manage_token, created_at)`, one row per
-address on a channel; `Subscription(channel, recipient, recipient_id, address,
+address on a channel, plus `pending_address`, `pending_token` and
+`pending_expires_at` while an email change waits for its confirmation, and
+`undo_address`, `undo_token` and `undo_expires_at` while one can be undone;
+`Subscription(channel, recipient, recipient_id, address,
 lat, lon, threshold, active, …)`, which still repeats the recipient string on
 every row, because the check cycle and the replies read it; `AlertLog`;
 `Observation`; `InReachConversation`. No migrations framework: each change is

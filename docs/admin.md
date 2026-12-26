@@ -42,8 +42,10 @@ These are always open, password or not:
 
 `/manage` and `/api/member/` are not behind the admin password. They are off
 (404) unless `PUBLIC_BASE_URL` is set. With it set, the page itself and
-`POST /api/member/link` are open, and everything else needs the token from a
-subscriber's own sign-in link and shows only that subscriber's places
+`POST /api/member/link` are open, `POST /api/member/email/confirm` and
+`/undo` need the token mailed to the new or the old address of an email
+change, and everything else needs the token
+from a subscriber's own sign-in link and shows only that subscriber's places
 ([how it works](service-design.md#member-sign-in)).
 
 ## Putting it on the internet

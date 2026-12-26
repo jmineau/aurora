@@ -30,6 +30,9 @@ MAX_CHARS = 160
 REPLY_PROMPT = "Saw it? Reply Y or N"
 ALERT_SUBJECT = "Aurora alert"
 SIGN_IN_SUBJECT = "Your aurora alerts sign-in link"
+EMAIL_CONFIRM_SUBJECT = "Confirm your new address for aurora alerts"
+EMAIL_CHANGED_SUBJECT = "Your aurora alerts moved to a new address"
+EMAIL_UNDONE_SUBJECT = "Your aurora alerts moved back to the old address"
 
 # GSM 03.38 basic character set (escape excluded).
 GSM7_BASIC = frozenset(
@@ -230,4 +233,43 @@ def format_sign_in(link: str) -> str:
         "The browser you open it in stays signed in.  Anyone who has this link "
         "can change your alerts, so do not forward it.\n\n"
         "If you did not ask for it, ignore this message: nothing has changed."
+    )
+
+
+def format_email_confirm(link: str) -> str:
+    """Body of the email that asks a new address to confirm an email change."""
+    return (
+        "Someone who gets aurora alerts asked to have them sent to this "
+        "address from now on.\n\n"
+        "If that was you, open this link and press the button on the page:\n\n"
+        f"{link}\n\n"
+        "The link works for 24 hours.  Until the button is pressed the alerts "
+        "keep going to the old address.\n\n"
+        "If it was not you, ignore this message: nothing has changed."
+    )
+
+
+def format_email_changed(new_address: str, undo_link: str) -> str:
+    """Body of the notice to the old address after a change; *new_address* is masked."""
+    return (
+        f"Your aurora alerts now go to {new_address} and no longer to this "
+        "address.  The change was made from your alerts page and confirmed "
+        "from the new address.  Sign-in links mailed to this address have "
+        "stopped working.\n\n"
+        "If that is what you wanted, do nothing.\n\n"
+        "If you did not do this, or it was a mistake, open this link within "
+        "7 days and press the button on the page.  Your alerts then come to "
+        "this address again:\n\n"
+        f"{undo_link}"
+    )
+
+
+def format_email_undone(old_address: str) -> str:
+    """Body of the notice to the address an undo took the alerts from; *old_address* is masked."""
+    return (
+        f"Your aurora alerts go to {old_address} again and no longer to this "
+        "address.  The change of address was undone with the link that was "
+        "mailed to the old address.  Sign-in links mailed to this address "
+        "have stopped working.\n\n"
+        "If you did not expect this, tell the person who runs the server."
     )

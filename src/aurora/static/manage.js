@@ -1,6 +1,9 @@
 /* Aurora member page: sign in with the link from an email, then change your own alerts.
    The link is /manage#<token>.  The part after # is never sent to a server; this
    script keeps it in localStorage and sends it as Authorization: Bearer.
+   /manage#confirm=<token> is the link mailed to a new address, and
+   /manage#undo=<token> the one mailed to the old address afterwards: each
+   shows a button, and only the button changes the address.
    Everything is inserted with textContent (place names are untrusted text). */
 (function () {
   "use strict";
@@ -24,6 +27,7 @@
     try { localStorage.setItem(KEY, t); } catch (e) {}
   }
   function show(signedIn) {
+    $("confirm").hidden = true;
     $("signin").hidden = signedIn;
     $("account").hidden = !signedIn;
   }
@@ -44,9 +48,15 @@
           signOut();
           throw new Error("That link no longer works. Ask for a new one.");
         }
-        if (r.status === 422) throw new Error("The server did not accept those values.");
-        if (!r.ok) throw new Error("That did not work (HTTP " + r.status + ").");
-        return r.json();
+        return r.json().catch(function () { return {}; }).then(function (d) {
+          if (r.ok) return d;
+          // The server's own sentence when it sent one (a validation error sends a list).
+          var e = new Error(typeof d.detail === "string" ? d.detail
+            : r.status === 422 ? "The server did not accept those values."
+            : "That did not work (HTTP " + r.status + ").");
+          e.status = r.status;
+          throw e;
+        });
       });
   }
 
@@ -119,6 +129,11 @@
       say("Done. Older links and other browsers are signed out; this one stays signed in.");
     }).catch(fail);
   });
+  $("email-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    api("POST", "/api/member/email", { email: $("new-email").value })
+      .then(function (d) { say(d.detail); }).catch(fail);
+  });
   $("sign-out").addEventListener("click", function () {
     signOut();
     say("Signed out on this browser.");
@@ -145,8 +160,59 @@
       else say(e.message);
     });
   }
-  function fromLink() { return location.hash.length > 1 ? location.hash.slice(1) : null; }
+
+  // The links of an email change.  Opening one only shows the button.
+  var LINKS = {
+    "confirm=": {
+      path: "/api/member/email/confirm",
+      title: "Confirm your new address",
+      text: "Press the button to have your aurora alerts sent to the address this link was mailed to. Nothing changes until you do.",
+      done: "Done. Your alerts now go to this address, and older sign-in links have stopped working."
+    },
+    "undo=": {
+      path: "/api/member/email/undo",
+      title: "Undo the change of address",
+      text: "Press the button to have your aurora alerts sent to this address again. Sign-in links mailed to the other address then stop working. Nothing changes until you do.",
+      done: "Done. Your alerts come to this address again, and sign-in links mailed to the other address have stopped working."
+    }
+  };
+  var link = null;       // the LINKS entry for the link that was opened
+  var linkToken = null;
+  var yes = $("confirm-yes");
+  yes.addEventListener("click", function () {
+    var done = link.done;
+    yes.disabled = true;
+    api("POST", link.path, { token: linkToken }).then(function (d) {
+      // The answer is this member's new sign-in token: every older one has stopped.
+      keep(d.token);
+      history.replaceState(null, "", location.pathname);
+      load(null);
+      say(done);
+    }).catch(function (e) {
+      // The server said no, so the link is of no more use: back to the page.
+      // A network failure (no status) or a server error keeps it for another try.
+      if (e.status < 500) {
+        history.replaceState(null, "", location.pathname);
+        load(null);
+      }
+      say(e.message);
+    }).then(function () { yes.disabled = false; });
+  });
+
+  function start() {
+    var hash = location.hash.slice(1);
+    var prefix = Object.keys(LINKS).filter(function (p) { return hash.indexOf(p) === 0; })[0];
+    if (!prefix) { load(hash || null); return; }
+    link = LINKS[prefix];
+    linkToken = hash.slice(prefix.length);
+    show(false);
+    say("");
+    $("signin").hidden = true;
+    $("confirm-title").textContent = link.title;
+    $("confirm-text").textContent = link.text;
+    $("confirm").hidden = false;
+  }
   // A link pasted into a tab that already shows this page only changes the hash.
-  window.addEventListener("hashchange", function () { if (fromLink()) load(fromLink()); });
-  load(fromLink());
+  window.addEventListener("hashchange", function () { if (location.hash.length > 1) start(); });
+  start();
 })();

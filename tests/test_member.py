@@ -4,21 +4,35 @@ The member page: sign-in by a mailed link, and a member's own subscriptions.
 No network and no mail: SMTP is the stub from the email tests.
 """
 
+import datetime as dt
+from email.message import EmailMessage
 from types import SimpleNamespace
 
 import pytest
-from fastapi import BackgroundTasks
+from fastapi import BackgroundTasks, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 import aurora.main as main
-from aurora import email_channel, member, public_api, reach
+from aurora import email_channel, inbox, member, public_api, reach
 from aurora.config import Settings, settings
-from aurora.db import Recipient, Subscription, recipient_for
+from aurora.db import (
+    AlertLog,
+    Base,
+    Observation,
+    Recipient,
+    Subscription,
+    recipient_for,
+    utcnow,
+)
 
 from .test_email_channel import FakeSMTP
 
 BASE = "https://aurora.example.net"
 ME = "me@example.com"
 OTHER = "other@example.com"
+NEW = "new@example.com"
 PHONE = "+15551234567"
 
 # Every member route, read from the app so that a new one is covered too.
@@ -28,7 +42,13 @@ ROUTES = sorted(
     if r.path == "/manage" or r.path.startswith("/api/member/")
     for method in r.methods - {"HEAD"}
 )
-GUARDED = [(m, p) for m, p in ROUTES if p not in ("/manage", "/api/member/link")]
+OPEN = (
+    "/manage",
+    "/api/member/link",
+    "/api/member/email/confirm",
+    "/api/member/email/undo",
+)
+GUARDED = [(m, p) for m, p in ROUTES if p not in OPEN]
 
 
 @pytest.fixture
@@ -95,6 +115,9 @@ def test_the_route_list_is_what_this_file_expects():
         ("GET", "/api/member/me"),
         ("GET", "/manage"),
         ("PATCH", "/api/member/subscriptions/1"),
+        ("POST", "/api/member/email"),
+        ("POST", "/api/member/email/confirm"),
+        ("POST", "/api/member/email/undo"),
         ("POST", "/api/member/link"),
         ("POST", "/api/member/pause"),
         ("POST", "/api/member/token"),
@@ -375,12 +398,466 @@ def test_without_smtp_the_link_is_neither_sent_nor_logged(api, on, people, caplo
 def test_a_failed_send_is_logged_without_the_link(api, on, smtp, people, caplog):
     FakeSMTP.fail_login = True
     assert ask(api, ME).status_code == 202
-    assert "Sign-in link to m...@example.com was not sent" in caplog.text
+    assert (
+        '"Your aurora alerts sign-in link" to m...@example.com was not sent'
+        in caplog.text
+    )
     assert people[ME][0].manage_token not in caplog.text
     # A mail that failed does not use up the address's hour.
     FakeSMTP.fail_login = False
     ask(api, ME)
     assert [m["To"] for m in sent()] == [ME]
+
+
+# ── Changing the email address ────────────────────────────────────────────────
+
+
+def change(api, who, email):
+    return api.post("/api/member/email", headers=bearer(who), json={"email": email})
+
+
+def confirm(api, token):
+    return api.post("/api/member/email/confirm", json={"token": token})
+
+
+def confirm_token(msg) -> str:
+    """The token in the link of a confirm mail."""
+    return msg.get_content().split(f"{BASE}/manage#confirm=")[1].split()[0]
+
+
+def undo(api, token):
+    return api.post("/api/member/email/undo", json={"token": token})
+
+
+def undo_token(msg) -> str:
+    """The token in the undo link of the notice to the old address."""
+    return msg.get_content().split(f"{BASE}/manage#undo=")[1].split()[0]
+
+
+def moved(api, who) -> str:
+    """Move *who* to NEW and confirm it; returns the undo token mailed to the old address."""
+    change(api, who, NEW)
+    assert confirm(api, confirm_token(sent()[-1])).status_code == 200
+    return undo_token(sent()[-1])
+
+
+def test_the_address_changes_only_when_the_new_address_confirms(
+    api, on, smtp, people, memory_db
+):
+    who, place = people[ME]
+    old = bearer(who)
+    r = change(api, who, f" {NEW.upper()} ")
+    assert r.status_code == 202 and r.json() == {"detail": member.EMAIL_ANSWER}
+
+    # The link went to the new address only, and nothing has changed yet.
+    (msg,) = sent()
+    assert (
+        msg["To"] == NEW
+        and msg["Subject"] == "Confirm your new address for aurora alerts"
+    )
+    assert who.manage_token not in msg.get_content() and ME not in msg.get_content()
+    assert api.get("/api/member/me", headers=old).json()["address"] == ME
+    memory_db.refresh(place)
+    assert place.recipient == ME
+
+    r = confirm(api, confirm_token(msg))
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    new = {"Authorization": f"Bearer {r.json()['token']}"}
+
+    # Links in the old mailbox stop working; the new token is the same member.
+    assert api.get("/api/member/me", headers=old).status_code == 401
+    me = api.get("/api/member/me", headers=new).json()
+    assert me["address"] == NEW and [s["id"] for s in me["subscriptions"]] == [place.id]
+    memory_db.refresh(place)
+    assert (place.recipient, place.recipient_id) == (NEW, who.id)
+    assert (who.pending_address, who.pending_token, who.pending_expires_at) == (
+        None,
+        None,
+        None,
+    )
+    # Nobody else's rows moved.
+    assert people[OTHER][1].recipient == OTHER and people[PHONE][1].recipient == PHONE
+
+    # The old address is told, without the full new address, and gets the
+    # undo link, which is not a sign-in link.
+    notice = sent()[-1]
+    assert (
+        notice["To"] == ME
+        and notice["Subject"] == "Your aurora alerts moved to a new address"
+    )
+    assert "n...@example.com" in notice.get_content()
+    assert NEW not in notice.get_content()
+    assert notice.get_content().count("/manage#") == 1
+    assert undo_token(notice) == who.undo_token != who.manage_token
+    assert who.undo_address == ME
+    assert who.undo_expires_at - utcnow() > dt.timedelta(days=6, hours=23)
+
+    # The link works once.  The confirm mail did not use the hour of the new
+    # address's sign-in link.
+    assert confirm(api, confirm_token(msg)).status_code == 404
+    ask(api, NEW)
+    assert (
+        sent()[-1]["To"] == NEW and new["Authorization"][7:] in sent()[-1].get_content()
+    )
+
+
+def test_an_expired_or_wrong_token_changes_nothing(api, on, smtp, people, memory_db):
+    who, place = people[ME]
+    change(api, who, NEW)
+    token = confirm_token(sent()[0])
+    assert who.pending_expires_at - utcnow() > dt.timedelta(hours=23, minutes=59)
+
+    for wrong in ("not-a-token", "", who.manage_token):
+        assert confirm(api, wrong).status_code == 404
+    who.pending_expires_at = utcnow() - dt.timedelta(seconds=1)
+    memory_db.commit()
+    r = confirm(api, token)
+    assert r.status_code == 404 and NEW not in r.text and ME not in r.text
+
+    assert api.get("/api/member/me", headers=bearer(who)).json()["address"] == ME
+    memory_db.refresh(place)
+    assert place.recipient == ME and [m["To"] for m in sent()] == [NEW]
+
+
+# ── Undoing the change from the old address ───────────────────────────────────
+
+
+def test_the_old_address_can_undo_the_change(api, on, smtp, people, memory_db):
+    who, place = people[ME]
+    token = moved(api, who)
+    at_new = bearer(who)
+    assert api.get("/api/member/me", headers=at_new).json()["address"] == NEW
+
+    r = undo(api, token)
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    back = {"Authorization": f"Bearer {r.json()['token']}"}
+
+    # The alerts are back, and the sign-in the other address was given is dead.
+    assert api.get("/api/member/me", headers=at_new).status_code == 401
+    assert api.get("/api/member/me", headers=back).json()["address"] == ME
+    memory_db.refresh(place)
+    assert (place.recipient, place.recipient_id) == (ME, who.id)
+    assert (who.undo_address, who.undo_token, who.undo_expires_at) == (None,) * 3
+
+    # The address that lost them is told, with no link of any kind.
+    notice = sent()[-1]
+    assert notice["To"] == NEW
+    assert notice["Subject"] == "Your aurora alerts moved back to the old address"
+    assert "m...@example.com" in notice.get_content()
+    assert ME not in notice.get_content() and "/manage" not in notice.get_content()
+
+    # The link works once, and the member can change the address again.
+    assert undo(api, token).status_code == 404
+    assert api.post(
+        "/api/member/email", headers=back, json={"email": "third@example.com"}
+    ).json() == {"detail": member.EMAIL_ANSWER}
+    assert sent()[-1]["To"] == "third@example.com"
+
+
+def test_whoever_made_the_change_cannot_put_the_undo_out_of_reach(
+    api, on, smtp, people
+):
+    """A second change, or "New link", from the new address must leave the undo working."""
+    who = people[ME][0]
+    token = moved(api, who)
+    before = len(sent())
+
+    r = change(api, who, "third@example.com")
+    assert r.status_code == 409 and "7 days" in r.json()["detail"]
+    assert len(sent()) == before and who.pending_token is None
+    assert api.post("/api/member/token", headers=bearer(who)).status_code == 200
+
+    assert undo(api, token).status_code == 200
+    assert who.address == ME
+
+
+def test_an_expired_or_wrong_undo_token_changes_nothing(
+    api, on, smtp, people, memory_db
+):
+    who = people[ME][0]
+    token = moved(api, who)
+    at_new = bearer(who)
+
+    for wrong in ("not-a-token", "", who.manage_token, confirm_token(sent()[0])):
+        assert undo(api, wrong).status_code == 404
+    # Nor is it a confirm token.
+    assert confirm(api, token).status_code == 404
+    who.undo_expires_at = utcnow() - dt.timedelta(seconds=1)
+    memory_db.commit()
+    r = undo(api, token)
+    assert r.status_code == 404 and NEW not in r.text and ME not in r.text
+    assert api.get("/api/member/me", headers=at_new).json()["address"] == NEW
+
+    # Once the undo has run out, the address can be changed again.
+    assert change(api, who, "third@example.com").status_code == 202
+    assert sent()[-1]["To"] == "third@example.com"
+
+
+def test_an_undo_is_refused_when_the_old_address_is_someone_elses_now(
+    api, on, smtp, people, memory_db
+):
+    who, place = people[ME]
+    token = moved(api, who)
+    # The host subscribed the old address again in the meantime.
+    recipient_for(memory_db, "email", ME)
+    memory_db.commit()
+
+    r = undo(api, token)
+    assert r.status_code == 409 and "already gets alerts" in r.json()["detail"]
+    memory_db.refresh(place)
+    assert (who.address, place.recipient) == (NEW, NEW)
+    assert api.get("/api/member/me", headers=bearer(who)).status_code == 200
+
+
+# ── Two requests at once ──────────────────────────────────────────────────────
+#
+# A request checks its token and then writes, and another request can finish in
+# between.  These run the steps by hand, one session per request on a file
+# database, as the server has; the `api` fixture shares one session.
+
+
+@pytest.fixture
+def sessions(tmp_path, on, smtp):
+    """A session factory on a database where ME is an email recipient."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'member.db'}")
+    Base.metadata.create_all(engine)
+    make = sessionmaker(bind=engine)
+    with make() as db:
+        recipient_for(db, "email", ME)
+        db.commit()
+    yield make
+    engine.dispose()
+
+
+def stored(sessions) -> Recipient:
+    """The one recipient as the database has it now."""
+    with sessions() as db:
+        return db.query(Recipient).one()
+
+
+def signed_in(db, token) -> Recipient:
+    """The first step of a signed-in request: the token check."""
+    return member.require_member(
+        HTTPAuthorizationCredentials(scheme="Bearer", credentials=token), db
+    )
+
+
+def ask_change(db, who, email):
+    return member.request_email_change(
+        member.LinkRequest(email=email), BackgroundTasks(), who, db
+    )
+
+
+def press(route, sessions, token) -> str:
+    """Confirm or undo with *token*; returns the new sign-in token."""
+    with sessions() as db:
+        return route(member.ConfirmRequest(token=token), BackgroundTasks(), db).token
+
+
+def status(call, *args) -> int:
+    with pytest.raises(HTTPException) as refused:
+        call(*args)
+    return refused.value.status_code
+
+
+def test_a_new_link_checked_before_an_undo_cannot_write_after_it(sessions):
+    with sessions() as db:
+        ask_change(db, signed_in(db, stored(sessions).manage_token), NEW)
+    at_new = press(member.confirm_email, sessions, stored(sessions).pending_token)
+
+    # "New link" from the new address passes its token check...
+    with sessions() as in_flight:
+        who = signed_in(in_flight, at_new)
+        # ...the old mailbox undoes the change...
+        back = press(member.undo_email, sessions, stored(sessions).undo_token)
+        # ...and then its handler runs.
+        assert status(member.replace_token, who, in_flight) == 401
+
+    row = stored(sessions)
+    assert (row.address, row.manage_token) == (ME, back)
+
+
+def test_a_change_checked_before_the_confirm_cannot_write_after_it(sessions):
+    """Or the confirm after next would point the undo at another address."""
+    token = stored(sessions).manage_token
+    with sessions() as db:
+        ask_change(db, signed_in(db, token), NEW)
+
+    with sessions() as in_flight:
+        who = signed_in(in_flight, token)
+        press(member.confirm_email, sessions, stored(sessions).pending_token)
+        assert status(ask_change, in_flight, who, "third@example.com") == 401
+
+    row = stored(sessions)
+    assert (row.address, row.undo_address, row.pending_token) == (NEW, ME, None)
+
+
+def test_a_confirm_overtaken_by_a_new_link_changes_nothing(sessions):
+    token = stored(sessions).manage_token
+    with sessions() as db:
+        ask_change(db, signed_in(db, token), NEW)
+
+    with sessions() as confirming:
+        # The confirm has found the row by its token...
+        who = confirming.query(Recipient).one()
+        # ..."New link" cancels the change...
+        with sessions() as db:
+            newest = member.replace_token(signed_in(db, token), db).token
+        # ...and then the confirm writes.
+        assert status(member._move, confirming, who, NEW, member._NO_UNDO) == 404
+
+    row = stored(sessions)
+    assert (row.address, row.manage_token) == (ME, newest)
+
+
+def test_an_address_that_already_gets_alerts_is_refused_at_the_confirm(
+    api, on, smtp, people, memory_db
+):
+    who, place = people[ME]
+    old = bearer(who)
+    free, taken = change(api, who, NEW), change(api, who, OTHER)
+    # The request does not say which one belongs to a member: both are mailed.
+    assert free.status_code == taken.status_code == 202
+    assert free.json() == taken.json() and free.headers == taken.headers
+    assert [m["To"] for m in sent()] == [NEW, OTHER]
+
+    r = confirm(api, confirm_token(sent()[1]))
+    assert r.status_code == 409 and "already gets alerts" in r.json()["detail"]
+    for row in (who, place, *people[OTHER]):
+        memory_db.refresh(row)
+    assert (who.address, place.recipient) == (ME, ME)
+    assert (people[OTHER][0].address, people[OTHER][1].recipient) == (OTHER, OTHER)
+    assert api.get("/api/member/me", headers=old).status_code == 200
+    assert [m["To"] for m in sent()] == [NEW, OTHER]  # no notice
+
+    # A second request replaced the first: only the newest link can confirm.
+    assert confirm(api, confirm_token(sent()[0])).status_code == 404
+
+
+def test_a_reply_from_the_new_address_labels_the_same_alert(
+    api, on, smtp, people, memory_db
+):
+    who, place = people[ME]
+    alert = AlertLog(subscription_id=place.id, checked_at=utcnow(), alerted=True)
+    theirs = AlertLog(
+        subscription_id=people[OTHER][1].id, checked_at=utcnow(), alerted=True
+    )
+    memory_db.add_all([alert, theirs])
+    memory_db.commit()
+
+    def reply(sender, text):
+        """A reply as the mailbox poller hands it over; returns the sender's labels."""
+        msg = EmailMessage()
+        msg["From"] = sender
+        msg.set_content(text)
+        inbox._process_email_reply(memory_db, msg, sender)
+        return memory_db.query(Observation).filter_by(recipient=sender).all()
+
+    (before,) = reply(ME, "Y")
+    (other,) = reply(OTHER, "Y")
+    change(api, who, NEW)
+    assert confirm(api, confirm_token(sent()[0])).status_code == 200
+
+    # The reply finds the subscription by the new address, and replaces the
+    # answer given from the old one instead of adding a second label.
+    (after,) = reply(NEW, "N, clouds")
+    assert after.id == before.id and after.saw_aurora is False
+    assert (after.subscription_id, after.alert_log_id) == (place.id, alert.id)
+    # Someone else's label did not move.
+    memory_db.refresh(other)
+    assert (other.recipient, other.alert_log_id) == (OTHER, theirs.id)
+
+
+def test_a_confirm_mail_goes_once_an_hour_per_member_and_address(api, on, smtp, people):
+    who, other = people[ME][0], people[OTHER][0]
+    # The second request mails nothing and leaves the mailed link working.
+    change(api, who, NEW)
+    assert change(api, who, NEW).json() == {"detail": member.EMAIL_ANSWER}
+    assert [m["To"] for m in sent()] == [NEW]
+    # Another member's hour is their own.
+    change(api, other, NEW)
+    assert [m["To"] for m in sent()] == [NEW, NEW]
+    assert confirm(api, confirm_token(sent()[0])).status_code == 200
+
+
+def test_a_change_request_cannot_show_who_is_a_member(
+    api, on, smtp, people, monkeypatch
+):
+    """The confirm mail must not share its hour with the address's sign-in link."""
+    # More mails than the server sends in a minute; the cap has its own test.
+    monkeypatch.setattr(member, "_link_budget", public_api.Budget(100, 100))
+    who = people[ME][0]
+    change(api, who, NEW)
+    first = confirm_token(sent()[0])
+    for address in (OTHER, "stranger@example.com"):
+        # Only a member's address is mailed its sign-in link...
+        ask(api, address)
+        before = len(sent())
+        # ...but the change request mails both, and replaces the first token.
+        change(api, who, address)
+        assert [m["To"] for m in sent()[before:]] == [address]
+        assert confirm(api, first).status_code == 404
+        first = confirm_token(sent()[-1])
+    # And nobody can use up the hour of a member's sign-in link.
+    before = len(sent())
+    ask(api, NEW)  # not a member: nothing
+    change(api, people[OTHER][0], ME)
+    ask(api, ME)
+    assert [m["Subject"] for m in sent()[before:]] == [
+        "Confirm your new address for aurora alerts",
+        "Your aurora alerts sign-in link",
+    ]
+
+
+def test_confirm_mails_count_against_the_server_wide_cap(
+    api, on, smtp, people, monkeypatch
+):
+    monkeypatch.setattr(member, "_link_budget", public_api.Budget(1, 1))
+    who = people[ME][0]
+    change(api, who, "a@example.com")
+    assert change(api, who, "b@example.com").status_code == 202
+    assert ask(api, OTHER).status_code == 202
+    assert [m["To"] for m in sent()] == ["a@example.com"]
+    assert who.pending_address == "a@example.com"
+
+
+def test_a_failed_confirm_mail_does_not_use_up_the_hour(api, on, smtp, people):
+    FakeSMTP.fail_login = True
+    change(api, people[ME][0], NEW)
+    FakeSMTP.fail_login = False
+    change(api, people[ME][0], NEW)
+    assert [m["To"] for m in sent()] == [NEW]
+
+
+def test_a_new_link_cancels_a_waiting_change(api, on, smtp, people):
+    """Whoever held the old link may have asked for the change."""
+    who = people[ME][0]
+    change(api, who, NEW)
+    api.post("/api/member/token", headers=bearer(who))
+    assert confirm(api, confirm_token(sent()[0])).status_code == 404
+    assert who.address == ME
+
+
+def test_without_smtp_no_change_is_started_or_logged(api, on, people, caplog):
+    who = people[ME][0]
+    with caplog.at_level("DEBUG"):
+        assert change(api, who, NEW).json() == {"detail": member.EMAIL_ANSWER}
+    assert who.pending_token is None and "SMTP is not configured" in caplog.text
+    assert "confirm=" not in caplog.text
+
+
+def test_only_an_email_member_can_change_to_another_plain_address(
+    api, on, smtp, people
+):
+    who = people[ME][0]
+    assert change(api, people[PHONE][0], NEW).status_code == 409
+    assert change(api, who, PHONE).status_code == 422
+    assert change(api, who, f"Me <{NEW}>").status_code == 422
+    r = change(api, who, ME.upper())
+    assert (
+        r.status_code == 422 and r.json()["detail"] == "That is already your address."
+    )
+    assert sent() == [] and who.pending_token is None
 
 
 # ── The page ──────────────────────────────────────────────────────────────────
@@ -399,6 +876,10 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     js = api.get("/static/manage.js").text
     assert "location.hash" in js and '"Bearer " + token' in js
     assert "localStorage.setItem(KEY" in js and "localStorage.removeItem(KEY)" in js
+    # The link to a new address shows a button; only the button posts the token.
+    assert '"confirm="' in js and js.count("/api/member/email/confirm") == 1
+    assert '"undo="' in js and js.count("/api/member/email/undo") == 1
+    assert 'id="confirm-yes"' in api.get("/static/manage.html").text
     # The token never goes into a URL or a cookie.
     assert "document.cookie" not in js and "?token" not in js
     # The drive limit the form offers, in hours, is the one the server accepts.

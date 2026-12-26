@@ -104,6 +104,11 @@ class Recipient(Base):
     ``manage_token`` is the secret in that person's sign-in link
     (``/manage#<token>``).  It is stored as it is, not hashed, because the
     server mails the same link again on request (docs/service-design.md).
+
+    The ``pending_*`` columns hold an email change that the new address has
+    not confirmed yet (member.py); all three are NULL when there is none.
+    The ``undo_*`` columns hold the way back after a confirmed change: the
+    address it left, and the token in the undo link mailed there.
     """
 
     __tablename__ = "recipients"
@@ -116,6 +121,12 @@ class Recipient(Base):
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime, default=utcnow, nullable=True
     )
+    pending_address: Mapped[str | None] = mapped_column(String)
+    pending_token: Mapped[str | None] = mapped_column(String)
+    pending_expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    undo_address: Mapped[str | None] = mapped_column(String)
+    undo_token: Mapped[str | None] = mapped_column(String)
+    undo_expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 
 
 def recipient_for(db: Session, channel: str, address: str) -> Recipient:
@@ -406,16 +417,23 @@ def _migrate_observation_recipient(bind: Engine) -> None:
     log.info("Migrated observations: added recipient.")
 
 
-def _migrate_reach(bind: Engine) -> None:
+def _migrate_new_columns(bind: Engine) -> None:
     """
-    Add the reach columns.
+    Add the nullable columns newer than a table (NULL for existing rows).
 
-    subscriptions.max_drive_minutes and alert_log.site_id (NULL for existing rows).
+    Reach: subscriptions.max_drive_minutes and alert_log.site_id.  A member's
+    email change: recipients.pending_* and recipients.undo_*.
     """
     added = []
     for table, column, ddl in (
         ("subscriptions", "max_drive_minutes", "INTEGER"),
         ("alert_log", "site_id", "INTEGER REFERENCES reach_sites (id)"),
+        ("recipients", "pending_address", "VARCHAR"),
+        ("recipients", "pending_token", "VARCHAR"),
+        ("recipients", "pending_expires_at", "DATETIME"),
+        ("recipients", "undo_address", "VARCHAR"),
+        ("recipients", "undo_token", "VARCHAR"),
+        ("recipients", "undo_expires_at", "DATETIME"),
     ):
         cols = _columns(bind, table)
         if cols is None or column in cols:
@@ -424,7 +442,7 @@ def _migrate_reach(bind: Engine) -> None:
             conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
         added.append(f"{table}.{column}")
     if added:
-        log.info("Migrated for reach alerts: added %s.", ", ".join(added))
+        log.info("Migrated: added %s.", ", ".join(added))
 
 
 def _migrate_alert_log_index(bind: Engine) -> None:
@@ -487,7 +505,7 @@ def _migrate_recipients(bind: Engine) -> None:
 def _migrate(bind: Engine) -> None:
     _migrate_subscription_channel(bind)
     _migrate_observation_recipient(bind)
-    _migrate_reach(bind)
+    _migrate_new_columns(bind)
     _migrate_alert_log_index(bind)
     _migrate_recipients(bind)
 

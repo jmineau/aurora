@@ -50,8 +50,19 @@ clear the [drive limit](#worth-the-drive) in hours of driving, and turn its
 alerts off or on.
 "Pause all alerts" turns every place off.
 
-Anyone who has the link can change your alerts, so do not forward it. "New
-link" on the page stops every older link and signs out every other browser.
+To get your alerts at another address, enter it under "My email address". A
+link is mailed to the new address and works for 24 hours; open it and press
+the button on the page. Until then your alerts keep going to the old address.
+Afterwards sign-in links that were mailed to the old address stop working, and
+it gets a notice with a link that undoes the change. That link works for 7
+days, and the address cannot be changed a second time until they are over or
+the change is undone.
+
+Anyone who has the link can change your alerts, including the address they go
+to, so do not forward it. If your alerts were moved to an address that is not
+yours, use the undo link in the notice; after 7 days, ask the host to move
+them back. "New link" on the page stops every older link and signs out every
+other browser.
 "Sign out" forgets you on that browser only; asking for the link again signs
 you back in. The link is mailed at most once an hour, and only to an address
 that is already an email subscriber here, with its alerts on or off.
