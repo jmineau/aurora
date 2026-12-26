@@ -112,8 +112,8 @@ def sent() -> list:
 
 def test_the_route_list_is_what_this_file_expects():
     assert ROUTES == [
-        ("GET", "/api/member/me"),
         ("GET", "/account"),
+        ("GET", "/api/member/me"),
         ("PATCH", "/api/member/subscriptions/1"),
         ("POST", "/api/member/email"),
         ("POST", "/api/member/email/confirm"),
