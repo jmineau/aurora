@@ -201,15 +201,11 @@ dialog p { margin: 0 0 10px; }
   html, body { height: auto; }
   body { min-height: 100%; }
   .bar { gap: 6px 10px; padding-top: 6px; padding-bottom: 6px; }
-  /* Dashboard header (the one with .stats): title and buttons on one line, the
-     numbers on their own lines below from the left edge, the last update under
-     them. Beside three buttons the update time had room for two words a line. */
-  .bar h1 { margin-right: auto; }
+  /* Dashboard header (the one with .stats): title, last update and buttons on
+     one line, the numbers on their own lines below, from the left edge. */
   .stats { order: 1; flex-basis: 100%; }
   .stats ~ .bar-end { display: contents; }
-  .stats ~ .bar-end .updated { order: 2; flex-basis: 100%; }
-  /* Without the model's note (About has it) the three numbers fit one line. */
-  .stat-value.small ~ .stat-note { display: none; }
+  .stats ~ .bar-end .updated { flex: 1; min-width: 0; }
   .stat-value { font-size: 18px; }
   .stat-note, .updated { font-size: 12px; }
   main { flex-direction: column; }
@@ -234,6 +230,12 @@ dialog p { margin: 0 0 10px; }
   }
   .seg { border: 0; background: var(--surface); font-size: 12px; padding: 7px 2px; }
   .banner { top: 122px; }
+  /* Beside three buttons the update time had room for two words a line: it
+     goes under the numbers, and the title pushes the buttons to the right. */
+  .bar h1 { margin-right: auto; }
+  .stats ~ .bar-end .updated { order: 2; flex-basis: 100%; }
+  /* Without the model's note (About has it) the three numbers fit one line. */
+  .stat-value.small ~ .stat-note { display: none; }
 }
 
 /* ── Admin page ───────────────────────────────────────────────────────────── */
