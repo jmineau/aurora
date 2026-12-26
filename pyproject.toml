@@ -26,7 +26,7 @@ dependencies = [
 
 [project.scripts]
 aurora-server = "aurora.main:start"
-aurora-calibrate = "aurora.calibration:main"
+aurora-calibrate = "aurora.calibration_fit:main"
 aurora-import = "aurora.backfill:main"
 
 [dependency-groups]
