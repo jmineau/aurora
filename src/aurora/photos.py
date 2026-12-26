@@ -1,0 +1,213 @@
+"""
+Members' photos of a night, and the ones they chose to show to everyone.
+
+One photo is two files in ``PHOTO_DIR``: ``<name>.jpg`` and a small
+``<name>_s.jpg``, both written by `clean`, which draws the picture again so
+that nothing the camera wrote into the file is left.  A photo is private to
+its member (``web/member.py``) until they share it.  Sharing adds no copy: it
+puts the photo in ``public.json``, the list the public pages read instead of
+the database.  The list gives the place as the centre of a square of about
+50 km, never the place itself.
+
+The host looks after the public ones from the command line:
+
+    aurora-photos list              the public photos, newest first
+    aurora-photos remove NAME       stop showing one (it stays its member's)
+    aurora-photos bar ADDRESS       stop showing an address's photos, and it may share no more
+    aurora-photos allow ADDRESS     let it share again
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import math
+import os
+import secrets
+import threading
+from pathlib import Path
+
+from PIL import Image, ImageOps
+from sqlalchemy.orm import Session
+
+from aurora.config import settings
+from aurora.db import (
+    AlertLog,
+    Observation,
+    Recipient,
+    SessionLocal,
+    Subscription,
+    utcnow,
+)
+
+# One change to the photo files or the public list at a time: each reads a
+# row, writes files and then the list, and two at once would leave a file
+# that no row names or a list that misses a photo.
+# shortcut: one process, like Budget; a second worker needs a file lock.
+lock = threading.Lock()
+
+BLUR_KM = 50
+_KM_PER_DEG = 111.195
+# The long side of a photo and of its small picture, in pixels.
+_SIDE = 2400
+_SMALL_SIDE = 480
+# A JPEG of a few MB can claim any size: refuse to unpack more than a phone takes.
+_MAX_PIXELS = 60_000_000
+
+
+def blur(lat: float, lon: float) -> tuple[float, float]:
+    """Centre of the ~50 km square (*lat*, *lon*) is in: all a public photo says of its place."""
+    step = BLUR_KM / _KM_PER_DEG
+    lat_c = round(lat / step) * step
+    # Squares of the same width in km at every latitude.
+    lon_step = step / max(math.cos(math.radians(lat_c)), 0.01)
+    return round(lat_c, 3), round(round(lon / lon_step) * lon_step, 3)
+
+
+def clean(data: bytes) -> tuple[bytes, bytes]:
+    """
+    Draw the picture in *data* again, as a JPEG and as a small JPEG.
+
+    The new files have the pixels and nothing else: no place, time or camera,
+    no second picture after the first.  Raises ValueError for anything that is
+    not a picture of a sensible size.
+    """
+    try:
+        # JPEG only: Pillow would hand other formats to decoders nobody needs here.
+        with Image.open(io.BytesIO(data), formats=("JPEG",)) as picture:
+            if picture.width * picture.height > _MAX_PIXELS:
+                raise ValueError("too many pixels")
+            # Turn it upright before the note that says how is dropped.
+            upright = ImageOps.exif_transpose(picture).convert("RGB")
+    except ValueError:
+        raise
+    except Exception as exc:  # Pillow raises many kinds for a broken file
+        raise ValueError("not a picture") from exc
+    out = []
+    for side, quality in ((_SIDE, 85), (_SMALL_SIDE, 80)):
+        upright.thumbnail((side, side))  # shrinks in place, never enlarges
+        buf = io.BytesIO()
+        upright.save(buf, format="JPEG", quality=quality)
+        out.append(buf.getvalue())
+    return out[0], out[1]
+
+
+def paths(folder: Path, name: str) -> tuple[Path, Path]:
+    """Name the photo's file and its small picture's."""
+    return folder / f"{name}.jpg", folder / f"{name}_s.jpg"
+
+
+def store(folder: Path, data: bytes) -> str:
+    """Write a cleaned photo's two files and return their new name."""
+    big, small = clean(data)
+    # hex: a name that cannot start with "-" and matches the public route.
+    name = secrets.token_hex(16)
+    try:
+        for path, content in zip(paths(folder, name), (big, small), strict=True):
+            path.write_bytes(content)
+    except OSError:
+        remove(folder, name)  # a full disk leaves part of a file
+        raise
+    return name
+
+
+def remove(folder: Path, name: str) -> None:
+    for path in paths(folder, name):
+        path.unlink(missing_ok=True)
+
+
+def write_public(db: Session, folder: Path) -> None:
+    """Write ``public.json`` from the rows: every shared photo, newest first."""
+    rows = (
+        db.query(Observation, Subscription, AlertLog)
+        .outerjoin(Subscription, Observation.subscription_id == Subscription.id)
+        .outerjoin(AlertLog, Observation.alert_log_id == AlertLog.id)
+        .filter(
+            Observation.photo.is_not(None), Observation.photo_public_at.is_not(None)
+        )
+        .order_by(Observation.observed_at.desc(), Observation.id.desc())
+    )
+    listed = []
+    for obs, home, logged in rows:
+        lat, lon = place_of(obs, home)
+        if lat is None or lon is None:
+            continue
+        lat, lon = blur(lat, lon)
+        listed.append(
+            {
+                "name": obs.photo,
+                "observed_at": obs.observed_at.isoformat() + "Z",
+                "lat": lat,
+                "lon": lon,
+                "saw_aurora": obs.saw_aurora,
+                "intensity": obs.intensity,
+                "kp": logged.kp_index if logged else None,
+            }
+        )
+    # Whole or not at all: a reader never sees half a list.
+    part = folder / "public.json.part"
+    part.write_text(json.dumps(listed))
+    os.replace(part, folder / settings.public_photos.name)
+
+
+def place_of(
+    obs: Observation, home: Subscription | None
+) -> tuple[float | None, float | None]:
+    """Where the member stood: the report's own place, else the subscription's."""
+    if obs.lat is not None:
+        return obs.lat, obs.lon
+    return (home.lat, home.lon) if home is not None else (None, None)
+
+
+def share(db: Session, obs: Observation, folder: Path, public: bool) -> None:
+    """Show *obs*'s photo to everyone, or stop.  Commits."""
+    obs.photo_public_at = utcnow() if public else None
+    db.commit()
+    write_public(db, folder)
+
+
+# ── The host's command line ───────────────────────────────────────────────────
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Look after the public photos.")
+    parser.add_argument("action", choices=("list", "remove", "bar", "allow"))
+    parser.add_argument("what", nargs="?", help="a photo's name, or an address")
+    args = parser.parse_args(argv)
+    if not settings.photo_dir:
+        parser.error("PHOTO_DIR is not set: this server keeps no photos.")
+    if args.action != "list" and not args.what:
+        parser.error(f"{args.action} needs a photo's name or an address.")
+    folder = Path(settings.photo_dir)
+    db = SessionLocal()
+    try:
+        shared = db.query(Observation).filter(Observation.photo_public_at.is_not(None))
+        if args.action == "list":
+            for obs in shared.order_by(Observation.observed_at.desc()):
+                print(obs.photo, obs.observed_at.isoformat(), obs.recipient)
+            return
+        if args.action == "remove":
+            found = shared.filter(Observation.photo == args.what).all()
+        else:
+            who = db.query(Recipient).filter(Recipient.address == args.what).all()
+            if not who:
+                parser.error(f"No one gets alerts at {args.what}.")
+            for member in who:
+                member.photo_barred_at = utcnow() if args.action == "bar" else None
+            found = (
+                shared.filter(Observation.recipient == args.what).all()
+                if args.action == "bar"
+                else []
+            )
+        for obs in found:
+            obs.photo_public_at = None
+        db.commit()
+        write_public(db, folder)
+        print(f"{args.action}: {args.what}; {len(found)} photo(s) no longer public.")
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    main()

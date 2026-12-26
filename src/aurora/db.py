@@ -127,6 +127,10 @@ class Recipient(Base):
     undo_address: Mapped[str | None] = mapped_column(String)
     undo_token: Mapped[str | None] = mapped_column(String)
     undo_expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    # Public photos: when the member first agreed to the photo rules, and when
+    # the host stopped them sharing (aurora-photos bar).
+    photo_terms_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    photo_barred_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 
 
 def recipient_for(db: Session, channel: str, address: str) -> Recipient:
@@ -299,6 +303,8 @@ class Observation(Base):
     # The member's photo of that night: a random file name in PHOTO_DIR.  Not
     # the row's id, which SQLite gives to another row once this one is deleted.
     photo: Mapped[str | None] = mapped_column(String)
+    # When the member chose to show the photo to everyone; NULL = private.
+    photo_public_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 
     # Links to the feature snapshot and originating subscription.
     subscription_id: Mapped[int | None] = mapped_column(
@@ -430,7 +436,8 @@ def _migrate_new_columns(bind: Engine) -> None:
     Reach: subscriptions.max_drive_minutes and alert_log.site_id.  A member's
     email change: recipients.pending_* and recipients.undo_*.  A member's report
     away from their subscriptions: observations.place.  A member's photo of
-    a night: observations.photo.
+    a night: observations.photo, and sharing it: observations.photo_public_at,
+    recipients.photo_terms_at and recipients.photo_barred_at.
     """
     added = []
     for table, column, ddl in (
@@ -444,6 +451,9 @@ def _migrate_new_columns(bind: Engine) -> None:
         ("recipients", "undo_expires_at", "DATETIME"),
         ("observations", "place", "VARCHAR"),
         ("observations", "photo", "VARCHAR"),
+        ("observations", "photo_public_at", "DATETIME"),
+        ("recipients", "photo_terms_at", "DATETIME"),
+        ("recipients", "photo_barred_at", "DATETIME"),
     ):
         cols = _columns(bind, table)
         if cols is None or column in cols:

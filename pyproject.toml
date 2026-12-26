@@ -28,6 +28,7 @@ dependencies = [
 aurora-server = "aurora.main:start"
 aurora-calibrate = "aurora.calibration_fit:main"
 aurora-import = "aurora.backfill:main"
+aurora-photos = "aurora.photos:main"
 
 [dependency-groups]
 # Dev tools; `uv sync` installs them by default, `uv sync --no-dev` (the Docker

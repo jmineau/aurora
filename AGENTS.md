@@ -71,6 +71,7 @@ src/aurora/
   roads.py           OSRM table lookup: road nearest each reach site, drive time from home
   calibration.py     load a fitted calibration and apply it to a score; no DB
   calibration_fit.py fit P(saw | conditions) from Observations; aurora-calibrate
+  photos.py          members' photos: clean, store, the public list with blurred places; aurora-photos
   backfill.py        reconstruct past conditions for sightings in a CSV and for stored reports without a snapshot; aurora-import
   space_weather.py   Kp oval model, a stand-in for OVATION where there is none
   config.py          Settings, from the environment and .env
@@ -252,10 +253,16 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   not exist. Observations have no `recipient_id`: a member's own are the rows
   under their address (`Observation.recipient`). The token goes in a header, never in a path, a query or a cookie,
   and a GET never changes anything: mail scanners open links.
-- **A member's photo** is a file in `PHOTO_DIR` named by `Observation.photo`,
-  a random name and never the row's id. The server never creates the folder
-  (a drive that is not mounted must refuse the upload) and serves a photo
-  only to the member whose report it is.
+- **A member's photo** is two files in `PHOTO_DIR` (the picture and a small
+  one) named by `Observation.photo`, a random name and never the row's id.
+  Every upload goes through `photos.clean`, which draws it again without the
+  camera's metadata. The server never creates the folder (a drive that is not
+  mounted must refuse the upload). A photo is its member's alone until they
+  share it (`Observation.photo_public_at`); then it is in `public.json`, which
+  `photos.write_public` rewrites from the rows after every change. The public
+  routes read that file, never the database, serve only names on it, and get
+  the place only as `photos.blur` gives it (about 50 km). Nothing else about a
+  member may go into that file.
 - **A member's address is stored three times**: `Recipient.address` and the
   `recipient` string on their `Subscription` and `Observation` rows, which the
   check cycle and the replies read. `member._move` changes all three in one

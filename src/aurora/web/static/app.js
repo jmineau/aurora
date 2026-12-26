@@ -703,6 +703,87 @@
     }, { maximumAge: 600000, timeout: 15000 });
   });
 
+  // ── Photos that members share ──────────────────────────────────────────────
+  // One soft patch per place.  A place is the centre of a square of about
+  // 50 km (the server blurs it), so the photos of one square share a patch.
+  var photoLayer = L.layerGroup().addTo(map);
+  var photos = [];
+  var SAW = ["Saw nothing", "Only on camera", "Faint, by eye", "A plain glow", "Rays or movement"];
+  function caption(p) {
+    // As on the member page: a Y reply has no strength and counts as faint.
+    var step = !p.saw_aurora ? (p.intensity === 1 ? 1 : 0) : (p.intensity || 1) + 1;
+    return new Date(p.observed_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) +
+      ". " + SAW[step] + (p.kp === null ? "." : ". Kp " + p.kp.toFixed(1) + ".");
+  }
+  function source(p, small) { return "/api/public/photos/" + p.name + (small ? "_s.jpg" : ".jpg"); }
+  function showOne(p, alone) {
+    $("photos-grid").hidden = true;
+    $("photo-one").hidden = false;
+    $("photo-back").hidden = alone;
+    $("photo-big").src = source(p, false);
+    $("photo-big").alt = "Photo of the sky. " + caption(p);
+    $("photo-caption").textContent = caption(p);
+  }
+  function showPhotos(group) {
+    var grid = $("photos-grid");
+    grid.textContent = "";
+    grid.hidden = false;
+    $("photo-one").hidden = true;
+    $("photo-big").removeAttribute("src");
+    var at = group[0];
+    $("photos-title").textContent = (group.length === 1 ? "1 photo near " : group.length + " photos near ") +
+      Math.abs(at.lat).toFixed(1) + (at.lat < 0 ? "°S, " : "°N, ") + Math.abs(at.lon).toFixed(1) + (at.lon < 0 ? "°W" : "°E");
+    group.forEach(function (p) {
+      var open = el("button", "photo-thumb");
+      open.type = "button";
+      var img = open.appendChild(el("img"));
+      img.src = source(p, true);
+      img.alt = "Photo of the sky. " + caption(p);
+      img.loading = "lazy";
+      open.addEventListener("click", function () { showOne(p, false); });
+      grid.appendChild(open);
+    });
+    if (group.length === 1) showOne(at, true);
+    var d = $("photos");
+    if (d.showModal) d.showModal(); else d.setAttribute("open", "");
+  }
+  $("photo-back").addEventListener("click", function () {
+    $("photo-one").hidden = true;
+    $("photos-grid").hidden = false;
+  });
+  function drawPhotos() {
+    photoLayer.clearLayers();
+    $("photos-note").textContent = photos.length ? "" : "No photos from that time.";
+    if (!$("photos-toggle").checked) return;
+    var groups = {}, keys = [];
+    photos.forEach(function (p) {
+      var key = p.lat + "," + p.lon;
+      if (!groups[key]) { groups[key] = []; keys.push(key); }
+      groups[key].push(p);
+    });
+    keys.forEach(function (key) {
+      var group = groups[key];
+      var size = 36 + 4 * Math.min(group.length, 6);
+      var label = group.length === 1 ? "1 photo" : group.length + " photos";
+      // A node, not a string: Leaflet would insert a string as HTML.
+      L.marker([group[0].lat, group[0].lon], {
+        icon: L.divIcon({ className: "photo-patch", html: el("span", "", String(group.length)), iconSize: [size, size] }),
+        title: label, alt: label, keyboard: true
+      }).on("click", function () { showPhotos(group); }).addTo(photoLayer);
+    });
+  }
+  function loadPhotos() {
+    getJSON("/api/public/photos?days=" + $("photos-range").value).then(function (list) {
+      photos = list;
+      $("photos-row").hidden = false;
+      drawPhotos();
+    }).catch(function () {
+      // 404: this server shows no photos, and the row stays away.
+    });
+  }
+  $("photos-toggle").addEventListener("change", drawPhotos);
+  $("photos-range").addEventListener("change", loadPhotos);
+
   // ── Theme and about ────────────────────────────────────────────────────────
   $("theme").addEventListener("click", function () {
     var next = theme() === "dark" ? "light" : "dark";
@@ -721,6 +802,7 @@
   var m = /^#(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(location.hash);
   if (m && Math.abs(+m[1]) <= 90 && Math.abs(+m[2]) <= 180) selectPoint(+m[1], +m[2], true);
   refresh();
+  loadPhotos();
   setInterval(refresh, REFRESH_MS);
   setInterval(showUpdated, 60 * 1000);
 })();

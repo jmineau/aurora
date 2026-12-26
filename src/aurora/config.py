@@ -112,6 +112,8 @@ class Settings(BaseSettings):
     # upload instead of filling the disk under the mount point.  For that, name
     # a folder below the mount point, not the mount point itself.
     photo_dir: str = ""
+    # The photos a member shares are listed in public.json in that folder, with
+    # their place blurred, and shown on the public map.
 
     # Map grid: cell centres over this box.  Each cell costs Open-Meteo calls
     # (cloud + AOD) every few hours, so keep it coarse.  The default (North
@@ -179,6 +181,11 @@ class Settings(BaseSettings):
     def admin_enabled(self) -> bool:
         """True when the admin page is switched on (ADMIN_PASSWORD set)."""
         return bool(self.admin_password)
+
+    @property
+    def public_photos(self) -> Path:
+        """The list of the photos members share, which the public pages read."""
+        return Path(self.photo_dir) / "public.json"
 
     @property
     def member_enabled(self) -> bool:

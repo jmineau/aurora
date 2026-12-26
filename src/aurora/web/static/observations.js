@@ -73,10 +73,13 @@
   var shown = null;          // the observation in the detail
   var turn = 0;              // counts what the box was asked to show: a late answer is dropped
   var PHOTO_BYTES = 3000000; // the server's limit (member.py)
-  function send(method, o, body) {
-    return fetch("/api/member/observations/" + o.id + "/photo", {
+  // path: "" for the photo itself, "/public" for showing it to everyone.
+  function send(method, o, body, path) {
+    var headers = { Authorization: "Bearer " + token };
+    if (path) headers["Content-Type"] = "application/json";
+    return fetch("/api/member/observations/" + o.id + "/photo" + (path || ""), {
       method: method,
-      headers: { Authorization: "Bearer " + token },
+      headers: headers,
       body: body,
       cache: "no-store"
     }).then(function (r) {
@@ -89,7 +92,7 @@
   // One request at a time: the server would take two, and the box would not
   // know which answer is the last.
   function busy(on, text) {
-    $("photo-file").disabled = $("photo-remove").disabled = on;
+    $("photo-file").disabled = $("photo-remove").disabled = $("photo-public").disabled = on;
     $("photo-problem").textContent = text;
   }
   // A server that keeps no photos says photo: null, and the box stays away.
@@ -100,7 +103,8 @@
     img.hidden = true;
     img.removeAttribute("src");
     $("photo-box").hidden = o.photo === null;
-    $("photo-remove").hidden = !o.photo;
+    $("photo-remove").hidden = $("photo-share").hidden = !o.photo;
+    $("photo-public").checked = o.public;
     $("photo-label").textContent = o.photo ? "Replace the photo:" : "Add a photo:";
     busy(false, "");
     if (!o.photo) return;
@@ -140,7 +144,8 @@
   // After a request for report o: show what is now true, unless the detail
   // has moved on to another report.
   function settle(o, mine, has, text) {
-    if (has !== null) o.photo = has;
+    // A new photo, and no photo, are private again.
+    if (has !== null) { o.photo = has; o.public = false; }
     if (mine !== turn) return;
     photo(o);
     busy(false, text);
@@ -163,6 +168,19 @@
     send("DELETE", o).then(function () {
       settle(o, mine, false, "");
     }, function (e) { settle(o, mine, null, e.message); });
+  });
+  // Ticking the box is the agreement to the rules beside it.
+  $("photo-public").addEventListener("change", function () {
+    var o = shown, mine = turn, on = this.checked;
+    busy(true, "");
+    send(on ? "PUT" : "DELETE", o, on ? JSON.stringify({ agree: true }) : undefined, "/public").then(function () {
+      o.public = on;
+      if (mine === turn) busy(false, on ? "Everyone can see this photo now." : "Only you can see this photo now.");
+    }, function (e) {
+      if (mine !== turn) return;
+      $("photo-public").checked = o.public;
+      busy(false, e.message);
+    });
   });
   $("detail").addEventListener("close", function () { shown = null; turn += 1; });
 

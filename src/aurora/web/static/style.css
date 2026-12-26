@@ -15,6 +15,7 @@
   /* Sequential ramp, one hue.  Light surface: more = darker. */
   --ramp-1: #dadaeb; --ramp-2: #bcbddc; --ramp-3: #9e9ac8; --ramp-4: #756bb1; --ramp-5: #54278f;
   --oval: #1a9850;
+  --photo: #d9480f;
 }
 [data-theme="dark"] {
   --surface: #15181d;
@@ -30,6 +31,7 @@
   /* Dark surface: more = lighter (chosen steps, not an inverted light ramp). */
   --ramp-1: #3b2c6e; --ramp-2: #55409b; --ramp-3: #7560c2; --ramp-4: #9f8ce0; --ramp-5: #d6ccfa;
   --oval: #4ade80;
+  --photo: #ff9f43;
 }
 
 * { box-sizing: border-box; }
@@ -111,6 +113,31 @@ main { flex: 1; min-height: 0; display: flex; }
 .swatch.obs { background: var(--accent); }
 .swatch.pred { background: var(--accent); opacity: .4; }
 .legend-note { color: var(--text-2); margin-top: 4px; }
+.legend-note:empty { display: none; }
+#photos-row { cursor: default; flex-wrap: wrap; }
+#photos-row[hidden] { display: none; }
+#photos-row select { font: inherit; max-width: 100%; }
+
+/* Photos that members share: a soft patch, since the place is only known to
+   about 50 km.  The number is how many photos are there. */
+.photo-patch, .swatch.photo {
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--photo) 0%, var(--photo) 22%, transparent 70%);
+}
+.photo-patch {
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  color: #fff; font-weight: 700; font-size: 12px; text-shadow: 0 0 3px #000, 0 0 3px #000;
+}
+.photo-patch:focus-visible { outline: 2px solid var(--accent); }
+.swatch.photo { width: 14px; height: 14px; }
+#photos { width: 720px; max-width: calc(100vw - 24px); }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; margin-bottom: 12px; }
+.photo-grid[hidden] { display: none; }
+.photo-thumb { padding: 0; border: 0; background: none; cursor: pointer; border-radius: 6px; }
+.photo-thumb img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: var(--surface-2); }
+.photo-one { margin: 0 0 12px; }
+.photo-one img { display: block; max-width: 100%; max-height: 65vh; margin: 0 auto 8px; border-radius: 6px; }
+.photo-one figcaption { margin-bottom: 8px; }
 
 .panel {
   width: 340px; flex: none; overflow-y: auto; border-left: 1px solid var(--border);

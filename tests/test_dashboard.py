@@ -819,6 +819,14 @@ class TestPage:
             and "integrity=" in r.text
         )
         assert "/static/app.js" in r.text
+        # Shared photos: the row is hidden until the server says it has some to
+        # show, the default is the last 24 hours, and a patch's number goes in
+        # as a node (Leaflet would insert a string as HTML).
+        assert 'id="photos-row" hidden' in r.text
+        assert r.text.index('<option value="1">') < r.text.index('<option value="7">')
+        js = web.get("/static/app.js").text
+        assert '"/api/public/photos?days=" + $("photos-range").value' in js
+        assert 'html: el("span", "", String(group.length))' in js
         for path in (
             "/static/app.js",
             "/static/style.css",
