@@ -243,7 +243,9 @@ class TestLinkPending:
         with caplog.at_level("INFO", logger="aurora.backfill"):
             asyncio.run(bf.pending_job())
         # The two oldest; the third waits for tomorrow's run.
-        assert [r.getMessage()[:43] for r in caplog.records] == [
+        # Only this module's lines: another one may warn once per process.
+        mine = [r for r in caplog.records if r.name == "aurora.backfill"]
+        assert [r.getMessage()[:43] for r in mine] == [
             "Waiting report linked: 2026-07-04 04:00 UTC",
             "Waiting report linked: 2026-07-04 05:00 UTC",
         ]

@@ -346,7 +346,8 @@ async def pending_job() -> None:
     try:
         async with httpx.AsyncClient() as client:
             # shortcut: oldest first, so 100 reports that never link (daylight
-            # ones from POST /report) hold up the rest; skip those in SQL then.
+            # ones from POST /report) hold up the rest; then count the limit
+            # over the reports that reach the archives.
             lines = await link_pending(db, client, limit=_PER_DAILY_RUN)
     except Exception:  # never the scheduler's problem
         log.exception("Looking up the sky for waiting reports failed.")

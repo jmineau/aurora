@@ -131,7 +131,7 @@ How the link works, and why:
   `localStorage` after the first open, and the script takes it out of the
   address bar. On a new device, or after "Sign out", entering the address at
   `/account` mails the link again. Whoever can read the mailbox can get in; that
-  is equally true of any password with "forgot my password". "New link" on the
+  is equally true of any password with "forgot my password". "Sign out everywhere else" on the
   page replaces the token, which stops every older link and every other
   browser. Until then the link does not expire, and every mail carries the
   same one.
@@ -165,7 +165,7 @@ How the link works, and why:
   an undo link. The request does not look at whether the new address already gets
   alerts here, so its answer cannot say; that change is refused when it is
   confirmed, where only the owner of that mailbox sees the answer. A second
-  request replaces the first, and "New link" cancels a change that is waiting.
+  request replaces the first, and "Sign out everywhere else" cancels a change that is waiting.
   The confirm mail goes to an address someone typed, so it is limited like
   the sign-in link: once an hour per member and address, out of the same cap
   for the whole server. Its hour is not the one the address's sign-in link
@@ -180,7 +180,7 @@ How the link works, and why:
   one mails nothing. So the notice it gets carries `/account#undo=<token>`,
   which, again by a button, moves the alerts back, replaces the sign-in token
   and tells the other address without a link. Nothing done from the new
-  address can stop it: "New link" leaves the undo alone, a second change is
+  address can stop it: "Sign out everywhere else" leaves the undo alone, a second change is
   refused until the 7 days are over, and a request that passed its token
   check before the undo cannot write after it (every write to the row is
   conditional on the token it read). The cost is that the old mailbox keeps

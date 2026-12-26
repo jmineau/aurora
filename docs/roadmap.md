@@ -99,8 +99,9 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     report one check apart land on two snapshots. The fit counts each as
     an independent label. Only daylight is refused: a report in twilight is
     kept, and the fit has no feature for how dark it was.
-  - [ ] In the list of reports, a reply to a "worth the drive" alert shows the
-    home place, not the site it was about.
+  - [ ] A report or reply about a "worth the drive" alert counts with the sky
+    logged at the site when the alert was sent, which can be hours before
+    the person got there.
   - [ ] A report "somewhere else" counts only once the daily look-up has
     found its night in the archives, some days later. The look-up takes 100
     reports a day, oldest first, so 100 that never link (daylight ones from
@@ -123,7 +124,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     member who fills it can tell from what is still mailed whether an address
     gets alerts here.
   - [ ] The page does not show an email change that is waiting, and the only
-    way to cancel one is "New link". After a change the address cannot be
+    way to cancel one is "Sign out everywhere else". After a change the address cannot be
     changed again for 7 days unless it is undone, and the page does not say so
     until it is tried.
   - [ ] The undo link of an email change is mailed once. If that mail fails or
@@ -219,5 +220,6 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   pausing your own places (#36).
 - Member page: changing your own email address, confirmed from the new one and
   undone from the old one for 7 days (#39).
-- Member page: "My observations", reporting a night at one of your places or
-  anywhere else; one label per recipient and snapshot (#43).
+- Member page: "My observations", reporting a night at one of your places,
+  at a site an alert sent you to or anywhere else, with a daily look-up of
+  the sky for reports elsewhere; one label per recipient and snapshot (#43).

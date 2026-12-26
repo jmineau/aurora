@@ -21,6 +21,7 @@ from aurora.db import (
     AlertLog,
     Base,
     Observation,
+    ReachSite,
     Recipient,
     Subscription,
     recipient_for,
@@ -193,6 +194,7 @@ def test_me_lists_only_my_own_subscriptions(api, on, people):
                 "active": True,
             }
         ],
+        "alerted_sites": [],
         "observations": [],
     }
     assert (
@@ -469,6 +471,67 @@ def test_a_second_report_for_the_same_snapshot_replaces_the_first(
         snapshot.id,
         later.id,
     }
+
+
+def drive_alert(db, sub, when, name="Snowville, UT") -> AlertLog:
+    """A "worth the drive" alert sent for *sub* at *when*: the site's snapshot."""
+    site = ReachSite(grid_key=f"25:{when}:{sub.id}", lat=41.93, lon=-112.71, name=name)
+    row = AlertLog(subscription_id=sub.id, checked_at=when, alerted=True, site=site)
+    db.add(row)
+    db.commit()
+    return row
+
+
+def test_a_report_at_the_site_an_alert_sent_me_to_labels_that_alert(
+    api, on, night, people, memory_db, monkeypatch
+):
+    who, home = people[ME]
+    alert = drive_alert(memory_db, home, NIGHT - 2 * HOUR)
+    last_night = drive_alert(memory_db, home, NIGHT - 24 * HOUR, name=None)
+    # Not offered: too old, someone else's, and what was logged about home.
+    old = drive_alert(memory_db, home, NIGHT - 8 * 24 * HOUR)
+    theirs = drive_alert(memory_db, people[OTHER][1], NIGHT - HOUR)
+    sky(memory_db, home, NIGHT)
+
+    me = api.get("/api/member/me", headers=bearer(who)).json()
+    # A site that has no name yet goes by its coordinates.
+    assert me["alerted_sites"] == [
+        {"id": alert.id, "place": "Snowville, UT", "sent_at": "2026-01-15T05:00:00Z"},
+        {
+            "id": last_night.id,
+            "place": "41.93, -112.71",
+            "sent_at": "2026-01-14T07:00:00Z",
+        },
+    ]
+
+    r = report(api, who, None, alert_id=alert.id, intensity=3)
+    assert r.status_code == 201
+    assert [(o["place"], o["linked"]) for o in r.json()] == [("Snowville, UT", True)]
+    obs = memory_db.query(Observation).one()
+    assert (obs.alert_log_id, obs.subscription_id) == (alert.id, home.id)
+    assert (obs.lat, obs.lon, obs.observed_at) == (41.93, -112.71, NIGHT)
+    # One label per alert: a second report replaces it, as a reply would.
+    r = report(api, who, None, alert_id=alert.id, saw_aurora=False)
+    assert [o["saw_aurora"] for o in r.json()] == [False]
+
+    noon = f"{(NIGHT - 12 * HOUR).isoformat()}Z"
+    for body, status, why in (
+        ({"alert_id": old.id}, 404, "No such alert"),
+        ({"alert_id": theirs.id}, 404, "No such alert"),
+        ({"alert_id": alert.id, "subscription_id": home.id}, 422, ""),
+        # The night after, and before it was sent: not this alert's sky.
+        ({"alert_id": last_night.id}, 422, "12 hours after"),
+        ({"alert_id": alert.id, "observed_at": "2026-01-15T04:00:00Z"}, 422, "12 h"),
+        # In time for last night's alert, but the sun was up at the site.
+        ({"alert_id": last_night.id, "observed_at": noon}, 422, "sun was up"),
+    ):
+        r = report(api, who, None, **body)
+        assert r.status_code == status and why in r.text, body
+    assert memory_db.query(Observation).count() == 1
+
+    monkeypatch.setattr(member, "_LAST_SITES", 1)
+    me = api.get("/api/member/me", headers=bearer(who)).json()
+    assert [a["id"] for a in me["alerted_sites"]] == [alert.id]
 
 
 SNOWVILLE = (41.93, -112.71)
@@ -931,7 +994,7 @@ def test_the_old_address_can_undo_the_change(api, on, smtp, people, memory_db):
 def test_whoever_made_the_change_cannot_put_the_undo_out_of_reach(
     api, on, smtp, people
 ):
-    """A second change, or "New link", from the new address must leave the undo working."""
+    """A second change, or "Sign out everywhere else", from the new address must leave the undo working."""
     who = people[ME][0]
     token = moved(api, who)
     before = len(sent())
@@ -1039,7 +1102,7 @@ def test_a_new_link_checked_before_an_undo_cannot_write_after_it(sessions):
         ask_change(db, signed_in(db, stored(sessions).manage_token), NEW)
     at_new = press(member.confirm_email, sessions, stored(sessions).pending_token)
 
-    # "New link" from the new address passes its token check...
+    # "Sign out everywhere else" from the new address passes its token check...
     with sessions() as in_flight:
         who = signed_in(in_flight, at_new)
         # ...the old mailbox undoes the change...
@@ -1074,7 +1137,7 @@ def test_a_confirm_overtaken_by_a_new_link_changes_nothing(sessions):
     with sessions() as confirming:
         # The confirm has found the row by its token...
         who = confirming.query(Recipient).one()
-        # ..."New link" cancels the change...
+        # ..."Sign out everywhere else" cancels the change...
         with sessions() as db:
             newest = member.replace_token(signed_in(db, token), db).token
         # ...and then the confirm writes.

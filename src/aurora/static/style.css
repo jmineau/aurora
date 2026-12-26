@@ -56,7 +56,7 @@ a { color: var(--accent); }
 .bar-end { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 /* On a narrow header the "Updated" text wraps, never a button. */
 .bar-end .btn { flex: none; white-space: nowrap; }
-.updated { font-size: 13px; color: var(--text-2); }
+.updated { font-size: 13px; color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
 
 .btn {
   font: inherit; font-size: 13px; color: var(--text); background: var(--surface-2);
@@ -260,7 +260,12 @@ td.wrap { white-space: normal; min-width: 180px; }
 
 /* ── Member page (uses the admin page's frame) ────────────────────────────── */
 .notice { min-height: 1.4em; margin: 0; font-weight: 600; }
+/* The buttons are far down the page: what they answer stays in view. */
+.notice:not(:empty) { position: sticky; top: 0; z-index: 1; padding: 4px 0; background: var(--surface); }
 .notice ~ section > p:first-child { margin-top: 4px; }
+.notice ~ section > h2:first-child { margin-top: 8px; }
+/* The title with "Signed in as" under it; the button stays on the title's row. */
+.bar-title { flex: 1 1 0; min-width: 0; display: grid; }
 /* One row per place: its name, then the settings side by side; they wrap on a phone. */
 .places { display: grid; gap: 8px; }
 .place { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20px; }

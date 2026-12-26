@@ -50,19 +50,17 @@ clear the [drive limit](#worth-the-drive) in hours of driving, and turn its
 alerts off or on.
 "Pause all alerts" turns every place off.
 
-Under "My observations" you can report a night you looked, whether or not an
-alert came. Pick one of your places, or "Somewhere else" and type the place (a
-town, or coordinates like `41.92,-112.71`). Then give the time you looked (in
-your device's time zone, within the last 7 days) and what you saw. Nights you
-saw nothing count as much as sightings. A report is refused when the sun was
-up at the place.
+Under "My observations", "Report a night" opens a form for a night you
+looked, whether or not an alert came. Choose where you stood: one of your places, a site a
+["worth the drive"](#worth-the-drive) alert sent you to in the last 7 days (the newest five are listed), or
+"Somewhere else" and type the place (a town, or coordinates like
+`41.92,-112.71`). Then give the time you looked (in your device's time zone,
+within the last 7 days) and what you saw. Nights you saw nothing count as much
+as sightings. A report is refused when the sun was up at the place.
 
-Pick the place where you stood. After driving for a
-["worth the drive"](#worth-the-drive) alert that is not the place the alert
-was for: reply Y or N to the alert, which counts for the suggested site with
-the sky logged there, or choose "Somewhere else" and type where you stood
-(the alert gives the site's coordinates). A report under the home place would
-pair what you saw with the sky you drove away from.
+The list starts at "Choose" so that a night you drove for is not reported
+under the place you drove from: that would pair what you saw with the sky you
+left.
 
 - **At one of your places** the report is linked to what the server logged
   about the sky there nearest that time, which is what the
@@ -72,6 +70,10 @@ pair what you saw with the sky you drove away from.
   the place (every `CHECK_INTERVAL_MINUTES`): a later report for about the
   same time replaces it, and so does a Y or N reply that disagrees with it,
   when the alert was about the place itself at that time.
+- **Where an alert sent you** the report counts for that alert, with the sky
+  logged at the site when the alert was sent, the same as a Y or N reply to
+  it. Give a time in the 12 hours after the alert. The newest answer for an
+  alert replaces the earlier one.
 - **Somewhere else** nothing was logged. The report is saved and shows as
   waiting until the server has looked the sky up in weather archives, which
   it tries once a day; the archives run some days behind. A second report for
@@ -80,7 +82,7 @@ pair what you saw with the sky you drove away from.
 
 The section lists your last 10 reports and replies.
 
-To get your alerts at another address, enter it under "My email address". A
+To get your alerts at another address, press "Change email" and enter it. A
 link is mailed to the new address and works for 24 hours; open it and press
 the button on the page. Until then your alerts keep going to the old address.
 Afterwards sign-in links that were mailed to the old address stop working, and
@@ -91,7 +93,7 @@ the change is undone.
 Anyone who has the link can change your alerts, including the address they go
 to, so do not forward it. If your alerts were moved to an address that is not
 yours, use the undo link in the notice; after 7 days, ask the host to move
-them back. "New link" on the page stops every older link and signs out every
+them back. "Sign out everywhere else" on the page stops every older link and signs out every
 other browser.
 "Sign out" forgets you on that browser only; asking for the link again signs
 you back in. The link is mailed at most once an hour, and only to an address
