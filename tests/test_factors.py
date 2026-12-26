@@ -50,6 +50,9 @@ class TestKpParsing:
             4.0
         )
 
+    def test_a_null_estimate_falls_back_to_kp_index(self):
+        assert _parse_latest_kp([{"estimated_kp": None, "kp_index": 6}]) == 6.0
+
     def test_skips_trailing_nulls(self):
         data = [
             {"estimated_kp": 5.0},
@@ -363,10 +366,11 @@ def _age_cache(module, minutes):
 
 
 _TRUNCATED = (200, b'{"Observation Time": "2026-12-18T17:00:00Z", "coord')
+_NO_CELLS = (200, b'{"coordinates": []}')
 
 
 class TestOvationStaleFallback:
-    @pytest.mark.parametrize("response", [(500, b""), _TRUNCATED])
+    @pytest.mark.parametrize("response", [(500, b""), _TRUNCATED, _NO_CELLS])
     async def test_failed_refresh_uses_the_last_grid(self, monkeypatch, response):
         import httpx
 

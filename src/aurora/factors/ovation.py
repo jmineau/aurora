@@ -119,8 +119,8 @@ async def fetch_ovation(
                 data["Forecast Time"].replace("Z", "+00:00")
             )
             _cache, _retry_at = (interp, obs_time, fcast_time, now), None
-        except (httpx.HTTPError, ValueError, KeyError) as exc:
-            # A truncated or failed download: fall back to the last grid.
+        except (httpx.HTTPError, ValueError, LookupError) as exc:
+            # A truncated, empty or failed download: fall back to the last grid.
             if _cache is None:
                 raise
             _retry_at = now + dt.timedelta(seconds=_RETRY_AFTER_SECONDS)

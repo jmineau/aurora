@@ -13,8 +13,8 @@ It reconstructs the atmospheric/visibility and static factors:
   · Bortle · moon
 
 and the space weather: archived Kp, and a Kp-driven oval model in place of
-OVATION, which isn't archived (``space_weather.py``).  An observation whose
-weather or Kp the archives cannot give is not stored: run the import again later.
+OVATION, which isn't archived (``space_weather.py``).  A CSV row whose cloud
+or Kp the archives cannot give is not stored: run the import again later.
 
 CSV columns: observed_at_local, lat, lon, place, saw, intensity, notes.  Local
 time is resolved to UTC using the time zone at the coordinate.

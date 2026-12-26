@@ -181,7 +181,7 @@ class TestFeatures:
         assert overcast[i] < -5.0  # floored, strongly negative
 
     def test_missing_factors_impute_to_neutral(self):
-        # Backfilled rows have NULL ovation/kp -> log-transmittance 0 (neutral).
+        # Old backfilled rows may have NULL ovation/kp -> log-transmittance 0 (neutral).
         x = features_from_snapshot(_snapshot(ovation_prob=None, kp_index=None))
         assert x[FACTOR_NAMES.index("ovation")] == pytest.approx(0.0)
         assert x[FACTOR_NAMES.index("kp")] == pytest.approx(0.0)

@@ -85,7 +85,7 @@ def _impute(fn, value: float | None) -> float:
     """
     Transmittance for a raw factor, or a neutral 1.0 when it's missing.
 
-    Backfilled snapshots have NULL space-weather factors (ovation/kp); imputing a
+    Only old snapshots miss any (the first importer stored no OVATION or Kp).  A
     transmittance of 1.0 sets x_i = log(1) = 0 so the missing factor contributes
     nothing to the linear predictor, without leaking the label.
     """
@@ -96,7 +96,7 @@ def _raw_transmittances(row: AlertLog) -> dict[str, float]:
     """
     Return the nine [0, 1] transmittances for a logged snapshot (same math as scoring).
 
-    Missing factors (NULL on backfilled rows) are imputed to a neutral 1.0.
+    Missing factors (NULL on some old rows) are imputed to a neutral 1.0.
     """
     return {
         "ovation": _impute(f_ovation, row.ovation_prob),

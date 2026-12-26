@@ -332,6 +332,7 @@ class InReachNotifier:
             )
             return
         record_page(db, page, conv.latest_token)
+        db.commit()  # a POST follows: never send with the write lock held
 
     # Sending (each delivered message costs money).
 

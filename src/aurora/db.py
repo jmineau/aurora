@@ -217,8 +217,7 @@ class AlertLog(Base):
     # Final score and outcome
     visibility_score: Mapped[float | None] = mapped_column(Float)
     alerted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
-    # True for snapshots reconstructed from reanalysis by the backfill importer
-    # (space-weather factors ovation_prob/kp_index are NULL on these).
+    # True for snapshots reconstructed from the archives (backfill.py).
     backfilled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
     # Reach alerts: the factors above are those at this site, not at the
     # subscription's home point (which has its own snapshot in the same cycle).

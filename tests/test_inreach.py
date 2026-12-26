@@ -413,6 +413,27 @@ class TestRetryRules:
         assert len(garmin.gets) == 2  # pairing + one re-read
         assert _json(garmin.posts[1])["MessageGuid"] == GUID2
 
+    def test_the_database_is_not_locked_during_a_send(
+        self, inreach_on, garmin, memory_db
+    ):
+        connection = memory_db.connection().connection.driver_connection
+        locked = []
+
+        def answer(request):
+            locked.append(connection.in_transaction)
+            return garmin(request)
+
+        notifier = inreach.InReachNotifier(
+            transport=httpx.MockTransport(answer), session_factory=lambda: memory_db
+        )
+        self._paired(notifier, memory_db)
+        # Both rereads change the row: before the first POST and before the retry.
+        _conv(memory_db).resolved_at = utcnow() - dt.timedelta(hours=25)
+        memory_db.commit()
+        garmin.post_responses = [httpx.Response(500, text="nope")]
+        notifier.send(KEY, "s", "hi")
+        assert len(garmin.posts) == 2 and not any(locked)
+
     def test_second_failure_gives_up(
         self, inreach_on, garmin, notifier, memory_db, caplog
     ):
