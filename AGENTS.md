@@ -93,9 +93,9 @@ src/aurora/
   web/               the private API, the admin and member pages
     json_api.py      the private JSON API, /docs, and the Twilio webhook
     admin.py         /admin, read-only, behind HTTP Basic auth
-    member.py        /account and /api/member/*: a subscriber's own alerts and reports, by a mailed link
+    member.py        /account, /account/observations and /api/member/*: a subscriber's own alerts and reports, by a mailed link
     web_common.py    what the pages share: security policy, static folder, Budget; no DB
-    static/          the three pages: plain HTML, JS and CSS, no build step
+    static/          the pages: plain HTML, JS and CSS, no build step
 data/                scripts that build the rasters, and the CSV template for aurora-import.
                      The rasters (bortle.npy; optional elevation.npy, horizon.npy) are not in git
 docs/                the documentation site

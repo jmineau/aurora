@@ -36,6 +36,7 @@
     // Another tab may have stored a newer token ("Sign out everywhere else"): leave that one.
     try { if (localStorage.getItem(KEY) === token) localStorage.removeItem(KEY); } catch (e) {}
     token = null;
+    forget();
     show(false);
   }
 
@@ -104,22 +105,103 @@
     return form;
   }
 
-  // One row per report: when, where, what, and the note if there is one.
-  function reports(list) {
-    var box = $("reports");
-    box.textContent = "";
-    if (!list.length) box.appendChild(el("p", "empty", "No reports yet."));
-    list.forEach(function (o) {
-      var row = el("div", "card report");
-      row.appendChild(el("span", "", new Date(o.observed_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })));
-      row.appendChild(el("span", "", o.place));
-      // The form's own words for it; a Y or N reply has no strength.
-      var said = $("report-saw").querySelector('option[value="' + (o.saw_aurora ? "y" : "n") + o.intensity + '"]');
-      row.appendChild(el("b", "", said ? said.textContent : o.saw_aurora ? "Saw it" : "Saw nothing"));
-      if (!o.linked) row.appendChild(el("span", "", "(waiting for the weather archive)"));
-      if (o.note) row.appendChild(el("span", "note", o.note));
-      box.appendChild(row);
+  // My observations on a map: one dot per place I reported from.  The rows
+  // are on their own page (observations.js), and a dot's pop-up links to that
+  // place's rows there.
+  var map = null, dots = null, spots = [];
+  // What a dot's color can say, weakest to strongest of the five ramp steps.
+  var COLORS = {
+    // The strongest thing seen at the place, in the report form's order.
+    saw: {
+      steps: ["Nothing", "Camera only", "Faint", "Glow", "Rays"],
+      step: function (p) { return p.best; }
+    },
+    // How long ago the latest report at the place was, in days.
+    when: {
+      steps: ["Older", "1 year", "90 days", "30 days", "7 days"],
+      step: function (p) {
+        var days = (Date.now() - p.latest) / 864e5;
+        return days <= 7 ? 4 : days <= 30 ? 3 : days <= 90 ? 2 : days <= 365 ? 1 : 0;
+      }
+    }
+  };
+  // 0 nothing, 1 camera only, 2 faint (a Y reply has no strength), 3 glow, 4 rays.
+  function strength(o) {
+    if (!o.saw_aurora) return o.intensity === 1 ? 1 : 0;
+    return (o.intensity || 1) + 1;
+  }
+  function paint() {
+    var by = COLORS[$("dot-color").value];
+    var legend = $("dot-legend");
+    legend.textContent = "";
+    by.steps.forEach(function (label, i) {
+      legend.appendChild(el("div", "", label)).prepend(el("i", "r" + (i + 1)));
     });
+    dots.clearLayers();
+    spots.forEach(function (p) {
+      // Nodes, not a string: Leaflet would insert a string as HTML.
+      var box = el("div");
+      box.appendChild(el("b", "", p.name));
+      box.appendChild(el("div", "", p.n + (p.n === 1 ? " report, " : " reports, ") + p.seen + " with aurora"));
+      box.appendChild(el("div", "", "Last: " + new Date(p.latest).toLocaleDateString([], { dateStyle: "medium" })));
+      box.appendChild(el("a", "", p.n === 1 ? "See it" : "See them")).href = "/account/observations#" + p.key;
+      L.circleMarker([p.lat, p.lon], {
+        radius: 10, weight: 1, fillOpacity: 0.9, className: "obs-dot r" + (by.step(p) + 1)
+      }).bindPopup(box).addTo(dots);
+    });
+  }
+  $("dot-color").addEventListener("change", paint);
+  // The next person to sign in on this page must not see the last one's places.
+  function forget() {
+    spots = [];
+    if (dots) dots.clearLayers();
+    $("places-map").hidden = $("dot-key").hidden = true;
+  }
+  function plot() {
+    // Leaflet loads after this script, so that a slow CDN cannot hold the page.
+    if (!window.L && document.readyState !== "complete") {
+      window.addEventListener("load", plot, { once: true });
+      return;
+    }
+    var asked = token;
+    if (!asked) return;
+    api("GET", "/api/member/observations").then(function (list) {
+      // Signed out, or someone else signed in, while the server answered.
+      if (token !== asked) return;
+      var byKey = {};
+      spots = [];
+      list.forEach(function (o) {
+        if (o.lat === null) return;
+        // One spot is about 100 m; observations.js reads the same key.
+        var key = o.lat.toFixed(3) + "," + o.lon.toFixed(3);
+        var p = byKey[key];
+        if (!p) spots.push(p = byKey[key] = { key: key, lat: o.lat, lon: o.lon, name: o.place, n: 0, seen: 0, best: 0, latest: 0 });
+        p.n += 1;
+        if (o.saw_aurora) p.seen += 1;
+        p.best = Math.max(p.best, strength(o));
+        p.latest = Math.max(p.latest, new Date(o.observed_at).getTime());
+      });
+      // Leaflet comes from a CDN: without it the rest of the page still works.
+      var none = !spots.length || !window.L;
+      $("places-map").hidden = $("dot-key").hidden = none;
+      $("no-reports").hidden = !none;
+      $("no-reports").textContent = spots.length ? "The map did not load. \"Table\" has your reports." : "No reports yet.";
+      if (none) return;
+      if (!map) {
+        map = L.map("places-map", { worldCopyJump: true, minZoom: 2 });
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 10,
+          // This page sends no referrer; OpenStreetMap's tile policy asks for one.
+          referrerPolicy: "origin",
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        }).addTo(map);
+        dots = L.layerGroup().addTo(map);
+      }
+      paint();
+      // The box may have been hidden since the map last measured it (signed out).
+      map.invalidateSize();
+      map.fitBounds(L.latLngBounds(spots.map(function (p) { return [p.lat, p.lon]; })).pad(0.3), { maxZoom: 8 });
+    }).catch(fail);
   }
 
   // The place list asks first ("Choose"), so nobody reports under the place
@@ -161,7 +243,6 @@
     me.subscriptions.forEach(function (s) { list.appendChild(place(s)); });
     choices(me);
     elsewhere();
-    reports(me.observations);
   }
 
   $("link-form").addEventListener("submit", function (ev) {
@@ -225,8 +306,8 @@
       saw_aurora: saw[0] === "y",
       intensity: Number(saw[1]),
       note: $("report-note").value
-    }).then(function (list) {
-      reports(list);
+    }).then(function () {
+      plot();
       // The place stays: the next report is most often for the same one.
       ["report-when", "report-saw", "report-note"].forEach(function (id) { $(id).value = ""; });
       $("report-dialog").close();
@@ -248,7 +329,7 @@
   // or a mistyped link cannot replace a token that works.
   function load(fresh) {
     var saved = token;
-    if (fresh) token = fresh;
+    if (fresh) { token = fresh; forget(); }
     if (!token) { show(false); return; }
     // Once the server has answered, the token leaves the address bar and the history.
     function tidy() { if (fresh) history.replaceState(null, "", location.pathname); }
@@ -256,6 +337,7 @@
       if (fresh) keep(fresh);
       tidy();
       render(me);
+      plot();
     }).catch(function (e) {
       // Not a 401 (the server or the network failed): keep the token, and the link, for a reload.
       if (token) { say("Could not load your alerts. Reload the page to try again."); return; }

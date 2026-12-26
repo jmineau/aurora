@@ -45,11 +45,12 @@ HOUR = dt.timedelta(hours=1)
 ROUTES = sorted(
     (method, r.path.replace("{subscription_id}", "1"))
     for r in main.app.routes
-    if r.path == "/account" or r.path.startswith("/api/member/")
+    if r.path.startswith(("/account", "/api/member/"))
     for method in r.methods - {"HEAD"}
 )
 OPEN = (
     "/account",
+    "/account/observations",
     "/api/member/link",
     "/api/member/email/confirm",
     "/api/member/email/undo",
@@ -119,7 +120,9 @@ def sent() -> list:
 def test_the_route_list_is_what_this_file_expects():
     assert ROUTES == [
         ("GET", "/account"),
+        ("GET", "/account/observations"),
         ("GET", "/api/member/me"),
+        ("GET", "/api/member/observations"),
         ("PATCH", "/api/member/subscriptions/1"),
         ("POST", "/api/member/email"),
         ("POST", "/api/member/email/confirm"),
@@ -369,6 +372,16 @@ def test_a_report_labels_the_nearest_snapshot_of_that_place(
             "intensity": 0,
             "note": "thin cloud",
             "linked": True,
+            "lat": 41.7,
+            "lon": -111.8,
+            # Nothing but the time was logged in this test.
+            "sky": {
+                "score": None,
+                "cloud_cover": None,
+                "kp_index": None,
+                "moon_illumination": None,
+                "reconstructed": False,
+            },
         }
     ]
     obs = memory_db.query(Observation).one()
@@ -508,7 +521,10 @@ def test_a_report_at_the_site_an_alert_sent_me_to_labels_that_alert(
 
     r = report(api, who, None, alert_id=alert.id, intensity=3)
     assert r.status_code == 201
-    assert [(o["place"], o["linked"]) for o in r.json()] == [("Snowville, UT", True)]
+    # Listed under the site's name, at the site and not at home.
+    assert [(o["place"], o["linked"], o["lat"], o["lon"]) for o in r.json()] == [
+        ("Snowville, UT", True, 41.93, -112.71)
+    ]
     obs = memory_db.query(Observation).one()
     assert (obs.alert_log_id, obs.subscription_id) == (alert.id, home.id)
     assert (obs.lat, obs.lon, obs.observed_at) == (41.93, -112.71, NIGHT)
@@ -573,6 +589,9 @@ def test_a_report_somewhere_else_waits_for_its_conditions(
             "intensity": 3,
             "note": "pillars",
             "linked": False,
+            "lat": 41.93,
+            "lon": -112.71,
+            "sky": None,
         }
     ]
     obs = memory_db.query(Observation).one()
@@ -645,12 +664,15 @@ def test_place_searches_come_out_of_one_allowance(
 
 
 def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
-    api, on, people, memory_db
+    api, on, people, memory_db, monkeypatch
 ):
     who, place = people[ME]
     theirs = people[OTHER][1]
     logged = sky(memory_db, place, NIGHT)
+    logged.visibility_score, logged.cloud_cover = 42.0, 10.0
+    logged.kp_index, logged.moon_illumination = 5.3, 0.3
     logged_theirs = sky(memory_db, theirs, NIGHT)
+    logged_theirs.backfilled = True
     memory_db.add_all(
         [
             Observation(
@@ -680,6 +702,9 @@ def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
                 saw_aurora=False,
                 note="mine 10",
                 recipient=ME,
+                # POST /report with my address and a place: home's sky, not home.
+                subscription_id=place.id,
+                alert_log_id=logged.id,
                 lat=41.93,
                 lon=-112.71,
             ),
@@ -718,15 +743,41 @@ def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
             "intensity": None,
             "note": "mine 0",
             "linked": True,
+            # Where I stood is the place's, and the sky is what was logged.
+            "lat": 41.7,
+            "lon": -111.8,
+            "sky": {
+                "score": 42.0,
+                "cloud_cover": 10.0,
+                "kp_index": 5.3,
+                "moon_illumination": 0.3,
+                "reconstructed": False,
+            },
         }
         assert (listed[9]["place"], listed[9]["linked"]) == ("41.93, -112.71", False)
         assert "theirs" not in r.text and "Bozeman" not in r.text
-    # The other member sees their two and none of mine.
-    r = api.get("/api/member/me", headers=bearer(people[OTHER][0]))
-    assert sorted(o["note"] for o in r.json()["observations"]) == [
-        "theirs",
-        "theirs, away",
-    ]
+    # The page of all reports gets every one of mine, the eleventh too.
+    r = api.get("/api/member/observations", headers=bearer(who))
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    everything = r.json()
+    assert [o["note"] for o in everything] == [f"mine {i}" for i in range(11)]
+    assert everything[:10] == listed
+    assert (everything[9]["lat"], everything[9]["sky"]) == (41.93, None)
+    # Named by where it was, not by the place whose sky it is linked to.
+    assert everything[10]["place"] == "41.93, -112.71"
+    assert (everything[10]["lat"], everything[10]["lon"]) == (41.93, -112.71)
+    assert everything[10]["sky"]["score"] == 42.0
+    assert "theirs" not in r.text and "Bozeman" not in r.text
+    # No more than the limit, the newest first.
+    monkeypatch.setattr(member, "_ALL_REPORTS", 3)
+    r = api.get("/api/member/observations", headers=bearer(who))
+    assert [o["note"] for o in r.json()] == ["mine 0", "mine 1", "mine 2"]
+    # The other member sees their two and none of mine, on both.
+    for path, key in (("me", "observations"), ("observations", None)):
+        r = api.get(f"/api/member/{path}", headers=bearer(people[OTHER][0]))
+        seen = {o["note"]: o for o in (r.json()[key] if key else r.json())}
+        assert sorted(seen) == ["theirs", "theirs, away"]
+        assert seen["theirs"]["sky"]["reconstructed"] is True
     assert memory_db.query(Observation).count() == 14
     assert memory_db.query(AlertLog).count() == 2
 
@@ -1311,6 +1362,40 @@ def test_the_page_holds_no_data_and_sends_no_referrer(api, on, people):
     assert OTHER not in r.text and "Logan" not in r.text
 
 
+def test_the_page_of_all_observations_is_served_like_the_member_page(api, on, people):
+    r = api.get("/account/observations")
+    assert r.status_code == 200 and "/static/observations.js" in r.text
+    assert "unpkg.com" not in r.text  # the table needs no map library
+    assert r.headers["referrer-policy"] == "no-referrer"
+    assert r.headers["content-security-policy"] == web_common.CONTENT_SECURITY_POLICY
+    assert r.headers["x-frame-options"] == "DENY"
+    assert OTHER not in r.text and "Logan" not in r.text
+    # Its script signs in with the token /account stored, in a header only.
+    js = api.get("/static/observations.js").text
+    assert '"aurora-member-token"' in api.get("/static/account.js").text
+    assert '"aurora-member-token"' in js and '"Bearer " + token' in js
+    assert js.count("/api/member/observations") == 1
+    assert "document.cookie" not in js and "?token" not in js
+    # What was seen is named in the report form's words, and the form links here.
+    form = api.get("/static/account.html").text
+    for label in (
+        "Saw nothing",
+        "Only the camera saw it",
+        "Faint, by eye",
+        "Plain glow, easy to see",
+        "Rays, pillars or movement",
+    ):
+        assert f'"{label}"' in js and f">{label}</option>" in form
+    assert 'href="/account/observations"' in form
+    # A dot on the member page's map links to its rows here, by the same key.
+    key = 'o.lat.toFixed(3) + "," + o.lon.toFixed(3)'
+    assert key in js and key in api.get("/static/account.js").text
+    assert 'href="#">Show all' in r.text and '"hashchange"' in js
+    assert "location.hash" in js and '"/account/observations#" + p.key' in (
+        api.get("/static/account.js").text
+    )
+
+
 def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     js = api.get("/static/account.js").text
     assert "location.hash" in js and '"Bearer " + token' in js
@@ -1319,8 +1404,25 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     assert '"confirm="' in js and js.count("/api/member/email/confirm") == 1
     assert '"undo="' in js and js.count("/api/member/email/undo") == 1
     assert 'id="confirm-yes"' in api.get("/static/account.html").text
-    # A report is posted from the form; a note is untrusted text.
-    assert js.count("/api/member/observations") == 1 and "innerHTML" not in js
+    # A report is posted from the form and the map reads them all; a note is
+    # untrusted text.
+    assert js.count("/api/member/observations") == 2 and "innerHTML" not in js
+    # The map: Leaflet pinned as on the dashboard, a pop-up of nodes, and a
+    # referrer for the tiles, which the page's own header would withhold.
+    page = api.get("/static/account.html").text
+    assert "leaflet@1.9.4" in page and page.count("integrity=") == 2
+    assert 'id="places-map"' in page and 'id="dot-color"' in page
+    assert 'referrerPolicy: "origin"' in js and ".bindPopup(box)" in js
+    # Leaflet inserts a string as HTML: the one pop-up is built from nodes.
+    assert 'var box = el("div");' in js
+    assert js.count("bindPopup(") == 1 and "bindTooltip" not in js
+    for value in ("saw", "when"):
+        assert f'<option value="{value}">' in page and f"{value}: {{" in js
+    # The map forgets a member who signs out, and drops an answer that comes
+    # back for another token.
+    assert js.count("forget();") == 2 and "if (token !== asked) return;" in js
+    # The page's own script runs before the one from the CDN.
+    assert page.index("/static/account.js") < page.index("leaflet.js")
     assert '"Somewhere else"' in js and "location:" in js
     assert 'id="report-form"' in api.get("/static/account.html").text
     # The token never goes into a URL or a cookie.

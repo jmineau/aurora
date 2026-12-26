@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>My aurora observations</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/theme.js"></script>
+</head>
+<body class="admin-page">
+<header class="bar">
+  <div class="bar-title">
+    <h1>My observations</h1>
+    <span class="updated" id="count"></span>
+  </div>
+  <div class="bar-end">
+    <a class="btn" href="/account">My alerts</a>
+  </div>
+</header>
+<div class="admin">
+  <p class="notice" id="message" role="status"></p>
+  <noscript><p>This page needs JavaScript.</p></noscript>
+  <div class="actions" id="one-place" hidden>
+    <b id="at"></b>
+    <a class="btn" href="#">Show all</a>
+  </div>
+  <div class="table-wrap" id="table"></div>
+</div>
+<dialog id="detail" aria-labelledby="detail-title">
+  <h2 id="detail-title"></h2>
+  <dl id="detail-list"></dl>
+  <form method="dialog"><button class="btn">Close</button></form>
+</dialog>
+<script src="/static/observations.js"></script>
+</body>
+</html>
