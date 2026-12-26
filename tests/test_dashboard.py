@@ -13,7 +13,16 @@ import re
 import httpx
 import pytest
 
-from aurora import admin, grid, member, nearby, openmeteo, public_api, tonight
+from aurora import (
+    admin,
+    grid,
+    member,
+    nearby,
+    openmeteo,
+    public_api,
+    tonight,
+    web_common,
+)
 from aurora.config import Settings, settings
 from aurora.db import AlertLog, InReachConversation, Subscription
 from aurora.factors import kp_outlook
@@ -675,7 +684,7 @@ class TestPoint:
 
 class TestBudget:
     def test_minute_and_day_caps(self):
-        b = public_api.Budget(per_minute=2, per_day=3)
+        b = web_common.Budget(per_minute=2, per_day=3)
         assert b.take(0.0) is None and b.take(1.0) is None
         assert b.take(2.0) == 59  # minute cap: wait until the first call ages out
         assert b.take(61.0) is None  # third of the day
@@ -843,7 +852,7 @@ class TestPage:
             and "frame-ancestors 'none'" in csp
         )
         for name in ("index.html", "admin.html", "account.html"):
-            html = (public_api.STATIC_DIR / name).read_text()
+            html = (web_common.STATIC_DIR / name).read_text()
             assert (
                 "<script>" not in html
                 and "<style" not in html
@@ -997,7 +1006,7 @@ class TestAdminAuth:
         assert r.status_code == 200 and "/static/admin.js" in r.text
         assert r.headers["cache-control"] == "no-store"
         assert (
-            r.headers["content-security-policy"] == public_api.CONTENT_SECURITY_POLICY
+            r.headers["content-security-policy"] == web_common.CONTENT_SECURITY_POLICY
         )
 
     def test_overview_masks_recipients_and_tokens(self, web, seeded):
@@ -1329,7 +1338,7 @@ class TestNearby:
     def test_searching_an_area_again_is_free_while_its_forecasts_last(
         self, near, monkeypatch
     ):
-        budget = public_api.Budget(per_minute=9, per_day=1)
+        budget = web_common.Budget(per_minute=9, per_day=1)
         monkeypatch.setattr(public_api, "_nearby_budget", budget)
 
         def search(lat):

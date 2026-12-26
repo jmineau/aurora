@@ -15,7 +15,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 import aurora.main as main
-from aurora import email_channel, inbox, lattice, member, public_api
+from aurora import email_channel, inbox, lattice, member, web_common
 from aurora.config import Settings, settings
 from aurora.db import (
     AlertLog,
@@ -559,7 +559,7 @@ def test_a_report_somewhere_else_that_cannot_be_used_is_not_stored(
 def test_place_searches_come_out_of_one_allowance(
     api, on, night, places, people, memory_db, monkeypatch
 ):
-    monkeypatch.setattr(member, "_place_budget", public_api.Budget(1, 1))
+    monkeypatch.setattr(member, "_place_budget", web_common.Budget(1, 1))
     who = people[ME][0]
     assert elsewhere(api, who).status_code == 201
     r = elsewhere(api, who, when=NIGHT - 2 * HOUR)
@@ -721,7 +721,7 @@ def test_a_new_token_lets_the_new_link_be_mailed_within_the_hour(api, on, smtp, 
 def test_the_server_wide_cap_stops_the_mail_not_the_answer(
     api, on, smtp, people, monkeypatch
 ):
-    monkeypatch.setattr(member, "_link_budget", public_api.Budget(1, 1))
+    monkeypatch.setattr(member, "_link_budget", web_common.Budget(1, 1))
     assert ask(api, ME).status_code == ask(api, OTHER).status_code == 202
     assert [m["To"] for m in sent()] == [ME]
 
@@ -1133,7 +1133,7 @@ def test_a_change_request_cannot_show_who_is_a_member(
 ):
     """The confirm mail must not share its hour with the address's sign-in link."""
     # More mails than the server sends in a minute; the cap has its own test.
-    monkeypatch.setattr(member, "_link_budget", public_api.Budget(100, 100))
+    monkeypatch.setattr(member, "_link_budget", web_common.Budget(100, 100))
     who = people[ME][0]
     change(api, who, NEW)
     first = confirm_token(sent()[0])
@@ -1160,7 +1160,7 @@ def test_a_change_request_cannot_show_who_is_a_member(
 def test_confirm_mails_count_against_the_server_wide_cap(
     api, on, smtp, people, monkeypatch
 ):
-    monkeypatch.setattr(member, "_link_budget", public_api.Budget(1, 1))
+    monkeypatch.setattr(member, "_link_budget", web_common.Budget(1, 1))
     who = people[ME][0]
     change(api, who, "a@example.com")
     assert change(api, who, "b@example.com").status_code == 202
@@ -1215,7 +1215,7 @@ def test_the_page_holds_no_data_and_sends_no_referrer(api, on, people):
     r = api.get("/account")
     assert r.status_code == 200 and "/static/account.js" in r.text
     assert r.headers["referrer-policy"] == "no-referrer"
-    assert r.headers["content-security-policy"] == public_api.CONTENT_SECURITY_POLICY
+    assert r.headers["content-security-policy"] == web_common.CONTENT_SECURITY_POLICY
     assert r.headers["x-frame-options"] == "DENY"
     assert OTHER not in r.text and "Logan" not in r.text
 

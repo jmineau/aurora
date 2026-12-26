@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 from aurora import notify
 from aurora.config import settings
 from aurora.db import AlertLog, InReachConversation, Observation, Subscription, get_db
-from aurora.public_api import (
+from aurora.web_common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     CalibrationOut,

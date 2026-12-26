@@ -28,13 +28,11 @@ internet (see docs/service-design.md):
 from __future__ import annotations
 
 import asyncio
-import collections
 import datetime as dt
 import functools
 import io
 import logging
 import time
-from pathlib import Path
 from typing import Generic, TypeVar
 from urllib.parse import urlsplit
 
@@ -55,28 +53,15 @@ from aurora.factors.kp_outlook import fetch_kp_outlook
 from aurora.geocoding import geocode
 from aurora.messages import site_timezone
 from aurora.score import FACTOR_NAMES
+from aurora.web_common import (
+    CONTENT_SECURITY_POLICY,
+    STATIC_DIR,
+    Budget,
+    CalibrationOut,
+    calibration_out,
+)
 
 log = logging.getLogger(__name__)
-
-STATIC_DIR = Path(__file__).parent / "static"
-
-# For the HTML pages.  Everything they load: their own files, Leaflet from
-# unpkg (pinned by SRI in the markup) and OpenStreetMap tiles.  No inline script
-# or style attribute is allowed, so the pages must not grow one (tested).
-# Leaflet positions elements through the CSSOM, which style-src does not govern.
-CONTENT_SECURITY_POLICY = "; ".join(
-    (
-        "default-src 'self'",
-        "script-src 'self' https://unpkg.com",
-        "style-src 'self' https://unpkg.com",
-        "img-src 'self' data: https://tile.openstreetmap.org https://unpkg.com",
-        "connect-src 'self'",
-        "object-src 'none'",
-        "base-uri 'none'",
-        "form-action 'self'",
-        "frame-ancestors 'none'",
-    )
-)
 
 router = APIRouter()
 api = APIRouter(prefix="/api/public", tags=["public"])
@@ -97,14 +82,6 @@ class OvationOut(BaseModel):
     north_max_pct: float
     north_edge_lat: float | None
     """Most equatorward latitude where the probability reaches 10 % (north)."""
-
-
-class CalibrationOut(BaseModel):
-    active: bool
-    """True when scores are fitted probabilities; False = hand-tuned heuristic."""
-    n_samples: int | None = None
-    n_positive: int | None = None
-    trained_at: str | None = None
 
 
 class ConditionsOut(BaseModel):
@@ -275,18 +252,6 @@ def kp_level(kp: float) -> str:
     return "quiet"
 
 
-def calibration_out(request: Request) -> CalibrationOut:
-    cal = request.app.state.checker.calibration
-    if cal is None:
-        return CalibrationOut(active=False)
-    return CalibrationOut(
-        active=True,
-        n_samples=cal.n_samples,
-        n_positive=cal.n_positive,
-        trained_at=cal.trained_at,
-    )
-
-
 def limiting_factor(factors: dict[str, float]) -> str:
     """Return the factor whose weighted transmittance f^w is lowest ("daylight" if the sun is up)."""
     if factors.get("dark", 1.0) <= 0.0:
@@ -438,34 +403,6 @@ class PointCache(Generic[_V]):
 
 
 _point_cache: PointCache[PointOut] = PointCache(_POINT_TTL_S, _POINT_CACHE_MAX)
-
-
-class Budget:
-    """
-    A whole-server cap on upstream work: at most N a minute and M a day.
-
-    Shared by every visitor on purpose: it protects this server's allowance with
-    the upstream APIs, which a per-visitor limit would not (visitors are cheap
-    to fake).  Per-visitor limits belong at the edge proxy.
-    shortcut: in memory, so it resets on restart and assumes one process; fine for one uvicorn worker.
-    """
-
-    def __init__(self, per_minute: int, per_day: int) -> None:
-        self.per_minute, self.per_day = per_minute, per_day
-        self._calls: collections.deque[float] = collections.deque()
-
-    def take(self, now: float | None = None) -> int | None:
-        """Reserve one call.  None if allowed, else the seconds to wait."""
-        now = time.monotonic() if now is None else now
-        while self._calls and now - self._calls[0] > 86_400:
-            self._calls.popleft()
-        if len(self._calls) >= self.per_day:
-            return int(86_400 - (now - self._calls[0])) + 1
-        recent = [t for t in self._calls if now - t < 60.0]
-        if len(recent) >= self.per_minute:
-            return int(60.0 - (now - recent[0])) + 1
-        self._calls.append(now)
-        return None
 
 
 # Open-Meteo's free tier allows about 10,000 coordinates a day, and the alert

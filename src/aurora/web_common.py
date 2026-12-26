@@ -1,0 +1,82 @@
+"""
+What the public, admin and member pages share.
+
+The public pages import this, so it never imports the database.
+"""
+
+from __future__ import annotations
+
+import collections
+import time
+from pathlib import Path
+
+from fastapi import Request
+from pydantic import BaseModel
+
+STATIC_DIR = Path(__file__).parent / "static"
+
+# For the HTML pages.  Everything they load: their own files, Leaflet from
+# unpkg (pinned by SRI in the markup) and OpenStreetMap tiles.  No inline script
+# or style attribute is allowed, so the pages must not grow one (tested).
+# Leaflet positions elements through the CSSOM, which style-src does not govern.
+CONTENT_SECURITY_POLICY = "; ".join(
+    (
+        "default-src 'self'",
+        "script-src 'self' https://unpkg.com",
+        "style-src 'self' https://unpkg.com",
+        "img-src 'self' data: https://tile.openstreetmap.org https://unpkg.com",
+        "connect-src 'self'",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    )
+)
+
+
+class CalibrationOut(BaseModel):
+    active: bool
+    """True when scores are fitted probabilities; False = hand-tuned heuristic."""
+    n_samples: int | None = None
+    n_positive: int | None = None
+    trained_at: str | None = None
+
+
+def calibration_out(request: Request) -> CalibrationOut:
+    cal = request.app.state.checker.calibration
+    if cal is None:
+        return CalibrationOut(active=False)
+    return CalibrationOut(
+        active=True,
+        n_samples=cal.n_samples,
+        n_positive=cal.n_positive,
+        trained_at=cal.trained_at,
+    )
+
+
+class Budget:
+    """
+    A whole-server cap on upstream work: at most N a minute and M a day.
+
+    Shared by every visitor on purpose: it protects this server's allowance with
+    the upstream APIs, which a per-visitor limit would not (visitors are cheap
+    to fake).  Per-visitor limits belong at the edge proxy.
+    shortcut: in memory, so it resets on restart and assumes one process; fine for one uvicorn worker.
+    """
+
+    def __init__(self, per_minute: int, per_day: int) -> None:
+        self.per_minute, self.per_day = per_minute, per_day
+        self._calls: collections.deque[float] = collections.deque()
+
+    def take(self, now: float | None = None) -> int | None:
+        """Reserve one call.  None if allowed, else the seconds to wait."""
+        now = time.monotonic() if now is None else now
+        while self._calls and now - self._calls[0] > 86_400:
+            self._calls.popleft()
+        if len(self._calls) >= self.per_day:
+            return int(86_400 - (now - self._calls[0])) + 1
+        recent = [t for t in self._calls if now - t < 60.0]
+        if len(recent) >= self.per_minute:
+            return int(60.0 - (now - recent[0])) + 1
+        self._calls.append(now)
+        return None

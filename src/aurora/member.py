@@ -59,8 +59,8 @@ from aurora.db import (
 )
 from aurora.email_channel import normalize_address
 from aurora.geocoding import geocode
-from aurora.public_api import CONTENT_SECURITY_POLICY, STATIC_DIR, Budget
 from aurora.score import _darkness
+from aurora.web_common import CONTENT_SECURITY_POLICY, STATIC_DIR, Budget
 
 log = logging.getLogger(__name__)
 
