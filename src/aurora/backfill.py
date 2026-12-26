@@ -21,15 +21,22 @@ aurora was present) is best suited to.
 CSV columns: observed_at_local, lat, lon, place, saw, intensity, notes.  Local
 time is resolved to UTC using the time zone at the coordinate.
 
+A report made on the member page at a place the server does not check is in
+the same position: it is stored without a snapshot and gets a reconstructed
+one once the archives hold that night.  The server does that once a day
+(``pending_job``); ``--pending`` does it now.
+
 Usage::
 
     uv run aurora-import [path/to/observations.csv]
+    uv run aurora-import --pending
 """
 
 import argparse
 import asyncio
 import csv
 import datetime as dt
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -46,9 +53,13 @@ from aurora.factors.moon import fetch_moon
 from aurora.factors.terrain import fetch_terrain
 from aurora.factors.weather import fetch_weather_archive
 from aurora.geocoding import geocode
-from aurora.score import sightline_cloud_cover
+from aurora.score import _darkness, sightline_cloud_cover
+
+log = logging.getLogger(__name__)
 
 _DEFAULT_CSV = Path("data/observations.csv")
+# Each report costs four archive requests, and a member can file many.
+_PER_DAILY_RUN = 100
 _YES = {"y", "yes", "true", "1"}
 _NO = {"n", "no", "false", "0"}
 
@@ -211,6 +222,68 @@ def _already_imported(db, when: dt.datetime, lat: float, lon: float) -> bool:
     )
 
 
+def _reconstructed(db, when: dt.datetime, factors: dict) -> AlertLog:
+    """Add the backfilled snapshot of *factors* and give it its id."""
+    snapshot = AlertLog(
+        checked_at=when,
+        backfilled=True,
+        visibility_score=None,
+        alerted=False,
+        **factors,
+    )
+    db.add(snapshot)
+    db.flush()
+    return snapshot
+
+
+async def link_pending(
+    db, client: httpx.AsyncClient, limit: int | None = None
+) -> list[str]:
+    """
+    Reconstruct the conditions of every observation that waits for them.
+
+    Those are the ones with coordinates and no snapshot: reports at a place the
+    server was not checking.  One the weather or the Kp archive cannot answer
+    yet (they run days behind) stays as it is for the next run, and so does
+    one made in daylight, which the fit has no feature for (``POST /report``
+    takes any time).  Returns a line per report, for at most *limit* of them,
+    oldest first.
+    """
+    waiting = (
+        db.query(Observation)
+        .filter(
+            Observation.alert_log_id.is_(None),
+            Observation.lat.is_not(None),
+            Observation.lon.is_not(None),
+        )
+        .order_by(Observation.id)
+        .limit(limit)
+        .all()
+    )
+    lines = []
+    for obs in waiting:
+        where = f"{obs.observed_at:%Y-%m-%d %H:%M} UTC @ {obs.lat:.3f},{obs.lon:.3f}"
+        if _darkness(obs.lat, obs.lon, obs.observed_at) == 0:
+            lines.append(f"left out (the sun was up): {where}")
+            continue
+        try:
+            factors = await reconstruct_factors(
+                client, obs.lat, obs.lon, obs.observed_at
+            )
+            # Once linked a report is not looked at again, so not with a gap:
+            # the fit reads a missing Kp as "the aurora was fully there".
+            if factors["kp_index"] is None:
+                raise ValueError("the Kp archive did not answer")
+            obs.alert_log_id = _reconstructed(db, obs.observed_at, factors).id
+            db.commit()
+        except Exception as exc:  # keep going; most often the archive lags
+            db.rollback()
+            lines.append(f"still waiting: {where}: {type(exc).__name__}: {exc}")
+            continue
+        lines.append(f"linked: {where}")
+    return lines
+
+
 async def import_row(db, client: httpx.AsyncClient, row: ObsRow) -> str:
     """Reconstruct and store one observation; returns a status string."""
     lat, lon = _resolve_latlon(row)
@@ -220,16 +293,7 @@ async def import_row(db, client: httpx.AsyncClient, row: ObsRow) -> str:
         return f"skip (already imported): {row.observed_at_local} @ {lat:.3f},{lon:.3f}"
 
     factors = await reconstruct_factors(client, lat, lon, when)
-    snapshot = AlertLog(
-        checked_at=when,
-        backfilled=True,
-        visibility_score=None,
-        alerted=False,
-        **factors,
-    )
-    db.add(snapshot)
-    db.flush()  # assign snapshot.id
-
+    snapshot = _reconstructed(db, when, factors)
     db.add(
         Observation(
             observed_at=when,
@@ -276,6 +340,38 @@ async def run(path: Path) -> None:
     print(f"Done. {imported} new observation(s) imported.")
 
 
+async def pending_job() -> None:
+    """Scheduler entry point: the server's daily ``--pending``, logged."""
+    db = SessionLocal()
+    try:
+        async with httpx.AsyncClient() as client:
+            # shortcut: oldest first, so 100 reports that never link (daylight
+            # ones from POST /report) hold up the rest; then count the limit
+            # over the reports that reach the archives.
+            lines = await link_pending(db, client, limit=_PER_DAILY_RUN)
+    except Exception:  # never the scheduler's problem
+        log.exception("Looking up the sky for waiting reports failed.")
+        return
+    finally:
+        db.close()
+    for line in lines:
+        log.info("Waiting report %s", line)
+
+
+async def run_pending() -> None:
+    init_db()
+    db = SessionLocal()
+    try:
+        async with httpx.AsyncClient() as client:
+            lines = await link_pending(db, client)
+    finally:
+        db.close()
+    for line in lines:
+        print(f"  {line}")
+    linked = sum(line.startswith("linked") for line in lines)
+    print(f"Done. {linked} of {len(lines)} waiting report(s) linked.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Backfill observations from a CSV.")
     parser.add_argument(
@@ -284,8 +380,14 @@ def main() -> None:
         default=str(_DEFAULT_CSV),
         help=f"Path to the observations CSV (default: {_DEFAULT_CSV}).",
     )
+    parser.add_argument(
+        "--pending",
+        action="store_true",
+        help="Instead of a CSV: reconstruct the conditions of the stored reports "
+        "that have a place but no snapshot yet.",
+    )
     args = parser.parse_args()
-    asyncio.run(run(Path(args.csv)))
+    asyncio.run(run_pending() if args.pending else run(Path(args.csv)))
 
 
 if __name__ == "__main__":

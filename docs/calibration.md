@@ -10,7 +10,16 @@ people actually saw, so that a score of 40 means a 40 % chance.
   score, for every subscription, whether or not an alert went out.
 - **Labels.** Each alert asks "Saw it? Reply Y or N". A reply on any channel
   becomes an observation linked to the conditions of the alert it answers.
-  Reply again to correct it: the newest answer to an alert counts.
+  A subscriber can also report a night, with or without an alert, on the
+  [member page](alerts.md#changing-your-alerts). At one of their places it is
+  linked to the conditions logged for the place nearest the time they looked,
+  and refused if nothing was logged within 3 hours. At a site an alert sent
+  them to it counts for that alert, like a reply. Anywhere else it is
+  stored without conditions until the server's daily look-up in the
+  archives reconstructs them. In each case it is refused if the sun was up.
+  A subscriber has one label per logged snapshot: answer again to correct it,
+  by a reply or a report, and the newest answer counts. A reply that only
+  repeats the label changes nothing.
   Sightings (and blank nights) can also be logged with
   [`POST /report`](http-api.md#report-a-sighting) or imported from a
   spreadsheet with past conditions reconstructed from reanalysis (see
@@ -41,9 +50,22 @@ out altogether with `--drop kp`.
 ## Running it
 
 ```bash
+uv run aurora-import --pending      # optional: conditions for reports that still wait for them
 uv run aurora-calibrate             # fit, print a report, write data/calibration.json
 uv run aurora-calibrate --drop kp   # the same without Kp
 ```
+
+Once a day, at 12:00 by the server's clock (UTC in a container unless `TZ`
+is set), the server reconstructs the conditions of
+stored reports that have a place but no snapshot (member reports "somewhere
+else", and `POST /report` with only a `location`), the way a
+[spreadsheet import](collecting-observations.md) does: up to 100 a day,
+oldest first, one line each in the server log. `aurora-import --pending` does
+the same at once, for all of them, and prints the lines. The fit skips a
+report until then. A night the weather archive or the Kp archive does not
+answer for stays waiting for the next run, and a report made while the sun
+was up is left out each time: `POST /report` takes any time, and the fit has
+no feature for daylight.
 
 With Docker: `docker compose run --rm aurora aurora-calibrate`.
 

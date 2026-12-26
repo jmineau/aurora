@@ -5,8 +5,8 @@ alerts and an admin page, while staying something another person can run on
 their own Pi.
 
 The dashboard, its public API, a read-only admin page and a member page, where
-an email subscriber signs in by a mailed link and changes their own alerts,
-exist. Public sign-up, the unsubscribe link, admin actions and the public
+an email subscriber signs in by a mailed link, changes their own alerts and
+reports what they saw, exist. Public sign-up, the unsubscribe link, admin actions and the public
 address do not yet: those sections are proposals.
 What is left to build is in the [roadmap](roadmap.md#web-service-auroramineaunet);
 choices that are the owner's are in
@@ -35,8 +35,8 @@ choices that are the owner's are in
   404 unless `ADMIN_PASSWORD` is set.
 - **Member page** at `/account`, with its JSON under `/api/member/`
   ([what a subscriber sees](alerts.md#changing-your-alerts),
-  [the endpoints](http-api.md#member-endpoints)): a subscriber's own places,
-  404 unless `PUBLIC_BASE_URL` is set.
+  [the endpoints](http-api.md#member-endpoints)): a subscriber's own places
+  and their reports of what they saw, 404 unless `PUBLIC_BASE_URL` is set.
 
 ## Public pages and admin pages
 
@@ -45,7 +45,7 @@ The split is by **who the data belongs to**:
 | Surface | Audience | Contents | Auth |
 |---|---|---|---|
 | `/`, `/static/*`, `/api/public/*` | anyone | Space weather and model output, and whether the member page is at this address. Never a recipient, token, address of a subscription or log row. | none |
-| `/account`, `/api/member/*` | a subscriber | Only that person's own subscriptions. The page itself holds no data. | the token from a link mailed to their address, sent as a header |
+| `/account`, `/api/member/*` | a subscriber | Only that person's own subscriptions and observations. The page itself holds no data. | the token from a link mailed to their address, sent as a header |
 | sign-up, `/confirm/<token>`, `/unsubscribe/<token>` (not built) | a subscriber | Confirming a sign-up; stopping the alerts. | possession of the link |
 | `/sms/inbound` | Twilio | Inbound SMS webhook. | Twilio signature |
 | `/admin`, `/api/admin/*` | the host | Everything about the instance, with recipients masked on screen. | admin password |
@@ -130,7 +130,7 @@ How the link works, and why:
   `localStorage` after the first open, and the script takes it out of the
   address bar. On a new device, or after "Sign out", entering the address at
   `/account` mails the link again. Whoever can read the mailbox can get in; that
-  is equally true of any password with "forgot my password". "New link" on the
+  is equally true of any password with "forgot my password". "Sign out everywhere else" on the
   page replaces the token, which stops every older link and every other
   browser. Until then the link does not expire, and every mail carries the
   same one.
@@ -164,7 +164,7 @@ How the link works, and why:
   an undo link. The request does not look at whether the new address already gets
   alerts here, so its answer cannot say; that change is refused when it is
   confirmed, where only the owner of that mailbox sees the answer. A second
-  request replaces the first, and "New link" cancels a change that is waiting.
+  request replaces the first, and "Sign out everywhere else" cancels a change that is waiting.
   The confirm mail goes to an address someone typed, so it is limited like
   the sign-in link: once an hour per member and address, out of the same cap
   for the whole server. Its hour is not the one the address's sign-in link
@@ -179,7 +179,7 @@ How the link works, and why:
   one mails nothing. So the notice it gets carries `/account#undo=<token>`,
   which, again by a button, moves the alerts back, replaces the sign-in token
   and tells the other address without a link. Nothing done from the new
-  address can stop it: "New link" leaves the undo alone, a second change is
+  address can stop it: "Sign out everywhere else" leaves the undo alone, a second change is
   refused until the 7 days are over, and a request that passed its token
   check before the undo cannot write after it (every write to the row is
   conditional on the token it read). The cost is that the old mailbox keeps
@@ -192,7 +192,7 @@ How the link works, and why:
 
 What it does not cover yet: SMS and inReach recipients have a `Recipient` row
 and a token but no way to be sent the link, and a member cannot add or remove a
-place or report a night ([roadmap](roadmap.md#web-service-auroramineaunet)).
+place ([roadmap](roadmap.md#web-service-auroramineaunet)).
 Two email recipients cannot be merged into one from the page. Not tested: that
 every mail client keeps the `#` part of a link.
 
@@ -239,7 +239,7 @@ Three kinds of abuse, each with its own control:
 |---|---|
 | **Mail-bombing a third party** with confirmation emails | At most one confirmation email per address per 24 hours; a per-instance daily cap on confirmation emails (start at 50); pending rows expire after 24 hours and are deleted. |
 | **Filling the database or the check cycle** | At most 5 active locations per recipient; a per-instance cap on active subscriptions (see scaling below); a cap on pending rows. |
-| **Burning the upstream allowance** (Open-Meteo, Nominatim) | Built: `/point`, `/tonight`, `/nearby` and `/locate` are cached and have server-wide per-minute and per-day budgets; grid requests are paced. |
+| **Burning the upstream allowance** (Open-Meteo, Nominatim) | Built: `/point`, `/tonight`, `/nearby` and `/locate` are cached and have server-wide per-minute and per-day budgets; grid requests are paced. A place name typed into a member's report has its own server-wide budget. |
 | **Bots hammering the form** | Per-IP rate limit at the edge (Cloudflare: a free rate-limiting rule on `/api/public/subscriptions`); a honeypot field; add Cloudflare Turnstile only if bots actually show up. |
 
 The app's budgets are deliberately **server-wide, not per visitor**. What they

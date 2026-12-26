@@ -8,7 +8,7 @@ re-fetch that (conditions drift); instead we link the observation to the nearest
 ``AlertLog`` snapshot, since the check loop logs one snapshot per cycle per
 subscription regardless of whether an alert fired.
 
-Two linking strategies:
+Three linking strategies:
 
 * **reply** – a "Y/N" reply (SMS, email, or an inReach message via the
   mailbox) answers a specific alert, so we link to the snapshot of the alert
@@ -22,6 +22,16 @@ Two linking strategies:
   set), so the reply labels the site, and the observation takes its lat/lon.
 * **nearest** – an unsolicited report at some ``observed_at`` links to the
   closest snapshot in time (alerted or not) within a tolerance window.
+* **later** – a report at a place the server does not check has no snapshot.
+  It is stored with its coordinates, and ``backfill.link_pending`` (the
+  server's daily job, or ``aurora-import --pending``) reconstructs the
+  conditions and links it.
+
+A caller that knows which alert an answer is about (the member page, for the
+site of a reach alert) passes that snapshot as ``alert``.
+
+In each case a recipient has one label per snapshot: a newer answer replaces
+the older one, however each arrived, or the fit would count that snapshot twice.
 
 Datetimes are normalised to naive UTC to match the rest of the DB (see the
 datetime-hygiene item in docs/roadmap.md).
@@ -88,7 +98,7 @@ def _subscription_ids(
     return []
 
 
-def _nearest_snapshot(
+def nearest_snapshot(
     db: Session, sub_ids: list[int], observed_at: dt.datetime
 ) -> AlertLog | None:
     """Closest AlertLog (any outcome) to *observed_at* within _LINK_WINDOW."""
@@ -154,7 +164,9 @@ def record_observation(
     intensity: int | None = None,
     source: str = "report_api",
     note: str | None = None,
+    place: str | None = None,
     link: str = "nearest",
+    alert: AlertLog | None = None,
 ) -> Observation:
     """
     Persist an observation, linking it to the best AlertLog snapshot.
@@ -163,40 +175,61 @@ def record_observation(
 
     *link* selects the strategy: ``"reply"`` links to the snapshot of the alert
     last sent to the recipient (for Y/N answers); ``"nearest"`` links to the
-    closest snapshot in time to *observed_at* (for unsolicited reports).
+    closest snapshot in time to *observed_at* (for unsolicited reports);
+    ``"later"`` links to nothing yet (a report at *lat*, *lon*, named *place*,
+    where nothing is logged).  *alert* names the snapshot instead, when the
+    caller knows which alert the answer is about.
 
-    A second reply to the same alert updates the first one: one alert gives one
-    label, and the newest answer wins ("Y", then "N, sorry, it was clouds").
+    A recipient's second answer for the same snapshot updates the first one:
+    one snapshot gives one label, and the newest answer wins ("Y", then "N,
+    sorry, it was clouds"), whether it came as a reply or as a report.  A
+    "nearest" report that names its own place (*lat*, *lon*) is always a new
+    row.  A "later" report replaces the recipient's earlier one at the same
+    coordinates in the same clock hour, which is one reconstructed snapshot.
     """
     observed_at = _naive_utc(observed_at)
     sub_ids = _subscription_ids(
         db, subscription_id=subscription_id, recipient=recipient
     )
 
-    if link == "reply":
-        snapshot = _replied_alert_snapshot(db, sub_ids, observed_at)
-        earlier = snapshot and (
-            db.query(Observation)
-            .filter(
-                Observation.recipient == recipient,
-                Observation.alert_log_id == snapshot.id,
-                # Replies only: a /report may carry an intensity and a note.
-                Observation.source == source,
-            )
-            .first()
-        )
-        if earlier:
-            earlier.saw_aurora, earlier.observed_at = saw_aurora, observed_at
-            db.commit()
-            return earlier
+    snapshot = earlier = None
+    mine = (
+        db.query(Observation)
+        .filter(Observation.recipient == recipient)
+        .order_by(Observation.id.desc())
+    )
+    if link == "later":
+        # Never a subscription's snapshot: this is somewhere else.  The
+        # archives are hourly and take the hour at or before a time
+        # (openmeteo.hour_index), so one clock hour is one sky.
+        hour = observed_at.replace(minute=0, second=0, microsecond=0)
+        earlier = mine.filter(
+            Observation.subscription_id.is_(None),
+            Observation.lat == lat,
+            Observation.lon == lon,
+            Observation.observed_at >= hour,
+            Observation.observed_at < hour + dt.timedelta(hours=1),
+        ).first()
     else:
-        snapshot = _nearest_snapshot(db, sub_ids, observed_at)
+        find = _replied_alert_snapshot if link == "reply" else nearest_snapshot
+        snapshot = alert or find(db, sub_ids, observed_at)
+        # A report that names its own place is not an answer about the snapshot's.
+        if snapshot is not None and lat is None and lon is None:
+            earlier = mine.filter(Observation.alert_log_id == snapshot.id).first()
+    if earlier:
+        # A Y/N that agrees adds nothing: it has no strength, note or time looked.
+        if link != "reply" or saw_aurora != earlier.saw_aurora:
+            earlier.saw_aurora, earlier.observed_at = saw_aurora, observed_at
+            earlier.intensity, earlier.note = intensity, note
+            earlier.source = source
+            db.commit()
+        return earlier
 
-    # A reply to a reach alert labels the site that was suggested: the linked
+    # An answer to a reach alert labels the site that was suggested: the linked
     # snapshot carries that site's factors, and the observation its position.
+    # (Only an alert's snapshot has a site: "nearest" finds home snapshots.)
     if (
-        link == "reply"
-        and snapshot is not None
+        snapshot is not None
         and snapshot.site is not None
         and lat is None
         and lon is None
@@ -212,6 +245,7 @@ def record_observation(
         recipient=recipient,
         lat=lat,
         lon=lon,
+        place=place,
         subscription_id=subscription_id
         or (snapshot.subscription_id if snapshot else None),
         alert_log_id=snapshot.id if snapshot else None,

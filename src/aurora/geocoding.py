@@ -33,6 +33,12 @@ def _save_cache() -> None:
         pickle.dump(_cache, fh)
 
 
+def parse_latlon(text: str) -> tuple[float, float] | None:
+    """Return the coordinates of a bare "lat,lon" string; None for anything else."""
+    match = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*", text)
+    return (float(match.group(1)), float(match.group(2))) if match else None
+
+
 def geocode(address: str) -> tuple[float, float]:
     """
     Resolve *address* to (lat, lon).
@@ -44,9 +50,9 @@ def geocode(address: str) -> tuple[float, float]:
     Raises ValueError if the address cannot be geocoded.
     """
     # Bare "lat,lon" string – no API call needed.
-    match = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*", address)
-    if match:
-        return float(match.group(1)), float(match.group(2))
+    bare = parse_latlon(address)
+    if bare:
+        return bare
 
     if address in _cache:
         return _cache[address]

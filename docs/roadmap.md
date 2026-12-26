@@ -85,15 +85,35 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   an audit log; `AlertLog` gets `delivery_status`/`delivery_error` so the admin
   page can show failed sends (today a failed send shows only in the server log).
 - [~] **Member page.** An email subscriber signs in by a mailed link, changes
-  or pauses their own places and moves their alerts to another address
-  ([how it works](service-design.md#member-sign-in)).
+  or pauses their own places, moves their alerts to another address and
+  reports what they saw ([how it works](service-design.md#member-sign-in)).
   Left:
   - [ ] Signing in by the mailed link works in one browser and mail client.
     The "Change email" form and the confirm and undo links of an email change
     have not been opened in either. A mail client that drops the part after
     `#` would land on the sign-in form. The dashboard's "My alerts" link has
-    not been seen on a phone.
-  - [ ] Report a night from the page.
+    not been seen on a phone, and the "My observations" form has not been
+    opened in a browser.
+  - [ ] A report's time is read in the device's time zone, not the place's.
+  - [ ] A member can label every logged check of a night, and a reply and a
+    report one check apart land on two snapshots. The fit counts each as
+    an independent label. Only daylight is refused: a report in twilight is
+    kept, and the fit has no feature for how dark it was.
+  - [ ] A report or reply about a "worth the drive" alert counts with the sky
+    logged at the site when the alert was sent, which can be hours before
+    the person got there.
+  - [ ] A report "somewhere else" counts only once the daily look-up has
+    found its night in the archives, some days later. The look-up takes 100
+    reports a day, oldest first, so 100 that never link (daylight ones from
+    `POST /report`) would hold up the rest. Its aurora
+    strength is the Kp oval model, not OVATION, and its haze is a typical
+    value when the aerosol archive does not answer. The same place given two ways
+    (a name, then coordinates) is two labels, and so is a report "somewhere
+    else" for a place that also has an alert.
+  - [ ] A report links to the nearest snapshot within 3 hours. Where the place
+    was not checked for a while (alerts off, the server down), that is the sky
+    of up to 3 hours earlier or later, and the daylight check looks at the
+    report's time, not the snapshot's.
   - [ ] Add and remove places.
   - [ ] An unsubscribe link in every alert email.
   - [ ] The admin page through the owner's member sign-in.
@@ -104,7 +124,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     member who fills it can tell from what is still mailed whether an address
     gets alerts here.
   - [ ] The page does not show an email change that is waiting, and the only
-    way to cancel one is "New link". After a change the address cannot be
+    way to cancel one is "Sign out everywhere else". After a change the address cannot be
     changed again for 7 days unless it is undone, and the page does not say so
     until it is tried.
   - [ ] The undo link of an email change is mailed once. If that mail fails or
@@ -200,3 +220,6 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   pausing your own places (#36).
 - Member page: changing your own email address, confirmed from the new one and
   undone from the old one for 7 days (#39).
+- Member page: "My observations", reporting a night at one of your places,
+  at a site an alert sent you to or anywhere else, with a daily look-up of
+  the sky for reports elsewhere; one label per recipient and snapshot (#43).

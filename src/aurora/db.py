@@ -281,7 +281,8 @@ class Observation(Base):
     # Optional ordinal strength: 0 nothing, 1 camera-only/faint, 2 visible glow,
     # 3 structured/bright.  Enables a graded model later; None if unspecified.
     intensity: Mapped[int | None] = mapped_column(Integer)
-    # How the label arrived: "sms_reply", "inreach_reply", "report_api", or "manual".
+    # How the newest answer arrived: "sms_reply", "email_reply", "inreach_reply",
+    # "member_page", "report_api", "backfill" or "manual".
     source: Mapped[str] = mapped_column(String, default="report_api")
     note: Mapped[str | None] = mapped_column(String)
 
@@ -293,6 +294,8 @@ class Observation(Base):
     recipient: Mapped[str | None] = mapped_column(String, index=True)
     lat: Mapped[float | None] = mapped_column(Float)
     lon: Mapped[float | None] = mapped_column(Float)
+    # The place as the member typed it, on a report away from their subscriptions.
+    place: Mapped[str | None] = mapped_column(String)
 
     # Links to the feature snapshot and originating subscription.
     subscription_id: Mapped[int | None] = mapped_column(
@@ -422,7 +425,8 @@ def _migrate_new_columns(bind: Engine) -> None:
     Add the nullable columns newer than a table (NULL for existing rows).
 
     Reach: subscriptions.max_drive_minutes and alert_log.site_id.  A member's
-    email change: recipients.pending_* and recipients.undo_*.
+    email change: recipients.pending_* and recipients.undo_*.  A member's report
+    away from their subscriptions: observations.place.
     """
     added = []
     for table, column, ddl in (
@@ -434,6 +438,7 @@ def _migrate_new_columns(bind: Engine) -> None:
         ("recipients", "undo_address", "VARCHAR"),
         ("recipients", "undo_token", "VARCHAR"),
         ("recipients", "undo_expires_at", "DATETIME"),
+        ("observations", "place", "VARCHAR"),
     ):
         cols = _columns(bind, table)
         if cols is None or column in cols:

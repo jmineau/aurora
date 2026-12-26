@@ -4,7 +4,7 @@
    /account#confirm=<token> is the link mailed to a new address, and
    /account#undo=<token> the one mailed to the old address afterwards: each
    shows a button, and only the button changes the address.
-   Everything is inserted with textContent (place names are untrusted text). */
+   Everything is inserted with textContent (place names and notes are untrusted text). */
 (function () {
   "use strict";
   // /static/account.html is this page without its headers: never run in a frame.
@@ -28,11 +28,12 @@
   }
   function show(signedIn) {
     $("confirm").hidden = true;
+    $("signed").hidden = !signedIn;
     $("signin").hidden = signedIn;
     $("account").hidden = !signedIn;
   }
   function signOut() {
-    // Another tab may have stored a newer token ("New link"): leave that one.
+    // Another tab may have stored a newer token ("Sign out everywhere else"): leave that one.
     try { if (localStorage.getItem(KEY) === token) localStorage.removeItem(KEY); } catch (e) {}
     token = null;
     show(false);
@@ -103,6 +104,54 @@
     return form;
   }
 
+  // One row per report: when, where, what, and the note if there is one.
+  function reports(list) {
+    var box = $("reports");
+    box.textContent = "";
+    if (!list.length) box.appendChild(el("p", "empty", "No reports yet."));
+    list.forEach(function (o) {
+      var row = el("div", "card report");
+      row.appendChild(el("span", "", new Date(o.observed_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })));
+      row.appendChild(el("span", "", o.place));
+      // The form's own words for it; a Y or N reply has no strength.
+      var said = $("report-saw").querySelector('option[value="' + (o.saw_aurora ? "y" : "n") + o.intensity + '"]');
+      row.appendChild(el("b", "", said ? said.textContent : o.saw_aurora ? "Saw it" : "Saw nothing"));
+      if (!o.linked) row.appendChild(el("span", "", "(waiting for the weather archive)"));
+      if (o.note) row.appendChild(el("span", "note", o.note));
+      box.appendChild(row);
+    });
+  }
+
+  // The place list asks first ("Choose"), so nobody reports under the place
+  // they drove away from: then my places, where an alert sent me, or anywhere.
+  function choices(me) {
+    var pick = $("report-place");
+    pick.textContent = "";
+    var ask = pick.appendChild(el("option", "", "Choose"));
+    ask.value = "";
+    ask.disabled = ask.selected = true;
+    function group(label, items) {
+      if (!items.length) return;
+      var g = pick.appendChild(document.createElement("optgroup"));
+      g.label = label;
+      items.forEach(function (i) { g.appendChild(el("option", "", i[1])).value = i[0]; });
+    }
+    group("My places", me.subscriptions.map(function (s) { return ["s" + s.id, s.address]; }));
+    group("Where an alert sent me", me.alerted_sites.map(function (a) {
+      var sent = new Date(a.sent_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      return ["a" + a.id, a.place + " (alert " + sent + ")"];
+    }));
+    pick.appendChild(el("option", "", "Somewhere else")).value = "other";
+  }
+
+  // The typed place shows, and is needed, only for "Somewhere else".
+  function elsewhere() {
+    var on = $("report-place").value === "other";
+    $("report-other").parentNode.hidden = !on;
+    $("report-other").required = on;
+  }
+  $("report-place").addEventListener("change", elsewhere);
+
   function render(me) {
     show(true);
     $("who").textContent = me.address;
@@ -110,6 +159,9 @@
     list.textContent = "";
     if (!me.subscriptions.length) list.appendChild(el("p", "empty", "You have no places yet."));
     me.subscriptions.forEach(function (s) { list.appendChild(place(s)); });
+    choices(me);
+    elsewhere();
+    reports(me.observations);
   }
 
   $("link-form").addEventListener("submit", function (ev) {
@@ -129,10 +181,62 @@
       say("Done. Older links and other browsers are signed out; this one stays signed in.");
     }).catch(fail);
   });
+  // A pop-up: the *open* button shows it, the *cancel* button or Esc closes it.
+  function popup(dialog, open, cancel) {
+    $(open).addEventListener("click", function () { $(dialog).showModal(); });
+    $(cancel).addEventListener("click", function () { $(dialog).close(); });
+  }
+  // The new address is asked for in a pop-up.  It closes on any answer, and
+  // the answer shows in the message line, which stays in view (style.css).
+  popup("email-dialog", "change-email", "email-cancel");
   $("email-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
+    $("email-dialog").close();
     api("POST", "/api/member/email", { email: $("new-email").value })
-      .then(function (d) { say(d.detail); }).catch(fail);
+      .then(function (d) {
+        $("new-email").value = "";
+        say(d.detail);
+      }).catch(fail);
+  });
+  // A night is reported in a pop-up too.  It stays open on a refusal, with
+  // the reason in it, so the time or place can be corrected and sent again.
+  popup("report-dialog", "report-open", "report-cancel");
+  function problem(text) { $("report-problem").textContent = text; }
+  $("report-dialog").addEventListener("close", function () { problem(""); });
+  $("report-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    problem("");
+    var saw = $("report-saw").value;  // "y" or "n", then the strength
+    // The field holds this device's clock time; the server gets the instant.
+    var when = new Date($("report-when").value);
+    // A browser without a date and time picker shows a plain text field.
+    if (isNaN(when)) { problem("Enter the date and time like 2026-12-24T22:30."); return; }
+    // Two posts at once could both be stored for one logged time.
+    var send = ev.target.querySelector("button");
+    send.disabled = true;
+    var place = $("report-place").value;  // "s" or "a" and an id, or "other"
+    var id = Number(place.slice(1));
+    api("POST", "/api/member/observations", {
+      // One of the three: a place of mine, an alert's site, or one I typed.
+      subscription_id: place[0] === "s" ? id : undefined,
+      alert_id: place[0] === "a" ? id : undefined,
+      location: place === "other" ? $("report-other").value : undefined,
+      observed_at: when.toISOString(),
+      saw_aurora: saw[0] === "y",
+      intensity: Number(saw[1]),
+      note: $("report-note").value
+    }).then(function (list) {
+      reports(list);
+      // The place stays: the next report is most often for the same one.
+      ["report-when", "report-saw", "report-note"].forEach(function (id) { $(id).value = ""; });
+      $("report-dialog").close();
+      say("Reported. Thank you.");
+    }).catch(function (e) {
+      // Signed out meanwhile (401): the page is the sign-in form now.
+      if (token) { problem(e.message); return; }
+      $("report-dialog").close();
+      fail(e);
+    }).then(function () { send.disabled = false; });
   });
   $("sign-out").addEventListener("click", function () {
     signOut();

@@ -3,8 +3,9 @@ The member page: a subscriber signs in with a link and changes their own alerts.
 
     GET   /account                         the page (static HTML)
     POST  /api/member/link                 mail me my sign-in link
-    GET   /api/member/me                   my address and my subscriptions
+    GET   /api/member/me                   my address, subscriptions and last reports
     PATCH /api/member/subscriptions/{id}   threshold, drive limit, on or off
+    POST  /api/member/observations         I looked, at one of my places or elsewhere: saw it or not
     POST  /api/member/pause                turn all my subscriptions off
     POST  /api/member/token                new link; the old one stops working
     POST  /api/member/email                mail a confirm link to a new address
@@ -20,7 +21,8 @@ another site cannot act as the member.  Why, and what a leaked link can do, is
 in docs/service-design.md.
 
 Two routers.  ``router`` needs a valid token and every query on it filters on
-that member's ``Recipient.id``.  ``open`` needs none: the page itself, which
+that member's ``Recipient.id`` (observations, which have none, on the member's
+address).  ``open`` needs none: the page itself, which
 holds no data, the link request, which answers the same for any address, and
 the confirmation and the undo of an email change, which need the token mailed
 to the new and to the old address.
@@ -35,14 +37,24 @@ import time
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    Field,
+    field_validator,
+    model_validator,
+)
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.query import RowReturningQuery
 
-from aurora import messages, notify, reach
+from aurora import feedback, messages, notify, reach
 from aurora.config import settings
 from aurora.db import (
+    AlertLog,
     Observation,
+    ReachSite,
     Recipient,
     Subscription,
     get_db,
@@ -50,7 +62,14 @@ from aurora.db import (
     utcnow,
 )
 from aurora.email_channel import normalize_address
-from aurora.public_api import CONTENT_SECURITY_POLICY, STATIC_DIR, Budget
+from aurora.geocoding import geocode, parse_latlon
+from aurora.public_api import (
+    CONTENT_SECURITY_POLICY,
+    STATIC_DIR,
+    Budget,
+    _too_many,
+)
+from aurora.score import _darkness
 
 log = logging.getLogger(__name__)
 
@@ -88,12 +107,24 @@ _CONFIRM_TTL = dt.timedelta(hours=24)
 # time, or whoever made the first could put the undo out of reach.
 _UNDO_TTL = dt.timedelta(days=7)
 _DEAD_LINK = "That link has been used or is too old."
+# How far back a night can be reported, and how many reports the page lists.
+_REPORT_WINDOW = dt.timedelta(days=7)
+# A phone's clock may be a little ahead of the server's.
+_CLOCK_SLACK = dt.timedelta(minutes=5)
+# Place names typed into a report go to Nominatim, which allows one request a second.
+_place_budget = Budget(per_minute=10, per_day=200)
+_LAST_REPORTS = 10
+# How many "worth the drive" alerts the page offers as places to report at.
+_LAST_SITES = 5
+# How long after its alert a report at the alert's site may be: that night.
+_ALERT_NIGHT = dt.timedelta(hours=12)
 
 
 def reset() -> None:
     """Forget when links were sent (tests)."""
     _link_sent.clear()
     _link_budget._calls.clear()
+    _place_budget._calls.clear()
 
 
 # ── Who is asking ─────────────────────────────────────────────────────────────
@@ -148,7 +179,7 @@ def _write(db: Session, member: Recipient, values: dict) -> bool:
     Change *member*'s row, but only if its sign-in token is still the one read.
 
     A request reads the row and writes it in separate steps, and another
-    request can finish in between.  A confirm, an undo and "New link" each
+    request can finish in between.  A confirm, an undo and "Sign out everywhere else" each
     replace the token, so a write that was decided before one of them does
     nothing after it, and the caller refuses.  Call it before this request
     commits anything: a commit makes ``member`` read the row again.
@@ -199,10 +230,58 @@ class SubscriptionOut(BaseModel):
     active: bool
 
 
+class ObservationIn(BaseModel):
+    model_config = {"str_strip_whitespace": True}
+
+    subscription_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
+    """The place: one of the member's own subscriptions, or"""
+    alert_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
+    """the site one of their "worth the drive" alerts sent them to, or"""
+    location: str | None = Field(default=None, min_length=2, max_length=200)
+    """a place name or "lat,lon" anywhere else."""
+    observed_at: AwareDatetime
+    """When they looked.  A time without a UTC offset is refused: it would link to the wrong hour."""
+    saw_aurora: bool
+    intensity: int | None = Field(default=None, ge=0, le=3)
+    """0 nothing, 1 faint or camera only, 2 visible glow, 3 bright."""
+    note: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def _one_place(self) -> ObservationIn:
+        places = (self.subscription_id, self.alert_id, self.location)
+        if sum(p is not None for p in places) != 1:
+            raise ValueError("Give subscription_id, alert_id or location: one of them.")
+        return self
+
+
+class ObservationOut(BaseModel):
+    observed_at: dt.datetime
+    """UTC, with its offset."""
+    place: str
+    """The place as the member typed it, in the report or when subscribing, or the site an alert sent them to."""
+    saw_aurora: bool
+    intensity: int | None
+    note: str | None
+    linked: bool
+    """False while a report away from a subscription waits for its conditions."""
+
+
+class AlertedSiteOut(BaseModel):
+    id: int
+    """The ``alert_id`` to report with."""
+    place: str
+    sent_at: dt.datetime
+    """UTC, with its offset."""
+
+
 class MemberOut(BaseModel):
     channel: str
     address: str
     subscriptions: list[SubscriptionOut]
+    alerted_sites: list[AlertedSiteOut]
+    """Where the member's "worth the drive" alerts of the last 7 days sent them, newest first."""
+    observations: list[ObservationOut]
+    """The member's last reports and replies that the fit can use, newest first."""
 
 
 class SubscriptionPatch(BaseModel):
@@ -245,7 +324,116 @@ def _member_out(db: Session, member: Recipient) -> MemberOut:
         channel=member.channel,
         address=member.address,
         subscriptions=[_subscription_out(s) for s in subs],
+        alerted_sites=[
+            AlertedSiteOut(
+                id=alert.id,
+                place=_site_name(site),
+                sent_at=alert.checked_at.replace(tzinfo=dt.UTC),
+            )
+            for alert, site in _site_alerts(db, member).limit(_LAST_SITES)
+        ],
+        observations=_observations_out(db, member),
     )
+
+
+def _site_name(site: ReachSite) -> str:
+    return site.name or f"{site.lat:.2f}, {site.lon:.2f}"
+
+
+def _site_alerts(
+    db: Session, member: Recipient
+) -> RowReturningQuery[tuple[AlertLog, ReachSite]]:
+    """Select the member's "worth the drive" alerts of the last 7 days, newest first."""
+    return (
+        db.query(AlertLog, ReachSite)
+        .join(Subscription, AlertLog.subscription_id == Subscription.id)
+        .join(ReachSite, AlertLog.site_id == ReachSite.id)
+        .filter(
+            Subscription.recipient_id == member.id,
+            AlertLog.alerted.is_(True),
+            AlertLog.checked_at >= utcnow() - _REPORT_WINDOW,
+        )
+        .order_by(AlertLog.checked_at.desc(), AlertLog.id.desc())
+    )
+
+
+def _observations_out(db: Session, member: Recipient) -> list[ObservationOut]:
+    # An observation has no recipient_id: a member's own are the ones under
+    # their address, which _move keeps in step with the Recipient row.
+    rows = (
+        db.query(Observation, Subscription.address, ReachSite)
+        .outerjoin(Subscription, Observation.subscription_id == Subscription.id)
+        # An answer to a "worth the drive" alert is about the site, not home.
+        .outerjoin(AlertLog, Observation.alert_log_id == AlertLog.id)
+        .outerjoin(ReachSite, AlertLog.site_id == ReachSite.id)
+        .filter(
+            Observation.recipient == member.address,
+            # A reply that found no alert has neither, and never will.
+            or_(Observation.alert_log_id.is_not(None), Observation.lat.is_not(None)),
+        )
+        .order_by(Observation.observed_at.desc(), Observation.id.desc())
+        .limit(_LAST_REPORTS)
+    )
+    return [
+        ObservationOut(
+            observed_at=obs.observed_at.replace(tzinfo=dt.UTC),
+            # "?": a row put in by hand with a snapshot and no place.
+            place=obs.place
+            or (site and _site_name(site))
+            or home
+            or (f"{obs.lat:.2f}, {obs.lon:.2f}" if obs.lat is not None else "?"),
+            saw_aurora=obs.saw_aurora,
+            intensity=obs.intensity,
+            note=obs.note,
+            linked=obs.alert_log_id is not None,
+        )
+        for obs, home, site in rows
+    ]
+
+
+def _locate(place: str) -> tuple[float, float]:
+    """Coordinates of a place a member typed; 422 when there is no such place."""
+    # Coordinates are not searched for, so they are never held up.
+    if parse_latlon(place) is None:
+        wait = _place_budget.take()
+        if wait is not None:
+            raise _too_many(wait, "place searches")
+    not_found = HTTPException(
+        status_code=422,
+        detail="That place was not found. Try a town nearby, or coordinates "
+        "like 41.92,-112.71.",
+    )
+    try:
+        lat, lon = geocode(place)
+    except ValueError:
+        raise not_found from None
+    except Exception as exc:
+        log.warning("Member geocode failed: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail="The place search is unavailable right now. Coordinates "
+            "like 41.92,-112.71 still work.",
+        ) from exc
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise not_found
+    return lat, lon
+
+
+def _own_subscription(
+    db: Session, member: Recipient, subscription_id: int
+) -> Subscription:
+    """Return the member's subscription with that id, or raise the 404."""
+    sub = (
+        db.query(Subscription)
+        .filter(
+            Subscription.id == subscription_id, Subscription.recipient_id == member.id
+        )
+        .first()
+    )
+    if sub is None:
+        # The same for an id that does not exist and for someone else's.
+        raise HTTPException(status_code=404, detail="No such subscription.")
+    return sub
 
 
 # ── Open: the page and the link request ───────────────────────────────────────
@@ -446,7 +634,11 @@ def undo_email(
 # ── Signed in ─────────────────────────────────────────────────────────────────
 
 
-@router.get("/me", response_model=MemberOut, summary="My address and subscriptions.")
+@router.get(
+    "/me",
+    response_model=MemberOut,
+    summary="My address, my subscriptions and my last reports.",
+)
 def me(member: Recipient = Depends(require_member), db: Session = Depends(get_db)):
     return _member_out(db, member)
 
@@ -462,16 +654,7 @@ def update_subscription(
     member: Recipient = Depends(require_member),
     db: Session = Depends(get_db),
 ):
-    sub = (
-        db.query(Subscription)
-        .filter(
-            Subscription.id == subscription_id, Subscription.recipient_id == member.id
-        )
-        .first()
-    )
-    if sub is None:
-        # The same for an id that does not exist and for someone else's.
-        raise HTTPException(status_code=404, detail="No such subscription.")
+    sub = _own_subscription(db, member, subscription_id)
     for name, value in patch.model_dump(exclude_unset=True).items():
         setattr(sub, name, value)
     db.commit()
@@ -487,6 +670,91 @@ def pause(member: Recipient = Depends(require_member), db: Session = Depends(get
     )
     db.commit()
     return _member_out(db, member)
+
+
+@router.post(
+    "/observations",
+    response_model=list[ObservationOut],
+    status_code=201,
+    summary="Report whether I saw the aurora, at one of my places or elsewhere. Returns my last reports.",
+)
+def report_observation(
+    req: ObservationIn,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Store what the member saw as a label for the conditions of that time.
+
+    At one of their own places the label goes on the snapshot logged for it
+    nearest in time, and replaces the member's earlier one on it.  At the site
+    an alert sent them to it goes on that alert's snapshot, as a Y/N reply
+    would.  Anywhere else nothing was logged: the report is stored with its
+    coordinates and ``backfill.link_pending`` reconstructs the conditions later.
+
+    Nothing is stored for a time the fit could not use: outside the last 7
+    days, in daylight, or, at one of their places, with no snapshot within
+    reach (a place is logged only while its alerts are on).
+    """
+    # Before converting it: a time at the edge of the calendar cannot be made UTC.
+    age = utcnow().replace(tzinfo=dt.UTC) - req.observed_at
+    if not -_CLOCK_SLACK <= age <= _REPORT_WINDOW:
+        raise HTTPException(status_code=422, detail="Give a time in the last 7 days.")
+    when = req.observed_at.astimezone(dt.UTC).replace(tzinfo=None)
+    sub = alert = None
+    if req.subscription_id is not None:
+        sub = _own_subscription(db, member, req.subscription_id)
+        name, lat, lon = sub.address, sub.lat, sub.lon
+    elif req.alert_id is not None:
+        found = _site_alerts(db, member).filter(AlertLog.id == req.alert_id).first()
+        if found is None:
+            # The same for one that does not exist, is too old or is someone else's.
+            raise HTTPException(status_code=404, detail="No such alert.")
+        alert, site = found
+        name, lat, lon = _site_name(site), site.lat, site.lon
+        # The label goes on the sky logged when the alert was sent.
+        if not -_CLOCK_SLACK <= when - alert.checked_at <= _ALERT_NIGHT:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Give a time in the 12 hours after the alert for {name}.",
+            )
+    else:
+        name = req.location or ""  # the validator left exactly one of the two
+        lat, lon = _locate(name)
+    # The fit has no feature for daylight, so a "saw nothing" at noon would
+    # teach it that those conditions hide the aurora.  Also catches am for pm.
+    if _darkness(lat, lon, req.observed_at) == 0:
+        raise HTTPException(
+            status_code=422,
+            detail=f"The sun was up at {name} then. Check the date and the time.",
+        )
+    if sub is not None and feedback.nearest_snapshot(db, [sub.id], when) is None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Not saved: the server has no record of the sky at {name} "
+            "within 3 hours of that time. It keeps one only while the place's "
+            'alerts are on. Choose "Somewhere else" and type the place to have '
+            "the sky looked up from the weather archives.",
+        )
+    answer = {
+        "saw_aurora": req.saw_aurora,
+        "observed_at": when,
+        "recipient": member.address,
+        "intensity": req.intensity,
+        "note": req.note or None,
+        "source": "member_page",
+    }
+    if alert is not None:
+        feedback.record_observation(db, alert=alert, **answer)
+    elif sub is not None:
+        feedback.record_observation(
+            db, subscription_id=sub.id, link="nearest", **answer
+        )
+    else:
+        feedback.record_observation(
+            db, lat=lat, lon=lon, place=name, link="later", **answer
+        )
+    return _observations_out(db, member)
 
 
 @router.post(

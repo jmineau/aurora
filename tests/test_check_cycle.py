@@ -248,3 +248,7 @@ def test_check_job_runs_at_start_and_runs_late_rather_than_never(
     assert job["misfire_grace_time"] is None
     assert job["coalesce"] is True
     assert before <= job["next_run_time"] <= dt.datetime.now(dt.UTC)
+    # Once a day, by day: reports that wait for their conditions.
+    assert jobs["link_pending"]["hour"] == 12
+    # A minute late is still that day's run.
+    assert jobs["link_pending"]["misfire_grace_time"] is None

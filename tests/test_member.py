@@ -21,6 +21,7 @@ from aurora.db import (
     AlertLog,
     Base,
     Observation,
+    ReachSite,
     Recipient,
     Subscription,
     recipient_for,
@@ -34,6 +35,9 @@ ME = "me@example.com"
 OTHER = "other@example.com"
 NEW = "new@example.com"
 PHONE = "+15551234567"
+# UTC.  Midnight, and dark, at every place in `people`; noon is 12 hours away.
+NIGHT = dt.datetime(2026, 1, 15, 7, 0)
+HOUR = dt.timedelta(hours=1)
 
 # Every member route, read from the app so that a new one is covered too.
 ROUTES = sorted(
@@ -119,6 +123,7 @@ def test_the_route_list_is_what_this_file_expects():
         ("POST", "/api/member/email/confirm"),
         ("POST", "/api/member/email/undo"),
         ("POST", "/api/member/link"),
+        ("POST", "/api/member/observations"),
         ("POST", "/api/member/pause"),
         ("POST", "/api/member/token"),
     ]
@@ -189,6 +194,8 @@ def test_me_lists_only_my_own_subscriptions(api, on, people):
                 "active": True,
             }
         ],
+        "alerted_sites": [],
+        "observations": [],
     }
     assert (
         OTHER not in r.text
@@ -290,6 +297,436 @@ def test_patch_refuses_values_the_check_cycle_cannot_use(
     assert r.status_code == 422
     memory_db.refresh(sub)
     assert (sub.threshold, sub.active, sub.max_drive_minutes) == (30, True, None)
+
+
+# ── My observations ───────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def night(monkeypatch):
+    """The server's clock stopped an hour after NIGHT."""
+    monkeypatch.setattr(member, "utcnow", lambda: NIGHT + HOUR)
+
+
+def sky(db, sub, when) -> AlertLog:
+    """What the check cycle logged about a place at *when*."""
+    row = AlertLog(subscription_id=sub.id, checked_at=when)
+    db.add(row)
+    db.commit()
+    return row
+
+
+def report(api, who, sub_id, when=NIGHT, **body):
+    """Report a night at one of my places (*sub_id*), or with ``location=`` elsewhere."""
+    body = {"observed_at": f"{when.isoformat()}Z", "saw_aurora": True} | body
+    return api.post(
+        "/api/member/observations",
+        headers=bearer(who),
+        json={"subscription_id": sub_id} | body,
+    )
+
+
+def test_a_report_labels_the_nearest_snapshot_of_that_place(
+    api, on, night, people, memory_db
+):
+    who, place = people[ME]
+    second = Subscription(
+        channel="email",
+        recipient=ME,
+        recipient_id=who.id,
+        address="Bear Lake",
+        lat=41.9,
+        lon=-111.3,
+        threshold=30,
+    )
+    memory_db.add(second)
+    memory_db.commit()
+    sky(memory_db, place, NIGHT - 2 * HOUR)
+    near = sky(memory_db, place, NIGHT + dt.timedelta(minutes=20))
+    # Nearer in time, but not the place the report is about.
+    sky(memory_db, second, NIGHT)
+    sky(memory_db, people[OTHER][1], NIGHT)
+
+    r = report(
+        api,
+        who,
+        place.id,
+        # The page sends UTC; any offset is the same instant.
+        observed_at="2026-01-15T00:00:00-07:00",
+        saw_aurora=False,
+        intensity=0,
+        note="  thin cloud ",
+    )
+
+    assert r.status_code == 201 and r.headers["cache-control"] == "no-store"
+    assert r.json() == [
+        {
+            "observed_at": "2026-01-15T07:00:00Z",
+            "place": "Logan, UT",
+            "saw_aurora": False,
+            "intensity": 0,
+            "note": "thin cloud",
+            "linked": True,
+        }
+    ]
+    obs = memory_db.query(Observation).one()
+    assert (obs.recipient, obs.subscription_id, obs.alert_log_id) == (
+        ME,
+        place.id,
+        near.id,
+    )
+    assert (obs.source, obs.observed_at) == ("member_page", NIGHT)
+    assert (obs.saw_aurora, obs.intensity, obs.note) == (False, 0, "thin cloud")
+
+
+def test_a_place_that_is_someone_elses_is_refused_like_a_missing_one(
+    api, on, night, people, memory_db
+):
+    who = people[ME][0]
+    theirs = people[OTHER][1]
+    sky(memory_db, theirs, NIGHT)
+    r = report(api, who, theirs.id)
+    assert r.status_code == 404
+    assert r.json() == report(api, who, 9999).json()
+    assert memory_db.query(Observation).count() == 0
+
+
+@pytest.mark.parametrize(
+    "when,logged,status",
+    [
+        (NIGHT, NIGHT, 201),
+        # The clock is at NIGHT + 1 h: 7 days back is the limit, now is the other.
+        (NIGHT + HOUR - dt.timedelta(days=7), None, 201),
+        (NIGHT + HOUR - dt.timedelta(days=7, minutes=1), None, 422),
+        # A phone's clock may run up to 5 minutes ahead of the server's.
+        (NIGHT + HOUR + dt.timedelta(minutes=5), None, 201),
+        (NIGHT + HOUR + dt.timedelta(minutes=6), None, 422),
+        # Noon: the fit would learn that a clear day hides the aurora.
+        (NIGHT - 12 * HOUR, None, 422),
+        # Twilight, the sun about 5 degrees down: alerts go out then too.
+        (NIGHT - 6.25 * HOUR, None, 201),
+        # Dark, but the place was not being checked within 3 hours of it.
+        (NIGHT - 4 * HOUR, NIGHT - dt.timedelta(minutes=59), 409),
+        (NIGHT - 4 * HOUR, NIGHT - HOUR, 201),
+    ],
+)
+def test_a_report_the_fit_could_not_use_is_refused_and_not_stored(
+    api, on, night, people, memory_db, when, logged, status
+):
+    who, place = people[ME]
+    sky(memory_db, place, logged or when)
+    r = report(api, who, place.id, when)
+    assert r.status_code == status
+    assert memory_db.query(Observation).count() == (status == 201)
+    if status != 201:
+        # A sentence the page can show, not a list of field errors.
+        assert isinstance(r.json()["detail"], str)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"observed_at": NIGHT.isoformat()},  # no offset: which midnight?
+        # The ends of the calendar, which have no UTC time.
+        {"observed_at": "9999-12-31T23:59:59-23:59"},
+        {"observed_at": "0001-01-01T00:00:00+23:59"},
+        {"saw_aurora": None},
+        {"intensity": 4},
+        {"intensity": -1},
+        {"note": "x" * 501},
+        {"subscription_id": 2**63},
+        # One place: a subscription or a typed one, not both and not neither.
+        {"location": "Snowville"},
+        {"subscription_id": None},
+    ],
+)
+def test_a_report_with_values_that_make_no_sense_is_refused(
+    api, on, night, people, memory_db, body
+):
+    who, place = people[ME]
+    sky(memory_db, place, NIGHT)
+    assert report(api, who, place.id, **body).status_code == 422
+    assert memory_db.query(Observation).count() == 0
+
+
+def test_a_second_report_for_the_same_snapshot_replaces_the_first(
+    api, on, night, people, memory_db
+):
+    who, place = people[ME]
+    snapshot = sky(memory_db, place, NIGHT)
+    later = sky(memory_db, place, NIGHT + HOUR)
+
+    report(api, who, place.id, intensity=2, note="arc in the north")
+    r = report(api, who, place.id, NIGHT + dt.timedelta(minutes=10), saw_aurora=False)
+    assert r.status_code == 201 and len(r.json()) == 1
+    obs = memory_db.query(Observation).one()
+    assert obs.alert_log_id == snapshot.id
+    assert (obs.saw_aurora, obs.intensity, obs.note) == (False, None, None)
+    assert obs.observed_at == NIGHT + dt.timedelta(minutes=10)
+
+    # Another snapshot of the same night is another label.
+    r = report(api, who, place.id, NIGHT + HOUR)
+    assert [o["saw_aurora"] for o in r.json()] == [True, False]
+    assert {o.alert_log_id for o in memory_db.query(Observation)} == {
+        snapshot.id,
+        later.id,
+    }
+
+
+def drive_alert(db, sub, when, name="Snowville, UT") -> AlertLog:
+    """A "worth the drive" alert sent for *sub* at *when*: the site's snapshot."""
+    site = ReachSite(grid_key=f"25:{when}:{sub.id}", lat=41.93, lon=-112.71, name=name)
+    row = AlertLog(subscription_id=sub.id, checked_at=when, alerted=True, site=site)
+    db.add(row)
+    db.commit()
+    return row
+
+
+def test_a_report_at_the_site_an_alert_sent_me_to_labels_that_alert(
+    api, on, night, people, memory_db, monkeypatch
+):
+    who, home = people[ME]
+    alert = drive_alert(memory_db, home, NIGHT - 2 * HOUR)
+    last_night = drive_alert(memory_db, home, NIGHT - 24 * HOUR, name=None)
+    # Not offered: too old, someone else's, and what was logged about home.
+    old = drive_alert(memory_db, home, NIGHT - 8 * 24 * HOUR)
+    theirs = drive_alert(memory_db, people[OTHER][1], NIGHT - HOUR)
+    sky(memory_db, home, NIGHT)
+
+    me = api.get("/api/member/me", headers=bearer(who)).json()
+    # A site that has no name yet goes by its coordinates.
+    assert me["alerted_sites"] == [
+        {"id": alert.id, "place": "Snowville, UT", "sent_at": "2026-01-15T05:00:00Z"},
+        {
+            "id": last_night.id,
+            "place": "41.93, -112.71",
+            "sent_at": "2026-01-14T07:00:00Z",
+        },
+    ]
+
+    r = report(api, who, None, alert_id=alert.id, intensity=3)
+    assert r.status_code == 201
+    assert [(o["place"], o["linked"]) for o in r.json()] == [("Snowville, UT", True)]
+    obs = memory_db.query(Observation).one()
+    assert (obs.alert_log_id, obs.subscription_id) == (alert.id, home.id)
+    assert (obs.lat, obs.lon, obs.observed_at) == (41.93, -112.71, NIGHT)
+    # One label per alert: a second report replaces it, as a reply would.
+    r = report(api, who, None, alert_id=alert.id, saw_aurora=False)
+    assert [o["saw_aurora"] for o in r.json()] == [False]
+
+    noon = f"{(NIGHT - 12 * HOUR).isoformat()}Z"
+    for body, status, why in (
+        ({"alert_id": old.id}, 404, "No such alert"),
+        ({"alert_id": theirs.id}, 404, "No such alert"),
+        ({"alert_id": alert.id, "subscription_id": home.id}, 422, ""),
+        # The night after, and before it was sent: not this alert's sky.
+        ({"alert_id": last_night.id}, 422, "12 hours after"),
+        ({"alert_id": alert.id, "observed_at": "2026-01-15T04:00:00Z"}, 422, "12 h"),
+        # In time for last night's alert, but the sun was up at the site.
+        ({"alert_id": last_night.id, "observed_at": noon}, 422, "sun was up"),
+    ):
+        r = report(api, who, None, **body)
+        assert r.status_code == status and why in r.text, body
+    assert memory_db.query(Observation).count() == 1
+
+    monkeypatch.setattr(member, "_LAST_SITES", 1)
+    me = api.get("/api/member/me", headers=bearer(who)).json()
+    assert [a["id"] for a in me["alerted_sites"]] == [alert.id]
+
+
+SNOWVILLE = (41.93, -112.71)
+
+
+@pytest.fixture
+def places(monkeypatch):
+    """The place search knows one name; coordinates never reach the network."""
+
+    def geocode(text):
+        if text == "Snowville":
+            return SNOWVILLE
+        assert text[0].isdigit(), text
+        return main.geocode(text)
+
+    monkeypatch.setattr(member, "geocode", geocode)
+
+
+def elsewhere(api, who, where="Snowville", when=NIGHT, **body):
+    return report(api, who, None, when, location=where, **body)
+
+
+def test_a_report_somewhere_else_waits_for_its_conditions(
+    api, on, night, places, people, memory_db
+):
+    who, home = people[ME]
+    # Logged for home at that very minute, but the report is not about home.
+    sky(memory_db, home, NIGHT)
+
+    r = elsewhere(api, who, intensity=3, note="pillars")
+    assert r.status_code == 201
+    assert r.json() == [
+        {
+            "observed_at": "2026-01-15T07:00:00Z",
+            "place": "Snowville",
+            "saw_aurora": True,
+            "intensity": 3,
+            "note": "pillars",
+            "linked": False,
+        }
+    ]
+    obs = memory_db.query(Observation).one()
+    assert (obs.recipient, obs.subscription_id, obs.alert_log_id) == (ME, None, None)
+    assert (obs.lat, obs.lon, obs.place) == (*SNOWVILLE, "Snowville")
+    assert (obs.source, obs.observed_at) == ("member_page", NIGHT)
+
+    # The same place in the same clock hour is the same sky: the newer answer.
+    r = elsewhere(api, who, when=NIGHT + dt.timedelta(minutes=59), saw_aurora=False)
+    assert [o["saw_aurora"] for o in r.json()] == [False]
+    # The next hour is its own label, however close, and so is another member's.
+    assert len(elsewhere(api, who, when=NIGHT + HOUR).json()) == 2
+    assert len(elsewhere(api, people[OTHER][0]).json()) == 1
+    memory_db.query(Observation).filter(
+        Observation.observed_at == NIGHT + HOUR
+    ).delete()
+    memory_db.query(Observation).filter(Observation.recipient == OTHER).delete()
+    memory_db.commit()
+    # Coordinates need no search.  Later that night, and another place, are new.
+    r = elsewhere(api, who, "41.93,-112.71", NIGHT - 2 * HOUR)
+    assert [o["place"] for o in r.json()] == ["Snowville", "41.93,-112.71"]
+    assert len(elsewhere(api, who, "41.5,-112.0").json()) == 3
+    # A report at home that night is its own label, on home's snapshot.
+    assert [o["linked"] for o in report(api, who, home.id).json()].count(True) == 1
+    assert memory_db.query(Observation).count() == 4
+
+
+@pytest.mark.parametrize(
+    "where,when,status",
+    [
+        ("Nowhere at all", NIGHT, 422),
+        ("95,200", NIGHT, 422),  # not on the globe
+        ("x", NIGHT, 422),  # too short to be a place
+        ("Snowville", NIGHT - 12 * HOUR, 422),  # noon there
+        ("Snowville", NIGHT - 8 * 24 * HOUR, 422),
+        ("The search is down", NIGHT, 502),
+    ],
+)
+def test_a_report_somewhere_else_that_cannot_be_used_is_not_stored(
+    api, on, night, people, memory_db, monkeypatch, where, when, status
+):
+    def geocode(text):
+        if text == "Snowville":
+            return SNOWVILLE
+        if text == "Nowhere at all":
+            raise ValueError("Could not geocode address")
+        if text == "The search is down":
+            raise TimeoutError("Nominatim did not answer")
+        return main.geocode(text)  # "lat,lon": no network
+
+    monkeypatch.setattr(member, "geocode", geocode)
+    r = elsewhere(api, people[ME][0], where, when)
+    assert r.status_code == status
+    assert memory_db.query(Observation).count() == 0
+
+
+def test_place_searches_come_out_of_one_allowance(
+    api, on, night, places, people, memory_db, monkeypatch
+):
+    monkeypatch.setattr(member, "_place_budget", public_api.Budget(1, 1))
+    who = people[ME][0]
+    assert elsewhere(api, who).status_code == 201
+    r = elsewhere(api, who, when=NIGHT - 2 * HOUR)
+    assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+    # Coordinates are not searched for, so they still work.
+    assert elsewhere(api, who, "41.93,-112.71", NIGHT - 2 * HOUR).status_code == 201
+    # A time that is refused anyway does not use it up.
+    assert elsewhere(api, who, when=NIGHT - 8 * 24 * HOUR).status_code == 422
+    assert memory_db.query(Observation).count() == 2
+
+
+def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
+    api, on, people, memory_db
+):
+    who, place = people[ME]
+    theirs = people[OTHER][1]
+    logged = sky(memory_db, place, NIGHT)
+    logged_theirs = sky(memory_db, theirs, NIGHT)
+    memory_db.add_all(
+        [
+            Observation(
+                observed_at=NIGHT - i * HOUR,
+                saw_aurora=i == 0,
+                note=f"mine {i}",
+                recipient=ME,
+                subscription_id=place.id,
+                alert_log_id=logged.id,
+                source="email_reply" if i else "member_page",
+            )
+            for i in range(9)
+        ]
+        + [
+            # Away from my places: waiting for its conditions, and named by
+            # its coordinates when it came without a name (POST /report).
+            Observation(
+                observed_at=NIGHT - 9 * HOUR,
+                saw_aurora=False,
+                note="mine 9",
+                recipient=ME,
+                lat=41.93,
+                lon=-112.71,
+            ),
+            Observation(
+                observed_at=NIGHT - 10 * HOUR,
+                saw_aurora=False,
+                note="mine 10",
+                recipient=ME,
+                lat=41.93,
+                lon=-112.71,
+            ),
+        ]
+        + [
+            Observation(
+                observed_at=NIGHT,
+                saw_aurora=True,
+                note="theirs",
+                recipient=OTHER,
+                subscription_id=theirs.id,
+                alert_log_id=logged_theirs.id,
+            ),
+            Observation(
+                observed_at=NIGHT,
+                saw_aurora=True,
+                note="theirs, away",
+                recipient=OTHER,
+                lat=41.93,
+                lon=-112.71,
+            ),
+            # A reply that found no alert has no place, and is of no use to the fit.
+            Observation(observed_at=NIGHT, saw_aurora=True, note="lost", recipient=ME),
+        ]
+    )
+    memory_db.commit()
+
+    for _ in range(2):
+        r = api.get("/api/member/me", headers=bearer(who))
+        listed = r.json()["observations"]
+        assert [o["note"] for o in listed] == [f"mine {i}" for i in range(10)]
+        assert listed[0] == {
+            "observed_at": "2026-01-15T07:00:00Z",
+            "place": "Logan, UT",
+            "saw_aurora": True,
+            "intensity": None,
+            "note": "mine 0",
+            "linked": True,
+        }
+        assert (listed[9]["place"], listed[9]["linked"]) == ("41.93, -112.71", False)
+        assert "theirs" not in r.text and "Bozeman" not in r.text
+    # The other member sees their two and none of mine.
+    r = api.get("/api/member/me", headers=bearer(people[OTHER][0]))
+    assert sorted(o["note"] for o in r.json()["observations"]) == [
+        "theirs",
+        "theirs, away",
+    ]
+    assert memory_db.query(Observation).count() == 14
+    assert memory_db.query(AlertLog).count() == 2
 
 
 # ── The token ─────────────────────────────────────────────────────────────────
@@ -557,7 +994,7 @@ def test_the_old_address_can_undo_the_change(api, on, smtp, people, memory_db):
 def test_whoever_made_the_change_cannot_put_the_undo_out_of_reach(
     api, on, smtp, people
 ):
-    """A second change, or "New link", from the new address must leave the undo working."""
+    """A second change, or "Sign out everywhere else", from the new address must leave the undo working."""
     who = people[ME][0]
     token = moved(api, who)
     before = len(sent())
@@ -665,7 +1102,7 @@ def test_a_new_link_checked_before_an_undo_cannot_write_after_it(sessions):
         ask_change(db, signed_in(db, stored(sessions).manage_token), NEW)
     at_new = press(member.confirm_email, sessions, stored(sessions).pending_token)
 
-    # "New link" from the new address passes its token check...
+    # "Sign out everywhere else" from the new address passes its token check...
     with sessions() as in_flight:
         who = signed_in(in_flight, at_new)
         # ...the old mailbox undoes the change...
@@ -700,7 +1137,7 @@ def test_a_confirm_overtaken_by_a_new_link_changes_nothing(sessions):
     with sessions() as confirming:
         # The confirm has found the row by its token...
         who = confirming.query(Recipient).one()
-        # ..."New link" cancels the change...
+        # ..."Sign out everywhere else" cancels the change...
         with sessions() as db:
             newest = member.replace_token(signed_in(db, token), db).token
         # ...and then the confirm writes.
@@ -880,6 +1317,10 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     assert '"confirm="' in js and js.count("/api/member/email/confirm") == 1
     assert '"undo="' in js and js.count("/api/member/email/undo") == 1
     assert 'id="confirm-yes"' in api.get("/static/account.html").text
+    # A report is posted from the form; a note is untrusted text.
+    assert js.count("/api/member/observations") == 1 and "innerHTML" not in js
+    assert '"Somewhere else"' in js and "location:" in js
+    assert 'id="report-form"' in api.get("/static/account.html").text
     # The token never goes into a URL or a cookie.
     assert "document.cookie" not in js and "?token" not in js
     # The drive limit the form offers, in hours, is the one the server accepts.

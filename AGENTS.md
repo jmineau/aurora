@@ -71,7 +71,7 @@ src/aurora/
   tonight.py         dashboard hourly outlook at a point; no DB
   grid.py            dashboard map grid and oval summary, built in the background; no DB
   calibration.py     fit P(saw | conditions) from Observations; aurora-calibrate
-  backfill.py        reconstruct past conditions for logged sightings; aurora-import
+  backfill.py        reconstruct past conditions for sightings in a CSV and for stored reports without a snapshot; aurora-import
   space_weather.py   Kp oval model, a stand-in for OVATION where there is none
   config.py          Settings, from the environment and .env
   db.py              SQLAlchemy models and the SQLite migrations
@@ -86,7 +86,7 @@ src/aurora/
   inbox.py           IMAP poller: inReach pairing, email and inReach replies
   public_api.py      /api/public/* and the dashboard page; no DB
   admin.py           /admin, read-only, behind HTTP Basic auth
-  member.py          /account and /api/member/*: a subscriber's own alerts, by a mailed link
+  member.py          /account and /api/member/*: a subscriber's own alerts and reports, by a mailed link
   static/            the three pages: plain HTML, JS and CSS, no build step
 data/                scripts that build the rasters, and the CSV template for aurora-import.
                      The rasters (bortle.npy; optional elevation.npy, horizon.npy) are not in git
@@ -142,6 +142,27 @@ changing it:
   cap makes it unique per cycle, so
   `AlertLog.alerted` must be True only for the snapshot whose alert was sent (or
   would have been, when collect-only).
+- **One label per recipient and snapshot.** `feedback.record_observation`
+  replaces the recipient's earlier label on the snapshot it links to, whether
+  each came as a reply or as a report, or the fit would count that snapshot
+  twice. A Y/N that agrees with the label leaves it as it is, and a report
+  with its own `lat`/`lon` is always a new row. A new way for a subscriber to
+  answer goes through it.
+- A report from the member page at one of the member's places links to the
+  home snapshot of that place nearest in time. It is refused, not stored,
+  when none is within 3 h (an unlinked label does nothing) and when the sun
+  was up there (the fit has no feature for daylight).
+- A report from the member page at the site of one of the member's reach
+  alerts (`alert_id`) goes on that alert's snapshot, like a Y/N reply to it:
+  `record_observation(alert=...)`.
+- A report at a typed place has no snapshot: `record_observation(link="later")`
+  stores it with its coordinates, and `backfill.link_pending` (the server's
+  daily `link_pending` job, and `aurora-import --pending`) gives it a
+  reconstructed one. Never send it
+  through `"nearest"`, which would put it on the member's home snapshot. A
+  newer one at the same coordinates in the same clock hour (UTC) replaces it:
+  the archives are hourly. `link_pending` leaves a report waiting rather than
+  link it without Kp, and leaves out one made in daylight.
 - Whether a label is a true or false positive or negative is derived at fit time
   from `alerted` and `saw_aurora`, never stored.
 
@@ -217,7 +238,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   A member is a `Recipient`, found by the bearer token from their link
   (`/account#<token>`). Every query on `member.router` filters on that
   `Recipient.id`; an id that belongs to someone else answers like one that does
-  not exist. The token goes in a header, never in a path, a query or a cookie,
+  not exist. Observations have no `recipient_id`: a member's own are the rows
+  under their address (`Observation.recipient`). The token goes in a header, never in a path, a query or a cookie,
   and a GET never changes anything: mail scanners open links.
 - **A member's address is stored three times**: `Recipient.address` and the
   `recipient` string on their `Subscription` and `Observation` rows, which the
@@ -225,7 +247,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   transaction; anything else that renames a recipient must too.
 - **Nothing the signed-in member does may stop the undo of an email change**
   (`Recipient.undo_*`): it is the old mailbox's way back from a change someone
-  else made. "New link" leaves it, and a second change waits until it expires.
+  else made. "Sign out everywhere else" leaves it, and a second change waits until it expires.
 - **Write a `Recipient` row through `member._write`**, which changes it only if
   the sign-in token is still the one the request read. FastAPI runs the token
   check and the handler as separate steps, and a confirm, an undo or "New
