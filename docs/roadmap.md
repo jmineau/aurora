@@ -95,6 +95,9 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   - [ ] SMS and inReach recipients have no way to be sent a link.
   - [ ] The link limits (once an hour per address, 100 a day) are in memory and
     reset on restart.
+  - [ ] The cap on link mails is one for the whole server, so a signed-in
+    member who fills it can tell from what is still mailed whether an address
+    gets alerts here.
   - [ ] The page does not show an email change that is waiting, and the only
     way to cancel one is "New link".
   - [ ] The member page's mails have the aurora mailbox as `Reply-To`, like an
@@ -184,4 +187,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The map scores cloud by layer, like a point check (#34).
 - Member page: sign-in by a mailed link, the `Recipient` table, changing and
   pausing your own places (#36).
-- Member page: changing your own email address, confirmed from the new one (#38).
+- Member page: changing your own email address, confirmed from the new one (#39).

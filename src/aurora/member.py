@@ -64,9 +64,10 @@ _PAGE_HEADERS = {
 }
 
 # The link request is open to anyone who can reach the server, and the confirm
-# link of an email change goes to an address a member typed.  Each mail comes
-# out of the allowance the alerts need: one of either kind an hour per address,
-# and a cap for the whole server (5 a minute, 100 a day).
+# link of an email change goes to an address a member typed.  Each of those
+# mails comes out of the allowance the alerts need: a sign-in link once an hour
+# per address, a confirm link once an hour per member and address, and one cap
+# on both for the whole server (5 a minute, 100 a day).
 # shortcut: in memory, so both reset on restart; move to the database if a restart is ever used to get around them.
 _LINK_GAP_S = 3600.0
 _link_sent: dict[str, float] = {}
@@ -76,9 +77,9 @@ LINK_ANSWER = (
     "It is sent at most once an hour."
 )
 EMAIL_ANSWER = (
-    "A confirmation link is on its way to that address, unless it was mailed "
-    "in the last hour. Your alerts keep going to the old address until the "
-    "link is opened and confirmed."
+    "A confirmation link is on its way to that address. It is sent at most "
+    "once an hour. Your alerts keep going to the old address until the link "
+    "is opened and confirmed."
 )
 _CONFIRM_TTL = dt.timedelta(hours=24)
 
@@ -213,10 +214,10 @@ def manage_page():
     return FileResponse(STATIC_DIR / "manage.html", headers=_PAGE_HEADERS)
 
 
-def _may_mail(address: str) -> bool:
-    """Take one link mail to *address* from the limits; False if it may not go."""
+def _may_mail(key: str) -> bool:
+    """Take one link mail from the limits; False if it may not go.  *key* names its hour."""
     now = time.monotonic()
-    if now - _link_sent.get(address, -_LINK_GAP_S) < _LINK_GAP_S:
+    if now - _link_sent.get(key, -_LINK_GAP_S) < _LINK_GAP_S:
         return False
     if not settings.email_enabled:
         # Collect-only would write the link to the log; a link must only be mailed.
@@ -225,11 +226,11 @@ def _may_mail(address: str) -> bool:
     if _link_budget.take() is not None:
         log.warning("Member link not sent: the server-wide cap is reached.")
         return False
-    _link_sent[address] = now
+    _link_sent[key] = now
     return True
 
 
-def _mail(address: str, subject: str, body: str) -> None:
+def _mail(address: str, subject: str, body: str, key: str = "") -> None:
     """Send a member mail.  Not an alert, so it does not go through deliver()."""
     try:
         notify.get_notifier("email").send(address, subject, body)
@@ -238,7 +239,7 @@ def _mail(address: str, subject: str, body: str) -> None:
             '"%s" to %s was not sent: %s', subject, notify.mask_recipient(address), exc
         )
         # Let them ask again; the server-wide cap still bounds the retries.
-        _link_sent.pop(address, None)
+        _link_sent.pop(key, None)
 
 
 @open.post(
@@ -267,7 +268,11 @@ def request_link(
         link = f"{settings.public_base_url}/manage#{member.manage_token}"
         # After the response, so a known address does not answer more slowly.
         background.add_task(
-            _mail, address, messages.SIGN_IN_SUBJECT, messages.format_sign_in(link)
+            _mail,
+            address,
+            messages.SIGN_IN_SUBJECT,
+            messages.format_sign_in(link),
+            address,
         )
     return LinkOut()
 
@@ -322,8 +327,6 @@ def confirm_email(
         {Observation.recipient: new}
     )
     db.commit()
-    # The confirm mail used the new address's hour: let it ask for its sign-in link.
-    _link_sent.pop(new, None)
     if settings.email_enabled:
         background.add_task(
             _mail,
@@ -425,9 +428,13 @@ def request_email_change(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if address == member.address:
         raise HTTPException(status_code=422, detail="That is already your address.")
+    # The hour is this member's own, not the one the address's sign-in link
+    # uses: sharing it would show whether the address is a member's, and let
+    # one member hold up another's sign-in link.  A space is in no address.
+    key = f"{member.id} {address}"
     # Only when the mail goes out: a second request within the hour must not
     # replace the token in the mail that was sent.
-    if _may_mail(address):
+    if _may_mail(key):
         member.pending_address = address
         member.pending_token = new_token()
         member.pending_expires_at = utcnow() + _CONFIRM_TTL
@@ -438,5 +445,6 @@ def request_email_change(
             address,
             messages.EMAIL_CONFIRM_SUBJECT,
             messages.format_email_confirm(link),
+            key,
         )
     return LinkOut(detail=EMAIL_ANSWER)

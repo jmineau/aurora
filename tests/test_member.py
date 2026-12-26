@@ -5,16 +5,23 @@ No network and no mail: SMTP is the stub from the email tests.
 """
 
 import datetime as dt
+from email.message import EmailMessage
 from types import SimpleNamespace
 
 import pytest
 from fastapi import BackgroundTasks
 
 import aurora.main as main
-from aurora import email_channel, member, public_api, reach
+from aurora import email_channel, inbox, member, public_api, reach
 from aurora.config import Settings, settings
-from aurora.db import AlertLog, Recipient, Subscription, recipient_for, utcnow
-from aurora.feedback import record_observation
+from aurora.db import (
+    AlertLog,
+    Observation,
+    Recipient,
+    Subscription,
+    recipient_for,
+    utcnow,
+)
 
 from .test_email_channel import FakeSMTP
 
@@ -454,7 +461,8 @@ def test_the_address_changes_only_when_the_new_address_confirms(
     assert "n...@example.com" in notice.get_content()
     assert NEW not in notice.get_content() and "/manage" not in notice.get_content()
 
-    # The link works once, and the new address can ask for its sign-in link at once.
+    # The link works once.  The confirm mail did not use the hour of the new
+    # address's sign-in link.
     assert confirm(api, confirm_token(msg)).status_code == 404
     ask(api, NEW)
     assert (
@@ -509,55 +517,94 @@ def test_a_reply_from_the_new_address_labels_the_same_alert(
 ):
     who, place = people[ME]
     alert = AlertLog(subscription_id=place.id, checked_at=utcnow(), alerted=True)
-    memory_db.add(alert)
+    theirs = AlertLog(
+        subscription_id=people[OTHER][1].id, checked_at=utcnow(), alerted=True
+    )
+    memory_db.add_all([alert, theirs])
     memory_db.commit()
 
-    def reply(sender, saw):
-        return record_observation(
-            memory_db,
-            saw_aurora=saw,
-            recipient=sender,
-            source="email_reply",
-            link="reply",
-        )
+    def reply(sender, text):
+        """A reply as the mailbox poller hands it over; returns the sender's labels."""
+        msg = EmailMessage()
+        msg["From"] = sender
+        msg.set_content(text)
+        inbox._process_email_reply(memory_db, msg, sender)
+        return memory_db.query(Observation).filter_by(recipient=sender).all()
 
-    before = reply(ME, True)
+    (before,) = reply(ME, "Y")
+    (other,) = reply(OTHER, "Y")
     change(api, who, NEW)
     assert confirm(api, confirm_token(sent()[0])).status_code == 200
 
     # The reply finds the subscription by the new address, and replaces the
     # answer given from the old one instead of adding a second label.
-    after = reply(NEW, False)
-    assert after.id == before.id and after.recipient == NEW
+    (after,) = reply(NEW, "N, clouds")
+    assert after.id == before.id and after.saw_aurora is False
     assert (after.subscription_id, after.alert_log_id) == (place.id, alert.id)
-    assert after.saw_aurora is False
-    assert reply(ME, True).alert_log_id is None
+    # Someone else's label did not move.
+    memory_db.refresh(other)
+    assert (other.recipient, other.alert_log_id) == (OTHER, theirs.id)
 
 
-def test_confirm_mails_count_against_the_link_limits(
-    api, on, smtp, people, monkeypatch
-):
-    who = people[ME][0]
-    # Once an hour per address: the second request mails nothing and leaves
-    # the link that was mailed working.
+def test_a_confirm_mail_goes_once_an_hour_per_member_and_address(api, on, smtp, people):
+    who, other = people[ME][0], people[OTHER][0]
+    # The second request mails nothing and leaves the mailed link working.
     change(api, who, NEW)
     assert change(api, who, NEW).json() == {"detail": member.EMAIL_ANSWER}
     assert [m["To"] for m in sent()] == [NEW]
-    # The hour is the one the sign-in link uses.
-    ask(api, OTHER)
-    change(api, who, OTHER)
-    assert [m["To"] for m in sent()] == [NEW, OTHER]
-    assert sent()[1]["Subject"] == "Your aurora alerts sign-in link"
+    # Another member's hour is their own.
+    change(api, other, NEW)
+    assert [m["To"] for m in sent()] == [NEW, NEW]
     assert confirm(api, confirm_token(sent()[0])).status_code == 200
 
-    # And the cap for the whole server.
-    monkeypatch.setattr(member, "_link_budget", public_api.Budget(1, 1))
-    other = people[OTHER][0]
+
+def test_a_change_request_cannot_show_who_is_a_member(
+    api, on, smtp, people, monkeypatch
+):
+    """The confirm mail must not share its hour with the address's sign-in link."""
+    # More mails than the server sends in a minute; the cap has its own test.
+    monkeypatch.setattr(member, "_link_budget", public_api.Budget(100, 100))
+    who = people[ME][0]
+    change(api, who, NEW)
+    first = confirm_token(sent()[0])
+    for address in (OTHER, "stranger@example.com"):
+        # Only a member's address is mailed its sign-in link...
+        ask(api, address)
+        before = len(sent())
+        # ...but the change request mails both, and replaces the first token.
+        change(api, who, address)
+        assert [m["To"] for m in sent()[before:]] == [address]
+        assert confirm(api, first).status_code == 404
+        first = confirm_token(sent()[-1])
+    # And nobody can use up the hour of a member's sign-in link.
     before = len(sent())
-    change(api, other, "a@example.com")
-    assert change(api, other, "b@example.com").status_code == 202
-    assert [m["To"] for m in sent()[before:]] == ["a@example.com"]
-    assert other.pending_address == "a@example.com"
+    ask(api, NEW)  # not a member: nothing
+    change(api, people[OTHER][0], ME)
+    ask(api, ME)
+    assert [m["Subject"] for m in sent()[before:]] == [
+        "Confirm your new address for aurora alerts",
+        "Your aurora alerts sign-in link",
+    ]
+
+
+def test_confirm_mails_count_against_the_server_wide_cap(
+    api, on, smtp, people, monkeypatch
+):
+    monkeypatch.setattr(member, "_link_budget", public_api.Budget(1, 1))
+    who = people[ME][0]
+    change(api, who, "a@example.com")
+    assert change(api, who, "b@example.com").status_code == 202
+    assert ask(api, OTHER).status_code == 202
+    assert [m["To"] for m in sent()] == ["a@example.com"]
+    assert who.pending_address == "a@example.com"
+
+
+def test_a_failed_confirm_mail_does_not_use_up_the_hour(api, on, smtp, people):
+    FakeSMTP.fail_login = True
+    change(api, people[ME][0], NEW)
+    FakeSMTP.fail_login = False
+    change(api, people[ME][0], NEW)
+    assert [m["To"] for m in sent()] == [NEW]
 
 
 def test_a_new_link_cancels_a_waiting_change(api, on, smtp, people):

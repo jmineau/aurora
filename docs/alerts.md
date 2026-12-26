@@ -50,11 +50,13 @@ clear the [drive limit](#worth-the-drive), and turn its alerts off or on.
 
 To get your alerts at another address, enter it under "My email address". A
 link is mailed to the new address and works for 24 hours; open it and press
-the button on the page. Until then your alerts keep going to the old address,
-so a mistyped address changes nothing. Afterwards the old address gets a short
-notice, and sign-in links that were mailed to it stop working.
+the button on the page. Until then your alerts keep going to the old address.
+Afterwards the old address gets a short notice, and sign-in links that were
+mailed to it stop working.
 
-Anyone who has the link can change your alerts, so do not forward it. "New
+Anyone who has the link can change your alerts, including the address they go
+to, so do not forward it. If your alerts were moved to an address that is not
+yours, the old address can no longer sign in: ask the host to move them back. "New
 link" on the page stops every older link and signs out every other browser.
 "Sign out" forgets you on that browser only; asking for the link again signs
 you back in. The link is mailed at most once an hour, and only to an address

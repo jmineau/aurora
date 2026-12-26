@@ -136,8 +136,9 @@ How the link works, and why:
   same one.
 - **Opening a link never changes anything.** Mail scanners fetch the links in a
   message. `GET /manage` returns a page with no data, and every change is a
-  POST or PATCH with the token in a header. The unsubscribe and confirmation
-  links, when they are built, show a page with a button for the same reason.
+  POST or PATCH with the token in a header. The confirm link of an email
+  change shows a page with a button for the same reason, and so will the
+  unsubscribe and sign-up links when they are built.
 - **Tokens are stored as they are, not hashed** (`secrets.token_urlsafe(32)`).
   The server mails the same link again on request, so it has to know the
   token. A leaked database already holds the addresses, the places and the
@@ -154,21 +155,30 @@ How the link works, and why:
 - **A new address has to agree before alerts go to it.** A signed-in member
   enters a new address and the server mails it a link,
   `/manage#confirm=<token>`, good for 24 hours. The page that link opens shows
-  a button, and only the button changes anything. So a typo cannot lock a
-  person out (the mistyped mailbox never confirms, and the old address keeps
-  working), and nobody can point alerts at a mailbox that did not ask for
-  them. Confirming changes the address everywhere it is stored in one
+  a button, and only the button changes anything. So a mistyped address
+  changes nothing unless whoever reads that mailbox presses the button, and
+  nobody can point alerts at a mailbox that did not agree. Confirming changes
+  the address everywhere it is stored in one
   transaction, replaces the sign-in token, so links in the old mailbox stop
   working, and mails a short notice to the old address with the new one
   masked. The request does not look at whether the new address already gets
   alerts here, so its answer cannot say; that change is refused when it is
   confirmed, where only the owner of that mailbox sees the answer. A second
   request replaces the first, and "New link" cancels a change that is waiting.
-  The confirm mail goes to an address someone typed, so it counts against the
-  same limits as the sign-in link: one mail of either kind an hour per
-  address, and the cap for the whole server. A member who wanted to could use
-  up another address's hour, or the day's cap, by asking for changes; members
-  are people the host added.
+  The confirm mail goes to an address someone typed, so it is limited like
+  the sign-in link: once an hour per member and address, out of the same cap
+  for the whole server. Its hour is not the one the address's sign-in link
+  uses, or a member could tell from it whether an address gets alerts here.
+  A member who wanted to could still use up the day's cap by asking for
+  changes, and the hour is per address as typed, so `name+1@` and `name+2@`
+  reach one mailbox; members are people the host added.
+- **The mailbox is no longer the last word.** Before the email change, a link
+  that got out could always be undone from the mailbox: ask for the link, then
+  "New link". Now whoever holds a working sign-in link can move the alerts to
+  an address of their own, and so can a stranger who presses the button in a
+  mail sent to a mistyped address. The old address then gets only the notice:
+  its links are dead and asking for a new one mails nothing. The way back is
+  the host, who changes the address in the database.
 - **Off unless `PUBLIC_BASE_URL` is set**, and the link is only mailed when
   SMTP is configured (a collect-only server would write it to its log instead).
   A self-hoster who sets neither exposes nothing new.

@@ -159,14 +159,24 @@
   // The link mailed to a new address.  Opening it only shows the button.
   var CONFIRM = "confirm=";
   var confirming = null;
-  $("confirm-yes").addEventListener("click", function () {
+  var yes = $("confirm-yes");
+  yes.addEventListener("click", function () {
+    yes.disabled = true;
     api("POST", "/api/member/email/confirm", { token: confirming }).then(function (d) {
       // The answer is this member's new sign-in token: every older one has stopped.
       keep(d.token);
       history.replaceState(null, "", location.pathname);
-      say("Done. Your alerts now go to this address, and older sign-in links have stopped working.");
       load(null);
-    }).catch(fail);
+      say("Done. Your alerts now go to this address, and older sign-in links have stopped working.");
+    }).catch(function (e) {
+      // The server said no, so the link is of no more use: back to the page.
+      // A network failure (fetch's TypeError) keeps the link for another try.
+      if (!(e instanceof TypeError)) {
+        history.replaceState(null, "", location.pathname);
+        load(null);
+      }
+      say(e.message);
+    }).then(function () { yes.disabled = false; });
   });
 
   function start() {
