@@ -7,8 +7,9 @@ OVATION already incorporates geomagnetic conditions but Kp provides an
 independent, real-time sanity check: if Kp is very low (< 1) the aurora
 may be confined to polar latitudes regardless of the OVATION forecast.
 
-The 1-minute estimated Kp values are fetched and the most recent value is
-returned.  The endpoint updates in near-real-time.
+The feed's 1-minute estimates jump by a unit or more between minutes, so the
+value used is the mean of the last ``_WINDOW_MIN`` of them: enough to smooth
+the noise without hiding the onset of a storm for long.
 
 Data source:
   https://services.swpc.noaa.gov/json/planetary_k_index_1m.json
@@ -16,6 +17,7 @@ Data source:
 
 import datetime as dt
 import logging
+import statistics
 from dataclasses import dataclass
 
 import httpx
@@ -24,6 +26,7 @@ log = logging.getLogger(__name__)
 
 _URL = "https://services.swpc.noaa.gov/json/planetary_k_index_1m.json"
 _CACHE_TTL_SECONDS = 5 * 60  # re-fetch at most every 5 minutes
+_WINDOW_MIN = 15  # estimates averaged (one a minute)
 # When a refresh fails (on 2026-12-18 the feed came back as truncated JSON), keep
 # using a value up to this old instead of failing every check in the cycle.
 _STALE_LIMIT_SECONDS = 30 * 60
@@ -33,25 +36,27 @@ _cache: tuple[float, dt.datetime] | None = None  # (kp_value, fetched_at)
 
 @dataclass
 class KpResult:
-    kp_index: float  # most recent estimated Kp, 0–9
+    kp_index: float  # current planetary Kp, 0–9
 
 
 def _parse_latest_kp(data: list[dict]) -> float:
     """
-    Latest estimated Kp from the SWPC feed.
+    Mean of the newest ``_WINDOW_MIN`` estimated Kp values of the SWPC feed.
 
     Each entry is a dict: {"time_tag", "kp_index", "estimated_kp", "kp"}.  Prefer
-    the real-time estimated Kp; fall back to the integer kp_index; 0.0 if neither.
+    the real-time estimated Kp; fall back to the integer kp_index; skip entries
+    with neither; 0.0 if there is no value at all.
     """
-    for entry in reversed(data):
-        val = entry.get("estimated_kp", entry.get("kp_index"))
-        if val is not None:
-            return float(val)
-    return 0.0
+    values = [
+        float(val)
+        for entry in data
+        if (val := entry.get("estimated_kp", entry.get("kp_index"))) is not None
+    ][-_WINDOW_MIN:]
+    return statistics.fmean(values) if values else 0.0
 
 
 async def fetch_kp(client: httpx.AsyncClient) -> KpResult:
-    """Return the most recent estimated planetary Kp index."""
+    """Return the current planetary Kp index."""
     global _cache
 
     now = dt.datetime.now(dt.UTC)

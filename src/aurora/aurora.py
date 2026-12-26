@@ -56,6 +56,7 @@ class CheckResult:
     moon: MoonResult
     light_pollution: LightPollutionResult
     when: dt.datetime
+    bundle: FactorBundle  # the scoring inputs: what AlertLog stores for the fit
     score: ScoreBreakdown
 
     def to_dict(self) -> dict:
@@ -281,5 +282,6 @@ class AuroraChecker:
             moon=moon,
             light_pollution=lp,
             when=when,
+            bundle=bundle,
             score=score,
         )

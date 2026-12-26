@@ -35,7 +35,7 @@ only some of them is an error. Recommended settings for a long-running Pi servic
 ```ini
 DATABASE_URL=sqlite:////home/pi/aurora/aurora.db   # absolute path (note 4 slashes)
 CHECK_INTERVAL_MINUTES=15                            # OVATION updates ~every 30 min
-TWILIO_VALIDATE_SIGNATURE=true                       # if you expose the webhook (step 6)
+TWILIO_VALIDATE_SIGNATURE=true                       # the default: refuse unsigned webhook calls
 PORT=8000                                            # change if taken (Pi-hole's web UI often uses 8000)
 ```
 
@@ -116,8 +116,8 @@ tailscale funnel status
 ```
 
 Then in the Twilio console, set the phone number's **A MESSAGE COMES IN** webhook
-to `https://<pi>.<tailnet>.ts.net/sms/inbound` (POST). Keep
-`TWILIO_VALIDATE_SIGNATURE=true` so only genuine Twilio requests are accepted.
+to `https://<pi>.<tailnet>.ts.net/sms/inbound` (POST). Only
+requests signed by Twilio are accepted (`TWILIO_VALIDATE_SIGNATURE=true`).
 
 Don't want any public exposure yet? Skip this. You can still log sightings by
 POSTing to `/report` over the tailnet, or by adding rows to

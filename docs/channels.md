@@ -39,9 +39,11 @@ alone.
 
 For one-tap Y/N replies, Twilio must be able to reach `POST /sms/inbound` from
 the internet: in the Twilio console, set the number's **A message comes in**
-webhook to `https://<your public address>/sms/inbound` (POST), and set
-`TWILIO_VALIDATE_SIGNATURE=true` so only genuine Twilio requests are accepted.
-The [Pi guide](deploy-raspberry-pi.md) shows how with Tailscale Funnel.
+webhook to `https://<your public address>/sms/inbound` (POST). Only requests
+signed by Twilio are accepted (`TWILIO_VALIDATE_SIGNATURE`, on by default).
+The [Pi guide](deploy-raspberry-pi.md) shows how with Tailscale Funnel. With
+Docker behind a proxy, set `FORWARDED_ALLOW_IPS` too
+([Configuration](configuration.md)), or every reply gets a 403.
 
 Texting groups of people in the US needs Twilio's A2P 10DLC registration.
 

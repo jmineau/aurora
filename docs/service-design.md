@@ -163,7 +163,7 @@ terms and should be re-checked.) At a
 15-minute interval that is ~290 calls per subscription per day, so **the free
 tier supports roughly 30 subscriptions as the checker works today**, less what
 the dashboard uses (the default map grid uses ~3,200 a day; point checks are
-capped at 1,500 checks a day).
+capped at 250 a day and nearby searches at 10, up to 3,500 calls together).
 
 *(Phase 4 is built, 2026-12-09, with a 1 h cache: ~72 calls per subscription
 per day. The paragraphs here describe the state before it.)*
@@ -274,9 +274,9 @@ Proposed, in the order needed:
    replacing the `active` boolean, plus `confirm_token_hash` and
    `confirm_expires_at` on `Recipient`. Pending rows are deleted on expiry.
 3. **Delivery outcome on `AlertLog`** (phase 2): `delivery_status`
-   (`sent | collect_only | failed`), `delivery_error`, `channel`. Today
-   `alerted` means "decided to alert"; whether it reached anyone is only in the
-   server log, so the admin page cannot show failures yet.
+   (`sent | collect_only | failed`), `delivery_error`, `channel`. Today a
+   failed send is logged as `alerted=False` and shows only in the server log,
+   so the admin page cannot show failures yet.
 4. **Deletion**: unsubscribing a public recipient deletes the `Recipient` row
    and nulls `Observation.recipient` / `phone` on their reports, keeping the
    anonymous `(lat, lon, time, saw_aurora)` label for calibration. Today rows

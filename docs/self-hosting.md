@@ -131,7 +131,11 @@ Whichever you choose:
   lock, not the only one.
 - With a tunnel or proxy on the same machine, put `AURORA_BIND=127.0.0.1` in
   `.env` so the port is not also open on the local network.
-- If Twilio replies come in through it, set `TWILIO_VALIDATE_SIGNATURE=true`.
+- Twilio signs its webhook requests for the public `https://` address, so the
+  server must know that a proxied request came in over HTTPS. The container
+  sees the proxy as the Docker gateway, which it does not trust by default: put
+  `FORWARDED_ALLOW_IPS=*` in `.env`, together with `AURORA_BIND=127.0.0.1` so
+  that only the proxy can connect. Without it every SMS reply gets a 403.
 
 Cloudflare Tunnel ingress rule for the public paths:
 
@@ -148,8 +152,10 @@ ingress:
 - **Weather data** comes from [Open-Meteo](https://open-meteo.com/)'s free API:
   10,000 calls a day per IP address, for non-commercial use. A subscription
   uses about 72 a day, the default map about 3,200 while people are looking at
-  it, each new point someone clicks 3, and each "Best spots within 3 h" search
-  about 150 (capped at 40 searches a day). About 100 subscribers fit.
+  it, each new point someone clicks 8 (capped at 250 a day), and each "Best
+  spots within 3 h" search about 150 (capped at 10 a day; twice that in a new
+  area without the elevation raster). With the dashboard
+  used to its caps, about 45 subscribers fit; with a quiet one, about 100.
 - **Map tiles** come from OpenStreetMap's public servers, which are for light
   use. A busy public site should use a tile provider with fitting terms.
 - **SMS costs money** per text and needs Twilio's A2P 10DLC registration in the

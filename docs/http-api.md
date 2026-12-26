@@ -108,8 +108,9 @@ collect-only), plus `mailbox_enabled` and `ntfy_enabled`. With
 ### Twilio webhook
 
 `POST /sms/inbound` receives SMS replies from Twilio: STOP/START/HELP keywords,
-then Y/N answers to alerts. It is always reachable; set
-`TWILIO_VALIDATE_SIGNATURE=true` so it accepts only signed requests.
+then Y/N answers to alerts. It needs no password, but a request that Twilio did
+not sign gets a 403 (see `TWILIO_VALIDATE_SIGNATURE` in
+[Configuration](configuration.md)).
 
 ## Public endpoints
 

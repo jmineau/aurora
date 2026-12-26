@@ -16,7 +16,8 @@ Two linking strategies:
   snapshot: the per-recipient send cap (``main._select_alerts``) sends one
   alert per recipient per cycle, for its best-scoring location, and only that
   location's snapshot is flagged.  So the reply goes to the newest alerted
-  snapshot across all the recipient's subscriptions.
+  snapshot across all the recipient's subscriptions, unless a later alert
+  failed (``_replied_alert_snapshot``).
   For a reach alert the alerted snapshot is the suggested site's (``site_id``
   set), so the reply labels the site, and the observation takes its lat/lon.
 * **nearest** – an unsolicited report at some ``observed_at`` links to the
@@ -28,6 +29,7 @@ datetime-hygiene item in docs/roadmap.md).
 
 import datetime as dt
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from aurora.db import AlertLog, Observation, Subscription, utcnow
@@ -94,33 +96,32 @@ def _nearest_snapshot(
         return None
     # Home snapshots only: a reach-site snapshot (site_id set) describes a place
     # tens of km away and exists only for cycles that alerted on it.
-    rows = (
-        db.query(AlertLog)
-        .filter(AlertLog.subscription_id.in_(sub_ids), AlertLog.site_id.is_(None))
-        .all()
+    rows = db.query(AlertLog).filter(
+        AlertLog.subscription_id.in_(sub_ids),
+        AlertLog.site_id.is_(None),
+        AlertLog.checked_at.between(
+            observed_at - _LINK_WINDOW, observed_at + _LINK_WINDOW
+        ),
     )
-    best: AlertLog | None = None
-    best_delta = _LINK_WINDOW.total_seconds()
-    for row in rows:
-        if row.checked_at is None:
-            continue
-        delta = abs((row.checked_at - observed_at).total_seconds())
-        if delta <= best_delta:
-            best, best_delta = row, delta
-    return best
+    return min(rows, key=lambda r: abs(r.checked_at - observed_at), default=None)
 
 
-def _replied_alert_snapshot(db: Session, sub_ids: list[int]) -> AlertLog | None:
+def _replied_alert_snapshot(
+    db: Session, sub_ids: list[int], replied_at: dt.datetime
+) -> AlertLog | None:
     """
     Return the snapshot of the alert a Y/N reply answers, within _REPLY_WINDOW.
 
     It is the newest alerted snapshot over all of the recipient's subscriptions
-    (the per-recipient cap sends, and flags, one per cycle).
+    (the per-recipient cap sends, and flags, one per cycle).  None if a later
+    alert failed before the reply was written: a send that timed out may still
+    have arrived, so the reply could be about either, and must not replace the
+    older alert's label.
     """
     if not sub_ids:
         return None
     cutoff = utcnow() - _REPLY_WINDOW
-    return (
+    snapshot = (
         db.query(AlertLog)
         .filter(
             AlertLog.subscription_id.in_(sub_ids),
@@ -130,6 +131,15 @@ def _replied_alert_snapshot(db: Session, sub_ids: list[int]) -> AlertLog | None:
         .order_by(AlertLog.checked_at.desc(), AlertLog.id.desc())
         .first()
     )
+    # Set on every attempt, just before that cycle's snapshot is logged.
+    last_attempt = (
+        db.query(func.max(Subscription.last_alerted_at))
+        .filter(Subscription.id.in_(sub_ids))
+        .scalar()
+    )
+    if snapshot and last_attempt and snapshot.checked_at < last_attempt <= replied_at:
+        return None
+    return snapshot
 
 
 def record_observation(
@@ -157,6 +167,9 @@ def record_observation(
     *link* selects the strategy: ``"reply"`` links to the snapshot of the alert
     last sent to the recipient (for Y/N answers); ``"nearest"`` links to the
     closest snapshot in time to *observed_at* (for unsolicited reports).
+
+    A second reply to the same alert updates the first one: one alert gives one
+    label, and the newest answer wins ("Y", then "N, sorry, it was clouds").
     """
     observed_at = _naive_utc(observed_at)
     recipient = recipient or phone
@@ -165,7 +178,21 @@ def record_observation(
     )
 
     if link == "reply":
-        snapshot = _replied_alert_snapshot(db, sub_ids)
+        snapshot = _replied_alert_snapshot(db, sub_ids, observed_at)
+        earlier = snapshot and (
+            db.query(Observation)
+            .filter(
+                Observation.recipient == recipient,
+                Observation.alert_log_id == snapshot.id,
+                # Replies only: a /report may carry an intensity and a note.
+                Observation.source == source,
+            )
+            .first()
+        )
+        if earlier:
+            earlier.saw_aurora, earlier.observed_at = saw_aurora, observed_at
+            db.commit()
+            return earlier
     else:
         snapshot = _nearest_snapshot(db, sub_ids, observed_at)
 

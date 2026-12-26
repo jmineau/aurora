@@ -165,6 +165,73 @@ class TestLinking:
         obs = record_observation(db, saw_aurora=True, phone=mine.phone, link="reply")
         assert obs.alert_log_id is None
 
+    def test_second_reply_to_an_alert_replaces_the_first(self, db):
+        sub = _sub(db)
+        now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
+        alert = _snapshot(db, sub, checked_at=now - dt.timedelta(hours=1), alerted=True)
+
+        def reply(saw):
+            return record_observation(
+                db,
+                saw_aurora=saw,
+                recipient=sub.recipient,
+                source="sms_reply",
+                link="reply",
+            )
+
+        reply(True)
+        corrected = reply(False)  # "N, sorry, it was clouds"
+        assert corrected.saw_aurora is False and corrected.alert_log_id == alert.id
+        assert db.query(Observation).count() == 1
+
+        # The next alert gets its own label.
+        _snapshot(db, sub, checked_at=now, alerted=True)
+        reply(True)
+        assert db.query(Observation).count() == 2
+
+    def test_reply_after_a_failed_alert_leaves_the_older_label_alone(self, db):
+        """A send that timed out may have arrived: the reply may be about that one."""
+        sub = _sub(db)
+        now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
+        sent_at = now - dt.timedelta(hours=7)
+        sub.last_alerted_at = sent_at - dt.timedelta(milliseconds=5)
+        alert = _snapshot(db, sub, checked_at=sent_at, alerted=True)
+
+        def reply(saw, written=None):
+            return record_observation(
+                db,
+                saw_aurora=saw,
+                observed_at=written,
+                recipient=sub.recipient,
+                source="inreach_reply",
+                link="reply",
+            )
+
+        first = reply(False)
+        assert first.alert_log_id == alert.id
+
+        sub.last_alerted_at = now - dt.timedelta(milliseconds=5)
+        _snapshot(db, sub, checked_at=now, alerted=False)
+        second = reply(True)
+        assert second.id != first.id and second.alert_log_id is None
+        db.refresh(first)
+        assert first.saw_aurora is False
+
+        # Written before the failed alert but read after it: still the older alert's.
+        late = reply(True, written=now - dt.timedelta(hours=6))
+        assert late.id == first.id and late.saw_aurora is True
+
+    def test_unlinked_replies_are_each_kept(self, db):
+        for _ in range(2):
+            record_observation(
+                db,
+                saw_aurora=True,
+                recipient="+15550001111",
+                source="sms_reply",
+                link="reply",
+            )
+        assert db.query(Observation).count() == 2
+
     def test_nearest_links_to_closest_in_time(self, db):
         sub = _sub(db)
         base = dt.datetime(2026, 1, 15, 6, 0)

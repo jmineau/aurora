@@ -6,10 +6,11 @@ people actually saw, so that a score of 40 means a 40 % chance.
 
 ## The data
 
-- **Features.** Every check cycle logs every factor and the score for every
-  subscription, whether or not an alert went out.
+- **Features.** Every check cycle logs the factor values the score used, and the
+  score, for every subscription, whether or not an alert went out.
 - **Labels.** Each alert asks "Saw it? Reply Y or N". A reply on any channel
   becomes an observation linked to the conditions of the alert it answers.
+  Reply again to correct it: the newest answer to an alert counts.
   Sightings (and blank nights) can also be logged with
   [`POST /report`](http-api.md#report-a-sighting) or imported from a
   spreadsheet with past conditions reconstructed from reanalysis (see

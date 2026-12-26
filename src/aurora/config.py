@@ -74,10 +74,10 @@ class Settings(BaseSettings):
     # this many points per hour of driving.
     reach_penalty_per_hour: float = 10.0
 
-    # Validate the X-Twilio-Signature on the inbound-SMS webhook.  The endpoint
-    # writes to the DB from a public URL, so this MUST be True in production;
-    # left False by default so local/testing works without a signed request.
-    twilio_validate_signature: bool = False
+    # Validate the X-Twilio-Signature on the inbound-SMS webhook.  Without it
+    # anyone who can reach the server can stop a number's alerts or add false
+    # labels, on any channel.  Turn off only for local testing.
+    twilio_validate_signature: bool = True
 
     # ── Server ────────────────────────────────────────────────────────────────
     # Bind address for `aurora-server`.  Change the port if 8000 is taken

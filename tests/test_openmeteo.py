@@ -108,6 +108,14 @@ class TestHourlyCache:
                 await weather.fetch_weather(client, 41.0, -111.0)
             ).cloud_cover == 40.0
 
+    async def test_failed_refresh_does_not_use_a_forecast_hours_old(self, meteo, clock):
+        async with meteo.client() as client:
+            await weather.fetch_weather(client, 41.0, -111.0)
+            clock["now"] += 7 * 3600
+            meteo.fail = True
+            with pytest.raises(httpx.HTTPStatusError):
+                await weather.fetch_weather(client, 41.0, -111.0)
+
     async def test_failure_with_nothing_cached_raises(self, meteo):
         meteo.fail = True
         async with meteo.client() as client:

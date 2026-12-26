@@ -122,7 +122,7 @@ src/aurora/
   static/          index.html, app.js, admin.html, admin.js, theme.js, style.css (no build step)
   factors/         one module per factor, each exposing fetch_*() -> *Result dataclass
     ovation.py       NOAA SWPC OVATION Prime grid (cached, interpolated)
-    kp.py            NOAA SWPC 1-min planetary Kp
+    kp.py            NOAA SWPC 1-min planetary Kp, mean of the last 15 min
     kp_outlook.py    NOAA 3-hourly observed + predicted Kp (dashboard chart only)
     weather.py       Open-Meteo cloud layers at the overhead and poleward points + real PWV
                      (forecast and ERA5 archive: same variables)
@@ -206,8 +206,8 @@ factor's derivation. Things that are easy to get wrong:
   holds them together. Change one, change the other.
   Pass the same emission height in metres to
   `sample_distances` and `visible_aurora` so the profile reaches the right horizon.
-- **Known gap:** `main.py` logs overhead total cloud and raw moon illumination
-  to `AlertLog`, not the bundle values the score used (roadmap, Cloud modelling).
+- **`AlertLog` stores the bundle.** `main._snapshot` logs `CheckResult.bundle`,
+  the exact inputs the score used, because the fit trains on those columns.
 
 **Important property for calibration:** taking the log makes this a *linear
 model* in the log-transmittances:
@@ -254,7 +254,7 @@ turning the hand-tuned weights into fitted coefficients (logistic regression on
   `checker.prefetch(all locations)`: one batched request per 50 locations for
   cloud and per 100 for AOD, only for forecasts that have expired; the
   per-subscription `check` calls are then cache reads. A failed refresh falls
-  back to the older forecast while it still covers the hour. A subscription
+  back to the older forecast if it is under 6 h old and covers the hour. A subscription
   costs ~24 Open-Meteo calls a day instead of ~288. Not on the cache yet:
   reach sites and nearby searches (their own clock-hour caches) and the grid
   (its own 6 h cache); they do use the limiter.
