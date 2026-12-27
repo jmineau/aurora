@@ -42,8 +42,9 @@ subscribers can change their own alerts at `/account`. There is no password:
 
 1. Press "My alerts" on the dashboard, or open `/account`, and enter the address
    your alerts go to.
-2. Open the link that arrives. That browser stays signed in, so the email does
-   not need to be kept.
+2. A mail arrives with a code like `K7P-4XM`. Type it into the page. It works
+   for 15 minutes; capitals and the hyphen do not matter.
+3. That browser stays signed in, so the email does not need to be kept.
 
 The page lists your places. For each you can change the threshold, set or
 clear the [drive limit](#worth-the-drive) in hours of driving, and turn its
@@ -122,19 +123,22 @@ year, or all time.
 To get your alerts at another address, press "Change email" and enter it. A
 link is mailed to the new address and works for 24 hours; open it and press
 the button on the page. Until then your alerts keep going to the old address.
-Afterwards sign-in links that were mailed to the old address stop working, and
-it gets a notice with a link that undoes the change. That link works for 7
+Afterwards sign-in codes go to the new address, browsers that were signed in
+from the old one are signed out, and the old address gets a notice with a link
+that undoes the change. That link works for 7
 days, and the address cannot be changed a second time until they are over or
 the change is undone.
 
-Anyone who has the link can change your alerts, including the address they go
-to, so do not forward it. If your alerts were moved to an address that is not
-yours, use the undo link in the notice; after 7 days, ask the host to move
-them back. "Sign out everywhere else" on the page stops every older link and signs out every
-other browser.
-"Sign out" forgets you on that browser only; asking for the link again signs
-you back in. The link is mailed at most once an hour, and only to an address
-that is already an email subscriber here, with its alerts on or off.
+Anyone who can read your mail can sign in as you and change your alerts,
+including the address they go to, so do not pass a code on. If your alerts
+were moved to an address that is not yours, use the undo link in the notice;
+after 7 days, ask the host to move them back. "Sign out everywhere else" on
+the page signs out every other browser: use it when a phone or computer that
+was signed in is lost.
+"Sign out" forgets you on that browser only; a new code signs you back in. A
+code is mailed at most once a minute and ten times a day, and only to an
+address that is already an email subscriber here, with its alerts on or off.
+Five wrong tries end a code; ask for another.
 
 SMS and inReach subscribers cannot sign in yet: their alerts are changed by the
 host.

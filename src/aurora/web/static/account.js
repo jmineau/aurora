@@ -1,6 +1,6 @@
-/* Aurora member page: sign in with the link from an email, then change your own alerts.
-   The link is /account#<token>.  The part after # is never sent to a server; this
-   script keeps it in localStorage and sends it as Authorization: Bearer.
+/* Aurora member page: sign in with a code from an email, then change your own alerts.
+   The code is traded for a token, which this script keeps in localStorage and
+   sends as Authorization: Bearer.
    /account#confirm=<token> is the link mailed to a new address, and
    /account#undo=<token> the one mailed to the old address afterwards: each
    shows a button, and only the button changes the address.
@@ -27,6 +27,7 @@
     try { localStorage.setItem(KEY, t); } catch (e) {}
   }
   function show(signedIn) {
+    codeStep(false);
     $("confirm").hidden = true;
     $("signed").hidden = !signedIn;
     $("signin").hidden = signedIn;
@@ -40,6 +41,11 @@
     forget();
     show(false);
   }
+  // The code field shows once a code was asked for, and goes whenever the page changes.
+  function codeStep(on) {
+    $("signin-form").hidden = !on;
+    $("code").value = "";
+  }
 
   function api(method, path, body) {
     var headers = { Accept: "application/json" };
@@ -49,7 +55,7 @@
       .then(function (r) {
         if (r.status === 401) {
           signOut();
-          throw new Error("That link no longer works. Ask for a new one.");
+          throw new Error("You are signed out. Sign in again with a code.");
         }
         return r.json().catch(function () { return {}; }).then(function (d) {
           if (r.ok) return d;
@@ -247,10 +253,21 @@
     elsewhere();
   }
 
-  $("link-form").addEventListener("submit", function (ev) {
+  $("code-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
-    api("POST", "/api/member/link", { email: $("email").value })
-      .then(function (d) { say(d.detail); }).catch(fail);
+    api("POST", "/api/member/code", { email: $("email").value }).then(function (d) {
+      say(d.detail);
+      codeStep(true);
+      $("code").focus();
+    }).catch(fail);
+  });
+  $("signin-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    api("POST", "/api/member/signin", { email: $("email").value, code: $("code").value }).then(function (d) {
+      keep(d.token);
+      say("");
+      load();
+    }).catch(fail);
   });
   $("pause").addEventListener("click", function () {
     api("POST", "/api/member/pause").then(function (me) {
@@ -261,7 +278,7 @@
   $("new-link").addEventListener("click", function () {
     api("POST", "/api/member/token").then(function (d) {
       keep(d.token);
-      say("Done. Older links and other browsers are signed out; this one stays signed in.");
+      say("Done. Other browsers are signed out; this one stays signed in.");
     }).catch(fail);
   });
   // A pop-up: the *open* button shows it, the *cancel* button or Esc closes it.
@@ -326,26 +343,15 @@
     say("Signed out on this browser.");
   });
 
-  // Sign in with the token from a link (*fresh*), else with the remembered one.
-  // A fresh token is stored only once the server accepts it, so an old email
-  // or a mistyped link cannot replace a token that works.
-  function load(fresh) {
-    var saved = token;
-    if (fresh) { token = fresh; forget(); }
+  // Show the member's page with the remembered token, or the sign-in form without one.
+  function load() {
     if (!token) { show(false); return; }
-    // Once the server has answered, the token leaves the address bar and the history.
-    function tidy() { if (fresh) history.replaceState(null, "", location.pathname); }
     api("GET", "/api/member/me").then(function (me) {
-      if (fresh) keep(fresh);
-      tidy();
       render(me);
       plot();
     }).catch(function (e) {
-      // Not a 401 (the server or the network failed): keep the token, and the link, for a reload.
-      if (token) { say("Could not load your alerts. Reload the page to try again."); return; }
-      tidy();
-      if (fresh && saved) { token = saved; load(null); }
-      else say(e.message);
+      // Not a 401 (the server or the network failed): keep the token for a reload.
+      say(token ? "Could not load your alerts. Reload the page to try again." : e.message);
     });
   }
 
@@ -355,13 +361,13 @@
       path: "/api/member/email/confirm",
       title: "Confirm your new address",
       text: "Press the button to have your aurora alerts sent to the address this link was mailed to. Nothing changes until you do.",
-      done: "Done. Your alerts now go to this address, and older sign-in links have stopped working."
+      done: "Done. Your alerts now go to this address, and so do sign-in codes. Other browsers are signed out."
     },
     "undo=": {
       path: "/api/member/email/undo",
       title: "Undo the change of address",
-      text: "Press the button to have your aurora alerts sent to this address again. Sign-in links mailed to the other address then stop working. Nothing changes until you do.",
-      done: "Done. Your alerts come to this address again, and sign-in links mailed to the other address have stopped working."
+      text: "Press the button to have your aurora alerts sent to this address again. Sign-in codes then come here too. Nothing changes until you do.",
+      done: "Done. Your alerts come to this address again, and so do sign-in codes. Other browsers are signed out."
     }
   };
   var link = null;       // the LINKS entry for the link that was opened
@@ -374,14 +380,14 @@
       // The answer is this member's new sign-in token: every older one has stopped.
       keep(d.token);
       history.replaceState(null, "", location.pathname);
-      load(null);
+      load();
       say(done);
     }).catch(function (e) {
       // The server said no, so the link is of no more use: back to the page.
       // A network failure (no status) or a server error keeps it for another try.
       if (e.status < 500) {
         history.replaceState(null, "", location.pathname);
-        load(null);
+        load();
       }
       say(e.message);
     }).then(function () { yes.disabled = false; });
@@ -390,7 +396,15 @@
   function start() {
     var hash = location.hash.slice(1);
     var prefix = Object.keys(LINKS).filter(function (p) { return hash.indexOf(p) === 0; })[0];
-    if (!prefix) { load(hash || null); return; }
+    if (!prefix) {
+      // Anything else after # is a sign-in link from before the codes: it opens nothing now.
+      if (hash) {
+        history.replaceState(null, "", location.pathname);
+        if (!token) say("Sign-in links no longer work. Enter your address to get a code.");
+      }
+      load();
+      return;
+    }
     link = LINKS[prefix];
     linkToken = hash.slice(prefix.length);
     show(false);

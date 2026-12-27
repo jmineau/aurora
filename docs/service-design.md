@@ -5,7 +5,7 @@ alerts and an admin page, while staying something another person can run on
 their own Pi.
 
 The dashboard, its public API, a read-only admin page and a member page, where
-an email subscriber signs in by a mailed link, changes their own alerts and
+an email subscriber signs in by a mailed code, changes their own alerts and
 reports what they saw, exist. Public sign-up, the unsubscribe link, admin actions and the public
 address do not yet: those sections are proposals.
 What is left to build is in the [roadmap](roadmap.md#web-service-auroramineaunet);
@@ -17,8 +17,8 @@ choices that are the owner's are in
 | Question | Recommendation |
 |---|---|
 | How is the Pi exposed? | **Cloudflare Tunnel**, with only the public paths routed. |
-| Admin authentication | **HTTP Basic auth with one password** (`ADMIN_PASSWORD`), or **the owner's own member sign-in** (`ADMIN_EMAIL`); off unless one is set, and `/admin` **not** routed through the public tunnel: reach it over Tailscale. |
-| Member sign-in | **A link mailed to the subscriber** (`/account#<token>`), no passwords. Built: see [Member sign-in](#member-sign-in). |
+| Admin authentication | **HTTP Basic auth with one password** (`ADMIN_PASSWORD`), or **the owner's own member sign-in** (`ADMIN_EMAIL`); off unless one is set. `/admin` is best left off the public tunnel and reached over Tailscale; with the member sign-in it can be published. |
+| Member sign-in | **A short code mailed to the subscriber** and typed into `/account`, no passwords. Built: see [Member sign-in](#member-sign-in). |
 | Public sign-up | **Email only, double opt-in**, with an unsubscribe link in every alert. SMS and inReach stay admin-created. |
 | Abuse limits | Edge rate limits per visitor, plus server-wide budgets in the app for anything that costs an upstream call or sends a message. |
 | Data model | A `Recipient` table holds the address and its token (built); verification and caps join it with public sign-up. Add delivery status to `AlertLog`; keep SQLite, in WAL mode. |
@@ -116,19 +116,27 @@ Alternatives considered:
 
 ## Member sign-in
 
-**Built: a subscriber signs in by opening a link mailed to the address their
-alerts go to. There are no passwords.**
+**Built: a subscriber signs in by typing a code that is mailed to the address
+their alerts go to. There are no passwords.**
 
 A subscriber's identity already is their address: the server has to reach it to
-send an alert. A link sent there proves the same thing a login would, and a
+send an alert. A code sent there proves the same thing a login would, and a
 login with a password would still need the address for a forgotten password.
 
-How the link works, and why:
+How it works, and why:
 
-- **The link is `/account#<token>`, not `/account/<token>`.** A token in the path
-  is written to the server's access log and the proxy's, and can leave in a
-  `Referer` header. The part after `#` is never sent. The page's script reads
-  it and sends `Authorization: Bearer <token>` to `/api/member/*`. There is no
+- **The mail carries a code, not a key.** `/account` asks for the address,
+  `POST /api/member/code` mails six letters and digits (`K7P-4XM`), and
+  `POST /api/member/signin` trades the address and the code for the member's
+  token. The code works for 15 minutes, for five tries and once. So a mail
+  left in a mailbox opens nothing, a mail scanner that fetches every link
+  finds none, and the code can be read on one device and typed on another.
+  The letters and digits that are read as each other (0 and O, 1, I and L) are
+  left out, which leaves about 9e8 codes: five tries a code, and the limits
+  on how many are mailed, put guessing one out of reach.
+- **The token stays in the browser.** The page's script keeps it in
+  `localStorage` and sends `Authorization: Bearer <token>` to
+  `/api/member/*`. It is never mailed and never in an address. There is no
   cookie, so a request from another site cannot act as the member, and the
   member routes need no CSRF check. The member API answers
   `Cache-Control: no-store`, and the page sends `Referrer-Policy: no-referrer`.
@@ -159,42 +167,46 @@ How the link works, and why:
   address that shared each, `remove NAME` takes one down (it stays its
   member's own), and `bar ADDRESS` closes the account of someone who broke
   the rules: its photos come down, its subscriptions are switched off, its
-  sign-in links stop working and `POST /api/member/link` mails it no new
-  one. While it is closed the check cycle skips it and no token signs it in,
+  browsers are signed out and `POST /api/member/code` mails it no
+  code. While it is closed the check cycle skips it and no token signs it in,
   so a START reply or the address added again changes nothing. Nothing is
-  deleted. `allow ADDRESS` lets it ask for a link again; its alerts stay off
+  deleted. `allow ADDRESS` lets it ask for a code again; its alerts stay off
   until it turns them on. `list` also prints the closed addresses. A new photo on a report is
   always private again. To stop showing a photo the list is written before
   the row is committed, so a failure leaves it shown and says so, never
   hidden on the member's page and still public. The list is written again at
   start and once a day, which also brings in a report's corrected answer or
   a Kp that was looked up later.
-- **Nobody has to keep the email.** The browser keeps the token in
-  `localStorage` after the first open, and the script takes it out of the
-  address bar. On a new device, or after "Sign out", entering the address at
-  `/account` mails the link again. Whoever can read the mailbox can get in; that
-  is equally true of any password with "forgot my password". "Sign out everywhere else" on the
-  page replaces the token, which stops every older link and every other
-  browser. Until then the link does not expire, and every mail carries the
-  same one.
+- **Nobody has to keep the email.** The browser stays signed in until "Sign
+  out". On a new device, or after signing out, the member asks for another
+  code. Whoever can read the mailbox can get in; that is equally true of any
+  password with "forgot my password". "Sign out everywhere else" on the page
+  replaces the token, which signs out every other browser and ends a code
+  that is waiting. One token is shared by all of a member's browsers: there
+  is no list of devices and no way to sign out one of them from another.
 - **Opening a link never changes anything.** Mail scanners fetch the links in a
   message. `GET /account` returns a page with no data, and every change is a
   POST or PATCH with the token in a header. The confirm and undo links of an
   email change show a page with a button for the same reason, and so will the
   unsubscribe and sign-up links when they are built.
-- **Tokens are stored as they are, not hashed** (`secrets.token_urlsafe(32)`).
-  The server mails the same link again on request, so it has to know the
-  token. A leaked database already holds the addresses, the places and the
-  inReach reply tokens; a working sign-in link adds little to that. With only a
-  hash, every "email me my link" would need a new token, and then either a
-  table of live tokens or signing out the browsers that are already in.
-- **"Email me my link" cannot be used against strangers.** It mails only an
+- **Tokens and codes are stored as they are, not hashed**
+  (`secrets.token_urlsafe(32)` for a token). A leaked database already holds
+  the addresses, the places and the inReach reply tokens; a working sign-in
+  adds little to that.
+- **"Email me a code" cannot be used against strangers.** It mails only an
   address that is already an email recipient (one whose alerts were turned off
-  still is, and can turn them back on), at most once an hour per address, and 5
-  times a minute and 100 a day for the whole server. The answer is the same either way
-  and the mail goes out after it, so neither the reply nor how long it takes
-  says who is subscribed. Both limits are kept in memory and reset when the
-  server restarts.
+  still is, and can turn them back on), at most once a minute and ten times a
+  day per address, and 5 times a minute and 100 a day for the whole server.
+  The answer is the same either way and the mail goes out after it. A request
+  that mails nothing leaves the code of the last mail as it is. Every refusal
+  of a sign-in is the same sentence, whatever the reason. The limits are
+  kept in memory and reset when the server restarts. One thing does differ:
+  an address that gets a code is written to the database before the answer,
+  so it answers a little later than one that does not.
+- **The upgrade signs everyone out once.** Before the code, the token itself
+  was mailed, as a link that never expired. The step that adds the code's
+  columns replaces every token, so those mails open nothing; each member
+  signs in again with a code.
 - **A new address has to agree before alerts go to it.** A signed-in member
   enters a new address and the server mails it a link,
   `/account#confirm=<token>`, good for 24 hours. The page that link opens shows
@@ -202,24 +214,24 @@ How the link works, and why:
   changes nothing unless whoever reads that mailbox presses the button, and
   nobody can point alerts at a mailbox that did not agree. Confirming changes
   the address everywhere it is stored in one
-  transaction, replaces the sign-in token, so links in the old mailbox stop
-  working, and mails a notice to the old address with the new one masked and
+  transaction, replaces the sign-in token, so browsers signed in from the
+  old mailbox are signed out, and mails a notice to the old address with the new one masked and
   an undo link. The request does not look at whether the new address already gets
   alerts here, so its answer cannot say; that change is refused when it is
   confirmed, where only the owner of that mailbox sees the answer. A second
   request replaces the first, and "Sign out everywhere else" cancels a change that is waiting.
   The confirm mail goes to an address someone typed, so it is limited like
-  the sign-in link: once an hour per member and address, out of the same cap
-  for the whole server. Its hour is not the one the address's sign-in link
-  uses, or a member could tell from it whether an address gets alerts here.
+  the sign-in code: once an hour per member and address, out of the same cap
+  for the whole server. Its hour is apart from the limit on the address's
+  sign-in codes, or a member could tell from it whether an address gets alerts here.
   A member who wanted to could still use up the day's cap by asking for
   changes, and the hour is per address as typed, so `name+1@` and `name+2@`
   reach one mailbox; members are people the host added.
-- **The old address can undo the change for 7 days.** Whoever holds a working
-  sign-in link can move the alerts to an address of their own, and so can a
+- **The old address can undo the change for 7 days.** Whoever is signed in
+  can move the alerts to an address of their own, and so can a
   stranger who presses the button in a mail sent to a mistyped address. After
-  that the old mailbox cannot sign in: its links are dead and asking for a new
-  one mails nothing. So the notice it gets carries `/account#undo=<token>`,
+  that the old mailbox cannot sign in: its browsers are signed out and asking
+  for a code mails nothing. So the notice it gets carries `/account#undo=<token>`,
   which, again by a button, moves the alerts back, replaces the sign-in token
   and tells the other address without a link. Nothing done from the new
   address can stop it: "Sign out everywhere else" leaves the undo alone, a second change is
@@ -229,15 +241,16 @@ How the link works, and why:
   that power for a week, so a person who moves away from a mailbox someone
   else reads can have the change undone by them; then, and after the 7 days,
   the way back is the host, who changes the address in the database.
-- **Off unless `PUBLIC_BASE_URL` is set**, and the link is only mailed when
-  SMTP is configured (a collect-only server would write it to its log instead).
+- **Off unless `PUBLIC_BASE_URL` is set**, and a code is only made and mailed
+  when SMTP is configured (a collect-only server would write it to its log
+  instead).
   A self-hoster who sets neither exposes nothing new.
 
 What it does not cover yet: SMS and inReach recipients have a `Recipient` row
-and a token but no way to be sent the link, and a member cannot add or remove a
+and a token but no way to be sent a code, and a member cannot add or remove a
 place ([roadmap](roadmap.md#web-service-auroramineaunet)).
 Two email recipients cannot be merged into one from the page. Not tested: that
-every mail client keeps the `#` part of a link.
+every mail client keeps the `#` part of the confirm and undo links.
 
 ## Public sign-up and unsubscribe
 
@@ -257,7 +270,7 @@ Flow:
    from that one confirmation email.
 4. Every alert email carries an unsubscribe link (`/unsubscribe/<token>`) and
    a `List-Unsubscribe` header. That link can only stop the alerts, and it has
-   its own token. The sign-in link is not in alerts: it is mailed on request
+   its own token. Nothing that signs a member in is in an alert: a code is mailed on request
    ([Member sign-in](#member-sign-in)).
 5. Unsubscribing deletes the recipient's address (see
    [Data model](#what-must-change-in-the-data-model)).
@@ -353,7 +366,7 @@ ingress:
 
 The member page is not in this list. To let members in from the public name,
 add `account$` and `api/member/` to the path rule and rate-limit
-`/api/member/link` per visitor at the edge.
+`/api/member/code` and `/api/member/signin` per visitor at the edge.
 
 The path rule is the second lock. The first must be in the app (next section),
 because anything that can reach `localhost:8002` bypasses the tunnel's rules.

@@ -27,10 +27,14 @@
   <noscript><p>This page needs JavaScript.</p></noscript>
   <section id="signin" hidden>
     <h2>Sign in</h2>
-    <p>There is no password. Enter the email address your alerts go to and open the link that arrives. This browser then stays signed in.</p>
-    <form class="search" id="link-form">
+    <p>There is no password. Enter the email address your alerts go to, and type in the code that is mailed to it. This browser then stays signed in.</p>
+    <form class="search" id="code-form">
       <input id="email" type="email" autocomplete="email" required aria-label="Email address" placeholder="name@example.com">
-      <button type="submit" class="btn">Email me my link</button>
+      <button type="submit" class="btn">Email me a code</button>
+    </form>
+    <form class="search" id="signin-form" hidden>
+      <input id="code" type="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="40" required aria-label="The code from the email" placeholder="K7P-4XM">
+      <button type="submit" class="btn">Sign in</button>
     </form>
   </section>
   <section id="confirm" hidden>
@@ -66,7 +70,7 @@
       <button type="button" class="btn" id="sign-out">Sign out</button>
       <button type="button" class="btn" id="new-link">Sign out everywhere else</button>
     </div>
-    <p class="fine">"Sign out everywhere else" also stops every sign-in link mailed to you so far.</p>
+    <p class="fine">Use "Sign out everywhere else" when a phone or computer that was signed in is lost.</p>
   </section>
 </div>
 <dialog id="report-dialog" aria-labelledby="report-title">
@@ -94,7 +98,7 @@
 </dialog>
 <dialog id="email-dialog" aria-labelledby="email-title">
   <h2 id="email-title">Change my email address</h2>
-  <p>A link is mailed to the new address. Your alerts keep going to the old one until that link is opened and confirmed there. After that, sign-in links sent to the old address stop working, and the old address is mailed a link that undoes the change for 7 days.</p>
+  <p>A link is mailed to the new address. Your alerts keep going to the old one until that link is opened and confirmed there. After that, sign-in codes go to the new address, and the old address is mailed a link that undoes the change for 7 days.</p>
   <form class="search" id="email-form">
     <input id="new-email" type="email" autocomplete="email" required aria-label="New email address" placeholder="new@example.com">
     <button type="submit" class="btn">Mail the link</button>

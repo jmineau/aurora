@@ -84,14 +84,14 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   pairing by row id, test send, reload calibration) with a CSRF header check and
   an audit log; `AlertLog` gets `delivery_status`/`delivery_error` so the admin
   page can show failed sends (today a failed send shows only in the server log).
-- [~] **Member page.** An email subscriber signs in by a mailed link, changes
+- [~] **Member page.** An email subscriber signs in by a mailed code, changes
   or pauses their own places, moves their alerts to another address and
   reports what they saw ([how it works](service-design.md#member-sign-in)).
   Left:
-  - [ ] Signing in by the mailed link works in one browser and mail client.
-    The "Change email" form and the confirm and undo links of an email change
-    have not been opened in either. A mail client that drops the part after
-    `#` would land on the sign-in form. The dashboard's "My alerts" link has
+  - [ ] Signing in by a mailed code has not been tried in a browser or a mail
+    client. The "Change email" form and the confirm and undo links of an email
+    change have not been opened in either. A mail client that drops the part
+    after `#` would land on the sign-in form. The dashboard's "My alerts" link has
     not been seen on a phone, and the "My observations" form has not been
     opened in a browser.
   - [ ] The page of all observations gets the newest 1000 and is not paged.
@@ -128,10 +128,12 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     report's time, not the snapshot's.
   - [ ] Add and remove places.
   - [ ] An unsubscribe link in every alert email.
-  - [ ] SMS and inReach recipients have no way to be sent a link.
-  - [ ] The link limits (once an hour per address, 100 a day) are in memory and
-    reset on restart.
-  - [ ] The cap on link mails is one for the whole server, so a signed-in
+  - [ ] SMS and inReach recipients have no way to be sent a code.
+  - [ ] The limits on sign-in codes and confirm links (per address, and 100 a
+    day for the server) are in memory and reset on restart.
+  - [ ] A member's browsers share one sign-in token: there is no list of
+    devices, and no sign-in ends by itself.
+  - [ ] The cap on member mails is one for the whole server, so a signed-in
     member who fills it can tell from what is still mailed whether an address
     gets alerts here.
   - [ ] The page does not show an email change that is waiting, and the only
@@ -144,7 +146,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     alert, so a subscriber's reply to one that starts with yes or no is read as
     a sighting label.
   - [ ] A JSON body with a bare `NaN` makes FastAPI's own 422 answer fail (a 500
-    and a traceback in the log). `POST /api/member/link` is the first route
+    and a traceback in the log). `POST /api/member/code` is the first route
     where that needs no credentials.
 - [ ] **Phase 3: public email sign-up**: double opt-in, caps, privacy page.
   Needs a sending domain with SPF/DKIM.

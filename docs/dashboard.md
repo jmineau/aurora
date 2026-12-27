@@ -12,8 +12,8 @@ no account and no configuration.
 - Current **Kp**, how far toward the equator the oval reaches, and whether the
   model is calibrated.
 - A **"My alerts" link** to the [member page](alerts.md#changing-your-alerts),
-  where the host has turned it on and only at the address its sign-in links
-  use.
+  where the host has turned it on and only at the address the host gave as
+  `PUBLIC_BASE_URL`.
 - A **full check at one point**: click the map, search for a place, or use your
   location. Each factor gets a bar, so you can see what limits the score.
 - **Tonight, hour by hour** for a checked point: an outlook for the coming

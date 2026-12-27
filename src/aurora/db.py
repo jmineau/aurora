@@ -101,9 +101,10 @@ class Recipient(Base):
     """
     Who alerts go to: one address on one channel.
 
-    ``manage_token`` is the secret in that person's sign-in link
-    (``/account#<token>``).  It is stored as it is, not hashed, because the
-    server mails the same link again on request (docs/service-design.md).
+    ``manage_token`` is that person's sign-in: the browser they signed in on
+    keeps it and sends it with each request.  It is never mailed.  The
+    ``signin_*`` columns hold the code that is: mailed on request, good for a
+    few minutes and a few tries, and traded for the token (member.py).
 
     The ``pending_*`` columns hold an email change that the new address has
     not confirmed yet (member.py); all three are NULL when there is none.
@@ -127,9 +128,12 @@ class Recipient(Base):
     undo_address: Mapped[str | None] = mapped_column(String)
     undo_token: Mapped[str | None] = mapped_column(String)
     undo_expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    signin_code: Mapped[str | None] = mapped_column(String)
+    signin_expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    signin_tries: Mapped[int | None] = mapped_column(Integer)
     # When the member first agreed to the photo rules, and when the host
     # closed the account for breaking them (aurora-photos bar): no alerts, no
-    # sign-in link, no public photos, until aurora-photos allow.
+    # sign-in, no public photos, until aurora-photos allow.
     photo_terms_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
     barred_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 
@@ -522,12 +526,43 @@ def _migrate_recipients(bind: Engine) -> None:
         log.info("Migrated subscriptions: %d recipient(s) linked.", len(pairs))
 
 
+def _migrate_sign_in_code(bind: Engine) -> None:
+    """
+    Add recipients.signin_*, and that once give every recipient a new token.
+
+    Until this step the token was mailed as a link that never expired, so a
+    copy sits in every sign-in mail sent so far.  Replacing the tokens makes
+    those mails useless; each member signs in again, with a code.
+    """
+    cols = _columns(bind, "recipients")
+    if cols is None or "signin_code" in cols:
+        return
+    with bind.begin() as conn:
+        for column, ddl in (
+            ("signin_code", "VARCHAR"),
+            ("signin_expires_at", "DATETIME"),
+            ("signin_tries", "INTEGER"),
+        ):
+            conn.exec_driver_sql(f"ALTER TABLE recipients ADD COLUMN {column} {ddl}")
+        ids = conn.exec_driver_sql("SELECT id FROM recipients").scalars().all()
+        for row_id in ids:
+            conn.exec_driver_sql(
+                "UPDATE recipients SET manage_token = ? WHERE id = ?",
+                (new_token(), row_id),
+            )
+    log.info(
+        "Migrated recipients: sign-in codes added, %d sign-in token(s) replaced.",
+        len(ids),
+    )
+
+
 def _migrate(bind: Engine) -> None:
     _migrate_subscription_channel(bind)
     _migrate_observation_recipient(bind)
     _migrate_new_columns(bind)
     _migrate_alert_log_index(bind)
     _migrate_recipients(bind)
+    _migrate_sign_in_code(bind)
 
 
 def init_db(bind: Engine | None = None) -> None:

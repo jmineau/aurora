@@ -123,17 +123,30 @@ With `PUBLIC_BASE_URL` unset they answer 404 (a body that is not valid JSON
 gets a 422 first). Their answers, and a 401, send `Cache-Control: no-store`.
 
 ```text
-POST /api/member/link
+POST /api/member/code
 Content-Type: application/json
 
 {"email": "friend@example.com"}
 ```
 
-Mails the sign-in link (`<PUBLIC_BASE_URL>/account#<token>`) if the address
-already gets email alerts from this server, at most once an hour per address,
-and only when SMTP is configured. It needs no token, and the answer is the same
-`202` whether or not the address is known. An account the host has closed
+Mails a sign-in code (six letters and digits, shown as `K7P-4XM`) if the
+address already gets email alerts from this server, at most once a minute and
+ten times a day per address, and only when SMTP is configured. It needs no
+token, and the answer is the same `202` whether or not the address is known.
+A new code replaces the one before it. An account the host has closed
 (`aurora-photos bar`) is mailed nothing.
+
+```text
+POST /api/member/signin
+Content-Type: application/json
+
+{"email": "friend@example.com", "code": "K7P-4XM"}
+```
+
+Trades the code for the member's sign-in token: `{"token": …}`. The code
+works for 15 minutes, for five tries and once; capitals, spaces and the hyphen
+do not matter. Everything else is one `403` with the same sentence: a wrong
+or old code, too many tries, an address that asked for none.
 
 ```text
 POST /api/member/email/confirm
@@ -145,7 +158,7 @@ Content-Type: application/json
 Finishes an [email change](service-design.md#member-sign-in). It needs no
 sign-in token: the token mailed to the new address is the proof. It moves the
 member's alerts to that address and returns `{"token": …}`, the member's new
-sign-in token; every older sign-in link stops working, and the old address is
+sign-in token; every browser that was signed in is signed out, and the old address is
 mailed a notice with an undo link (`/account#undo=<token>`). 404 for a token
 that is wrong, used or older than 24 hours; 409, with nothing changed, when the
 address already gets email alerts from this server.
@@ -155,7 +168,7 @@ body, for 7 days after the change. It moves the alerts back to the old address,
 returns the member's new sign-in token and mails the other address a notice.
 The same 404 and 409.
 
-The rest need the token from the sign-in link as `Authorization: Bearer <token>`,
+The rest need the sign-in token as `Authorization: Bearer <token>`,
 and answer 401 without a valid one. The token is never accepted in the path or
 the query.
 

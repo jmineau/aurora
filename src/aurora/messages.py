@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo
 MAX_CHARS = 160
 REPLY_PROMPT = "Saw it? Reply Y or N"
 ALERT_SUBJECT = "Aurora alert"
-SIGN_IN_SUBJECT = "Your aurora alerts sign-in link"
+SIGN_IN_SUBJECT = "Your aurora alerts sign-in code"
 EMAIL_CONFIRM_SUBJECT = "Confirm your new address for aurora alerts"
 EMAIL_CHANGED_SUBJECT = "Your aurora alerts moved to a new address"
 EMAIL_UNDONE_SUBJECT = "Your aurora alerts moved back to the old address"
@@ -225,13 +225,13 @@ def site_timezone(lat: float, lon: float) -> str | None:
     return _tf.timezone_at(lat=lat, lng=lon)
 
 
-def format_sign_in(link: str) -> str:
-    """Body of the email that carries a member's sign-in link (email only)."""
+def format_sign_in(code: str, minutes: int) -> str:
+    """Body of the email that carries a member's sign-in code (email only)."""
     return (
-        "Open this link to see and change your aurora alerts:\n\n"
-        f"{link}\n\n"
-        "The browser you open it in stays signed in.  Anyone who has this link "
-        "can change your alerts, so do not forward it.\n\n"
+        f"Your aurora alerts sign-in code is\n\n    {code}\n\n"
+        f"Type it into the page that asked for it.  It works for {minutes} minutes, "
+        "and the browser you type it in stays signed in.\n\n"
+        "Nobody from this server will ask you for the code, so do not pass it on.\n\n"
         "If you did not ask for it, ignore this message: nothing has changed."
     )
 
@@ -254,8 +254,7 @@ def format_email_changed(new_address: str, undo_link: str) -> str:
     return (
         f"Your aurora alerts now go to {new_address} and no longer to this "
         "address.  The change was made from your alerts page and confirmed "
-        "from the new address.  Sign-in links mailed to this address have "
-        "stopped working.\n\n"
+        "from the new address.  Sign-in codes now go there too.\n\n"
         "If that is what you wanted, do nothing.\n\n"
         "If you did not do this, or it was a mistake, open this link within "
         "7 days and press the button on the page.  Your alerts then come to "
@@ -269,7 +268,6 @@ def format_email_undone(old_address: str) -> str:
     return (
         f"Your aurora alerts go to {old_address} again and no longer to this "
         "address.  The change of address was undone with the link that was "
-        "mailed to the old address.  Sign-in links mailed to this address "
-        "have stopped working.\n\n"
+        "mailed to the old address.  Sign-in codes go there again.\n\n"
         "If you did not expect this, tell the person who runs the server."
     )

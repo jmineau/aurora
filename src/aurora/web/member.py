@@ -1,9 +1,10 @@
 """
-The member page: a subscriber signs in with a link and changes their own alerts.
+The member page: a subscriber signs in with a mailed code and changes their own alerts.
 
     GET   /account                         the page (static HTML)
     GET   /account/observations            the page of all my reports (static HTML)
-    POST  /api/member/link                 mail me my sign-in link
+    POST  /api/member/code                 mail me a sign-in code
+    POST  /api/member/signin               trade the code for my sign-in token
     GET   /api/member/me                   my address, subscriptions and last reports
     PATCH /api/member/subscriptions/{id}   threshold, drive limit, on or off
     POST  /api/member/observations         I looked, at one of my places or elsewhere: saw it or not
@@ -11,25 +12,25 @@ The member page: a subscriber signs in with a link and changes their own alerts.
     PUT   /api/member/observations/{id}/photo     my photo of that night (JPEG); also GET, DELETE
     PUT   /api/member/observations/{id}/photo/public   show it to everyone; DELETE stops
     POST  /api/member/pause                turn all my subscriptions off
-    POST  /api/member/token                new link; the old one stops working
+    POST  /api/member/token                new token; every other browser is signed out
     POST  /api/member/email                mail a confirm link to a new address
     POST  /api/member/email/confirm        the new address agrees: change it
     POST  /api/member/email/undo           the old address takes the change back
 
 **Off by default.**  With ``PUBLIC_BASE_URL`` unset every route here answers 404.
 
-There are no passwords.  The link is ``<PUBLIC_BASE_URL>/account#<token>``: the
-part after ``#`` never reaches a server or a log.  The page's script keeps the
-token in the browser and sends it as ``Authorization: Bearer``; no cookie, so
-another site cannot act as the member.  Why, and what a leaked link can do, is
-in docs/service-design.md.
+There are no passwords.  The page mails a short code to the address and trades
+it for the member's token.  The code works for a few minutes and a few tries;
+the token is never mailed.  The page's script keeps the token in the browser
+and sends it as ``Authorization: Bearer``; no cookie, so another site cannot
+act as the member.  Why is in docs/service-design.md.
 
 Two routers.  ``router`` needs a valid token and every query on it filters on
 that member's ``Recipient.id`` (observations, which have none, on the member's
 address).  ``open`` needs none: the page itself, which
-holds no data, the link request, which answers the same for any address, and
-the confirmation and the undo of an email change, which need the token mailed
-to the new and to the old address.
+holds no data, the code request, which answers the same for any address, the
+sign-in, which needs the code, and the confirmation and the undo of an email
+change, which need the token mailed to the new and to the old address.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
+import secrets
 import time
 from pathlib import Path
 
@@ -95,24 +97,33 @@ _PAGE_HEADERS = {
     "Cache-Control": "no-cache",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
-    # The token is in the fragment, which is never sent; this covers the rest.
+    # The token of an email-change link is in the fragment, which is never sent; this covers the rest.
     "Referrer-Policy": "no-referrer",
     "Content-Security-Policy": CONTENT_SECURITY_POLICY,
 }
 
-# The link request is open to anyone who can reach the server, and the confirm
+# The code request is open to anyone who can reach the server, and the confirm
 # link of an email change goes to an address a member typed.  Each of those
-# mails comes out of the allowance the alerts need: a sign-in link once an hour
-# per address, a confirm link once an hour per member and address, and one cap
-# on both for the whole server (5 a minute, 100 a day).
-# shortcut: in memory, so both reset on restart; move to the database if a restart is ever used to get around them.
+# mails comes out of the allowance the alerts need: a sign-in code once a
+# minute and ten times a day per address, a confirm link once an hour per
+# member and address, and one cap on both for the whole server (5 a minute,
+# 100 a day).
+# shortcut: in memory, so all three reset on restart; move to the database if a restart is ever used to get around them.
 _LINK_GAP_S = 3600.0
 _link_sent: dict[str, float] = {}
+_code_sent: dict[str, Budget] = {}
 _link_budget = Budget(per_minute=5, per_day=100)
-LINK_ANSWER = (
-    "If that address gets alerts from this server, a sign-in link is on its way. "
-    "It is sent at most once an hour."
+# A sign-in code: six of the letters and digits that are not read as each
+# other (no 0 O, 1 I L), so about 9e8 of them.  With five tries a code and the
+# limits above, guessing one is out of reach.
+_CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+_CODE_TTL = dt.timedelta(minutes=15)
+_CODE_TRIES = 5
+CODE_ANSWER = (
+    "If that address gets alerts from this server, a sign-in code is on its way. "
+    f"It works for {_CODE_TTL.seconds // 60} minutes. A new one can be sent after a minute."
 )
+_BAD_CODE = "That code is wrong or too old. Ask for a new one."
 EMAIL_ANSWER = (
     "A confirmation link is on its way to that address. It is sent at most "
     "once an hour. Your alerts keep going to the old address until the link "
@@ -146,8 +157,9 @@ _ALERT_NIGHT = dt.timedelta(hours=12)
 
 
 def reset() -> None:
-    """Forget when links were sent (tests)."""
+    """Forget when links and codes were sent (tests)."""
     _link_sent.clear()
+    _code_sent.clear()
     _link_budget._calls.clear()
     _place_budget._calls.clear()
 
@@ -186,7 +198,7 @@ def require_member(
 def _signed_out() -> HTTPException:
     return HTTPException(
         status_code=401,
-        detail="Sign in with the link from your email.",
+        detail="Sign in with a code from your email.",
         headers=_NO_STORE | {"WWW-Authenticate": "Bearer"},
     )
 
@@ -200,6 +212,11 @@ _NO_UNDO = {
     Recipient.undo_address: None,
     Recipient.undo_token: None,
     Recipient.undo_expires_at: None,
+}
+_NO_CODE = {
+    Recipient.signin_code: None,
+    Recipient.signin_expires_at: None,
+    Recipient.signin_tries: None,
 }
 
 
@@ -238,12 +255,17 @@ router = APIRouter(
 # ── Schemas ───────────────────────────────────────────────────────────────────
 
 
-class LinkRequest(BaseModel):
+class EmailIn(BaseModel):
     email: str = Field(max_length=254)
 
 
-class LinkOut(BaseModel):
-    detail: str = LINK_ANSWER
+class SignInRequest(EmailIn):
+    code: str = Field(max_length=40)
+    """As mailed; case, spaces and the hyphen do not matter."""
+
+
+class MailedOut(BaseModel):
+    detail: str
 
 
 class ConfirmRequest(BaseModel):
@@ -516,7 +538,7 @@ def _own_subscription(
     return sub
 
 
-# ── Open: the page and the link request ───────────────────────────────────────
+# ── Open: the pages and signing in ────────────────────────────────────────────
 
 
 @open.get("/account", include_in_schema=False)
@@ -529,19 +551,29 @@ def observations_page():
     return FileResponse(STATIC_DIR / "observations.html", headers=_PAGE_HEADERS)
 
 
-def _may_mail(key: str) -> bool:
-    """Take one link mail from the limits; False if it may not go.  *key* names its hour."""
+def _may_mail(key: str, code: bool = False) -> bool:
+    """
+    Take one member mail from the limits; False if it may not go.
+
+    *key* names what is limited: an address for a sign-in *code*, a member and
+    an address for a confirm link.
+    """
     now = time.monotonic()
-    if now - _link_sent.get(key, -_LINK_GAP_S) < _LINK_GAP_S:
+    if code:
+        sent = _code_sent.setdefault(key, Budget(per_minute=1, per_day=10))
+        if sent.take(now) is not None:
+            return False
+    elif now - _link_sent.get(key, -_LINK_GAP_S) < _LINK_GAP_S:
         return False
     if not settings.email_enabled:
-        # Collect-only would write the link to the log; a link must only be mailed.
-        log.warning("A member link was asked for, but SMTP is not configured.")
+        # Collect-only would write the link or the code to the log; they must only be mailed.
+        log.warning("A member mail was asked for, but SMTP is not configured.")
         return False
     if _link_budget.take() is not None:
-        log.warning("Member link not sent: the server-wide cap is reached.")
+        log.warning("Member mail not sent: the server-wide cap is reached.")
         return False
-    _link_sent[key] = now
+    if not code:
+        _link_sent[key] = now
     return True
 
 
@@ -555,24 +587,26 @@ def _mail(address: str, subject: str, body: str, key: str = "") -> None:
         )
         # Let them ask again; the server-wide cap still bounds the retries.
         _link_sent.pop(key, None)
+        _code_sent.pop(key, None)
 
 
 @open.post(
-    "/api/member/link",
-    response_model=LinkOut,
+    "/api/member/code",
+    response_model=MailedOut,
     status_code=202,
     tags=["member"],
-    summary="Mail a sign-in link to an address that already gets email alerts.",
+    summary="Mail a sign-in code to an address that already gets email alerts.",
     dependencies=[Depends(_no_store)],
 )
-def request_link(
-    req: LinkRequest, background: BackgroundTasks, db: Session = Depends(get_db)
+def request_code(
+    req: EmailIn, background: BackgroundTasks, db: Session = Depends(get_db)
 ):
     """
-    Mail the member's link, if the address is an email recipient.
+    Mail a sign-in code, if the address is an email recipient.
 
     The answer is the same whether or not it is, so this cannot be used to
     find out who is subscribed, and nothing is ever mailed to a stranger.
+    A new code replaces the one before it.
     """
     try:
         address = normalize_address(req.email)
@@ -580,25 +614,90 @@ def request_link(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     member = db.query(Recipient).filter_by(channel="email", address=address).first()
     # A closed account (aurora-photos bar) gets no way back in.
-    if member is not None and member.barred_at is None and _may_mail(address):
-        link = f"{settings.public_base_url}/account#{member.manage_token}"
-        # After the response, so a known address does not answer more slowly.
-        background.add_task(
-            _mail,
-            address,
-            messages.SIGN_IN_SUBJECT,
-            messages.format_sign_in(link),
-            address,
+    if (
+        member is not None
+        and member.barred_at is None
+        and _may_mail(address, code=True)
+    ):
+        code = "".join(secrets.choice(_CODE_CHARS) for _ in range(6))
+        stored = {
+            Recipient.signin_code: code,
+            Recipient.signin_expires_at: utcnow() + _CODE_TTL,
+            Recipient.signin_tries: 0,
+        }
+        # shortcut: this write makes a known address answer a little later than an unknown one, at most once a minute; move it after the response if that is ever measured.
+        # Not if "Sign out everywhere else" ran meanwhile: it ends waiting codes.
+        if _write(db, member, stored):
+            db.commit()
+            background.add_task(
+                _mail,
+                address,
+                messages.SIGN_IN_SUBJECT,
+                messages.format_sign_in(
+                    f"{code[:3]}-{code[3:]}", _CODE_TTL.seconds // 60
+                ),
+                address,
+            )
+    return MailedOut(detail=CODE_ANSWER)
+
+
+@open.post(
+    "/api/member/signin",
+    response_model=TokenOut,
+    tags=["member"],
+    summary="Sign in with the code that was mailed to an address.",
+    dependencies=[Depends(_no_store)],
+)
+def sign_in(req: SignInRequest, db: Session = Depends(get_db)):
+    """
+    Trade a mailed code for the member's sign-in token.
+
+    One refusal for every reason (no such member, no code, an old one, too
+    many tries, the wrong code), so it says nothing about who is subscribed.
+    """
+    refused = HTTPException(status_code=403, detail=_BAD_CODE)
+    try:
+        address = normalize_address(req.email)
+    except ValueError:
+        raise refused from None
+    code = "".join(c for c in req.code.upper() if c in _CODE_CHARS)
+    mine = (Recipient.channel == "email", Recipient.address == address)
+    # The try is counted before the code is looked at, in one statement, so
+    # requests sent together cannot have more tries than one after another.
+    counted = (
+        db.query(Recipient)
+        .filter(
+            *mine,
+            Recipient.barred_at.is_(None),
+            Recipient.signin_expires_at > utcnow(),
+            Recipient.signin_tries < _CODE_TRIES,
         )
-    return LinkOut()
+        .update({Recipient.signin_tries: Recipient.signin_tries + 1})
+    )
+    db.commit()
+    member = db.query(Recipient).filter(*mine).first() if counted else None
+    # No stored code is never a match: one used a moment ago is gone by now,
+    # and an empty code must not equal it.
+    if (
+        member is None
+        or not member.signin_code
+        or not secrets.compare_digest(member.signin_code, code)
+    ):
+        raise refused
+    token = member.manage_token
+    # A code works once, and not at all if the token was replaced meanwhile.
+    if not _write(db, member, _NO_CODE):
+        raise refused
+    db.commit()
+    return TokenOut(token=token)
 
 
 def _move(db: Session, member: Recipient, new: str, undo: dict) -> str:
     """
     Make *new* the member's address everywhere it is stored; the caller commits.
 
-    Every sign-in link and a change that was waiting stop with it, and *undo*
-    sets or clears the way back.  Returns the new sign-in token.  404 if the
+    Every browser's sign-in, a sign-in code and a change that was waiting stop
+    with it, and *undo* sets or clears the way back.  Returns the new sign-in token.  404 if the
     link was overtaken by another request, and 409, with nothing changed, if
     another email recipient has the address.
     """
@@ -606,7 +705,7 @@ def _move(db: Session, member: Recipient, new: str, undo: dict) -> str:
     values = {Recipient.address: new, Recipient.manage_token: token}
     try:
         # UNIQUE (channel, address): refused if someone else gets alerts there.
-        moved = _write(db, member, values | _NO_PENDING | undo)
+        moved = _write(db, member, values | _NO_PENDING | _NO_CODE | undo)
     except IntegrityError:
         db.rollback()
         raise HTTPException(
@@ -622,8 +721,8 @@ def _move(db: Session, member: Recipient, new: str, undo: dict) -> str:
     db.query(Observation).filter(Observation.recipient == old).update(
         {Observation.recipient: new}
     )
-    # Every sign-in link mailed there before is dead: let it ask for a new one.
-    _link_sent.pop(new, None)
+    # Let the address ask for a sign-in code at once.
+    _code_sent.pop(new, None)
     return token
 
 
@@ -642,7 +741,7 @@ def confirm_email(
 
     Open, because the new mailbox may be read in a browser that is not signed
     in: holding the token is the proof.  Returns the member's new sign-in
-    token, since every older one stops working.
+    token, since the one before it stops working.
     """
     member = (
         db.query(Recipient)
@@ -1090,30 +1189,32 @@ def report_observation(
 @router.post(
     "/token",
     response_model=TokenOut,
-    summary="Replace my sign-in link. The old link and other browsers stop working.",
+    summary="Replace my sign-in token. Every other browser is signed out.",
 )
 def replace_token(
     member: Recipient = Depends(require_member), db: Session = Depends(get_db)
 ):
     token = new_token()
-    # Whoever had the old link may have asked for an email change with it.
-    # The undo of a confirmed change stays: it belongs to the old mailbox.
-    if not _write(db, member, {Recipient.manage_token: token} | _NO_PENDING):
+    # Whoever had the old token may have asked for an email change or a
+    # sign-in code with it.  The undo of a confirmed change stays: it belongs
+    # to the old mailbox.
+    values = {Recipient.manage_token: token} | _NO_PENDING | _NO_CODE
+    if not _write(db, member, values):
         raise _signed_out()
     db.commit()
-    # The link mailed within the last hour is dead now: let them ask for the new one.
-    _link_sent.pop(member.address, None)
+    # A browser that was just signed out may ask for a code at once.
+    _code_sent.pop(member.address, None)
     return TokenOut(token=token)
 
 
 @router.post(
     "/email",
-    response_model=LinkOut,
+    response_model=MailedOut,
     status_code=202,
     summary="Mail a confirm link to a new address. Nothing changes until it is confirmed.",
 )
 def request_email_change(
-    req: LinkRequest,
+    req: EmailIn,
     background: BackgroundTasks,
     member: Recipient = Depends(require_member),
     db: Session = Depends(get_db),
@@ -1140,9 +1241,9 @@ def request_email_change(
             detail="Your address was changed in the last 7 days. It can be changed "
             "again after that; until then the old address can undo the change.",
         )
-    # The hour is this member's own, not the one the address's sign-in link
-    # uses: sharing it would show whether the address is a member's, and let
-    # one member hold up another's sign-in link.  A space is in no address.
+    # The hour is this member's own, apart from the limit on the address's
+    # sign-in codes: sharing one would show whether the address is a member's,
+    # and let one member hold up another's sign-in.  A space is in no address.
     key = f"{member.id} {address}"
     # Only when the mail goes out: a second request within the hour must not
     # replace the token in the mail that was sent.
@@ -1165,4 +1266,4 @@ def request_email_change(
             messages.format_email_confirm(link),
             key,
         )
-    return LinkOut(detail=EMAIL_ANSWER)
+    return MailedOut(detail=EMAIL_ANSWER)

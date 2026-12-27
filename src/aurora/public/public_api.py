@@ -300,7 +300,7 @@ async def conditions(request: Request, response: Response):
             north_edge_lat=north_edge,
         ),
         calibration=calibration_out(request),
-        # Only at the address the sign-in links use: a host may publish the
+        # Only at the PUBLIC_BASE_URL address: a host may publish the
         # dashboard under another name and keep /account off it.
         member_page=settings.member_enabled
         and request.headers.get("host", "").lower()

@@ -34,19 +34,18 @@ After you sign in at `/account`, the page shows an "Admin" link. The admin page
 then loads with the sign-in that browser already holds. Anyone else who opens
 `/admin` gets the empty page and no data.
 
-- Whoever can read that mailbox can open the admin page: any sign-in link ever
-  mailed to it works until you press "New link" on `/account`. The page is
-  read-only and masks recipients, but it lists every subscriber's place and
-  the last inReach messages.
+- Whoever can read that mailbox can open the admin page, by asking for a
+  sign-in code. A mail already in the mailbox opens nothing: a code works for
+  15 minutes and once. The page is read-only and masks recipients, but it
+  lists every subscriber's place and the last inReach messages.
 - The sign-in does not open the private JSON API below. That takes the
   password, so set `ADMIN_PASSWORD` as well before the server is reachable from
   the internet.
-- A browser keeps a sign-in per address, and the mailed link opens the
-  `PUBLIC_BASE_URL` name. So the "Admin" link works where `/account` and
-  `/admin` are served under that same name. If you keep `/admin` off the public
-  name ([below](#putting-it-on-the-internet)), the link there leads nowhere:
-  under the private name use the password, or sign in once by opening
-  `https://<private name>/account#<the part after # in your mailed link>`.
+- A browser keeps a sign-in per address. So the "Admin" link works where
+  `/account` and `/admin` are served under the same name. If you keep `/admin`
+  off the public name ([below](#putting-it-on-the-internet)), the link there
+  leads nowhere: open `/account` under the private name and sign in there
+  with a code, or use the password.
 - If you change your own address on `/account`, change `ADMIN_EMAIL` to match
   and restart, or the "Admin" link goes away.
 
@@ -79,16 +78,20 @@ password.
 
 `/account` and `/api/member/` are not behind the admin password. They are off
 (404) unless `PUBLIC_BASE_URL` is set. With it set, the page itself and
-`POST /api/member/link` are open, `POST /api/member/email/confirm` and
-`/undo` need the token mailed to the new or the old address of an email
-change, and everything else needs the token
-from a subscriber's own sign-in link and shows only that subscriber's places
+`POST /api/member/code` are open, `POST /api/member/signin` needs the code
+that was mailed, `POST /api/member/email/confirm` and `/undo` need the token
+mailed to the new or the old address of an email change, and everything else
+needs a subscriber's own sign-in token and shows only that subscriber's places
 ([how it works](service-design.md#member-sign-in)).
 
 ## Putting it on the internet
 
 Basic auth sends the password with every request, so use the admin page only
 over HTTPS or your private network. When you expose the server, publish only
-the always-open paths above and reach `/admin` privately. The
+the always-open paths above and reach `/admin` privately: that is the stricter
+choice. If the admin page opens with your own sign-in (`ADMIN_EMAIL`), you can
+publish `/admin` and `/api/admin/` as well and reach it from anywhere; then
+whoever can read your mailbox can open it from anywhere too. Never publish the
+private JSON API. The
 [self-hosting guide](self-hosting.md#5-let-people-in) compares the ways to do
 that, and [Service design](service-design.md) has the reasoning.

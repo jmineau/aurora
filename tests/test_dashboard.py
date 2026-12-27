@@ -448,7 +448,7 @@ class TestConditions:
 
     def test_says_whether_the_member_page_is_here(self, web, monkeypatch):
         """
-        "My alerts" shows only at the address the sign-in links use.
+        "My alerts" shows only at the PUBLIC_BASE_URL address.
 
         Under another name the host may not publish /account.
         """
@@ -1186,13 +1186,14 @@ class TestLegacyLocked:
             "/",
             "/health",
             "/sms/inbound",
-            # member.open: the pages hold no data, the link request answers
-            # the same for every address, and the confirm and the undo of an
-            # email change need the token that was mailed to the new and to the
-            # old address.
+            # member.open: the pages hold no data, the code request answers
+            # the same for every address, the sign-in needs the code that was
+            # mailed, and the confirm and the undo of an email change need the
+            # token that was mailed to the new and to the old address.
             "/account",
             "/account/observations",
-            "/api/member/link",
+            "/api/member/code",
+            "/api/member/signin",
             "/api/member/email/confirm",
             "/api/member/email/undo",
             # admin.page: the page holds no data.  It asks for the password

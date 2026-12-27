@@ -94,7 +94,7 @@ src/aurora/
   web/               the private API, the admin and member pages
     json_api.py      the private JSON API, /docs, and the Twilio webhook
     admin.py         /admin, read-only, behind the admin password or the admin's member sign-in
-    member.py        /account, /account/observations and /api/member/*: a subscriber's own alerts and reports, by a mailed link
+    member.py        /account, /account/observations and /api/member/*: a subscriber's own alerts and reports, by a mailed code
     web_common.py    what the pages share: security policy, static folder, Budget; no DB
     static/          the pages: plain HTML, JS and CSS, no build step
 data/                scripts that build the rasters, and the CSV template for aurora-import.
@@ -203,9 +203,9 @@ else.
 - Every channel gets the same text from `messages.py`: at most 160 characters,
   the characters common to ASCII and GSM-7, always ending with the Y/N prompt.
 - The messages that are not alerts are the member page's mails (`member._mail`):
-  the sign-in link, the confirm link of an email change and the notices after
+  the sign-in code, the confirm link of an email change and the notices after
   it. They call the email notifier itself, only when SMTP is
-  configured: a collect-only send would write the link to the log.
+  configured: a collect-only send would write the code or the link to the log.
 - `deliver()` never raises. It logs an error and posts a notice with the
   recipient masked to `NTFY_URL`. The cooldown starts on every attempt, failed or
   not, so a broken channel is not retried every cycle.
@@ -242,13 +242,16 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   `ADMIN_PASSWORD` is set and is open when it is not. `member.router` needs a
   member's token; `member.open` needs none, so a route there must hold no
   subscriber data and answer the same whoever asks. The exceptions are
+  `POST /api/member/signin`, which checks the mailed code itself, and
   `POST /api/member/email/confirm` and `/undo`, which check the token mailed
   to the new or the old address themselves. A test lists the only unguarded
   routes by name: a new one on `member.open` is added there on purpose.
   `json_api.open` is for the Twilio webhook alone, which checks its signature.
 - **The member routes** (`member.py`) are 404 unless `PUBLIC_BASE_URL` is set.
-  A member is a `Recipient`, found by the bearer token from their link
-  (`/account#<token>`). Every query on `member.router` filters on that
+  A member is a `Recipient`, found by the bearer token their browser got for
+  a mailed code (`POST /api/member/signin`). The token is never mailed: a
+  mail may carry a code that lasts minutes, or a link that does one thing
+  once. Every query on `member.router` filters on that
   `Recipient.id`; an id that belongs to someone else answers like one that does
   not exist. Observations have no `recipient_id`: a member's own are the rows
   under their address (`Observation.recipient`). The token goes in a header, never in a path, a query or a cookie,

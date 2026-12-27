@@ -129,7 +129,8 @@ The server speaks plain HTTP on one port. The ways to reach it, compared in [Ser
 Whichever you choose:
 
 - Publish only `/`, `/static/`, `/api/public/` and `/sms/inbound`. Reach
-  `/admin` over your private network.
+  `/admin` over your private network, or publish it too if it opens with your
+  own sign-in ([Admin](admin.md#putting-it-on-the-internet)).
 - Set `ADMIN_PASSWORD` first (step 4). The proxy's path rules are the second
   lock, not the only one.
 - With a tunnel or proxy on the same machine, put `AURORA_BIND=127.0.0.1` in

@@ -1,5 +1,5 @@
 """
-The member page: sign-in by a mailed link, and a member's own subscriptions.
+The member page: sign-in by a mailed code, and a member's own subscriptions.
 
 No network and no mail: SMTP is the stub from the email tests.
 """
@@ -56,7 +56,8 @@ ROUTES = sorted(
 OPEN = (
     "/account",
     "/account/observations",
-    "/api/member/link",
+    "/api/member/code",
+    "/api/member/signin",
     "/api/member/email/confirm",
     "/api/member/email/undo",
 )
@@ -65,7 +66,7 @@ GUARDED = [(m, p) for m, p in ROUTES if p not in OPEN]
 
 @pytest.fixture
 def on(monkeypatch):
-    """The member page switched on, with the link limits forgotten."""
+    """The member page switched on, with the mail limits forgotten."""
     monkeypatch.setattr(settings, "public_base_url", BASE)
     member.reset()
     yield
@@ -132,12 +133,13 @@ def test_the_route_list_is_what_this_file_expects():
         ("GET", "/api/member/observations"),
         ("GET", "/api/member/observations/1/photo"),
         ("PATCH", "/api/member/subscriptions/1"),
+        ("POST", "/api/member/code"),
         ("POST", "/api/member/email"),
         ("POST", "/api/member/email/confirm"),
         ("POST", "/api/member/email/undo"),
-        ("POST", "/api/member/link"),
         ("POST", "/api/member/observations"),
         ("POST", "/api/member/pause"),
+        ("POST", "/api/member/signin"),
         ("POST", "/api/member/token"),
         ("PUT", "/api/member/observations/1/photo"),
         ("PUT", "/api/member/observations/1/photo/public"),
@@ -805,7 +807,7 @@ def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
 # ── The token ─────────────────────────────────────────────────────────────────
 
 
-def test_a_new_token_stops_the_old_link(api, on, people):
+def test_a_new_token_signs_the_old_one_out(api, on, people):
     who = people[ME][0]
     old = bearer(who)
     r = api.post("/api/member/token", headers=old)
@@ -821,63 +823,207 @@ def test_a_new_token_stops_the_old_link(api, on, people):
     )
 
 
-# ── Asking for the link ───────────────────────────────────────────────────────
+# ── Signing in with a mailed code ─────────────────────────────────────────────
 
 
 def ask(api, email):
-    return api.post("/api/member/link", json={"email": email})
+    return api.post("/api/member/code", json={"email": email})
 
 
-def test_the_link_request_answers_the_same_for_a_known_and_an_unknown_address(
-    api, on, smtp, people
+def sign_in(api, email, code):
+    return api.post("/api/member/signin", json={"email": email, "code": code})
+
+
+def code_in(msg) -> str:
+    """The code as a sign-in mail shows it, like K7P-4XM."""
+    (code,) = re.findall(r"^ +([A-Z2-9]{3}-[A-Z2-9]{3})$", msg.get_content(), re.M)
+    return code
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Member's own clock, as a one-item list.  time.monotonic itself is also the event loop's."""
+    now = [1000.0]
+    monkeypatch.setattr(member, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    return now
+
+
+def test_the_code_request_answers_the_same_for_a_known_and_an_unknown_address(
+    api, on, smtp, people, memory_db
 ):
     known, unknown = ask(api, f"  {ME.upper()} "), ask(api, "stranger@example.com")
     assert known.status_code == unknown.status_code == 202
-    assert known.json() == unknown.json() == {"detail": member.LINK_ANSWER}
+    assert known.json() == unknown.json() == {"detail": member.CODE_ANSWER}
     assert known.headers["cache-control"] == unknown.headers["cache-control"]
     assert known.headers["content-length"] == unknown.headers["content-length"]
 
-    # Only the address that already gets alerts is mailed, and it gets its own link.
+    # Only the address that already gets alerts is mailed, and only a code.
     (msg,) = sent()
-    assert msg["To"] == ME and msg["Subject"] == "Your aurora alerts sign-in link"
-    link = f"{BASE}/account#{people[ME][0].manage_token}"
-    assert link in msg.get_content()
-    assert people[OTHER][0].manage_token not in msg.get_content()
+    assert msg["To"] == ME and msg["Subject"] == "Your aurora alerts sign-in code"
+    who = people[ME][0]
+    memory_db.refresh(who)
+    assert code_in(msg).replace("-", "") == who.signin_code
+    assert "15 minutes" in msg.get_content()
+    assert who.manage_token not in msg.get_content()
+    assert "http" not in msg.get_content()
+    assert people[OTHER][0].signin_code is None
 
 
-def test_the_link_is_mailed_at_most_once_an_hour_per_address(
-    api, on, smtp, people, monkeypatch
+def test_a_code_never_holds_a_character_that_reads_as_another():
+    assert not set(member._CODE_CHARS) & set("01OIL")
+    assert len(set(member._CODE_CHARS)) == len(member._CODE_CHARS) == 31
+
+
+def test_the_code_signs_in_once_however_it_is_typed(api, on, smtp, people, memory_db):
+    who = people[ME][0]
+    ask(api, ME)
+    code = code_in(sent()[0])
+    typed = f" {code.lower().replace('-', ' ')} "
+    r = sign_in(api, f" {ME.upper()} ", typed)
+    assert r.status_code == 200 and r.json() == {"token": who.manage_token}
+    assert api.get("/api/member/me", headers=bearer(who)).json()["address"] == ME
+    # Used up: it is gone from the row and opens nothing a second time.
+    memory_db.refresh(who)
+    assert (who.signin_code, who.signin_expires_at, who.signin_tries) == (None,) * 3
+    again = sign_in(api, ME, code)
+    assert (again.status_code, again.json()) == (403, {"detail": member._BAD_CODE})
+
+
+def test_every_refusal_is_the_same(api, on, smtp, people, memory_db):
+    ask(api, ME)
+    code = code_in(sent()[0])
+    recipient_for(memory_db, "sms", "odd@example.com")
+    memory_db.commit()
+    refused = [
+        sign_in(api, ME, "AAA-AAA"),  # the wrong code
+        sign_in(api, ME, ""),
+        sign_in(api, ME, "é" * 6),
+        sign_in(api, OTHER, code),  # a member who asked for none
+        sign_in(api, "stranger@example.com", code),
+        sign_in(api, "odd@example.com", code),  # not an email recipient
+        sign_in(api, PHONE, code),  # not an address
+    ]
+    assert {(r.status_code, r.text) for r in refused} == {
+        (403, '{"detail":"' + member._BAD_CODE + '"}')
+    }
+    # Three of the five tries went on ME's code; the code still works.
+    assert sign_in(api, ME, code).status_code == 200
+
+
+def test_an_empty_code_never_matches_a_code_that_is_gone(api, on, people, memory_db):
+    """A code used a moment ago leaves no code: nothing typed must not equal that."""
+    who = people[ME][0]
+    who.signin_expires_at, who.signin_tries = utcnow() + HOUR, 0
+    memory_db.commit()
+    for typed in ("", "-", "0O1IL"):
+        assert sign_in(api, ME, typed).status_code == 403
+
+
+def test_five_wrong_tries_end_a_code(api, on, smtp, people, memory_db):
+    who = people[ME][0]
+    ask(api, ME)
+    code = code_in(sent()[0])
+    for _ in range(member._CODE_TRIES):
+        assert sign_in(api, ME, "AAA-AAA").status_code == 403
+    assert sign_in(api, ME, code).status_code == 403
+    memory_db.refresh(who)
+    # Refused tries after the fifth are not counted.
+    assert who.signin_tries == member._CODE_TRIES
+
+
+def test_a_code_stops_after_fifteen_minutes(api, on, smtp, people, memory_db):
+    who = people[ME][0]
+    ask(api, ME)
+    code = code_in(sent()[0])
+    memory_db.refresh(who)
+    assert dt.timedelta(minutes=14) < who.signin_expires_at - utcnow()
+    assert who.signin_expires_at - utcnow() <= dt.timedelta(minutes=15)
+    who.signin_expires_at = utcnow() - dt.timedelta(seconds=1)
+    memory_db.commit()
+    assert sign_in(api, ME, code).status_code == 403
+
+
+def test_a_new_code_replaces_the_one_before(api, on, smtp, people, clock):
+    ask(api, ME)
+    clock[0] += 61
+    ask(api, ME)
+    first, second = (code_in(m) for m in sent())
+    assert first != second
+    assert sign_in(api, ME, first).status_code == 403
+    assert sign_in(api, ME, second).status_code == 200
+
+
+def test_a_code_is_mailed_once_a_minute_and_ten_times_a_day_per_address(
+    api, on, smtp, people, monkeypatch, clock
 ):
-    clock = [1000.0]
-    # Only member's clock: time.monotonic itself is also the event loop's.
-    monkeypatch.setattr(member, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    # More mails than the server sends in a minute; the cap has its own test.
+    monkeypatch.setattr(member, "_link_budget", web_common.Budget(100, 100))
     assert ask(api, ME).status_code == 202
-    clock[0] += 3599
-    assert ask(api, ME).json() == {"detail": member.LINK_ANSWER}
+    clock[0] += 59
+    assert ask(api, ME).json() == {"detail": member.CODE_ANSWER}
     assert len(sent()) == 1
-    # Another member's hour is their own.
+    # Another member's minute is their own.
     ask(api, OTHER)
     assert [m["To"] for m in sent()] == [ME, OTHER]
-    clock[0] += 2
+    for _ in range(12):
+        clock[0] += 61
+        ask(api, ME)
+    assert [m["To"] for m in sent()].count(ME) == 10
+    clock[0] += 86_400
     ask(api, ME)
-    assert [m["To"] for m in sent()] == [ME, OTHER, ME]
+    assert [m["To"] for m in sent()].count(ME) == 11
+
+
+def test_a_request_that_mails_nothing_leaves_the_code_as_it_is(
+    api, on, smtp, people, memory_db
+):
+    """Or asking twice in a minute would end the code in the mail."""
+    who = people[ME][0]
+    ask(api, ME)
+    code = code_in(sent()[0])
+    assert sign_in(api, ME, "AAA-AAA").status_code == 403
+    ask(api, ME)
+    memory_db.refresh(who)
+    assert len(sent()) == 1 and who.signin_tries == 1
+    assert sign_in(api, ME, code).status_code == 200
 
 
 def test_the_mail_is_sent_after_the_response(on, smtp, people, memory_db):
-    """How long the answer takes must not say whether the address is known."""
     background = BackgroundTasks()
-    out = member.request_link(member.LinkRequest(email=ME), background, memory_db)
-    assert out.detail == member.LINK_ANSWER
+    out = member.request_code(member.EmailIn(email=ME), background, memory_db)
+    assert out.detail == member.CODE_ANSWER
     assert sent() == [] and len(background.tasks) == 1
 
 
-def test_a_new_token_lets_the_new_link_be_mailed_within_the_hour(api, on, smtp, people):
+def test_sign_out_everywhere_else_ends_a_waiting_code(api, on, smtp, people):
+    who = people[ME][0]
     ask(api, ME)
-    new = api.post("/api/member/token", headers=bearer(people[ME][0])).json()["token"]
-    # The link mailed a moment ago is dead, so the hour must not block the new one.
+    code = code_in(sent()[0])
+    assert api.post("/api/member/token", headers=bearer(who)).status_code == 200
+    assert sign_in(api, ME, code).status_code == 403
+    # A browser that was just signed out can ask at once, within the minute.
     ask(api, ME)
-    first, second = sent()
-    assert f"#{new}" not in first.get_content() and f"#{new}" in second.get_content()
+    assert sign_in(api, ME, code_in(sent()[1])).status_code == 200
+
+
+def test_a_closed_account_cannot_sign_in_with_a_code_from_before(
+    api, on, smtp, people, memory_db
+):
+    who = people[ME][0]
+    ask(api, ME)
+    who.barred_at = utcnow()
+    memory_db.commit()
+    assert sign_in(api, ME, code_in(sent()[0])).status_code == 403
+
+
+def test_a_change_of_address_ends_a_waiting_code(api, on, smtp, people):
+    who = people[ME][0]
+    ask(api, ME)
+    change(api, who, NEW)
+    code, link = sent()
+    assert confirm(api, confirm_token(link)).status_code == 200
+    for address in (ME, NEW):
+        assert sign_in(api, address, code_in(code)).status_code == 403
 
 
 def test_the_server_wide_cap_stops_the_mail_not_the_answer(
@@ -886,6 +1032,7 @@ def test_the_server_wide_cap_stops_the_mail_not_the_answer(
     monkeypatch.setattr(member, "_link_budget", web_common.Budget(1, 1))
     assert ask(api, ME).status_code == ask(api, OTHER).status_code == 202
     assert [m["To"] for m in sent()] == [ME]
+    assert people[OTHER][0].signin_code is None
 
 
 def test_only_an_email_recipient_can_be_mailed(api, on, smtp, people, memory_db):
@@ -897,23 +1044,28 @@ def test_only_an_email_recipient_can_be_mailed(api, on, smtp, people, memory_db)
     assert sent() == []
 
 
-def test_without_smtp_the_link_is_neither_sent_nor_logged(api, on, people, caplog):
+def test_without_smtp_no_code_is_made(api, on, people, memory_db, caplog):
     assert settings.smtp_host == ""
     with caplog.at_level("DEBUG"):
-        assert ask(api, ME).json() == {"detail": member.LINK_ANSWER}
-    assert people[ME][0].manage_token not in caplog.text
+        assert ask(api, ME).json() == {"detail": member.CODE_ANSWER}
+    memory_db.refresh(people[ME][0])
+    assert people[ME][0].signin_code is None
     assert "SMTP is not configured" in caplog.text
 
 
-def test_a_failed_send_is_logged_without_the_link(api, on, smtp, people, caplog):
+def test_a_failed_send_is_logged_without_the_code(
+    api, on, smtp, people, memory_db, caplog
+):
+    who = people[ME][0]
     FakeSMTP.fail_login = True
     assert ask(api, ME).status_code == 202
     assert (
-        '"Your aurora alerts sign-in link" to m...@example.com was not sent'
+        '"Your aurora alerts sign-in code" to m...@example.com was not sent'
         in caplog.text
     )
-    assert people[ME][0].manage_token not in caplog.text
-    # A mail that failed does not use up the address's hour.
+    memory_db.refresh(who)
+    assert who.signin_code and who.signin_code not in caplog.text
+    # A mail that failed does not use up the address's minute.
     FakeSMTP.fail_login = False
     ask(api, ME)
     assert [m["To"] for m in sent()] == [ME]
@@ -989,7 +1141,7 @@ def test_the_address_changes_only_when_the_new_address_confirms(
     assert people[OTHER][1].recipient == OTHER and people[PHONE][1].recipient == PHONE
 
     # The old address is told, without the full new address, and gets the
-    # undo link, which is not a sign-in link.
+    # undo link, which signs nobody in until its button is pressed.
     notice = sent()[-1]
     assert (
         notice["To"] == ME
@@ -1002,13 +1154,13 @@ def test_the_address_changes_only_when_the_new_address_confirms(
     assert who.undo_address == ME
     assert who.undo_expires_at - utcnow() > dt.timedelta(days=6, hours=23)
 
-    # The link works once.  The confirm mail did not use the hour of the new
-    # address's sign-in link.
+    # The link works once.  The confirm mail did not use the minute of the new
+    # address's sign-in code.
     assert confirm(api, confirm_token(msg)).status_code == 404
     ask(api, NEW)
-    assert (
-        sent()[-1]["To"] == NEW and new["Authorization"][7:] in sent()[-1].get_content()
-    )
+    assert sent()[-1]["To"] == NEW
+    signed = sign_in(api, NEW, code_in(sent()[-1]))
+    assert signed.json() == {"token": new["Authorization"][7:]}
 
 
 def test_an_expired_or_wrong_token_changes_nothing(api, on, smtp, people, memory_db):
@@ -1154,7 +1306,7 @@ def signed_in(db, token) -> Recipient:
 
 def ask_change(db, who, email):
     return member.request_email_change(
-        member.LinkRequest(email=email), BackgroundTasks(), who, db
+        member.EmailIn(email=email), BackgroundTasks(), who, db
     )
 
 
@@ -1293,14 +1445,14 @@ def test_a_confirm_mail_goes_once_an_hour_per_member_and_address(api, on, smtp, 
 def test_a_change_request_cannot_show_who_is_a_member(
     api, on, smtp, people, monkeypatch
 ):
-    """The confirm mail must not share its hour with the address's sign-in link."""
+    """The confirm mail must not share its limit with the address's sign-in code."""
     # More mails than the server sends in a minute; the cap has its own test.
     monkeypatch.setattr(member, "_link_budget", web_common.Budget(100, 100))
     who = people[ME][0]
     change(api, who, NEW)
     first = confirm_token(sent()[0])
     for address in (OTHER, "stranger@example.com"):
-        # Only a member's address is mailed its sign-in link...
+        # Only a member's address is mailed a sign-in code...
         ask(api, address)
         before = len(sent())
         # ...but the change request mails both, and replaces the first token.
@@ -1308,14 +1460,14 @@ def test_a_change_request_cannot_show_who_is_a_member(
         assert [m["To"] for m in sent()[before:]] == [address]
         assert confirm(api, first).status_code == 404
         first = confirm_token(sent()[-1])
-    # And nobody can use up the hour of a member's sign-in link.
+    # And nobody can use up the minute of a member's sign-in code.
     before = len(sent())
     ask(api, NEW)  # not a member: nothing
     change(api, people[OTHER][0], ME)
     ask(api, ME)
     assert [m["Subject"] for m in sent()[before:]] == [
         "Confirm your new address for aurora alerts",
-        "Your aurora alerts sign-in link",
+        "Your aurora alerts sign-in code",
     ]
 
 
@@ -1442,8 +1594,15 @@ def test_the_page_of_all_observations_is_served_like_the_member_page(api, on, pe
 
 def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     js = api.get("/static/account.js").text
-    assert "location.hash" in js and '"Bearer " + token' in js
+    assert '"Bearer " + token' in js
     assert "localStorage.setItem(KEY" in js and "localStorage.removeItem(KEY)" in js
+    # Signing in is two forms: the address, then the code that was mailed.
+    page = api.get("/static/account.html").text
+    assert 'id="code-form"' in page and 'id="signin-form" hidden' in page
+    assert 'autocomplete="one-time-code"' in page
+    assert js.count("/api/member/code") == js.count("/api/member/signin") == 1
+    # What follows # is never taken as a token: a sign-in link from before opens nothing.
+    assert "load(hash" not in js and "keep(d.token)" in js
     # The link to a new address shows a button; only the button posts the token.
     assert '"confirm="' in js and js.count("/api/member/email/confirm") == 1
     assert '"undo="' in js and js.count("/api/member/email/undo") == 1
@@ -1464,7 +1623,7 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
         assert f'<option value="{value}">' in page and f"{value}: {{" in js
     # The map forgets a member who signs out, and drops an answer that comes
     # back for another token.
-    assert js.count("forget();") == 2 and "if (token !== asked) return;" in js
+    assert js.count("forget();") == 1 and "if (token !== asked) return;" in js
     # The page's own script runs before the one from the CDN.
     assert page.index("/static/account.js") < page.index("leaflet.js")
     assert '"Somewhere else"' in js and "location:" in js
@@ -1638,8 +1797,8 @@ def test_a_barred_address_loses_its_account_until_it_is_allowed(
     assert who.barred_at is not None and other.barred_at is None
     # No alerts, at this address only.
     assert place.active is False and other_place.active is True
-    # No way in: the link they hold is dead, the waiting change is gone, and
-    # no new link is mailed.  The answer is what a stranger gets.
+    # No way in: their browsers are signed out, the waiting change is gone, and
+    # no sign-in code is mailed.  The answer is what a stranger gets.
     assert api.get("/api/member/me", headers=old_link).status_code == 401
     assert confirm(api, "waiting").status_code == 404
     assert undo(api, "way-back").status_code == 404
@@ -1649,7 +1808,7 @@ def test_a_barred_address_loses_its_account_until_it_is_allowed(
     late = {"Authorization": "Bearer handed-out-later"}
     assert api.get("/api/member/me", headers=late).status_code == 401
     asked = ask(api, ME)
-    assert (asked.status_code, asked.json()) == (202, {"detail": member.LINK_ANSWER})
+    assert (asked.status_code, asked.json()) == (202, {"detail": member.CODE_ANSWER})
     assert sent() == []
     # Nobody else is touched.
     assert api.get("/api/member/me", headers=bearer(other)).status_code == 200

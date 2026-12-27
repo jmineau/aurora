@@ -236,7 +236,7 @@
     headers: { Accept: "application/json", Authorization: "Bearer " + token },
     cache: "no-store"
   }).then(function (r) {
-    // /account signs out a token that no longer works, and asks for a new link.
+    // /account signs out a token that no longer works, and shows the sign-in form.
     if (r.status === 401) { location.replace("/account"); return null; }
     if (!r.ok) throw new Error("That did not work (HTTP " + r.status + ").");
     return r.json();

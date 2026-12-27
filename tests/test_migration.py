@@ -482,16 +482,16 @@ def test_recipients_gets_the_email_change_columns(tmp_path):
         cols = {c["name"]: c for c in inspect(engine).get_columns("recipients")}
         assert added <= set(cols) and all(cols[name]["nullable"] for name in added)
         with engine.connect() as conn:
-            # The row and its token are kept, with no change waiting.
+            # The row is kept, with no change waiting.
             assert (
                 conn.execute(
                     text(
-                        "SELECT id, address, manage_token, pending_address, pending_token, "
+                        "SELECT id, address, pending_address, pending_token, "
                         "pending_expires_at, undo_address, undo_token, undo_expires_at "
                         "FROM recipients WHERE id = 7"
                     )
                 ).one()
-                == (7, "friend@example.com", "tok") + (None,) * 6
+                == (7, "friend@example.com") + (None,) * 6
             )
     # The model can write them.
     from sqlalchemy.orm import sessionmaker
@@ -504,6 +504,43 @@ def test_recipients_gets_the_email_change_columns(tmp_path):
     row.undo_address, row.undo_expires_at = "old@example.com", utcnow()
     db.commit()
     db.close()
+
+
+def test_recipients_gets_the_sign_in_code_and_every_token_is_replaced_once(tmp_path):
+    """The old token was mailed as a link that never expired: those mails must open nothing."""
+    engine = _pre_reach_db(tmp_path)
+    with engine.begin() as conn:
+        for stmt in PRE_PENDING_RECIPIENTS.split(";"):
+            conn.exec_driver_sql(stmt)
+        conn.exec_driver_sql(
+            "INSERT INTO recipients (id, channel, address, manage_token) "
+            "VALUES (8, 'sms', '+15551234567', 'tok2')"
+        )
+    added = {"signin_code", "signin_expires_at", "signin_tries"}
+    assert not added & {c["name"] for c in inspect(engine).get_columns("recipients")}
+
+    tokens = []
+    for _ in range(2):
+        init_db(engine)
+        cols = {c["name"]: c for c in inspect(engine).get_columns("recipients")}
+        assert added <= set(cols) and all(cols[name]["nullable"] for name in added)
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT id, address, manage_token, signin_code, "
+                    "signin_expires_at, signin_tries FROM recipients ORDER BY id"
+                )
+            ).all()
+        assert [row[:2] for row in rows] == [
+            (7, "friend@example.com"),
+            (8, "+15551234567"),
+        ]
+        assert all(row[3:] == (None, None, None) for row in rows)
+        tokens.append([row[2] for row in rows])
+    first, second = tokens
+    assert not {"tok", "tok2"} & set(first) and len(set(first)) == 2
+    # Only once: a second start leaves the new tokens, and the browsers signed in with them.
+    assert first == second
 
 
 def test_alert_log_gets_its_lookup_index(tmp_path):

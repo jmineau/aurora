@@ -15,8 +15,8 @@ The host looks after the public ones from the command line:
     aurora-photos remove NAME       stop showing one (it stays its member's); the name
                                     is in its address, /api/public/photos/NAME.jpg
     aurora-photos bar ADDRESS       close an address's account: its photos come down, its
-                                    alerts stop, its sign-in links die and no new one is mailed
-    aurora-photos allow ADDRESS     open it again: it can ask for a sign-in link, and
+                                    alerts stop, its browsers are signed out and no sign-in code is mailed
+    aurora-photos allow ADDRESS     open it again: it can ask for a sign-in code, and
                                     turns its alerts back on itself
 """
 
@@ -235,9 +235,11 @@ def unlist(db: Session, folder: Path) -> None:
 def _close(db: Session, member: Recipient) -> None:
     """Close *member*'s account; the caller commits.  Nothing is deleted."""
     member.barred_at = utcnow()
-    # No way back in: the links they hold die here, an email change that was
-    # waiting goes with them, and member.request_link mails no new one.
+    # No way back in: every browser is signed out here, a sign-in code and an
+    # email change that were waiting go with it, and member.request_code
+    # mails no new code.
     member.manage_token = new_token()
+    member.signin_code = member.signin_expires_at = member.signin_tries = None
     member.pending_address = member.pending_token = member.pending_expires_at = None
     member.undo_address = member.undo_token = member.undo_expires_at = None
     db.query(Subscription).filter(Subscription.recipient_id == member.id).update(
@@ -285,7 +287,7 @@ def main(argv: list[str] | None = None) -> None:
                     member.barred_at = None
                 db.commit()
                 print(
-                    f"allow: {args.what} can ask for a sign-in link again."
+                    f"allow: {args.what} can ask for a sign-in code again."
                     " Its alerts stay off until it turns them on."
                 )
                 return
