@@ -5,7 +5,7 @@ Builds the app from its routers and runs the background jobs:
 
     json_api.py     the private JSON API, its OpenAPI pages and the Twilio webhook
     public_api.py   GET / (public dashboard) and the JSON under /api/public/
-    admin.py        GET /admin (off unless ADMIN_PASSWORD is set)
+    admin.py        GET /admin (off unless ADMIN_PASSWORD or ADMIN_EMAIL is set)
     member.py       GET /account and /account/observations (off unless PUBLIC_BASE_URL is set)
     GET /health     scheduler, channel and calibration status (here)
 
@@ -138,6 +138,7 @@ app.state.checker = cycle.checker
 app.state.scheduler = scheduler
 app.include_router(public_api.router)
 app.include_router(admin.router)
+app.include_router(admin.page)
 app.include_router(member.open)
 app.include_router(member.router)
 public_api.mount_static(app)

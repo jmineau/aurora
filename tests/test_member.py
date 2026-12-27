@@ -211,6 +211,7 @@ def test_me_lists_only_my_own_subscriptions(api, on, people):
         ],
         "alerted_sites": [],
         "observations": [],
+        "is_admin": False,
     }
     assert (
         OTHER not in r.text
@@ -1995,3 +1996,159 @@ def test_subscribe_writes_nothing_when_a_place_is_not_found(
     body = {"channel": "email", "recipient": ME, "locations": ["Nowhere"]}
     assert api.post("/subscribe", json=body).status_code == 422
     assert memory_db.query(Recipient).count() == 0
+
+
+# ── The admin page through the admin's own sign-in (ADMIN_EMAIL) ──────────────
+
+ADMIN_PW = "correct horse battery"
+
+
+def member_token(who: Recipient) -> dict[str, str]:
+    return {"X-Member-Token": who.manage_token}
+
+
+@pytest.fixture
+def admin_is_me(monkeypatch, on):
+    monkeypatch.setattr(settings, "admin_email", ME)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [" Me@Example.com ", "me", "me@example", "a@b@c.com", "@", "Me <me@example.com>"],
+)
+def test_admin_email_is_an_address_a_member_can_have(value):
+    """ADMIN_EMAIL takes what normalize_address takes, so it can match a member."""
+    try:
+        want = email_channel.normalize_address(value)
+    except ValueError:
+        with pytest.raises(ValueError, match="ADMIN_EMAIL"):
+            Settings(_env_file=None, admin_email=value)
+    else:
+        assert Settings(_env_file=None, admin_email=value).admin_email == want
+
+
+def test_admin_email_needs_the_member_page(api, people, monkeypatch):
+    monkeypatch.setattr(settings, "admin_email", ME)
+    assert settings.public_base_url == ""
+    for path in ("/admin", "/api/admin/overview"):
+        assert api.get(path, headers=member_token(people[ME][0])).status_code == 404
+
+
+def test_the_admins_sign_in_opens_the_admin_page(api, admin_is_me, people):
+    who = people[ME][0]
+    page = api.get("/admin")
+    assert page.status_code == 200 and "/static/admin.js" in page.text
+    assert ME not in page.text and "Logan" not in page.text
+    r = api.get("/api/admin/overview", headers=member_token(who))
+    assert r.status_code == 200 and r.json()["counts"]["subscriptions_active"] == 3
+    assert api.get("/api/member/me", headers=bearer(who)).json()["is_admin"] is True
+
+
+@pytest.mark.parametrize("who", [OTHER, PHONE])
+def test_another_members_sign_in_does_not(api, admin_is_me, people, who):
+    r = api.get("/api/admin/overview", headers=member_token(people[who][0]))
+    assert r.status_code == 401 and "Logan" not in r.text
+    # No password is set, so the browser must not be told to ask for one.
+    assert "www-authenticate" not in r.headers
+
+
+@pytest.mark.parametrize(
+    "headers", [{}, {"X-Member-Token": ""}, {"X-Member-Token": "x"}]
+)
+def test_no_sign_in_does_not(api, admin_is_me, people, headers):
+    assert api.get("/api/admin/overview", headers=headers).status_code == 401
+
+
+def test_only_the_admin_is_told_so(api, admin_is_me, people):
+    other = people[OTHER][0]
+    assert api.get("/api/member/me", headers=bearer(other)).json()["is_admin"] is False
+
+
+def test_a_phone_with_the_admins_address_is_not_the_admin(api, admin_is_me, memory_db):
+    # Only an email member proved they read that mailbox.
+    who = recipient_for(memory_db, "sms", ME)
+    memory_db.commit()
+    assert api.get("/api/admin/overview", headers=member_token(who)).status_code == 401
+
+
+def test_the_password_still_opens_it_and_the_json_api_takes_only_the_password(
+    api, admin_is_me, people, monkeypatch
+):
+    monkeypatch.setattr(settings, "admin_password", ADMIN_PW)
+    who = people[ME][0]
+    assert api.get("/api/admin/overview", auth=("admin", ADMIN_PW)).status_code == 200
+    assert api.get("/api/admin/overview", headers=member_token(who)).status_code == 200
+    # Without either, the browser is asked for the password.
+    r = api.get("/api/admin/overview")
+    assert r.status_code == 401 and r.headers["www-authenticate"].startswith("Basic")
+    # The private JSON API changes things: the admin's sign-in does not open it.
+    for headers in (member_token(who), bearer(who)):
+        assert api.get(f"/subscriptions/{PHONE}", headers=headers).status_code == 401
+    assert (
+        api.get(f"/subscriptions/{PHONE}", auth=("admin", ADMIN_PW)).status_code == 200
+    )
+
+
+def test_the_pages_link_to_admin_and_send_the_sign_in_in_its_own_header(api):
+    assert (
+        'id="admin-link" href="/admin" hidden' in api.get("/static/account.html").text
+    )
+    assert "me.is_admin" in api.get("/static/account.js").text
+    assert 'headers["X-Member-Token"] = token' in api.get("/static/admin.js").text
+
+
+def test_with_a_password_only_a_members_sign_in_is_ignored(
+    api, on, people, monkeypatch
+):
+    monkeypatch.setattr(settings, "admin_password", ADMIN_PW)
+    assert settings.admin_email == ""
+    who = people[ME][0]
+    for path in ("/admin", "/api/admin/overview"):
+        r = api.get(path, headers=member_token(who))
+        assert r.status_code == 401
+        assert r.headers["www-authenticate"].startswith("Basic")
+    assert api.get("/api/member/me", headers=bearer(who)).json()["is_admin"] is False
+
+
+def test_with_both_the_page_is_open_and_the_data_is_not(
+    api, admin_is_me, people, monkeypatch
+):
+    monkeypatch.setattr(settings, "admin_password", ADMIN_PW)
+    assert api.get("/admin").status_code == 200
+    r = api.get("/api/admin/overview", headers=member_token(people[OTHER][0]))
+    assert r.status_code == 401 and "Logan" not in r.text
+
+
+def test_admin_email_without_the_member_page_leaves_only_the_password(
+    api, people, monkeypatch
+):
+    monkeypatch.setattr(settings, "admin_email", ME)
+    monkeypatch.setattr(settings, "admin_password", ADMIN_PW)
+    who = people[ME][0]
+    assert api.get("/admin").status_code == 401
+    assert api.get("/api/admin/overview", headers=member_token(who)).status_code == 401
+    assert api.get("/api/admin/overview", auth=("admin", ADMIN_PW)).status_code == 200
+
+
+def test_an_admin_who_changes_their_address_is_no_longer_the_admin(
+    api, admin_is_me, people, memory_db
+):
+    who = people[ME][0]
+    old = member_token(who)
+    member._move(memory_db, who, "new@example.com", {})
+    memory_db.commit()
+    memory_db.refresh(who)
+    for headers in (old, member_token(who)):
+        assert api.get("/api/admin/overview", headers=headers).status_code == 401
+    assert api.get("/api/member/me", headers=bearer(who)).json()["is_admin"] is False
+
+
+@pytest.mark.parametrize("path", ["/health", "/docs", "/openapi.json"])
+def test_the_admins_sign_in_opens_nothing_else(
+    api, admin_is_me, people, monkeypatch, path
+):
+    monkeypatch.setattr(settings, "admin_password", ADMIN_PW)
+    who = people[ME][0]
+    for headers in (member_token(who), bearer(who)):
+        r = api.get(path, headers=headers)
+        assert r.status_code == 401 or r.json() == {"status": "ok"}

@@ -1195,6 +1195,9 @@ class TestLegacyLocked:
             "/api/member/link",
             "/api/member/email/confirm",
             "/api/member/email/undo",
+            # admin.page: the page holds no data.  It asks for the password
+            # itself, unless the admin's member sign-in is a way in.
+            "/admin",
         }
 
 

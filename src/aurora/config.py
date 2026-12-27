@@ -6,6 +6,7 @@ A weight of 1.0 applies the factor linearly; higher values penalise that
 factor more harshly; 0.0 disables it entirely.
 """
 
+import re
 from pathlib import Path
 
 from pydantic import field_validator, model_validator
@@ -13,6 +14,11 @@ from pydantic_settings import BaseSettings
 
 # The repository's data/ folder: the rasters, the calibration and the elevation cache.
 DATA_DIR = Path(__file__).parent.parent.parent / "data"
+
+
+# What email_channel.normalize_address accepts, lower-cased.  That module imports
+# this one, so the pattern is repeated here; a test holds the two together.
+_EMAIL = re.compile(r"[a-z0-9._%+\-']+@[a-z0-9\-]+(?:\.[a-z0-9\-]+)+")
 
 
 class Settings(BaseSettings):
@@ -100,6 +106,10 @@ class Settings(BaseSettings):
     # asks for HTTP Basic credentials (user "admin").  Use a long random password
     # (>= 12 chars): see docs/service-design.md.
     admin_password: str = ""
+    # The email address of the member who hosts this instance.  With the member
+    # page on, that member's sign-in opens /admin too (an "Admin" link on
+    # /account).  Blank = /admin opens with the password only.
+    admin_email: str = ""
 
     # The address people reach this server at, e.g. https://aurora.example.net.
     # It is the start of the links the member page mails.  Blank = the
@@ -179,8 +189,18 @@ class Settings(BaseSettings):
 
     @property
     def admin_enabled(self) -> bool:
-        """True when the admin page is switched on (ADMIN_PASSWORD set)."""
+        """True when ADMIN_PASSWORD is set: it opens /admin and locks the JSON API."""
         return bool(self.admin_password)
+
+    @property
+    def admin_member_enabled(self) -> bool:
+        """True when a member's sign-in opens /admin (ADMIN_EMAIL and the member page)."""
+        return bool(self.admin_email and self.public_base_url)
+
+    @property
+    def admin_page_enabled(self) -> bool:
+        """True when /admin answers at all, by the password or by the admin's sign-in."""
+        return self.admin_enabled or self.admin_member_enabled
 
     @property
     def public_photos(self) -> Path:
@@ -199,6 +219,17 @@ class Settings(BaseSettings):
         if v and not v.startswith(("https://", "http://")):
             raise ValueError(
                 "PUBLIC_BASE_URL must start with https:// or http:// (or be blank)."
+            )
+        return v
+
+    @field_validator("admin_email")
+    @classmethod
+    def _admin_email_form(cls, v: str) -> str:
+        # Member addresses are stored lower-cased (email_channel.normalize_address).
+        v = v.strip().lower()
+        if v and not _EMAIL.fullmatch(v):
+            raise ValueError(
+                "ADMIN_EMAIL must be a plain address like name@example.com (or blank)."
             )
         return v
 

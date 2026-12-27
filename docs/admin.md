@@ -2,8 +2,10 @@
 
 ## Turning it on
 
-The admin page is off unless `ADMIN_PASSWORD` is set; every admin URL then
-answers 404. Set a long random password in `.env` and restart:
+The admin page is off, and every admin URL answers 404, until it has a way
+in: `ADMIN_PASSWORD`, or `ADMIN_EMAIL` together with the member page
+([below](#opening-it-with-your-own-sign-in)). Set a long random password in
+`.env` and restart:
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(24))"
@@ -13,9 +15,40 @@ python3 -c "import secrets; print(secrets.token_urlsafe(24))"
 ADMIN_PASSWORD=<what that printed>
 ```
 
-`/admin` then asks for the user name `admin` and that password (HTTP Basic
-auth) and shows service health, channel status, subscriptions with recipients
+The browser then asks for the user name `admin` and that password (HTTP Basic
+auth), and `/admin` shows service health, channel status, subscriptions with recipients
 masked, pending inReach pairings and recent alerts. It is read-only.
+
+## Opening it with your own sign-in
+
+If you get alerts from your own instance by email, you can open the admin page
+without typing the password. Set your address, with the
+[member page](alerts.md#changing-your-alerts) on:
+
+```ini
+PUBLIC_BASE_URL=https://aurora.example.net
+ADMIN_EMAIL=you@example.net
+```
+
+After you sign in at `/account`, the page shows an "Admin" link. The admin page
+then loads with the sign-in that browser already holds. Anyone else who opens
+`/admin` gets the empty page and no data.
+
+- Whoever can read that mailbox can open the admin page: any sign-in link ever
+  mailed to it works until you press "New link" on `/account`. The page is
+  read-only and masks recipients, but it lists every subscriber's place and
+  the last inReach messages.
+- The sign-in does not open the private JSON API below. That takes the
+  password, so set `ADMIN_PASSWORD` as well before the server is reachable from
+  the internet.
+- A browser keeps a sign-in per address, and the mailed link opens the
+  `PUBLIC_BASE_URL` name. So the "Admin" link works where `/account` and
+  `/admin` are served under that same name. If you keep `/admin` off the public
+  name ([below](#putting-it-on-the-internet)), the link there leads nowhere:
+  under the private name use the password, or sign in once by opening
+  `https://<private name>/account#<the part after # in your mailed link>`.
+- If you change your own address on `/account`, change `ADMIN_EMAIL` to match
+  and restart, or the "Admin" link goes away.
 
 ## What the password locks
 
@@ -37,6 +70,10 @@ These are always open, password or not:
 | `/api/public/` | The dashboard's data (no subscriber data) |
 | `/sms/inbound` | The Twilio webhook (refuses requests Twilio did not sign) |
 | `/health` | `{"status": "ok"}` |
+
+With `ADMIN_EMAIL` and the member page on, the `/admin` page itself is open
+too. It holds no data: `/api/admin/` still needs the admin's sign-in or the
+password.
 
 ## The member page is separate
 

@@ -93,7 +93,7 @@ src/aurora/
     tonight.py       dashboard hourly outlook at a point
   web/               the private API, the admin and member pages
     json_api.py      the private JSON API, /docs, and the Twilio webhook
-    admin.py         /admin, read-only, behind HTTP Basic auth
+    admin.py         /admin, read-only, behind the admin password or the admin's member sign-in
     member.py        /account, /account/observations and /api/member/*: a subscriber's own alerts and reports, by a mailed link
     web_common.py    what the pages share: security policy, static folder, Budget; no DB
     static/          the pages: plain HTML, JS and CSS, no build step
@@ -286,6 +286,11 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
 - The admin page is read-only, masks recipients and never returns an inReach
   token. **Before adding an admin route that changes state**, add the CSRF check
   from the design page: browsers send Basic credentials on cross-site requests.
+- `admin.require_admin` passes with the password or with the sign-in token of
+  the member `ADMIN_EMAIL` names (`X-Member-Token`). The page alone is on
+  `admin.page`, which is open when `ADMIN_EMAIL` is a way in: the page must
+  stay free of data, and a route that returns data goes on `admin.router`. The
+  legacy JSON API takes the password only (`require_admin_if_enabled`).
 - Every page runs under `web_common.CONTENT_SECURITY_POLICY`: no inline script,
   style or event handler, and a new external host must be added to the policy.
 - Build the DOM with `textContent`, never `innerHTML`: inReach messages and place

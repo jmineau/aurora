@@ -79,6 +79,7 @@ from aurora.db import (
 )
 from aurora.geocoding import geocode, parse_latlon
 from aurora.score import _darkness
+from aurora.web import admin
 from aurora.web.web_common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
@@ -334,6 +335,8 @@ class MemberOut(BaseModel):
     """Where the member's "worth the drive" alerts of the last 7 days sent them, newest first."""
     observations: list[ObservationOut]
     """The member's last reports and replies that the fit can use, newest first."""
+    is_admin: bool = False
+    """True for the member ADMIN_EMAIL names: the page then links to /admin."""
 
 
 class SubscriptionPatch(BaseModel):
@@ -385,6 +388,7 @@ def _member_out(db: Session, member: Recipient) -> MemberOut:
             for alert, site in _site_alerts(db, member).limit(_LAST_SITES)
         ],
         observations=_observations_out(db, member),
+        is_admin=admin.is_admin_member(member),
     )
 
 

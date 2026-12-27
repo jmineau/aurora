@@ -17,7 +17,7 @@ choices that are the owner's are in
 | Question | Recommendation |
 |---|---|
 | How is the Pi exposed? | **Cloudflare Tunnel**, with only the public paths routed. |
-| Admin authentication | **HTTP Basic auth with one password** (`ADMIN_PASSWORD`), off unless set, and `/admin` **not** routed through the public tunnel: reach it over Tailscale. |
+| Admin authentication | **HTTP Basic auth with one password** (`ADMIN_PASSWORD`), or **the owner's own member sign-in** (`ADMIN_EMAIL`); off unless one is set, and `/admin` **not** routed through the public tunnel: reach it over Tailscale. |
 | Member sign-in | **A link mailed to the subscriber** (`/account#<token>`), no passwords. Built: see [Member sign-in](#member-sign-in). |
 | Public sign-up | **Email only, double opt-in**, with an unsubscribe link in every alert. SMS and inReach stay admin-created. |
 | Abuse limits | Edge rate limits per visitor, plus server-wide budgets in the app for anything that costs an upstream call or sends a message. |
@@ -32,7 +32,7 @@ choices that are the owner's are in
   Pydantic-typed. The module has no database access at all, which is what
   guarantees no subscriber data can appear in it.
 - **Admin page** at `/admin` ([Admin](admin.md)): read-only, recipients masked,
-  404 unless `ADMIN_PASSWORD` is set.
+  404 unless `ADMIN_PASSWORD` or `ADMIN_EMAIL` gives it a way in.
 - **Member page** at `/account`, with its JSON under `/api/member/`
   ([what a subscriber sees](alerts.md#changing-your-alerts),
   [the endpoints](http-api.md#member-endpoints)): a subscriber's own places
@@ -48,7 +48,7 @@ The split is by **who the data belongs to**:
 | `/account`, `/account/observations`, `/api/member/*` | a subscriber | Only that person's own subscriptions and observations. The page itself holds no data. | the token from a link mailed to their address, sent as a header |
 | sign-up, `/confirm/<token>`, `/unsubscribe/<token>` (not built) | a subscriber | Confirming a sign-up; stopping the alerts. | possession of the link |
 | `/sms/inbound` | Twilio | Inbound SMS webhook. | Twilio signature |
-| `/admin`, `/api/admin/*` | the host | Everything about the instance, with recipients masked on screen. | admin password |
+| `/admin`, `/api/admin/*` | the host | Everything about the instance, with recipients masked on screen. | admin password, or the member sign-in of the address in `ADMIN_EMAIL` |
 | the private API: `/subscribe`, `/unsubscribe/{recipient}`, `/subscriptions/{recipient}`, `/pairings`, `/check`, `/report`, `/health`, `/docs`, `/openapi.json` | the host | Includes recipients and inReach tokens. | admin password when `ADMIN_PASSWORD` is set, **else none**; `/health` then answers strangers only `{"status": "ok"}` |
 
 Rules that keep the split honest:
@@ -72,7 +72,10 @@ Rules that keep the split honest:
 
 **Recommendation: HTTP Basic auth against one password in `.env`
 (`ADMIN_PASSWORD`, user name `admin`), disabled when the password is unset.** This
-is what is built.
+is what is built. The owner can also name their own member address in
+`ADMIN_EMAIL`: their [member sign-in](#member-sign-in) then opens the admin
+page, which sends the token in `X-Member-Token` (`Authorization` is where the
+browser puts the password). The private JSON API takes the password only.
 
 Why this and not something richer:
 
@@ -82,7 +85,9 @@ Why this and not something richer:
   own requests, so the admin page needs no login form and no cookie.
 - The secret lives where every other secret of this app lives (`.env`, mode
   600), and a self-hoster configures it the same way as Twilio or SMTP.
-- It fails closed: no password, no admin page (404, not a login prompt).
+- It fails closed: no password and no `ADMIN_EMAIL`, no admin page (404, not a
+  login prompt). With `ADMIN_EMAIL` and no password the page itself is served
+  and its data is refused.
 
 Its limits, and what covers them:
 

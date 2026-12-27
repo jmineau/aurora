@@ -1,5 +1,6 @@
 /* Aurora admin page: renders GET /api/admin/overview.  Read-only.
-   The browser sends the Basic credentials it was given for /admin.
+   Two ways in: the browser sends the Basic credentials it was given for /admin,
+   or this page sends the sign-in the account page stored (the admin's own).
    Everything is inserted with textContent (inReach messages are untrusted text). */
 (function () {
   "use strict";
@@ -104,8 +105,16 @@
 
   function load() {
     $("updated").textContent = "Loading…";
-    fetch("/api/admin/overview", { headers: { Accept: "application/json" }, cache: "no-store" })
-      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    var headers = { Accept: "application/json" }, token = null;
+    try { token = localStorage.getItem("aurora-member-token"); } catch (e) {}
+    // Its own header: Authorization is where the browser puts the admin password.
+    if (token) headers["X-Member-Token"] = token;
+    fetch("/api/admin/overview", { headers: headers, cache: "no-store" })
+      .then(function (r) {
+        if (r.status === 401) throw new Error("this page needs the admin's sign-in or password");
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
       .then(render)
       .catch(function (e) { $("updated").textContent = "Could not load: " + e.message; });
   }

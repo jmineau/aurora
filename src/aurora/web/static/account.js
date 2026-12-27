@@ -31,6 +31,7 @@
     $("signed").hidden = !signedIn;
     $("signin").hidden = signedIn;
     $("account").hidden = !signedIn;
+    if (!signedIn) $("admin-link").hidden = true;
   }
   function signOut() {
     // Another tab may have stored a newer token ("Sign out everywhere else"): leave that one.
@@ -237,6 +238,7 @@
   function render(me) {
     show(true);
     $("who").textContent = me.address;
+    $("admin-link").hidden = !me.is_admin;
     var list = $("places");
     list.textContent = "";
     if (!me.subscriptions.length) list.appendChild(el("p", "empty", "You have no places yet."));

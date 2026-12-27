@@ -128,7 +128,6 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     report's time, not the snapshot's.
   - [ ] Add and remove places.
   - [ ] An unsubscribe link in every alert email.
-  - [ ] The admin page through the owner's member sign-in.
   - [ ] SMS and inReach recipients have no way to be sent a link.
   - [ ] The link limits (once an hour per address, 100 a day) are in memory and
     reset on restart.
@@ -219,6 +218,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - Channels: SMS, email, Garmin inReach; collect-only without credentials.
 - Dashboard, admin page, `/api/public/*`; elevation and horizon rasters; best
   spots; tonight's outlook.
+- The admin page opens with the owner's own member sign-in, `ADMIN_EMAIL` (#49).
 - Shared Open-Meteo limiter and batched forecast cache for the checks (#1), then
   for reach, nearby and the map (#34).
 - Self-hosting kit, Raspberry Pi guide, documentation site (#7), CI and typed
