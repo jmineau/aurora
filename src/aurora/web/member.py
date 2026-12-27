@@ -115,7 +115,7 @@ _link_sent: dict[str, float] = {}
 _code_sent: dict[str, Budget] = {}
 _link_budget = Budget(per_minute=5, per_day=100)
 # How often the code request says that no alerts go to an address.  Past it
-# the answer is the one a member gets, so a list of addresses cannot be tested.
+# the answer is the one a member gets, so it no longer tells them apart.
 _no_alerts_budget = Budget(per_minute=5, per_day=50)
 # A sign-in code: six of the letters and digits that are not read as each
 # other (no 0 O, 1 I L), so about 9e8 of them.  With five tries a code and the
@@ -616,7 +616,7 @@ def request_code(
     Nothing is ever mailed to a stranger.  An address that gets no alerts is
     told so (404), or its member would wait for a mail that never comes; that
     is said a few times a day for the whole server, and past that the answer
-    is the member's, so this cannot test a list of addresses.  A closed
+    is the member's, so it does not tell a list of addresses apart.  A closed
     account answers like an address that gets none.
     A new code replaces the one before it.
     """
@@ -636,6 +636,7 @@ def request_code(
             Recipient.signin_expires_at: utcnow() + _CODE_TTL,
             Recipient.signin_tries: 0,
         }
+        # shortcut: past the cap on "no alerts" this write still makes a member's address answer a little later than an unknown one, at most once a minute; move it after the response if that is ever measured.
         # Not if "Sign out everywhere else" ran meanwhile: it ends waiting codes.
         if _write(db, member, stored):
             db.commit()

@@ -261,7 +261,7 @@
       $("code").focus();
     }).catch(function (e) {
       // No alerts go to that address: there is no code to type.
-      codeStep(false);
+      if (e.status === 404) codeStep(false);
       fail(e);
     });
   });

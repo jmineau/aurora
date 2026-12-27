@@ -304,10 +304,11 @@ td.wrap { white-space: normal; min-width: 180px; }
 .notice ~ section > p:first-child { margin-top: 4px; }
 .notice ~ section > h2:first-child { margin-top: 8px; }
 /* Signed out: the sign-in form (or the confirm of an email change) is one
-   narrow card in the middle, with the page's message under it. */
+   narrow card in the middle, with the page's message over it (under it, a
+   phone's keyboard would cover what the page answers). */
 .admin:has(> #signin:not([hidden]), > #confirm:not([hidden])) { display: flex; flex-direction: column; align-items: center; }
 #signin, #confirm {
-  width: 100%; max-width: 380px; margin-top: min(8vh, 64px); padding: 22px 24px 24px;
+  width: 100%; max-width: 380px; padding: 22px 24px 24px;
   border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2);
 }
 #signin h2, #confirm h2 { margin: 0 0 6px; font-size: 18px; }
@@ -321,9 +322,10 @@ td.wrap { white-space: normal; min-width: 180px; }
 #signin .btn, #confirm .btn { background: var(--accent); border-color: var(--accent); color: var(--surface); }
 #signin:has(#signin-form:not([hidden])) #code-form .btn { background: var(--surface); border-color: var(--border); color: var(--text); font-weight: 400; }
 .admin:has(> #signin:not([hidden]), > #confirm:not([hidden])) > .notice {
-  order: 1; position: static; width: 100%; max-width: 380px; padding: 12px 2px 0;
-  font-size: 14px; font-weight: 400; text-align: center;
+  position: static; width: 100%; max-width: 380px; margin-top: min(6vh, 48px); padding: 0 2px 10px;
+  font-size: 14px; text-align: center;
 }
+#signin .btn:hover, #confirm .btn:hover { filter: brightness(1.12); }
 /* The title with "Signed in as" under it; the button stays on the title's row. */
 .bar-title { flex: 1 1 0; min-width: 0; display: grid; }
 /* One row per place: its name, then the settings side by side; they wrap on a phone. */

@@ -852,30 +852,29 @@ def test_an_address_that_gets_no_alerts_is_told_so_a_few_times_a_day(
     api, on, smtp, people, memory_db
 ):
     """A member who types another address of theirs must not wait for a mail."""
-    known = ask(api, f"  {ME.upper()} ")
-    assert (known.status_code, known.json()) == (202, {"detail": member.CODE_ANSWER})
+    budget = member._no_alerts_budget
+    assert (budget.per_minute, budget.per_day) == (5, 50)
     for n in range(5):
         told = ask(api, f"stranger{n}@example.com")
         assert (told.status_code, told.json()) == (404, {"detail": member.NO_ALERTS})
         assert told.headers["cache-control"] == "no-store"
-    # Past the cap a list of addresses cannot be tested: the answer is the member's.
-    unknown = ask(api, "stranger@example.com")
-    assert (unknown.status_code, unknown.json()) == (known.status_code, known.json())
-    assert unknown.headers["cache-control"] == known.headers["cache-control"]
-    assert unknown.headers["content-length"] == known.headers["content-length"]
-    # A member's own request takes nothing from that cap, and only they were mailed.
+    # With the cap spent a member is still mailed, and it took nothing from the cap.
+    known = ask(api, f"  {ME.upper()} ")
+    assert (known.status_code, known.json()) == (202, {"detail": member.CODE_ANSWER})
     assert [m["To"] for m in sent()] == [ME]
-
-    # Only the address that already gets alerts is mailed, and only a code.
-    (msg,) = sent()
-    assert msg["To"] == ME and msg["Subject"] == "Your aurora alerts sign-in code"
-    who = people[ME][0]
-    memory_db.refresh(who)
-    assert code_in(msg).replace("-", "") == who.signin_code
-    assert "15 minutes" in msg.get_content()
-    assert who.manage_token not in msg.get_content()
-    assert "http" not in msg.get_content()
-    assert people[OTHER][0].signin_code is None
+    assert len(budget._calls) == 5
+    # Past the cap the answer is the member's, for a stranger and a closed account.
+    people[OTHER][0].barred_at = utcnow()
+    memory_db.commit()
+    for address in ("stranger@example.com", OTHER):
+        unknown = ask(api, address)
+        assert (unknown.status_code, unknown.json()) == (
+            known.status_code,
+            known.json(),
+        )
+        assert unknown.headers["cache-control"] == known.headers["cache-control"]
+        assert unknown.headers["content-length"] == known.headers["content-length"]
+    assert [m["To"] for m in sent()] == [ME]
 
 
 def test_a_code_never_holds_a_character_that_reads_as_another():

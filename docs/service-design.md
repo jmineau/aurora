@@ -206,9 +206,12 @@ How it works, and why:
   So `POST /api/member/code` does tell whether an address gets alerts here:
   a `404` for one that gets none (a closed account included). It says so at
   most 5 times a minute and 50 times a day for the whole server; past that an
-  unknown address gets the answer a member gets, so a list of addresses
-  cannot be tested. Whether someone gets aurora alerts is little to learn;
-  a host who wants it kept can limit the route per visitor at the edge.
+  unknown address gets the answer a member gets. One thing still differs
+  then: an address that gets a code is written to the database before the
+  answer, so it answers a little later. Whether someone gets aurora alerts is
+  little to learn; a per-visitor limit at the edge slows the testing further.
+  A `202` means the address is an email recipient, one whose alerts are all
+  turned off included.
 - **The upgrade signs everyone out once.** Before the code, the token itself
   was mailed, as a link that never expired. The step that adds the code's
   columns replaces every token, so those mails open nothing; each member
@@ -229,7 +232,7 @@ How it works, and why:
   The confirm mail goes to an address someone typed, so it is limited like
   the sign-in code: once an hour per member and address, out of the same cap
   for the whole server. Its hour is apart from the limit on the address's
-  sign-in codes, or a member could tell from it whether an address gets alerts here.
+  sign-in codes.
   A member who wanted to could still use up the day's cap by asking for
   changes, and the hour is per address as typed, so `name+1@` and `name+2@`
   reach one mailbox; members are people the host added.
@@ -269,7 +272,7 @@ Flow:
 2. The server stores a **pending** subscription and emails a confirmation link
    (`/confirm/<token>`, valid 24 hours). The response is the same whether or
    not the address is already known, so the form cannot be used to test who is
-   subscribed.
+   subscribed (the sign-in page can, a few times a day).
 3. The link opens a page with a button, and the button activates the
    subscription. Opening the link alone changes nothing, because mail scanners
    open links. Nothing is ever sent to an address that did not confirm, apart
