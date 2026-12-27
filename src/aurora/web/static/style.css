@@ -320,7 +320,6 @@ td.wrap { white-space: normal; min-width: 180px; }
 /* One button is the next step: "Email me a code", then "Sign in". */
 #signin .btn, #confirm .btn { background: var(--accent); border-color: var(--accent); color: var(--surface); }
 #signin:has(#signin-form:not([hidden])) #code-form .btn { background: var(--surface); border-color: var(--border); color: var(--text); font-weight: 400; }
-#signin .fine { margin: 2px 0 0; font-size: 12px; }
 .admin:has(> #signin:not([hidden]), > #confirm:not([hidden])) > .notice {
   order: 1; position: static; width: 100%; max-width: 380px; padding: 12px 2px 0;
   font-size: 14px; font-weight: 400; text-align: center;

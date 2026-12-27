@@ -242,7 +242,10 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   `ADMIN_PASSWORD` is set and is open when it is not. `member.router` needs a
   member's token; `member.open` needs none, so a route there must hold no
   subscriber data and answer the same whoever asks. The exceptions are
-  `POST /api/member/signin`, which checks the mailed code itself, and
+  `POST /api/member/code`, which says when no alerts go to an address (a
+  member who typed the wrong one must be told) but only a few times a day
+  (`_no_alerts_budget`), `POST /api/member/signin`, which checks the mailed
+  code itself, and
   `POST /api/member/email/confirm` and `/undo`, which check the token mailed
   to the new or the old address themselves. A test lists the only unguarded
   routes by name: a new one on `member.open` is added there on purpose.

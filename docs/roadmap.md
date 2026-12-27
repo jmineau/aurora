@@ -136,6 +136,9 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     for a day. Browsers already signed in are not affected. Limit
     `/api/member/code` and `/api/member/signin` per visitor at the edge before
     the member page is public.
+  - [ ] The sign-in page tells whether an address gets alerts here, up to 50
+    times a day for the whole server. The count is in memory and is not per
+    visitor.
   - [ ] A member's browsers share one sign-in token: there is no list of
     devices, and no sign-in ends by itself.
   - [ ] The cap on member mails is one for the whole server, so a signed-in

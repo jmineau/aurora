@@ -132,9 +132,12 @@ Content-Type: application/json
 Mails a sign-in code (six letters and digits, shown as `K7P-4XM`) if the
 address already gets email alerts from this server, at most once a minute and
 ten times a day per address, and only when SMTP is configured. It needs no
-token, and the answer is the same `202` whether or not the address is known.
-A new code replaces the one before it. An account the host has closed
-(`aurora-photos bar`) is mailed nothing.
+token. The answer is `202` for an address that gets alerts, whether or not a
+mail went out. An address that gets none, or whose account the host has
+closed (`aurora-photos bar`), is mailed nothing and answers `404` with a
+sentence that says so; after 5 of those in a minute or 50 in a day, for the
+whole server, it answers the `202` instead.
+A new code replaces the one before it.
 
 ```text
 POST /api/member/signin

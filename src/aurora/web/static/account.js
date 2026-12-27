@@ -259,7 +259,11 @@
       say(d.detail);
       codeStep(true);
       $("code").focus();
-    }).catch(fail);
+    }).catch(function (e) {
+      // No alerts go to that address: there is no code to type.
+      codeStep(false);
+      fail(e);
+    });
   });
   $("signin-form").addEventListener("submit", function (ev) {
     ev.preventDefault();

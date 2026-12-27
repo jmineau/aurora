@@ -28,7 +28,8 @@ act as the member.  Why is in docs/service-design.md.
 Two routers.  ``router`` needs a valid token and every query on it filters on
 that member's ``Recipient.id`` (observations, which have none, on the member's
 address).  ``open`` needs none: the page itself, which
-holds no data, the code request, which answers the same for any address, the
+holds no data, the code request, which holds none either (it says when no
+alerts go to an address, a few times a day), the
 sign-in, which needs the code, and the confirmation and the undo of an email
 change, which need the token mailed to the new and to the old address.
 """
@@ -113,6 +114,9 @@ _LINK_GAP_S = 3600.0
 _link_sent: dict[str, float] = {}
 _code_sent: dict[str, Budget] = {}
 _link_budget = Budget(per_minute=5, per_day=100)
+# How often the code request says that no alerts go to an address.  Past it
+# the answer is the one a member gets, so a list of addresses cannot be tested.
+_no_alerts_budget = Budget(per_minute=5, per_day=50)
 # A sign-in code: six of the letters and digits that are not read as each
 # other (no 0 O, 1 I L), so about 9e8 of them.  With five tries a code and the
 # limits above, guessing one is out of reach.
@@ -122,6 +126,10 @@ _CODE_TRIES = 5
 CODE_ANSWER = (
     "If that address gets alerts from this server, a sign-in code is on its way. "
     f"It works for {_CODE_TTL.seconds // 60} minutes. A new one can be sent after a minute."
+)
+NO_ALERTS = (
+    "No alerts go to that address, so no code was sent. "
+    "Use the address your alerts arrive at."
 )
 _BAD_CODE = "That code is wrong or too old. Ask for a new one."
 EMAIL_ANSWER = (
@@ -161,6 +169,7 @@ def reset() -> None:
     _link_sent.clear()
     _code_sent.clear()
     _link_budget._calls.clear()
+    _no_alerts_budget._calls.clear()
     _place_budget._calls.clear()
 
 
@@ -604,8 +613,11 @@ def request_code(
     """
     Mail a sign-in code, if the address is an email recipient.
 
-    The answer is the same whether or not it is, so this cannot be used to
-    find out who is subscribed, and nothing is ever mailed to a stranger.
+    Nothing is ever mailed to a stranger.  An address that gets no alerts is
+    told so (404), or its member would wait for a mail that never comes; that
+    is said a few times a day for the whole server, and past that the answer
+    is the member's, so this cannot test a list of addresses.  A closed
+    account answers like an address that gets none.
     A new code replaces the one before it.
     """
     try:
@@ -614,18 +626,16 @@ def request_code(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     member = db.query(Recipient).filter_by(channel="email", address=address).first()
     # A closed account (aurora-photos bar) gets no way back in.
-    if (
-        member is not None
-        and member.barred_at is None
-        and _may_mail(address, code=True)
-    ):
+    if member is None or member.barred_at is not None:
+        if _no_alerts_budget.take() is None:
+            raise HTTPException(status_code=404, detail=NO_ALERTS, headers=_NO_STORE)
+    elif _may_mail(address, code=True):
         code = "".join(secrets.choice(_CODE_CHARS) for _ in range(6))
         stored = {
             Recipient.signin_code: code,
             Recipient.signin_expires_at: utcnow() + _CODE_TTL,
             Recipient.signin_tries: 0,
         }
-        # shortcut: this write makes a known address answer a little later than an unknown one, at most once a minute; move it after the response if that is ever measured.
         # Not if "Sign out everywhere else" ran meanwhile: it ends waiting codes.
         if _write(db, member, stored):
             db.commit()

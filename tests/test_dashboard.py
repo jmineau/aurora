@@ -1186,8 +1186,8 @@ class TestLegacyLocked:
             "/",
             "/health",
             "/sms/inbound",
-            # member.open: the pages hold no data, the code request answers
-            # the same for every address, the sign-in needs the code that was
+            # member.open: the pages hold no data, the code request says
+            # only whether alerts go to an address (a few times a day), the sign-in needs the code that was
             # mailed, and the confirm and the undo of an email change need the
             # token that was mailed to the new and to the old address.
             "/account",

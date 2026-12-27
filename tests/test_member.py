@@ -848,14 +848,23 @@ def clock(monkeypatch):
     return now
 
 
-def test_the_code_request_answers_the_same_for_a_known_and_an_unknown_address(
+def test_an_address_that_gets_no_alerts_is_told_so_a_few_times_a_day(
     api, on, smtp, people, memory_db
 ):
-    known, unknown = ask(api, f"  {ME.upper()} "), ask(api, "stranger@example.com")
-    assert known.status_code == unknown.status_code == 202
-    assert known.json() == unknown.json() == {"detail": member.CODE_ANSWER}
-    assert known.headers["cache-control"] == unknown.headers["cache-control"]
-    assert known.headers["content-length"] == unknown.headers["content-length"]
+    """A member who types another address of theirs must not wait for a mail."""
+    known = ask(api, f"  {ME.upper()} ")
+    assert (known.status_code, known.json()) == (202, {"detail": member.CODE_ANSWER})
+    for n in range(5):
+        told = ask(api, f"stranger{n}@example.com")
+        assert (told.status_code, told.json()) == (404, {"detail": member.NO_ALERTS})
+        assert told.headers["cache-control"] == "no-store"
+    # Past the cap a list of addresses cannot be tested: the answer is the member's.
+    unknown = ask(api, "stranger@example.com")
+    assert (unknown.status_code, unknown.json()) == (known.status_code, known.json())
+    assert unknown.headers["cache-control"] == known.headers["cache-control"]
+    assert unknown.headers["content-length"] == known.headers["content-length"]
+    # A member's own request takes nothing from that cap, and only they were mailed.
+    assert [m["To"] for m in sent()] == [ME]
 
     # Only the address that already gets alerts is mailed, and only a code.
     (msg,) = sent()
@@ -1040,7 +1049,7 @@ def test_only_an_email_recipient_can_be_mailed(api, on, smtp, people, memory_db)
     assert ask(api, PHONE).status_code == 422
     recipient_for(memory_db, "sms", "odd@example.com")
     memory_db.commit()
-    assert ask(api, "odd@example.com").status_code == 202
+    assert ask(api, "odd@example.com").status_code == 404
     assert sent() == []
 
 
@@ -1813,8 +1822,9 @@ def test_a_barred_address_loses_its_account_until_it_is_allowed(
     memory_db.commit()
     late = {"Authorization": "Bearer handed-out-later"}
     assert api.get("/api/member/me", headers=late).status_code == 401
+    # A closed account answers like an address that gets no alerts.
     asked = ask(api, ME)
-    assert (asked.status_code, asked.json()) == (202, {"detail": member.CODE_ANSWER})
+    assert (asked.status_code, asked.json()) == (404, {"detail": member.NO_ALERTS})
     assert sent() == []
     # Nobody else is touched.
     assert api.get("/api/member/me", headers=bearer(other)).status_code == 200
