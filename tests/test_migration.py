@@ -543,6 +543,62 @@ def test_recipients_gets_the_sign_in_code_and_every_token_is_replaced_once(tmp_p
     assert first == second
 
 
+def _recipient_tokens(engine) -> list[str]:
+    with engine.connect() as conn:
+        return list(
+            conn.execute(
+                text("SELECT manage_token FROM recipients ORDER BY id")
+            ).scalars()
+        )
+
+
+def test_a_failed_sign_in_code_step_changes_nothing_and_runs_again(
+    tmp_path, monkeypatch
+):
+    """Half of it would leave the columns there and the mailed tokens working for good."""
+    import aurora.db as db
+
+    engine = _pre_reach_db(tmp_path)
+    with engine.begin() as conn:
+        for stmt in PRE_PENDING_RECIPIENTS.split(";"):
+            conn.exec_driver_sql(stmt)
+    # Everything but this step, so that only it runs below.
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "_migrate_sign_in_code", lambda bind: None)
+        init_db(engine)
+    before = _recipient_tokens(engine)
+    assert "tok" in before
+
+    def fails():
+        raise RuntimeError("the power went")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "new_token", fails)
+        with pytest.raises(RuntimeError):
+            db._migrate_sign_in_code(engine)
+    cols = {c["name"] for c in inspect(engine).get_columns("recipients")}
+    assert not cols & {"signin_code", "signin_expires_at", "signin_tries"}
+    assert _recipient_tokens(engine) == before
+
+    init_db(engine)
+    cols = {c["name"] for c in inspect(engine).get_columns("recipients")}
+    assert {"signin_code", "signin_expires_at", "signin_tries"} <= cols
+    assert not set(before) & set(_recipient_tokens(engine))
+
+
+def test_a_half_added_sign_in_code_is_finished_at_the_next_start(tmp_path):
+    """The first column there and the rest not: the step is not done."""
+    engine = _pre_reach_db(tmp_path)
+    with engine.begin() as conn:
+        for stmt in PRE_PENDING_RECIPIENTS.split(";"):
+            conn.exec_driver_sql(stmt)
+        conn.exec_driver_sql("ALTER TABLE recipients ADD COLUMN signin_code VARCHAR")
+    init_db(engine)
+    cols = {c["name"] for c in inspect(engine).get_columns("recipients")}
+    assert {"signin_code", "signin_expires_at", "signin_tries"} <= cols
+    assert "tok" not in _recipient_tokens(engine)
+
+
 def test_alert_log_gets_its_lookup_index(tmp_path):
     fresh = create_engine(f"sqlite:///{tmp_path / 'fresh.db'}")
     for engine in (_pre_reach_db(tmp_path), fresh):

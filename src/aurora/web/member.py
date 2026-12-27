@@ -59,7 +59,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from sqlalchemy import or_
+from sqlalchemy import or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.query import RowReturningQuery
@@ -213,7 +213,7 @@ _NO_UNDO = {
     Recipient.undo_token: None,
     Recipient.undo_expires_at: None,
 }
-_NO_CODE = {
+_NO_CODE: dict = {
     Recipient.signin_code: None,
     Recipient.signin_expires_at: None,
     Recipient.signin_tries: None,
@@ -661,35 +661,47 @@ def sign_in(req: SignInRequest, db: Session = Depends(get_db)):
     except ValueError:
         raise refused from None
     code = "".join(c for c in req.code.upper() if c in _CODE_CHARS)
-    mine = (Recipient.channel == "email", Recipient.address == address)
-    # The try is counted before the code is looked at, in one statement, so
-    # requests sent together cannot have more tries than one after another.
-    counted = (
-        db.query(Recipient)
-        .filter(
-            *mine,
+    # The try is counted and the code read in one statement, before the code
+    # is looked at.  So requests sent together get five tries between them,
+    # and a guess is held against the code it was counted on, not against a
+    # newer one.
+    tried = db.execute(
+        update(Recipient)
+        .where(
+            Recipient.channel == "email",
+            Recipient.address == address,
             Recipient.barred_at.is_(None),
             Recipient.signin_expires_at > utcnow(),
             Recipient.signin_tries < _CODE_TRIES,
         )
-        .update({Recipient.signin_tries: Recipient.signin_tries + 1})
-    )
+        .values(signin_tries=Recipient.signin_tries + 1)
+        .returning(Recipient.id, Recipient.signin_code, Recipient.manage_token),
+        execution_options={"synchronize_session": False},
+    ).first()
     db.commit()
-    member = db.query(Recipient).filter(*mine).first() if counted else None
-    # No stored code is never a match: one used a moment ago is gone by now,
-    # and an empty code must not equal it.
+    # No stored code is never a match, whatever was typed.
     if (
-        member is None
-        or not member.signin_code
-        or not secrets.compare_digest(member.signin_code, code)
+        tried is None
+        or not tried.signin_code
+        or not secrets.compare_digest(tried.signin_code, code)
     ):
         raise refused
-    token = member.manage_token
-    # A code works once, and not at all if the token was replaced meanwhile.
-    if not _write(db, member, _NO_CODE):
-        raise refused
+    # A code works once: for the one request that still finds it, and only
+    # while the token is the one it was mailed for ("Sign out everywhere
+    # else", an email change and a closed account each replace the token).
+    used = (
+        db.query(Recipient)
+        .filter(
+            Recipient.id == tried.id,
+            Recipient.manage_token == tried.manage_token,
+            Recipient.signin_code == tried.signin_code,
+        )
+        .update(_NO_CODE)
+    )
     db.commit()
-    return TokenOut(token=token)
+    if not used:
+        raise refused
+    return TokenOut(token=tried.manage_token)
 
 
 def _move(db: Session, member: Recipient, new: str, undo: dict) -> str:

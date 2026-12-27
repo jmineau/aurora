@@ -93,7 +93,7 @@ class Base(DeclarativeBase):
 
 
 def new_token() -> str:
-    """Return a new link token: 32 random bytes, URL-safe."""
+    """Return a new token for a sign-in or a link: 32 random bytes, URL-safe."""
     return secrets.token_urlsafe(32)
 
 
@@ -533,23 +533,32 @@ def _migrate_sign_in_code(bind: Engine) -> None:
     Until this step the token was mailed as a link that never expired, so a
     copy sits in every sign-in mail sent so far.  Replacing the tokens makes
     those mails useless; each member signs in again, with a code.
+
+    The tokens go first and ``signin_tries`` last, and its presence is what
+    says the step is done.  sqlite3 opens the transaction at the first UPDATE
+    and the ALTERs join it, so a failure undoes all of it; and whatever a
+    failure does leave behind, the next start replaces the tokens again and
+    adds the columns that are missing.
     """
     cols = _columns(bind, "recipients")
-    if cols is None or "signin_code" in cols:
+    if cols is None or "signin_tries" in cols:
         return
     with bind.begin() as conn:
-        for column, ddl in (
-            ("signin_code", "VARCHAR"),
-            ("signin_expires_at", "DATETIME"),
-            ("signin_tries", "INTEGER"),
-        ):
-            conn.exec_driver_sql(f"ALTER TABLE recipients ADD COLUMN {column} {ddl}")
         ids = conn.exec_driver_sql("SELECT id FROM recipients").scalars().all()
         for row_id in ids:
             conn.exec_driver_sql(
                 "UPDATE recipients SET manage_token = ? WHERE id = ?",
                 (new_token(), row_id),
             )
+        for column, ddl in (
+            ("signin_code", "VARCHAR"),
+            ("signin_expires_at", "DATETIME"),
+            ("signin_tries", "INTEGER"),
+        ):
+            if column not in cols:
+                conn.exec_driver_sql(
+                    f"ALTER TABLE recipients ADD COLUMN {column} {ddl}"
+                )
     log.info(
         "Migrated recipients: sign-in codes added, %d sign-in token(s) replaced.",
         len(ids),

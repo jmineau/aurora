@@ -270,7 +270,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   member may go into that file.
 - **A closed account** (`Recipient.barred_at`, set by `aurora-photos bar`) gets
   nothing: the check cycle skips its subscriptions, `require_member` refuses
-  its token and `request_link` mails it no link. A new way to get alerts or a
+  its token and `request_code` mails it no code. A new way to get alerts or a
   token must check it too.
 - **A member's address is stored three times**: `Recipient.address` and the
   `recipient` string on their `Subscription` and `Observation` rows, which the
@@ -281,9 +281,12 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   else made. "Sign out everywhere else" leaves it, and a second change waits until it expires.
 - **Write a `Recipient` row through `member._write`**, which changes it only if
   the sign-in token is still the one the request read. FastAPI runs the token
-  check and the handler as separate steps, and a confirm, an undo or "New
-  link" can finish in between; each replaces the token, so a write decided
+  check and the handler as separate steps, and a confirm, an undo or "Sign out
+  everywhere else" can finish in between; each replaces the token, so a write decided
   before one of them must not land after it.
+  The two writes of `sign_in` are the exception: it has no token to compare,
+  so each carries its own condition in the statement (the tries left, then
+  the code and the token it read).
 - `member.py` imports the database, so the public modules must not import it
   (the import-linter contract names it).
 - The admin page is read-only, masks recipients and never returns an inReach

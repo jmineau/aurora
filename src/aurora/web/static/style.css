@@ -326,8 +326,8 @@ td.wrap { white-space: normal; min-width: 180px; }
 .r1 { --dot: var(--ramp-1); } .r2 { --dot: var(--ramp-2); } .r3 { --dot: var(--ramp-3); }
 .r4 { --dot: var(--ramp-4); } .r5 { --dot: var(--ramp-5); }
 .obs-dot { stroke: var(--text); fill: var(--dot); }
-/* Both are flex rows, which would show a hidden element. */
-.obs-key[hidden], #one-place[hidden] { display: none; }
+/* All three are flex rows, which would show a hidden element. */
+.obs-key[hidden], #one-place[hidden], #signin-form[hidden] { display: none; }
 .obs-key { align-items: center; margin-top: 8px; }
 .obs-key .legend-ramp { flex: 1 1 16em; max-width: 26em; margin: 0; font-size: 12px; }
 .obs-key .legend-ramp i { background: var(--dot); }

@@ -131,6 +131,11 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   - [ ] SMS and inReach recipients have no way to be sent a code.
   - [ ] The limits on sign-in codes and confirm links (per address, and 100 a
     day for the server) are in memory and reset on restart.
+  - [ ] Someone who knows a member's address can keep them from signing in:
+    five wrong tries end a code, and ten requests use up the address's codes
+    for a day. Browsers already signed in are not affected. Limit
+    `/api/member/code` and `/api/member/signin` per visitor at the edge before
+    the member page is public.
   - [ ] A member's browsers share one sign-in token: there is no list of
     devices, and no sign-in ends by itself.
   - [ ] The cap on member mails is one for the whole server, so a signed-in

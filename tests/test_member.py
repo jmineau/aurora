@@ -1492,7 +1492,7 @@ def test_a_failed_confirm_mail_does_not_use_up_the_hour(api, on, smtp, people):
 
 
 def test_a_new_link_cancels_a_waiting_change(api, on, smtp, people):
-    """Whoever held the old link may have asked for the change."""
+    """Whoever was signed in may have asked for the change."""
     who = people[ME][0]
     change(api, who, NEW)
     api.post("/api/member/token", headers=bearer(who))
@@ -1786,6 +1786,12 @@ def test_a_barred_address_loses_its_account_until_it_is_allowed(
     who.pending_address, who.pending_token = "new@example.com", "waiting"
     who.undo_address, who.undo_token = "old@example.com", "way-back"
     who.pending_expires_at = who.undo_expires_at = utcnow() + HOUR
+    # And a sign-in code is waiting, which must not outlast the bar.
+    who.signin_code, who.signin_expires_at, who.signin_tries = (
+        "ABCDEF",
+        utcnow() + HOUR,
+        0,
+    )
     memory_db.commit()
     assert api.get("/api/member/me", headers=old_link).status_code == 200
 
@@ -1827,7 +1833,8 @@ def test_a_barred_address_loses_its_account_until_it_is_allowed(
     assert len(migrated) == 5
     memory_db.refresh(who)
     assert who.barred_at is None
-    # A link is mailed again; the alerts stay off until the member turns them on.
+    assert sign_in(api, ME, "ABC-DEF").status_code == 403
+    # A code is mailed again; the alerts stay off until the member turns them on.
     assert ask(api, ME).status_code == 202 and len(sent()) == 2
     r = api.get("/api/member/me", headers=bearer(who))
     assert r.status_code == 200
