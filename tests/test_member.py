@@ -1404,10 +1404,14 @@ def test_the_page_of_all_observations_is_served_like_the_member_page(api, on, pe
     assert 'id="photo-file"' in r.text and 'accept="image/*"' in r.text
     # The file box is inside its label, which is drawn as a button.
     assert '<label class="btn file-btn"><span id="photo-label">' in r.text
-    # Sharing it is a box to tick beside the rules, which the tick agrees to.
+    # Sharing it is a box to tick; the line under it says the tick agrees to the rules.
     assert 'id="photo-public"' in r.text and "photo rules" in r.text
-    # What sharing shows, and the rules, open from a button beside the box.
-    assert 'id="share-about-open"' in r.text and '<dialog id="share-about"' in r.text
+    # What sharing shows, and the rules, open from the word "rules" in that line.
+    assert (
+        'By ticking the box above you agree to the <button type="button" class="linklike" id="share-about-open">rules</button>.'
+        in r.text
+    )
+    assert '<dialog id="share-about"' in r.text
     assert '$("share-about").showModal()' in js
     assert "JSON.stringify({ agree: true })" in js
     # What was seen is named in the report form's words, and the form links here.

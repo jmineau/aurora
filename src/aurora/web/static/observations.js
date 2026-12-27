@@ -170,7 +170,7 @@
     }, function (e) { settle(o, mine, null, e.message); });
   });
   $("share-about-open").addEventListener("click", function () { $("share-about").showModal(); });
-  // Ticking the box is the agreement to the rules behind "Details and rules".
+  // Ticking the box is the agreement to the rules, as the line under it says.
   $("photo-public").addEventListener("change", function () {
     var o = shown, mine = turn, on = this.checked;
     busy(true, "");

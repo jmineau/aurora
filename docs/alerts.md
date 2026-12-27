@@ -111,8 +111,8 @@ replace is private again. By ticking the box you agree to the photo rules:
 - nothing offensive.
 
 The host can take a photo down, and closes the account of anyone who breaks
-these rules: no more alerts and no way to sign in. "Details and rules" beside
-the box says the same on the page.
+these rules: no more alerts and no way to sign in. On the page, the line under
+the box says that ticking it agrees to the rules, and "rules" opens the same list.
 
 On the dashboard, shared photos are soft patches on the map, one per area,
 with the number of photos there. Click a patch to see them. The list beside
