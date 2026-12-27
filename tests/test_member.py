@@ -1413,6 +1413,11 @@ def test_the_page_of_all_observations_is_served_like_the_member_page(api, on, pe
     )
     assert '<dialog id="share-about"' in r.text
     assert '$("share-about").showModal()' in js
+    # Both pop-ups close from an X at the top and by a click outside them, and
+    # the header goes straight back to the dashboard as well as to the alerts.
+    assert r.text.count('<button class="x" aria-label="Close">') == 2
+    assert js.count('.addEventListener("click", closeOutside);') == 2
+    assert '<a class="btn" href="/">Dashboard</a>' in r.text
     assert "JSON.stringify({ agree: true })" in js
     # What was seen is named in the report form's words, and the form links here.
     form = api.get("/static/account.html").text

@@ -830,6 +830,9 @@ class TestPage:
         # Loaded with everything else every few minutes, and opened by Enter.
         assert js.count("loadPhotos();") == 1 and "loadPhotos();   // on its own" in js
         assert 'if (e.originalEvent.key === "Enter") open();' in js
+        # Both pop-ups close from an X at the top and by a click outside them.
+        assert r.text.count('<button class="x" aria-label="Close">') == 2
+        assert js.count('.addEventListener("click", closeOutside);') == 2
         for path in (
             "/static/app.js",
             "/static/style.css",

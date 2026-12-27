@@ -219,7 +219,14 @@ dialog {
   border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 18px 20px;
 }
 dialog::backdrop { background: rgba(0, 0, 0, .45); }
-dialog h2 { margin: 0 0 8px; font-size: 17px; }
+dialog h2 { margin: 0 0 8px; padding-right: 28px; font-size: 17px; }
+/* The X in a pop-up's top corner. It scrolls away with the top; "Close" is at the bottom. */
+dialog .x {
+  position: absolute; top: 8px; right: 10px; padding: 2px 8px; font: inherit; font-size: 22px; line-height: 1;
+  color: var(--text-2); background: none; border: 0; border-radius: 6px; cursor: pointer;
+}
+dialog .x:hover { color: var(--text); }
+dialog .x:focus-visible { outline: 2px solid var(--accent); }
 dialog p { margin: 0 0 10px; }
 
 .foot {

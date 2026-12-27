@@ -170,6 +170,14 @@
     }, function (e) { settle(o, mine, null, e.message); });
   });
   $("share-about-open").addEventListener("click", function () { $("share-about").showModal(); });
+  // A click on the dimmed page around a pop-up closes it. A click on the pop-up's
+  // own padding also has the pop-up as its target, hence the edges.
+  function closeOutside(e) {
+    var r = this.getBoundingClientRect();
+    if (e.target === this && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) this.close();
+  }
+  $("detail").addEventListener("click", closeOutside);
+  $("share-about").addEventListener("click", closeOutside);
   // Ticking the box is the agreement to the rules, as the line under it says.
   $("photo-public").addEventListener("change", function () {
     var o = shown, mine = turn, on = this.checked;

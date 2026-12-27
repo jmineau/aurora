@@ -808,6 +808,14 @@
     var d = $("about");
     if (d.showModal) d.showModal(); else d.setAttribute("open", "");
   });
+  // A click on the dimmed page around a pop-up closes it. A click on the pop-up's
+  // own padding also has the pop-up as its target, hence the edges.
+  function closeOutside(e) {
+    var r = this.getBoundingClientRect();
+    if (e.target === this && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) this.close();
+  }
+  $("about").addEventListener("click", closeOutside);
+  $("photos").addEventListener("click", closeOutside);
 
   // ── Start ──────────────────────────────────────────────────────────────────
   drawLegend();
