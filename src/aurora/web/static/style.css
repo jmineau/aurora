@@ -303,6 +303,28 @@ td.wrap { white-space: normal; min-width: 180px; }
 .notice:not(:empty) { position: sticky; top: 0; z-index: 1; padding: 4px 0; background: var(--surface); }
 .notice ~ section > p:first-child { margin-top: 4px; }
 .notice ~ section > h2:first-child { margin-top: 8px; }
+/* Signed out: the sign-in form (or the confirm of an email change) is one
+   narrow card in the middle, with the page's message under it. */
+.admin:has(> #signin:not([hidden]), > #confirm:not([hidden])) { display: flex; flex-direction: column; align-items: center; }
+#signin, #confirm {
+  width: 100%; max-width: 380px; margin-top: min(8vh, 64px); padding: 22px 24px 24px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2);
+}
+#signin h2, #confirm h2 { margin: 0 0 6px; font-size: 18px; }
+#signin p, #confirm p { margin: 0 0 14px; font-size: 14px; color: var(--text-2); }
+#signin .search { flex-direction: column; gap: 8px; }
+#signin-form { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+#signin .search input { flex: none; min-height: 42px; padding: 8px 10px; font-size: 16px; }
+#code { text-align: center; text-transform: uppercase; letter-spacing: .18em; font-variant-numeric: tabular-nums; }
+#signin .btn, #confirm .btn { min-height: 42px; font-size: 14px; font-weight: 600; }
+/* One button is the next step: "Email me a code", then "Sign in". */
+#signin .btn, #confirm .btn { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+#signin:has(#signin-form:not([hidden])) #code-form .btn { background: var(--surface); border-color: var(--border); color: var(--text); font-weight: 400; }
+#signin .fine { margin: 2px 0 0; font-size: 12px; }
+.admin:has(> #signin:not([hidden]), > #confirm:not([hidden])) > .notice {
+  order: 1; position: static; width: 100%; max-width: 380px; padding: 12px 2px 0;
+  font-size: 14px; font-weight: 400; text-align: center;
+}
 /* The title with "Signed in as" under it; the button stays on the title's row. */
 .bar-title { flex: 1 1 0; min-width: 0; display: grid; }
 /* One row per place: its name, then the settings side by side; they wrap on a phone. */
