@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>My aurora observations</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/theme.js"></script>
+</head>
+<body class="admin-page">
+<header class="bar">
+  <div class="bar-title">
+    <h1>My observations</h1>
+    <span class="updated" id="count"></span>
+  </div>
+  <div class="bar-end">
+    <a class="btn" href="/account">My alerts</a>
+    <a class="btn" href="/">Dashboard</a>
+  </div>
+</header>
+<div class="admin">
+  <p class="notice" id="message" role="status"></p>
+  <noscript><p>This page needs JavaScript.</p></noscript>
+  <div class="actions" id="one-place" hidden>
+    <b id="at"></b>
+    <a class="btn" href="#">Show all</a>
+  </div>
+  <div class="table-wrap" id="table"></div>
+</div>
+<dialog id="detail" aria-labelledby="detail-title">
+  <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
+  <h2 id="detail-title"></h2>
+  <dl id="detail-list"></dl>
+  <div id="photo-box" hidden>
+    <img class="obs-photo" id="detail-photo" alt="Your photo of that night" hidden>
+    <div class="actions">
+      <label class="btn file-btn"><span id="photo-label"></span><input type="file" id="photo-file" accept="image/*"></label>
+      <button type="button" class="btn" id="photo-remove" hidden>Remove the photo</button>
+    </div>
+    <div id="photo-share" hidden>
+      <label><input type="checkbox" id="photo-public"> Show this photo on the public map</label>
+      <p class="fine">By ticking the box above you agree to the <button type="button" class="linklike" id="share-about-open">rules</button>.</p>
+    </div>
+    <p class="notice" id="photo-problem" role="status"></p>
+  </div>
+  <form method="dialog"><button class="btn">Close</button></form>
+</dialog>
+<dialog id="share-about" aria-labelledby="share-about-title">
+  <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
+  <h2 id="share-about-title">Showing a photo to everyone</h2>
+  <p>Anyone can then see it on the dashboard's map, with:</p>
+  <ul>
+    <li>the date and time,</li>
+    <li>what you saw, and the Kp that night,</li>
+    <li>a place blurred to about 50 km.</li>
+  </ul>
+  <p>Never your address, your place's name or your note.</p>
+  <p>By ticking the box you agree to the photo rules:</p>
+  <ul>
+    <li>your own photo of the sky that night,</li>
+    <li>no faces or personal details,</li>
+    <li>nothing offensive.</li>
+  </ul>
+  <p>Untick the box to take the photo back. The host can take a photo down, and closes the account of anyone who breaks these rules.</p>
+  <form method="dialog"><button class="btn">Close</button></form>
+</dialog>
+<script src="/static/observations.js"></script>
+</body>
+</html>

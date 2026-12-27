@@ -116,6 +116,15 @@ class Settings(BaseSettings):
     # member page (/account, /api/member/*) answers 404.
     public_base_url: str = ""
 
+    # Folder for the photos members attach to their reports (one JPEG per
+    # report, at most 3 MB).  Blank = no photos.  The folder must exist: the
+    # server never creates it, so a drive that is not mounted refuses an
+    # upload instead of filling the disk under the mount point.  For that, name
+    # a folder below the mount point, not the mount point itself.
+    photo_dir: str = ""
+    # The photos a member shares are listed in public.json in that folder, with
+    # their place blurred, and shown on the public map.
+
     # Map grid: cell centres over this box.  Each cell costs Open-Meteo calls
     # (cloud + AOD) every few hours, so keep it coarse.  The default (North
     # America, 2.5 x 5 deg) is 391 cells; the cap is 1000.
@@ -192,6 +201,11 @@ class Settings(BaseSettings):
     def admin_page_enabled(self) -> bool:
         """True when /admin answers at all, by the password or by the admin's sign-in."""
         return self.admin_enabled or self.admin_member_enabled
+
+    @property
+    def public_photos(self) -> Path:
+        """The list of the photos members share, which the public pages read."""
+        return Path(self.photo_dir) / "public.json"
 
     @property
     def member_enabled(self) -> bool:

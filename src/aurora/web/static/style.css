@@ -15,6 +15,7 @@
   /* Sequential ramp, one hue.  Light surface: more = darker. */
   --ramp-1: #dadaeb; --ramp-2: #bcbddc; --ramp-3: #9e9ac8; --ramp-4: #756bb1; --ramp-5: #54278f;
   --oval: #1a9850;
+  --photo: #d6336c;
 }
 [data-theme="dark"] {
   --surface: #15181d;
@@ -30,6 +31,7 @@
   /* Dark surface: more = lighter (chosen steps, not an inverted light ramp). */
   --ramp-1: #3b2c6e; --ramp-2: #55409b; --ramp-3: #7560c2; --ramp-4: #9f8ce0; --ramp-5: #d6ccfa;
   --oval: #4ade80;
+  --photo: #ff5fa8;
 }
 
 * { box-sizing: border-box; }
@@ -111,6 +113,36 @@ main { flex: 1; min-height: 0; display: flex; }
 .swatch.obs { background: var(--accent); }
 .swatch.pred { background: var(--accent); opacity: .4; }
 .legend-note { color: var(--text-2); margin-top: 4px; }
+.legend-note:empty { display: none; }
+/* One line: the box, the patch, "Photos", then how far back. */
+#photos-row { cursor: default; flex-wrap: wrap; }   /* the list drops below on a phone's narrow legend */
+#photos-row[hidden] { display: none; }
+#photos-row label { margin: 0; flex: none; }
+#photos-row select {
+  font: inherit; min-width: 0; flex: 0 1 auto; margin-left: 2px; padding: 2px 4px;
+  color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px;
+}
+
+/* Photos that members share: a soft patch, since the place is only known to
+   about 50 km.  The number is how many photos are there. */
+.photo-patch, .swatch.photo {
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--photo) 0%, var(--photo) 22%, transparent 70%);
+}
+.photo-patch {
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  color: #fff; font-weight: 700; font-size: 12px; text-shadow: 0 0 3px #000, 0 0 3px #000;
+}
+.photo-patch:focus-visible { outline: 2px solid var(--accent); }
+.swatch.photo { width: 14px; height: 14px; }
+#photos { width: 720px; max-width: calc(100vw - 24px); }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; margin-bottom: 12px; }
+.photo-grid[hidden] { display: none; }
+.photo-thumb { padding: 0; border: 0; background: none; cursor: pointer; border-radius: 6px; }
+.photo-thumb img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: var(--surface-2); }
+.photo-one { margin: 0 0 12px; }
+.photo-one img { display: block; max-width: 100%; max-height: 65vh; margin: 0 auto 8px; border-radius: 6px; }
+.photo-one figcaption { margin-bottom: 8px; }
 
 .panel {
   width: 340px; flex: none; overflow-y: auto; border-left: 1px solid var(--border);
@@ -187,7 +219,14 @@ dialog {
   border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 18px 20px;
 }
 dialog::backdrop { background: rgba(0, 0, 0, .45); }
-dialog h2 { margin: 0 0 8px; font-size: 17px; }
+dialog h2 { margin: 0 0 8px; padding-right: 28px; font-size: 17px; }
+/* The X in a pop-up's top corner. It scrolls away with the top; "Close" is at the bottom. */
+dialog .x {
+  position: absolute; top: 8px; right: 10px; padding: 2px 8px; font: inherit; font-size: 22px; line-height: 1;
+  color: var(--text-2); background: none; border: 0; border-radius: 6px; cursor: pointer;
+}
+dialog .x:hover { color: var(--text); }
+dialog .x:focus-visible { outline: 2px solid var(--accent); }
 dialog p { margin: 0 0 10px; }
 
 .foot {
@@ -279,6 +318,38 @@ td.wrap { white-space: normal; min-width: 180px; }
 .place input[type="number"] { width: 7em; }
 .place label.grow { flex: 1 1 14em; }
 .place label.grow input { width: 100%; }
-/* One row per report; the note takes what is left and wraps. */
-.report { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 13px; }
-.report .note { flex: 1 1 12em; color: var(--text-2); overflow-wrap: anywhere; }
+
+/* ── My observations: the map on the member page, the table on its own ───── */
+/* isolate: Leaflet's panes have z-indexes that would cover the message line. */
+.obs-map { height: min(50vh, 420px); margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); isolation: isolate; }
+/* A dot's fill is one of the five ramp steps (r1 to r5), as in its legend. */
+.r1 { --dot: var(--ramp-1); } .r2 { --dot: var(--ramp-2); } .r3 { --dot: var(--ramp-3); }
+.r4 { --dot: var(--ramp-4); } .r5 { --dot: var(--ramp-5); }
+.obs-dot { stroke: var(--text); fill: var(--dot); }
+/* Both are flex rows, which would show a hidden element. */
+.obs-key[hidden], #one-place[hidden] { display: none; }
+.obs-key { align-items: center; margin-top: 8px; }
+.obs-key .legend-ramp { flex: 1 1 16em; max-width: 26em; margin: 0; font-size: 12px; }
+.obs-key .legend-ramp i { background: var(--dot); }
+[data-theme="dark"] .leaflet-popup-content-wrapper, [data-theme="dark"] .leaflet-popup-tip { background: var(--surface); color: var(--text); }
+[data-theme="dark"] .leaflet-popup-content a { color: var(--accent); }
+.linklike { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+.linklike:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The file box looks like the button beside it: the browser's own "Browse...
+   No file selected." is hidden, and still takes the keyboard. */
+.file-btn { display: inline-flex; align-items: center; position: relative; }
+.file-btn input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip-path: inset(50%); }
+.file-btn:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.file-btn:has(input:disabled) { opacity: .55; cursor: default; }
+#photo-remove:disabled { opacity: .55; cursor: default; }
+#photo-share { margin: 12px 0 4px; }
+#photo-share label { display: flex; align-items: center; gap: 6px; }
+#photo-share input { margin: 0; }
+#photo-share .fine { margin-top: 4px; }
+#photo-share .linklike { color: inherit; }
+dialog ul { margin: 0 0 10px; padding-left: 20px; }
+.obs-photo { display: block; max-width: 100%; max-height: 50vh; margin: 10px 0; border-radius: 6px; }
+.obs-photo[hidden] { display: none; }
+dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0 0 12px; }
+dialog dt { color: var(--text-2); }
+dialog dd { margin: 0; overflow-wrap: anywhere; }

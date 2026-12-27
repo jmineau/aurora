@@ -45,7 +45,7 @@ The split is by **who the data belongs to**:
 | Surface | Audience | Contents | Auth |
 |---|---|---|---|
 | `/`, `/static/*`, `/api/public/*` | anyone | Space weather and model output, and whether the member page is at this address. Never a recipient, token, address of a subscription or log row. | none |
-| `/account`, `/api/member/*` | a subscriber | Only that person's own subscriptions and observations. The page itself holds no data. | the token from a link mailed to their address, sent as a header |
+| `/account`, `/account/observations`, `/api/member/*` | a subscriber | Only that person's own subscriptions and observations. The page itself holds no data. | the token from a link mailed to their address, sent as a header |
 | sign-up, `/confirm/<token>`, `/unsubscribe/<token>` (not built) | a subscriber | Confirming a sign-up; stopping the alerts. | possession of the link |
 | `/sms/inbound` | Twilio | Inbound SMS webhook. | Twilio signature |
 | `/admin`, `/api/admin/*` | the host | Everything about the instance, with recipients masked on screen. | admin password, or the member sign-in of the address in `ADMIN_EMAIL` |
@@ -132,6 +132,43 @@ How the link works, and why:
   cookie, so a request from another site cannot act as the member, and the
   member routes need no CSRF check. The member API answers
   `Cache-Control: no-store`, and the page sends `Referrer-Policy: no-referrer`.
+  One exception: the map of a member's observations loads Leaflet from unpkg
+  and its tiles from OpenStreetMap, as the dashboard does. OpenStreetMap's
+  tile policy asks for a referrer, so the tiles send the site's origin and no
+  path. The tiles a browser asks for show OpenStreetMap roughly which region
+  the member's places are in.
+- **A member's photos are theirs until they share one.** A photo is two
+  files in `PHOTO_DIR`, the picture and a small one, under a random name
+  that is kept on the report's row. The name is never the row's id, because
+  SQLite gives a deleted row's id to a later row. The server draws every
+  upload again before it stores it (`photos.clean`): the files hold the
+  pixels, turned upright, and nothing the camera wrote, whatever client sent
+  them. A private photo is served only by
+  `GET /api/member/observations/{id}/photo`, to the member whose report it
+  is.
+- **A shared photo is on a list, not copied.** Ticking "Show this photo on
+  the public map" puts the photo in `public.json` in the same folder, with
+  the time, what was seen, the Kp of that night and the place as the centre
+  of a square of about 50 km (`photos.blur`). The public routes read that
+  file and never the database, and they serve a picture only if its name is
+  on the list, since private photos are in the same folder. The list has no
+  address, no typed place name and no note. Each share is an agreement to
+  the photo rules shown beside the box, and the first is recorded.
+- **Photos show at once; the host looks after them afterwards.** There is no
+  approval step. `aurora-photos list` prints the public photos with the
+  address that shared each, `remove NAME` takes one down (it stays its
+  member's own), and `bar ADDRESS` closes the account of someone who broke
+  the rules: its photos come down, its subscriptions are switched off, its
+  sign-in links stop working and `POST /api/member/link` mails it no new
+  one. While it is closed the check cycle skips it and no token signs it in,
+  so a START reply or the address added again changes nothing. Nothing is
+  deleted. `allow ADDRESS` lets it ask for a link again; its alerts stay off
+  until it turns them on. `list` also prints the closed addresses. A new photo on a report is
+  always private again. To stop showing a photo the list is written before
+  the row is committed, so a failure leaves it shown and says so, never
+  hidden on the member's page and still public. The list is written again at
+  start and once a day, which also brings in a report's corrected answer or
+  a Kp that was looked up later.
 - **Nobody has to keep the email.** The browser keeps the token in
   `localStorage` after the first open, and the script takes it out of the
   address bar. On a new device, or after "Sign out", entering the address at

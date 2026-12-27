@@ -819,6 +819,20 @@ class TestPage:
             and "integrity=" in r.text
         )
         assert "/static/app.js" in r.text
+        # Shared photos: the row is hidden until the server says it has some to
+        # show, the default is the last 24 hours, and a patch's number goes in
+        # as a node (Leaflet would insert a string as HTML).
+        assert 'id="photos-row" hidden' in r.text
+        assert r.text.index('<option value="1">') < r.text.index('<option value="7">')
+        js = web.get("/static/app.js").text
+        assert '"/api/public/photos?days=" + $("photos-range").value' in js
+        assert 'html: el("span", "", String(group.length))' in js
+        # Loaded with everything else every few minutes, and opened by Enter.
+        assert js.count("loadPhotos();") == 1 and "loadPhotos();   // on its own" in js
+        assert 'if (e.originalEvent.key === "Enter") open();' in js
+        # Both pop-ups close from an X at the top and by a click outside them.
+        assert r.text.count('<button class="x" aria-label="Close">') == 2
+        assert js.count('.addEventListener("click", closeOutside);') == 2
         for path in (
             "/static/app.js",
             "/static/style.css",
@@ -846,7 +860,7 @@ class TestPage:
             and "unsafe" not in csp
             and "frame-ancestors 'none'" in csp
         )
-        for name in ("index.html", "admin.html", "account.html"):
+        for name in ("index.html", "admin.html", "account.html", "observations.html"):
             html = (web_common.STATIC_DIR / name).read_text()
             assert (
                 "<script>" not in html
@@ -859,7 +873,12 @@ class TestPage:
 
     def test_page_scripts_never_use_innerhtml(self, web):
         """Untrusted text (inReach messages, place names) must go in via textContent."""
-        for path in ("/static/app.js", "/static/admin.js", "/static/account.js"):
+        for path in (
+            "/static/app.js",
+            "/static/admin.js",
+            "/static/account.js",
+            "/static/observations.js",
+        ):
             js = web.get(path).text
             assert "innerHTML" not in js and "document.write" not in js
 
@@ -1167,11 +1186,12 @@ class TestLegacyLocked:
             "/",
             "/health",
             "/sms/inbound",
-            # member.open: the page holds no data, the link request answers
+            # member.open: the pages hold no data, the link request answers
             # the same for every address, and the confirm and the undo of an
             # email change need the token that was mailed to the new and to the
             # old address.
             "/account",
+            "/account/observations",
             "/api/member/link",
             "/api/member/email/confirm",
             "/api/member/email/undo",

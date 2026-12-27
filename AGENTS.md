@@ -71,6 +71,7 @@ src/aurora/
   roads.py           OSRM table lookup: road nearest each reach site, drive time from home
   calibration.py     load a fitted calibration and apply it to a score; no DB
   calibration_fit.py fit P(saw | conditions) from Observations; aurora-calibrate
+  photos.py          members' photos: clean, store, the public list with blurred places; aurora-photos
   backfill.py        reconstruct past conditions for sightings in a CSV and for stored reports without a snapshot; aurora-import
   space_weather.py   Kp oval model, a stand-in for OVATION where there is none
   config.py          Settings, from the environment and .env
@@ -93,9 +94,9 @@ src/aurora/
   web/               the private API, the admin and member pages
     json_api.py      the private JSON API, /docs, and the Twilio webhook
     admin.py         /admin, read-only, behind the admin password or the admin's member sign-in
-    member.py        /account and /api/member/*: a subscriber's own alerts and reports, by a mailed link
+    member.py        /account, /account/observations and /api/member/*: a subscriber's own alerts and reports, by a mailed link
     web_common.py    what the pages share: security policy, static folder, Budget; no DB
-    static/          the three pages: plain HTML, JS and CSS, no build step
+    static/          the pages: plain HTML, JS and CSS, no build step
 data/                scripts that build the rasters, and the CSV template for aurora-import.
                      The rasters (bortle.npy; optional elevation.npy, horizon.npy) are not in git
 docs/                the documentation site
@@ -252,6 +253,22 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   not exist. Observations have no `recipient_id`: a member's own are the rows
   under their address (`Observation.recipient`). The token goes in a header, never in a path, a query or a cookie,
   and a GET never changes anything: mail scanners open links.
+- **A member's photo** is two files in `PHOTO_DIR` (the picture and a small
+  one) named by `Observation.photo`, a random name and never the row's id.
+  Every upload goes through `photos.clean`, which draws it again without the
+  camera's metadata. The server never creates the folder (a drive that is not
+  mounted must refuse the upload). A photo is its member's alone until they
+  share it (`Observation.photo_public_at`); then it is in `public.json`, which
+  `photos.write_public` rewrites from the rows after every change to a photo,
+  at start and once a day. To stop showing a photo, write the list before
+  the commit (`photos.unlist`): the public routes go by the list. The public
+  routes read that file, never the database, serve only names on it, and get
+  the place only as `photos.blur` gives it (about 50 km). Nothing else about a
+  member may go into that file.
+- **A closed account** (`Recipient.barred_at`, set by `aurora-photos bar`) gets
+  nothing: the check cycle skips its subscriptions, `require_member` refuses
+  its token and `request_link` mails it no link. A new way to get alerts or a
+  token must check it too.
 - **A member's address is stored three times**: `Recipient.address` and the
   `recipient` string on their `Subscription` and `Observation` rows, which the
   check cycle and the replies read. `member._move` changes all three in one

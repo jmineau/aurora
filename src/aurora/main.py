@@ -6,7 +6,7 @@ Builds the app from its routers and runs the background jobs:
     json_api.py     the private JSON API, its OpenAPI pages and the Twilio webhook
     public_api.py   GET / (public dashboard) and the JSON under /api/public/
     admin.py        GET /admin (off unless ADMIN_PASSWORD or ADMIN_EMAIL is set)
-    member.py       GET /account (off unless PUBLIC_BASE_URL is set)
+    member.py       GET /account and /account/observations (off unless PUBLIC_BASE_URL is set)
     GET /health     scheduler, channel and calibration status (here)
 
 The APScheduler background job fires every CHECK_INTERVAL_MINUTES and runs the
@@ -24,7 +24,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI
 from fastapi.security import HTTPBasicCredentials
 
-from aurora import backfill, cycle
+from aurora import backfill, cycle, photos
 from aurora.channels import inbox, notify
 from aurora.config import settings
 from aurora.db import init_db
@@ -49,6 +49,8 @@ async def lifespan(app: FastAPI):
     """Initialise the database, geocode cache, and background scheduler."""
     init_db()
     init_cache()
+    # If the last run stopped between a photo's row and the public list.
+    photos.refresh()
     scheduler.add_job(
         cycle.check_all_subscriptions,
         "interval",

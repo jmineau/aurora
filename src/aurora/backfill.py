@@ -43,7 +43,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from aurora import geometry
+from aurora import geometry, photos
 from aurora import space_weather as sw
 from aurora.config import settings
 from aurora.db import AlertLog, Observation, SessionLocal, init_db
@@ -356,6 +356,8 @@ async def pending_job() -> None:
         db.close()
     for line in lines:
         log.info("Waiting report %s", line)
+    # A shared photo's report may have its Kp now, or a corrected answer.
+    await asyncio.to_thread(photos.refresh)
 
 
 async def run_pending() -> None:

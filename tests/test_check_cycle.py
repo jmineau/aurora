@@ -13,7 +13,7 @@ import pytest
 
 from aurora.channels import notify
 from aurora.config import Settings
-from aurora.db import AlertLog, Subscription, utcnow
+from aurora.db import AlertLog, Subscription, recipient_for, utcnow
 
 PHONE = "+15551234567"
 
@@ -148,6 +148,22 @@ async def test_gap_blocks_other_locations_in_later_cycles(cycle):
     cycle.db.commit()
     await cycle.run()
     assert cycle.sent == [a.id, b.id]
+
+
+async def test_a_closed_account_gets_no_alert_even_with_a_subscription_on(cycle):
+    # Switched back on by a START reply, or added again through the API.
+    closed = recipient_for(cycle.db, "sms", PHONE)
+    closed.barred_at = utcnow()
+    cycle.add(40.0, 80.0, recipient_id=closed.id)
+    other = recipient_for(cycle.db, "sms", "+15550009999")
+    kept = cycle.add(41.0, 60.0, recipient="+15550009999", recipient_id=other.id)
+    await cycle.run()
+    assert cycle.sent == [kept.id]
+    # Allowed again, it is checked like anyone.
+    closed.barred_at = None
+    cycle.db.commit()
+    await cycle.run()
+    assert len(cycle.sent) == 2
 
 
 async def test_gap_counts_inactive_subscriptions(cycle):

@@ -2,10 +2,14 @@
 The member page: a subscriber signs in with a link and changes their own alerts.
 
     GET   /account                         the page (static HTML)
+    GET   /account/observations            the page of all my reports (static HTML)
     POST  /api/member/link                 mail me my sign-in link
     GET   /api/member/me                   my address, subscriptions and last reports
     PATCH /api/member/subscriptions/{id}   threshold, drive limit, on or off
     POST  /api/member/observations         I looked, at one of my places or elsewhere: saw it or not
+    GET   /api/member/observations         all my reports, for the map and the table
+    PUT   /api/member/observations/{id}/photo     my photo of that night (JPEG); also GET, DELETE
+    PUT   /api/member/observations/{id}/photo/public   show it to everyone; DELETE stops
     POST  /api/member/pause                turn all my subscriptions off
     POST  /api/member/token                new link; the old one stops working
     POST  /api/member/email                mail a confirm link to a new address
@@ -30,11 +34,20 @@ to the new and to the old address.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import logging
 import time
+from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Request,
+    Response,
+)
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import (
@@ -48,8 +61,9 @@ from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.query import RowReturningQuery
+from starlette.requests import ClientDisconnect
 
-from aurora import feedback, lattice, messages
+from aurora import feedback, lattice, messages, photos
 from aurora.channels import notify
 from aurora.channels.email_channel import normalize_address
 from aurora.config import settings
@@ -116,6 +130,15 @@ _CLOCK_SLACK = dt.timedelta(minutes=5)
 # Place names typed into a report go to Nominatim, which allows one request a second.
 _place_budget = Budget(per_minute=10, per_day=200)
 _LAST_REPORTS = 10
+# How many the page of all reports gets.
+_ALL_REPORTS = 1000
+# A photo: what the page's 2400 px JPEG comes to, with room.  observations.js
+# has the same number.
+_PHOTO_BYTES = 3_000_000
+# 600 MB a member at most.
+_PHOTOS_PER_MEMBER = 200
+# How long a photo's body may take to arrive.
+_PHOTO_SECONDS = 60
 # How many "worth the drive" alerts the page offers as places to report at.
 _LAST_SITES = 5
 # How long after its alert a report at the alert's site may be: that night.
@@ -146,7 +169,11 @@ def require_member(
     require_enabled()
     member = (
         db.query(Recipient)
-        .filter(Recipient.manage_token == credentials.credentials)
+        .filter(
+            Recipient.manage_token == credentials.credentials,
+            # A closed account has no valid token, whatever route gave it one.
+            Recipient.barred_at.is_(None),
+        )
         .first()
         if credentials
         else None
@@ -256,6 +283,20 @@ class ObservationIn(BaseModel):
         return self
 
 
+class SkyOut(BaseModel):
+    """What the snapshot an observation is linked to says about the sky."""
+
+    score: float | None
+    """The visibility score, 0 to 100; none for a reconstructed snapshot."""
+    cloud_cover: float | None
+    """Percent."""
+    kp_index: float | None
+    moon_illumination: float | None
+    """0 to 1, and 0 while the moon is down."""
+    reconstructed: bool
+    """True when it was looked up later in the archives, not logged that night."""
+
+
 class ObservationOut(BaseModel):
     observed_at: dt.datetime
     """UTC, with its offset."""
@@ -266,6 +307,16 @@ class ObservationOut(BaseModel):
     note: str | None
     linked: bool
     """False while a report away from a subscription waits for its conditions."""
+    lat: float | None
+    lon: float | None
+    """Where they stood: the report's own place, else the subscription's."""
+    sky: SkyOut | None
+    """None while not linked."""
+    id: int
+    photo: bool | None
+    """Whether the report has a photo; None when this server keeps no photos."""
+    public: bool
+    """Whether the member shows that photo to everyone."""
 
 
 class AlertedSiteOut(BaseModel):
@@ -362,11 +413,13 @@ def _site_alerts(
     )
 
 
-def _observations_out(db: Session, member: Recipient) -> list[ObservationOut]:
+def _observations_out(
+    db: Session, member: Recipient, limit: int = _LAST_REPORTS
+) -> list[ObservationOut]:
     # An observation has no recipient_id: a member's own are the ones under
     # their address, which _move keeps in step with the Recipient row.
     rows = (
-        db.query(Observation, Subscription.address, ReachSite)
+        db.query(Observation, Subscription, AlertLog, ReachSite)
         .outerjoin(Subscription, Observation.subscription_id == Subscription.id)
         # An answer to a "worth the drive" alert is about the site, not home.
         .outerjoin(AlertLog, Observation.alert_log_id == AlertLog.id)
@@ -377,23 +430,45 @@ def _observations_out(db: Session, member: Recipient) -> list[ObservationOut]:
             or_(Observation.alert_log_id.is_not(None), Observation.lat.is_not(None)),
         )
         .order_by(Observation.observed_at.desc(), Observation.id.desc())
-        .limit(_LAST_REPORTS)
+        .limit(limit)
     )
-    return [
-        ObservationOut(
-            observed_at=obs.observed_at.replace(tzinfo=dt.UTC),
-            # "?": a row put in by hand with a snapshot and no place.
-            place=obs.place
-            or (site and _site_name(site))
-            or home
-            or (f"{obs.lat:.2f}, {obs.lon:.2f}" if obs.lat is not None else "?"),
-            saw_aurora=obs.saw_aurora,
-            intensity=obs.intensity,
-            note=obs.note,
-            linked=obs.alert_log_id is not None,
+    out = []
+    for obs, home, logged, site in rows:
+        # A report elsewhere, and an answer about a site, carry their own place.
+        lat, lon = obs.lat, obs.lon
+        if lat is None and home is not None:
+            lat, lon = home.lat, home.lon
+        out.append(
+            ObservationOut(
+                observed_at=obs.observed_at.replace(tzinfo=dt.UTC),
+                # "?": a row put in by hand with a snapshot and no place.
+                # Its own coordinates before home's name: POST /report with a
+                # place links to home's sky, and the dot is not at home.
+                place=obs.place
+                or (site and _site_name(site))
+                or (f"{obs.lat:.2f}, {obs.lon:.2f}" if obs.lat is not None else None)
+                or (home and home.address)
+                or "?",
+                saw_aurora=obs.saw_aurora,
+                intensity=obs.intensity,
+                note=obs.note,
+                linked=logged is not None,
+                lat=lat,
+                lon=lon,
+                id=obs.id,
+                photo=obs.photo is not None if settings.photo_dir else None,
+                public=obs.photo_public_at is not None,
+                sky=logged
+                and SkyOut(
+                    score=logged.visibility_score,
+                    cloud_cover=logged.cloud_cover,
+                    kp_index=logged.kp_index,
+                    moon_illumination=logged.moon_illumination,
+                    reconstructed=bool(logged.backfilled),
+                ),
+            )
         )
-        for obs, home, site in rows
-    ]
+    return out
 
 
 def _locate(place: str) -> tuple[float, float]:
@@ -449,6 +524,11 @@ def account_page():
     return FileResponse(STATIC_DIR / "account.html", headers=_PAGE_HEADERS)
 
 
+@open.get("/account/observations", include_in_schema=False)
+def observations_page():
+    return FileResponse(STATIC_DIR / "observations.html", headers=_PAGE_HEADERS)
+
+
 def _may_mail(key: str) -> bool:
     """Take one link mail from the limits; False if it may not go.  *key* names its hour."""
     now = time.monotonic()
@@ -499,7 +579,8 @@ def request_link(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     member = db.query(Recipient).filter_by(channel="email", address=address).first()
-    if member is not None and _may_mail(address):
+    # A closed account (aurora-photos bar) gets no way back in.
+    if member is not None and member.barred_at is None and _may_mail(address):
         link = f"{settings.public_base_url}/account#{member.manage_token}"
         # After the response, so a known address does not answer more slowly.
         background.add_task(
@@ -675,6 +756,250 @@ def pause(member: Recipient = Depends(require_member), db: Session = Depends(get
     )
     db.commit()
     return _member_out(db, member)
+
+
+@router.get(
+    "/observations",
+    response_model=list[ObservationOut],
+    summary="All my reports and replies that the fit can use, newest first.",
+)
+def all_observations(
+    member: Recipient = Depends(require_member), db: Session = Depends(get_db)
+):
+    # shortcut: no paging, the newest 1000; page it when a member has more.
+    return _observations_out(db, member, _ALL_REPORTS)
+
+
+# ── A photo of the night ──────────────────────────────────────────────────────
+
+
+def _photo_dir() -> Path:
+    if not settings.photo_dir:
+        raise HTTPException(status_code=404, detail="This server keeps no photos.")
+    folder = Path(settings.photo_dir)
+    # Never created here: on a drive that is not mounted it is missing.
+    if not folder.is_dir():
+        log.warning("PHOTO_DIR %s is not a folder: photos are refused.", folder)
+        raise _photos_away()
+    return folder
+
+
+def _photos_away() -> HTTPException:
+    return HTTPException(status_code=503, detail="Photos are not available right now.")
+
+
+def _my_observation(db: Session, member: Recipient, observation_id: int) -> Observation:
+    obs = (
+        db.query(Observation)
+        .filter(
+            Observation.id == observation_id,
+            Observation.recipient == member.address,
+        )
+        .first()
+    )
+    if obs is None:
+        raise HTTPException(status_code=404, detail="No such report.")
+    return obs
+
+
+async def _photo_body(
+    request: Request,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+) -> bytes:
+    """Read at most a photo's worth of the body, and only for a signed-in member."""
+    # The token check left the session holding a pooled connection: give it
+    # back, or a few slow uploads would keep the check cycle waiting for one.
+    db.rollback()
+    data = bytearray()
+    try:
+        async with asyncio.timeout(_PHOTO_SECONDS):
+            async for chunk in request.stream():
+                data += chunk
+                if len(data) > _PHOTO_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"A photo is at most {_PHOTO_BYTES // 1_000_000} MB.",
+                    )
+    except TimeoutError:
+        raise HTTPException(
+            status_code=408, detail="The photo took too long to arrive."
+        ) from None
+    except ClientDisconnect:
+        raise HTTPException(status_code=400, detail="The upload stopped.") from None
+    return bytes(data)
+
+
+@router.put(
+    "/observations/{observation_id}/photo",
+    status_code=204,
+    summary="Attach my photo of that night to my report (a JPEG, replacing the one there).",
+)
+def put_photo(
+    observation_id: int,
+    data: bytes = Depends(_photo_body),
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Keep the photo as two files in ``PHOTO_DIR`` and their name on the report.
+
+    The server draws the picture again (`photos.clean`), so the files hold
+    nothing the camera wrote into the upload.  A new photo is private, even
+    where the one it replaces was shared.
+    """
+    folder = _photo_dir()
+    with photos.lock:
+        obs = _my_observation(db, member, observation_id)
+        others = (
+            db.query(Observation)
+            .filter(
+                Observation.recipient == member.address,
+                Observation.photo.is_not(None),
+                Observation.id != obs.id,
+            )
+            .count()
+        )
+        if others >= _PHOTOS_PER_MEMBER:
+            raise HTTPException(
+                status_code=422,
+                detail=f"You have {_PHOTOS_PER_MEMBER} photos. Remove one first.",
+            )
+        try:
+            name = photos.store(folder, data)
+        except ValueError:
+            raise HTTPException(
+                status_code=422, detail="That file could not be read as a JPEG picture."
+            ) from None
+        except OSError as exc:
+            log.warning("Could not write a photo to %s: %s", folder, exc)
+            raise _photos_away() from None
+        old, was_public = obs.photo, obs.photo_public_at is not None
+        obs.photo, obs.photo_public_at = name, None
+        try:
+            db.commit()
+        except Exception:
+            photos.remove(folder, name)
+            raise
+        if old:
+            photos.remove(folder, old)
+        if was_public:
+            _relist(db, folder)
+
+
+def _relist(db: Session, folder: Path) -> None:
+    """Take a photo whose files are gone off the public list."""
+    try:
+        photos.write_public(db, folder)
+    except OSError as exc:
+        # The work is done and the name on the list has no file to serve.
+        log.warning("Could not write the list of shared photos: %s", exc)
+
+
+@router.get("/observations/{observation_id}/photo", summary="My photo of that night.")
+def get_photo(
+    observation_id: int,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    folder = _photo_dir()
+    obs = _my_observation(db, member, observation_id)
+    try:
+        # "": a report with no photo names a file that is not there.
+        data = photos.paths(folder, obs.photo or "")[0].read_bytes()
+    except OSError:
+        raise HTTPException(status_code=404, detail="No photo.") from None
+    # A Response returned as it is does not get the router's headers.
+    return Response(data, media_type="image/jpeg", headers=_NO_STORE)
+
+
+@router.delete(
+    "/observations/{observation_id}/photo",
+    status_code=204,
+    summary="Remove my photo from my report.",
+)
+def delete_photo(
+    observation_id: int,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    # 503 with the folder away: "removed" must mean the file is gone.
+    folder = _photo_dir()
+    with photos.lock:
+        obs = _my_observation(db, member, observation_id)
+        old, was_public = obs.photo, obs.photo_public_at is not None
+        obs.photo = obs.photo_public_at = None
+        db.commit()
+        if old:
+            photos.remove(folder, old)
+        if was_public:
+            _relist(db, folder)
+
+
+class ShareIn(BaseModel):
+    agree: bool
+    """To the photo rules, which the page shows beside the box."""
+
+
+@router.put(
+    "/observations/{observation_id}/photo/public",
+    status_code=204,
+    summary="Show my photo of that night to everyone, on the public map.",
+)
+def share_photo(
+    observation_id: int,
+    req: ShareIn,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Put the photo on the public list, with its place blurred to about 50 km.
+
+    Nothing is copied.  The member agrees to the photo rules with every
+    share; the first time is kept (``Recipient.photo_terms_at``).
+    """
+    folder = _photo_dir()
+    if not req.agree:
+        raise HTTPException(
+            status_code=422, detail="Agree to the photo rules to share a photo."
+        )
+    with photos.lock:
+        obs = _my_observation(db, member, observation_id)
+        home = db.get(Subscription, obs.subscription_id or 0)
+        if obs.photo is None or None in photos.place_of(obs, home):
+            raise HTTPException(status_code=404, detail="No photo with a place.")
+        # Before anything is committed (see _write).
+        if member.photo_terms_at is None and not _write(
+            db, member, {Recipient.photo_terms_at: utcnow()}
+        ):
+            raise _signed_out()
+        _share(db, obs, folder, True)
+
+
+def _share(db: Session, obs: Observation, folder: Path, public: bool) -> None:
+    try:
+        photos.share(db, obs, folder, public)
+    except OSError as exc:
+        # The list could not be written.  An unshare is undone with it, so
+        # the photo is still shown and its member is told so.
+        db.rollback()
+        log.warning("Could not write the list of shared photos: %s", exc)
+        raise _photos_away() from None
+
+
+@router.delete(
+    "/observations/{observation_id}/photo/public",
+    status_code=204,
+    summary="Stop showing my photo to everyone.",
+)
+def unshare_photo(
+    observation_id: int,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    folder = _photo_dir()
+    with photos.lock:
+        _share(db, _my_observation(db, member, observation_id), folder, False)
 
 
 @router.post(

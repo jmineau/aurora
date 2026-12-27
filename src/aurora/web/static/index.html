@@ -60,6 +60,18 @@
       <div class="legend-ramp" id="ramp"></div>
       <label class="legend-row"><input type="checkbox" id="oval-toggle" checked>
         <span class="swatch oval"></span>Auroral oval (NOAA OVATION)</label>
+      <div class="legend-row" id="photos-row" hidden>
+        <label class="legend-row"><input type="checkbox" id="photos-toggle" checked>
+          <span class="swatch photo"></span>Photos</label>
+        <select id="photos-range" aria-label="Photos from">
+          <option value="1">last 24 hours</option>
+          <option value="7">last week</option>
+          <option value="30">last month</option>
+          <option value="365">last year</option>
+          <option value="0">all time</option>
+        </select>
+      </div>
+      <div class="legend-note" id="photos-note"></div>
       <div class="legend-note" id="legend-note"></div>
     </div>
 
@@ -112,6 +124,7 @@
 </main>
 
 <dialog id="about">
+  <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
   <h2>How to read this</h2>
   <p>The number is the chance of <em>seeing</em> the aurora from the ground right now, not just whether it is
   active. It starts from NOAA's OVATION aurora forecast, looks toward the pole to find the part of the oval that
@@ -125,6 +138,19 @@
   than the live score. The Kp chart shows NOAA's three-day outlook.</p>
   <p class="fine">Data: NOAA Space Weather Prediction Center (OVATION, Kp); Open-Meteo (cloud, aerosol and
   elevation, CC BY 4.0); elevation map from Mapzen terrain tiles (SRTM, GMTED2010, ETOPO1 and others); place search by OpenStreetMap Nominatim; map © OpenStreetMap contributors.</p>
+  <form method="dialog"><button class="btn">Close</button></form>
+</dialog>
+
+<dialog id="photos" aria-labelledby="photos-title">
+  <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
+  <h2 id="photos-title"></h2>
+  <p class="hint">Shared by people who get alerts here. A place is shown only to about 50 km.</p>
+  <div class="photo-grid" id="photos-grid"></div>
+  <figure class="photo-one" id="photo-one" hidden>
+    <img id="photo-big" alt="Photo of the sky">
+    <figcaption id="photo-caption"></figcaption>
+    <button type="button" class="btn" id="photo-back">All photos here</button>
+  </figure>
   <form method="dialog"><button class="btn">Close</button></form>
 </dialog>
 

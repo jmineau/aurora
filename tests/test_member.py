@@ -4,18 +4,23 @@ The member page: sign-in by a mailed link, and a member's own subscriptions.
 No network and no mail: SMTP is the stub from the email tests.
 """
 
+import asyncio
 import datetime as dt
+import io
+import math
+import re
 from email.message import EmailMessage
 from types import SimpleNamespace
 
 import pytest
 from fastapi import BackgroundTasks, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
+from PIL import Image
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 import aurora.main as main
-from aurora import lattice
+from aurora import lattice, photos
 from aurora.channels import email_channel, inbox
 from aurora.config import Settings, settings
 from aurora.db import (
@@ -43,13 +48,14 @@ HOUR = dt.timedelta(hours=1)
 
 # Every member route, read from the app so that a new one is covered too.
 ROUTES = sorted(
-    (method, r.path.replace("{subscription_id}", "1"))
+    (method, re.sub(r"\{\w+\}", "1", r.path))
     for r in main.app.routes
-    if r.path == "/account" or r.path.startswith("/api/member/")
+    if r.path.startswith(("/account", "/api/member/"))
     for method in r.methods - {"HEAD"}
 )
 OPEN = (
     "/account",
+    "/account/observations",
     "/api/member/link",
     "/api/member/email/confirm",
     "/api/member/email/undo",
@@ -118,8 +124,13 @@ def sent() -> list:
 
 def test_the_route_list_is_what_this_file_expects():
     assert ROUTES == [
+        ("DELETE", "/api/member/observations/1/photo"),
+        ("DELETE", "/api/member/observations/1/photo/public"),
         ("GET", "/account"),
+        ("GET", "/account/observations"),
         ("GET", "/api/member/me"),
+        ("GET", "/api/member/observations"),
+        ("GET", "/api/member/observations/1/photo"),
         ("PATCH", "/api/member/subscriptions/1"),
         ("POST", "/api/member/email"),
         ("POST", "/api/member/email/confirm"),
@@ -128,6 +139,8 @@ def test_the_route_list_is_what_this_file_expects():
         ("POST", "/api/member/observations"),
         ("POST", "/api/member/pause"),
         ("POST", "/api/member/token"),
+        ("PUT", "/api/member/observations/1/photo"),
+        ("PUT", "/api/member/observations/1/photo/public"),
     ]
 
 
@@ -370,6 +383,19 @@ def test_a_report_labels_the_nearest_snapshot_of_that_place(
             "intensity": 0,
             "note": "thin cloud",
             "linked": True,
+            "id": memory_db.query(Observation).one().id,
+            "photo": None,
+            "public": False,
+            "lat": 41.7,
+            "lon": -111.8,
+            # Nothing but the time was logged in this test.
+            "sky": {
+                "score": None,
+                "cloud_cover": None,
+                "kp_index": None,
+                "moon_illumination": None,
+                "reconstructed": False,
+            },
         }
     ]
     obs = memory_db.query(Observation).one()
@@ -509,7 +535,10 @@ def test_a_report_at_the_site_an_alert_sent_me_to_labels_that_alert(
 
     r = report(api, who, None, alert_id=alert.id, intensity=3)
     assert r.status_code == 201
-    assert [(o["place"], o["linked"]) for o in r.json()] == [("Snowville, UT", True)]
+    # Listed under the site's name, at the site and not at home.
+    assert [(o["place"], o["linked"], o["lat"], o["lon"]) for o in r.json()] == [
+        ("Snowville, UT", True, 41.93, -112.71)
+    ]
     obs = memory_db.query(Observation).one()
     assert (obs.alert_log_id, obs.subscription_id) == (alert.id, home.id)
     assert (obs.lat, obs.lon, obs.observed_at) == (41.93, -112.71, NIGHT)
@@ -574,6 +603,12 @@ def test_a_report_somewhere_else_waits_for_its_conditions(
             "intensity": 3,
             "note": "pillars",
             "linked": False,
+            "id": memory_db.query(Observation).one().id,
+            "photo": None,
+            "public": False,
+            "lat": 41.93,
+            "lon": -112.71,
+            "sky": None,
         }
     ]
     obs = memory_db.query(Observation).one()
@@ -646,12 +681,15 @@ def test_place_searches_come_out_of_one_allowance(
 
 
 def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
-    api, on, people, memory_db
+    api, on, people, memory_db, monkeypatch
 ):
     who, place = people[ME]
     theirs = people[OTHER][1]
     logged = sky(memory_db, place, NIGHT)
+    logged.visibility_score, logged.cloud_cover = 42.0, 10.0
+    logged.kp_index, logged.moon_illumination = 5.3, 0.3
     logged_theirs = sky(memory_db, theirs, NIGHT)
+    logged_theirs.backfilled = True
     memory_db.add_all(
         [
             Observation(
@@ -681,6 +719,9 @@ def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
                 saw_aurora=False,
                 note="mine 10",
                 recipient=ME,
+                # POST /report with my address and a place: home's sky, not home.
+                subscription_id=place.id,
+                alert_log_id=logged.id,
                 lat=41.93,
                 lon=-112.71,
             ),
@@ -719,15 +760,44 @@ def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
             "intensity": None,
             "note": "mine 0",
             "linked": True,
+            "id": memory_db.query(Observation).filter_by(note="mine 0").one().id,
+            "photo": None,
+            "public": False,
+            # Where I stood is the place's, and the sky is what was logged.
+            "lat": 41.7,
+            "lon": -111.8,
+            "sky": {
+                "score": 42.0,
+                "cloud_cover": 10.0,
+                "kp_index": 5.3,
+                "moon_illumination": 0.3,
+                "reconstructed": False,
+            },
         }
         assert (listed[9]["place"], listed[9]["linked"]) == ("41.93, -112.71", False)
         assert "theirs" not in r.text and "Bozeman" not in r.text
-    # The other member sees their two and none of mine.
-    r = api.get("/api/member/me", headers=bearer(people[OTHER][0]))
-    assert sorted(o["note"] for o in r.json()["observations"]) == [
-        "theirs",
-        "theirs, away",
-    ]
+    # The page of all reports gets every one of mine, the eleventh too.
+    r = api.get("/api/member/observations", headers=bearer(who))
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    everything = r.json()
+    assert [o["note"] for o in everything] == [f"mine {i}" for i in range(11)]
+    assert everything[:10] == listed
+    assert (everything[9]["lat"], everything[9]["sky"]) == (41.93, None)
+    # Named by where it was, not by the place whose sky it is linked to.
+    assert everything[10]["place"] == "41.93, -112.71"
+    assert (everything[10]["lat"], everything[10]["lon"]) == (41.93, -112.71)
+    assert everything[10]["sky"]["score"] == 42.0
+    assert "theirs" not in r.text and "Bozeman" not in r.text
+    # No more than the limit, the newest first.
+    monkeypatch.setattr(member, "_ALL_REPORTS", 3)
+    r = api.get("/api/member/observations", headers=bearer(who))
+    assert [o["note"] for o in r.json()] == ["mine 0", "mine 1", "mine 2"]
+    # The other member sees their two and none of mine, on both.
+    for path, key in (("me", "observations"), ("observations", None)):
+        r = api.get(f"/api/member/{path}", headers=bearer(people[OTHER][0]))
+        seen = {o["note"]: o for o in (r.json()[key] if key else r.json())}
+        assert sorted(seen) == ["theirs", "theirs, away"]
+        assert seen["theirs"]["sky"]["reconstructed"] is True
     assert memory_db.query(Observation).count() == 14
     assert memory_db.query(AlertLog).count() == 2
 
@@ -1312,6 +1382,64 @@ def test_the_page_holds_no_data_and_sends_no_referrer(api, on, people):
     assert OTHER not in r.text and "Logan" not in r.text
 
 
+def test_the_page_of_all_observations_is_served_like_the_member_page(api, on, people):
+    r = api.get("/account/observations")
+    assert r.status_code == 200 and "/static/observations.js" in r.text
+    assert "unpkg.com" not in r.text  # the table needs no map library
+    assert r.headers["referrer-policy"] == "no-referrer"
+    assert r.headers["content-security-policy"] == web_common.CONTENT_SECURITY_POLICY
+    assert r.headers["x-frame-options"] == "DENY"
+    assert OTHER not in r.text and "Logan" not in r.text
+    # Its script signs in with the token /account stored, in a header only.
+    js = api.get("/static/observations.js").text
+    assert '"aurora-member-token"' in api.get("/static/account.js").text
+    assert '"aurora-member-token"' in js and '"Bearer " + token' in js
+    # The list, and a report's photo.
+    assert js.count("/api/member/observations") == 2
+    assert "document.cookie" not in js and "?token" not in js
+    # A photo is shrunk here to what the server takes, and sent with the token.
+    assert f"var PHOTO_BYTES = {member._PHOTO_BYTES};" in js
+    assert f"{photos._SIDE} / Math.max(pic.width, pic.height)" in js
+    assert '"/api/member/observations/" + o.id + "/photo"' in js
+    assert 'canvas.toBlob(done, "image/jpeg", quality)' in js
+    assert 'id="photo-file"' in r.text and 'accept="image/*"' in r.text
+    # The file box is inside its label, which is drawn as a button.
+    assert '<label class="btn file-btn"><span id="photo-label">' in r.text
+    # Sharing it is a box to tick; the line under it says the tick agrees to the rules.
+    assert 'id="photo-public"' in r.text and "photo rules" in r.text
+    # What sharing shows, and the rules, open from the word "rules" in that line.
+    assert (
+        'By ticking the box above you agree to the <button type="button" class="linklike" id="share-about-open">rules</button>.'
+        in r.text
+    )
+    assert '<dialog id="share-about"' in r.text
+    assert '$("share-about").showModal()' in js
+    # Both pop-ups close from an X at the top and by a click outside them, and
+    # the header goes straight back to the dashboard as well as to the alerts.
+    assert r.text.count('<button class="x" aria-label="Close">') == 2
+    assert js.count('.addEventListener("click", closeOutside);') == 2
+    assert '<a class="btn" href="/">Dashboard</a>' in r.text
+    assert "JSON.stringify({ agree: true })" in js
+    # What was seen is named in the report form's words, and the form links here.
+    form = api.get("/static/account.html").text
+    for label in (
+        "Saw nothing",
+        "Only the camera saw it",
+        "Faint, by eye",
+        "Plain glow, easy to see",
+        "Rays, pillars or movement",
+    ):
+        assert f'"{label}"' in js and f">{label}</option>" in form
+    assert 'href="/account/observations"' in form
+    # A dot on the member page's map links to its rows here, by the same key.
+    key = 'o.lat.toFixed(3) + "," + o.lon.toFixed(3)'
+    assert key in js and key in api.get("/static/account.js").text
+    assert 'href="#">Show all' in r.text and '"hashchange"' in js
+    assert "location.hash" in js and '"/account/observations#" + p.key' in (
+        api.get("/static/account.js").text
+    )
+
+
 def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     js = api.get("/static/account.js").text
     assert "location.hash" in js and '"Bearer " + token' in js
@@ -1320,14 +1448,519 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     assert '"confirm="' in js and js.count("/api/member/email/confirm") == 1
     assert '"undo="' in js and js.count("/api/member/email/undo") == 1
     assert 'id="confirm-yes"' in api.get("/static/account.html").text
-    # A report is posted from the form; a note is untrusted text.
-    assert js.count("/api/member/observations") == 1 and "innerHTML" not in js
+    # A report is posted from the form and the map reads them all; a note is
+    # untrusted text.
+    assert js.count("/api/member/observations") == 2 and "innerHTML" not in js
+    # The map: Leaflet pinned as on the dashboard, a pop-up of nodes, and a
+    # referrer for the tiles, which the page's own header would withhold.
+    page = api.get("/static/account.html").text
+    assert "leaflet@1.9.4" in page and page.count("integrity=") == 2
+    assert 'id="places-map"' in page and 'id="dot-color"' in page
+    assert 'referrerPolicy: "origin"' in js and ".bindPopup(box)" in js
+    # Leaflet inserts a string as HTML: the one pop-up is built from nodes.
+    assert 'var box = el("div");' in js
+    assert js.count("bindPopup(") == 1 and "bindTooltip" not in js
+    for value in ("saw", "when"):
+        assert f'<option value="{value}">' in page and f"{value}: {{" in js
+    # The map forgets a member who signs out, and drops an answer that comes
+    # back for another token.
+    assert js.count("forget();") == 2 and "if (token !== asked) return;" in js
+    # The page's own script runs before the one from the CDN.
+    assert page.index("/static/account.js") < page.index("leaflet.js")
     assert '"Somewhere else"' in js and "location:" in js
     assert 'id="report-form"' in api.get("/static/account.html").text
     # The token never goes into a URL or a cookie.
     assert "document.cookie" not in js and "?token" not in js
     # The drive limit the form offers, in hours, is the one the server accepts.
     assert f", {lattice.MAX_DRIVE_MINUTES} / 60," in js
+
+
+# ── A photo of the night ──────────────────────────────────────────────────────
+
+
+def jpeg(color="navy") -> bytes:
+    """A small JPEG as a phone writes it: lying on its side, with the camera's name in it."""
+    exif = Image.Exif()
+    exif[0x010F] = "SecretPhone"  # Make
+    exif[0x0112] = 6  # Orientation: turn it a quarter to see it upright
+    out = io.BytesIO()
+    Image.new("RGB", (64, 48), color).save(
+        out, "JPEG", exif=exif, comment=b"SecretComment", dpi=(300, 300)
+    )
+    return out.getvalue()
+
+
+JPEG = jpeg()
+
+
+def photo_path(obs: Observation) -> str:
+    return f"/api/member/observations/{obs.id}/photo"
+
+
+def test_a_photo_is_kept_served_replaced_and_removed_for_its_member_only(
+    api, on, people, memory_db, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(settings, "photo_dir", str(tmp_path))
+    who, place = people[ME]
+    mine = Observation(
+        observed_at=NIGHT,
+        saw_aurora=True,
+        recipient=ME,
+        subscription_id=place.id,
+        alert_log_id=sky(memory_db, place, NIGHT).id,
+    )
+    memory_db.add(mine)
+    memory_db.commit()
+    path, me, them = photo_path(mine), bearer(who), bearer(people[OTHER][0])
+
+    def listed():
+        return [
+            (o["id"], o["photo"], o["public"])
+            for o in api.get("/api/member/observations", headers=me).json()
+        ]
+
+    def names():
+        return sorted(f.name for f in tmp_path.iterdir())
+
+    assert listed() == [(mine.id, False, False)]
+    assert api.get(path, headers=me).status_code == 404
+
+    assert b"SecretPhone" in JPEG and b"SecretComment" in JPEG
+    assert api.put(path, headers=me, content=JPEG).status_code == 204
+    assert listed() == [(mine.id, True, False)]
+    # Two files, the photo and a small one, under a name that is not the
+    # row's id: a deleted row's id goes to someone else's report.
+    kept = names()
+    assert len(kept) == 2 and kept[1] == kept[0][:32] + "_s.jpg"
+    assert str(mine.id) != kept[0][:32]
+    r = api.get(path, headers=me)
+    assert r.status_code == 200 and r.content == (tmp_path / kept[0]).read_bytes()
+    assert r.headers["content-type"] == "image/jpeg"
+    assert r.headers["cache-control"] == "no-store"
+    assert r.headers["x-content-type-options"] == "nosniff"
+    # Drawn again: upright, and with nothing the camera wrote into the file.
+    for name in kept:
+        stored = (tmp_path / name).read_bytes()
+        assert b"Secret" not in stored and b"Exif" not in stored
+        with Image.open(io.BytesIO(stored)) as picture:
+            assert picture.size == (48, 64) and not picture.getexif()
+            # What a JPEG always says about itself, and nothing a camera adds.
+            assert not set(picture.info) - {
+                "jfif",
+                "jfif_version",
+                "jfif_unit",
+                "jfif_density",
+            }
+
+    # To another member the report does not exist, whatever they try.
+    for method in ("GET", "PUT", "DELETE"):
+        r = api.request(method, path, headers=them, content=jpeg("red"))
+        assert (r.status_code, r.json()) == (404, {"detail": "No such report."})
+    assert names() == kept
+
+    # A second photo replaces the first, files and all.
+    assert api.put(path, headers=me, content=jpeg("green")).status_code == 204
+    kept_now = names()
+    assert len(kept_now) == 2 and not set(kept_now) & set(kept)
+
+    # Not a JPEG, or a byte over the limit: refused, and the photo there stays.
+    png = io.BytesIO()
+    Image.new("RGB", (8, 8)).save(png, "PNG")
+    for junk in (b"<html>", b"\xff\xd8\xff\xe0 not a picture", png.getvalue()):
+        assert api.put(path, headers=me, content=junk).status_code == 422
+    monkeypatch.setattr(member, "_PHOTO_BYTES", len(JPEG))
+    assert api.put(path, headers=me, content=JPEG + b"!").status_code == 413
+    assert names() == kept_now
+    assert api.put(path, headers=me, content=JPEG).status_code == 204
+    kept_now = names()
+
+    # A folder that cannot be written (a full disk too): 503, nothing left over.
+    tmp_path.chmod(0o500)
+    assert api.put(path, headers=me, content=JPEG).status_code == 503
+    tmp_path.chmod(0o700)
+    assert names() == kept_now
+
+    # The file went missing: no photo to show, and a new one can be sent.
+    (tmp_path / kept_now[0]).unlink()
+    assert api.get(path, headers=me).status_code == 404
+    assert api.put(path, headers=me, content=JPEG).status_code == 204
+
+    assert api.delete(path, headers=me).status_code == 204
+    assert names() == [] and listed() == [(mine.id, False, False)]
+    assert api.get(path, headers=me).status_code == 404
+
+
+def test_a_large_picture_is_unpacked_small_and_kept_at_the_long_side(monkeypatch):
+    monkeypatch.setattr(photos, "_SIDE", 8)
+    monkeypatch.setattr(photos, "_SMALL_SIDE", 4)
+    for size, kept in (((64, 48), (8, 6)), ((64, 1), (8, 1)), ((3, 200), (1, 8))):
+        out = io.BytesIO()
+        Image.new("RGB", size, "navy").save(out, "JPEG")
+        big, small = photos.clean(out.getvalue())
+        with Image.open(io.BytesIO(big)) as picture:
+            assert picture.size == kept
+        with Image.open(io.BytesIO(small)) as picture:
+            assert max(picture.size) == 4
+
+
+def test_a_picture_too_large_to_unpack_is_refused(monkeypatch):
+    monkeypatch.setattr(photos, "_MAX_PIXELS", 64 * 48 - 1)
+    with pytest.raises(ValueError, match="too many pixels"):
+        photos.clean(JPEG)
+
+
+# ── Showing a photo to everyone ───────────────────────────────────────────────
+
+
+def test_a_barred_address_loses_its_account_until_it_is_allowed(
+    api, on, smtp, people, memory_db, monkeypatch, tmp_path, capsys
+):
+    monkeypatch.setattr(settings, "photo_dir", str(tmp_path))
+    monkeypatch.setattr(photos, "SessionLocal", lambda: memory_db)
+    monkeypatch.setattr(memory_db, "close", lambda: None)
+    migrated = []
+    monkeypatch.setattr(photos, "init_db", lambda: migrated.append(1))
+    (who, place), (other, other_place) = people[ME], people[OTHER]
+    old_link = bearer(who)
+    # An email change is waiting, and an earlier one can still be undone:
+    # neither link may become a way back in.
+    who.pending_address, who.pending_token = "new@example.com", "waiting"
+    who.undo_address, who.undo_token = "old@example.com", "way-back"
+    who.pending_expires_at = who.undo_expires_at = utcnow() + HOUR
+    memory_db.commit()
+    assert api.get("/api/member/me", headers=old_link).status_code == 200
+
+    with pytest.raises(SystemExit):
+        photos.main(["bar", "stranger@example.com"])
+    photos.main(["bar", ME])
+    for row in (who, place, other, other_place):
+        memory_db.refresh(row)
+    assert who.barred_at is not None and other.barred_at is None
+    # No alerts, at this address only.
+    assert place.active is False and other_place.active is True
+    # No way in: the link they hold is dead, the waiting change is gone, and
+    # no new link is mailed.  The answer is what a stranger gets.
+    assert api.get("/api/member/me", headers=old_link).status_code == 401
+    assert confirm(api, "waiting").status_code == 404
+    assert undo(api, "way-back").status_code == 404
+    # Not even with a token that some route handed out after the bar.
+    who.manage_token = "handed-out-later"
+    memory_db.commit()
+    late = {"Authorization": "Bearer handed-out-later"}
+    assert api.get("/api/member/me", headers=late).status_code == 401
+    asked = ask(api, ME)
+    assert (asked.status_code, asked.json()) == (202, {"detail": member.LINK_ANSWER})
+    assert sent() == []
+    # Nobody else is touched.
+    assert api.get("/api/member/me", headers=bearer(other)).status_code == 200
+    assert ask(api, OTHER).status_code == 202 and len(sent()) == 1
+
+    # The host can see who is barred, and "allow" is for those only.
+    capsys.readouterr()
+    photos.main(["list"])
+    assert f"barred: {ME} " in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        photos.main(["allow", OTHER])
+    capsys.readouterr()
+    photos.main(["allow", ME])
+    assert "no longer public" not in capsys.readouterr().out
+    # The command brought the database up to date each time it ran.
+    assert len(migrated) == 5
+    memory_db.refresh(who)
+    assert who.barred_at is None
+    # A link is mailed again; the alerts stay off until the member turns them on.
+    assert ask(api, ME).status_code == 202 and len(sent()) == 2
+    r = api.get("/api/member/me", headers=bearer(who))
+    assert r.status_code == 200
+    assert [s["active"] for s in r.json()["subscriptions"]] == [False]
+
+
+def test_a_place_is_blurred_to_a_square_of_about_50_km():
+    for lat, lon in ((41.7, -111.8), (64.84, -147.72), (-45.03, 168.66), (0.1, 0.1)):
+        near = photos.blur(lat, lon)
+        assert near == photos.blur(*near)  # the centre of its own square
+        # Never more than half the diagonal away, and not the place itself.
+        assert 0 < lattice.haversine_km(lat, lon, *near) <= 36
+    # Two houses a kilometre apart are the same place to everyone else.
+    assert photos.blur(41.70, -111.80) == photos.blur(41.71, -111.81)
+    assert photos.blur(41.7, -111.8) != photos.blur(42.3, -111.8)
+    # The squares are 50 km wide, in Utah and in Alaska: 20 km east or north of
+    # a square's centre is still that square, and 30 km is the next one.
+    for lat, lon in ((41.7, -111.8), (64.84, -147.72)):
+        mid_lat, mid_lon = photos.blur(lat, lon)
+        per_deg_lon = 111.195 * math.cos(math.radians(mid_lat))
+        assert photos.blur(mid_lat + 20 / 111.195, mid_lon) == (mid_lat, mid_lon)
+        assert photos.blur(mid_lat, mid_lon + 20 / per_deg_lon) == (mid_lat, mid_lon)
+        assert photos.blur(mid_lat + 30 / 111.195, mid_lon) != (mid_lat, mid_lon)
+        assert photos.blur(mid_lat, mid_lon + 30 / per_deg_lon) != (mid_lat, mid_lon)
+    # Beside the line where east meets west: still a longitude, still near.
+    for lon in (179.99, -179.99):
+        near = photos.blur(64.84, lon)
+        assert -180 <= near[1] < 180
+        assert lattice.haversine_km(64.84, lon, *near) <= 36
+
+
+def test_a_shared_photo_is_public_with_a_blurred_place_until_it_is_not(
+    api, on, people, memory_db, monkeypatch, tmp_path, capsys
+):
+    monkeypatch.setattr(settings, "photo_dir", str(tmp_path))
+    # The host's command and the daily run open a session and close it.
+    monkeypatch.setattr(photos, "SessionLocal", lambda: memory_db)
+    monkeypatch.setattr(memory_db, "close", lambda: None)
+    monkeypatch.setattr(photos, "init_db", lambda: None)
+    who, place = people[ME]
+    logged = sky(memory_db, place, NIGHT)
+    logged.kp_index = 5.3
+    old = Observation(
+        observed_at=NIGHT,
+        saw_aurora=True,
+        intensity=3,
+        note="from my porch",
+        recipient=ME,
+        subscription_id=place.id,
+        alert_log_id=logged.id,
+    )
+    # Tonight, away from my places, and not shared at first.
+    recent = Observation(
+        observed_at=utcnow() - HOUR,
+        saw_aurora=False,
+        recipient=ME,
+        lat=41.93,
+        lon=-112.71,
+        place="Snowville, my uncle's field",
+    )
+    memory_db.add_all([old, recent])
+    memory_db.commit()
+    me, them = bearer(who), bearer(people[OTHER][0])
+    share, share_recent = photo_path(old) + "/public", photo_path(recent) + "/public"
+    for obs in (old, recent):
+        assert api.put(photo_path(obs), headers=me, content=JPEG).status_code == 204
+    old_name, recent_name = old.photo, recent.photo
+
+    def public(days=0):
+        r = api.get(f"/api/public/photos?days={days}")
+        assert r.status_code == 200
+        return r
+
+    def file(name, small=False):
+        return api.get(f"/api/public/photos/{name}{'_s' if small else ''}.jpg")
+
+    # Nothing is public until its member says so, and agrees to the rules.
+    assert public().json() == [] and file(old_name).status_code == 404
+    assert api.put(share, headers=me, json={"agree": False}).status_code == 422
+    assert api.put(share, headers=them, json={"agree": True}).status_code == 404
+    assert public().json() == [] and who.photo_terms_at is None
+
+    assert api.put(share, headers=me, json={"agree": True}).status_code == 204
+    memory_db.refresh(who)
+    assert who.photo_terms_at is not None
+    r = public()
+    assert r.json() == [
+        {
+            "name": old_name,
+            "observed_at": "2026-01-15T07:00:00Z",
+            # Logan is at 41.7, -111.8.
+            "lat": photos.blur(41.7, -111.8)[0],
+            "lon": photos.blur(41.7, -111.8)[1],
+            "saw_aurora": True,
+            "intensity": 3,
+            "kp": 5.3,
+        }
+    ]
+    # Not who, not where exactly, not what they wrote.
+    for private in (ME, "Logan", "porch", "41.7,", "-111.8"):
+        assert private not in r.text
+    assert "max-age=60" in r.headers["cache-control"]
+    # The pictures: the shared one's two files, and no other file in the folder.
+    big, small = file(old_name), file(old_name, small=True)
+    assert big.status_code == small.status_code == 200
+    assert big.headers["content-type"] == "image/jpeg"
+    # Kept by a browser for minutes, not days: a photo can be taken back.
+    assert big.headers["cache-control"] == "public, max-age=300"
+    assert big.headers["x-content-type-options"] == "nosniff"
+    assert len(small.content) < len(big.content) or small.content != big.content
+    assert big.content == api.get(photo_path(old), headers=me).content
+    assert file(recent_name).status_code == 404
+    assert api.get("/api/public/photos/public.json").status_code == 422
+    assert api.get("/api/public/photos/..%2Fpublic.json").status_code in (404, 422)
+
+    # The time range: a year-old night is not in the last day, tonight is.
+    assert api.put(share_recent, headers=me, json={"agree": True}).status_code == 204
+    assert [p["name"] for p in public().json()] == [recent_name, old_name]
+    assert [p["name"] for p in public(days=1).json()] == [recent_name]
+    assert "Snowville" not in public().text and "uncle" not in public().text
+    assert api.delete(share_recent, headers=me).status_code == 204
+    assert [p["name"] for p in public().json()] == [old_name]
+
+    # The list cannot be written (a full disk): taking a photo back fails as a
+    # whole.  It is still shown, and its member's page says so; never private
+    # on the page and public on the map.
+    tmp_path.chmod(0o500)
+    assert api.delete(share, headers=me).status_code == 503
+    tmp_path.chmod(0o700)
+    assert [p["name"] for p in public().json()] == [old_name]
+    mine = api.get("/api/member/observations", headers=me).json()
+    assert [o["public"] for o in mine if o["id"] == old.id] == [True]
+    # A list that was cut off shows nothing, and the next start writes it again.
+    (tmp_path / "public.json").write_text('[{"name": ')
+    assert public().json() == [] and file(old_name).status_code == 404
+    photos.refresh()
+    assert [p["name"] for p in public().json()] == [old_name]
+
+    # What the report says changed after it was shared: on the list from the
+    # next daily run.
+    old.intensity = 4
+    memory_db.commit()
+    assert public().json()[0]["intensity"] == 3
+    photos.refresh()
+    assert public().json()[0]["intensity"] == 4
+
+    # A new photo on the report is private again, and so is no photo.
+    assert (
+        api.put(photo_path(old), headers=me, content=jpeg("green")).status_code == 204
+    )
+    assert public().json() == [] and file(old_name).status_code == 404
+    assert api.put(share, headers=me, json={"agree": True}).status_code == 204
+    assert len(public().json()) == 1
+    assert api.delete(photo_path(old), headers=me).status_code == 204
+    assert public().json() == []
+
+    # The host takes one down, and stops an address from sharing.
+    assert api.put(photo_path(old), headers=me, content=JPEG).status_code == 204
+    assert api.put(share, headers=me, json={"agree": True}).status_code == 204
+    memory_db.refresh(old)
+    photos.main(["list"])
+    assert capsys.readouterr().out.split()[0] == old.photo
+    # A name that is no public photo is an error, not "0 photos" and success.
+    with pytest.raises(SystemExit):
+        photos.main(["remove", "0" * 32])
+    capsys.readouterr()
+    # The name as copied from the small picture's address.
+    photos.main(["remove", old.photo + "_s.jpg"])
+    # Down, and still its member's own.
+    assert public().json() == []
+    assert api.get(photo_path(old), headers=me).status_code == 200
+    assert api.put(share, headers=me, json={"agree": True}).status_code == 204
+    # Breaking the rules costs the account: every photo down, and no way in.
+    photos.main(["bar", ME])
+    assert "its account is closed" in capsys.readouterr().out
+    assert public().json() == [] and file(old.photo).status_code == 404
+    assert api.put(share, headers=me, json={"agree": True}).status_code == 401
+    assert public().json() == []
+    photos.main(["allow", ME])
+    memory_db.refresh(who)
+    me = bearer(who)
+    # Allowed back, the photo is still theirs, and private.
+    assert api.get(photo_path(old), headers=me).status_code == 200
+    assert public().json() == []
+    assert api.put(share, headers=me, json={"agree": True}).status_code == 204
+    assert len(public().json()) == 1
+
+    # A server that keeps no photos shows none.
+    monkeypatch.setattr(settings, "photo_dir", "")
+    assert api.get("/api/public/photos").status_code == 404
+    assert file(old.photo).status_code == 404
+
+
+def test_photos_are_off_without_a_folder_and_limited_per_member(
+    api, on, people, memory_db, monkeypatch, tmp_path
+):
+    who = people[ME][0]
+    rows = [
+        Observation(
+            observed_at=NIGHT - i * HOUR,
+            saw_aurora=True,
+            recipient=ME,
+            lat=41.93,
+            lon=-112.71,
+        )
+        for i in range(2)
+    ]
+    memory_db.add_all(rows)
+    memory_db.commit()
+    first, second = (photo_path(row) for row in rows)
+    me = bearer(who)
+
+    # No PHOTO_DIR: the list says so and the routes answer 404.
+    assert settings.photo_dir == ""
+    listed = api.get("/api/member/observations", headers=me).json()
+    assert [o["photo"] for o in listed] == [None, None]
+    for method in ("GET", "PUT", "DELETE"):
+        assert api.request(method, first, headers=me, content=JPEG).status_code == 404
+
+    # The folder is away (a drive that is not mounted): nothing is created.
+    folder = tmp_path / "photos"
+    monkeypatch.setattr(settings, "photo_dir", str(folder))
+    for method in ("GET", "PUT", "DELETE"):
+        assert api.request(method, first, headers=me, content=JPEG).status_code == 503
+    assert not folder.exists()
+
+    # One member's photos are limited; replacing one does not count as
+    # another, and neither does someone else's.
+    folder.mkdir()
+    memory_db.add(
+        Observation(
+            observed_at=NIGHT,
+            saw_aurora=True,
+            recipient=OTHER,
+            lat=45.7,
+            lon=-111.0,
+            photo="theirs.jpg",
+        )
+    )
+    memory_db.commit()
+    monkeypatch.setattr(member, "_PHOTOS_PER_MEMBER", 1)
+    assert api.put(first, headers=me, content=JPEG).status_code == 204
+    r = api.put(second, headers=me, content=JPEG)
+    assert r.status_code == 422 and "Remove one first" in r.json()["detail"]
+    assert api.put(first, headers=me, content=JPEG).status_code == 204
+    # One photo: its file and its small picture.
+    assert len(list(folder.iterdir())) == 2
+
+
+def test_a_photo_body_is_read_only_for_a_member_and_only_so_far(
+    api, on, people, monkeypatch
+):
+    # Without a member's token nothing of the body is read.
+    def never(self):
+        raise AssertionError("the body was read")
+
+    monkeypatch.setattr("starlette.requests.Request.stream", never)
+    path = "/api/member/observations/1/photo"
+    assert api.put(path, content=JPEG).status_code == 401
+    wrong = {"Authorization": "Bearer nobody"}
+    assert api.put(path, headers=wrong, content=JPEG).status_code == 401
+
+    def read(stream):
+        returned = []
+        db = SimpleNamespace(rollback=lambda: returned.append(True))
+        request = SimpleNamespace(stream=stream)
+        try:
+            return asyncio.run(member._photo_body(request, people[ME][0], db))
+        finally:
+            # The connection the token check took goes back before the wait.
+            assert returned == [True]
+
+    async def endless():
+        while True:
+            yield b"x" * 1000
+
+    async def stalled():
+        yield b"x"
+        await asyncio.sleep(30)
+
+    async def short():
+        yield b"ab"
+        yield b"c"
+
+    monkeypatch.setattr(member, "_PHOTO_BYTES", 2500)
+    monkeypatch.setattr(member, "_PHOTO_SECONDS", 0.05)
+    assert read(short) == b"abc"
+    with pytest.raises(HTTPException) as too_large:
+        read(endless)
+    with pytest.raises(HTTPException) as too_slow:
+        read(stalled)
+    assert (too_large.value.status_code, too_slow.value.status_code) == (413, 408)
 
 
 # ── Legacy POST /subscribe ────────────────────────────────────────────────────

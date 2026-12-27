@@ -187,5 +187,6 @@ write in progress cannot spoil the copy:
 docker compose exec aurora python -c "import sqlite3; s = sqlite3.connect('/app/data/aurora.db'); d = sqlite3.connect('/app/data/backup.db'); s.backup(d)"
 ```
 
-Then keep `data/backup.db` somewhere else. The rasters can always be rebuilt
+Then keep `data/backup.db` somewhere else, with the `PHOTO_DIR` folder if you
+set one. The rasters can always be rebuilt
 (step 2).
