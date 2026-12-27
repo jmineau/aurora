@@ -231,6 +231,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The admin page opens with the owner's own member sign-in, `ADMIN_EMAIL` (#49).
 - Member page: sign-in by a mailed code that lasts 15 minutes; the token is no
   longer mailed, and the upgrade signs every member out once (#52).
+- Sign-in page: it says when no alerts go to the address typed, and the form
+  is one card (#53).
 - Shared Open-Meteo limiter and batched forecast cache for the checks (#1), then
   for reach, nearby and the map (#34).
 - Self-hosting kit, Raspberry Pi guide, documentation site (#7), CI and typed
