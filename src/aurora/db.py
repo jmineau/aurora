@@ -71,6 +71,9 @@ from aurora.config import settings
 engine = create_engine(
     settings.database_url,
     connect_args={"check_same_thread": False},
+    # A failed statement is logged with its text.  Its values would put a
+    # member's token or sign-in code in the log.
+    hide_parameters=True,
 )
 SessionLocal = sessionmaker(bind=engine)
 
@@ -536,9 +539,9 @@ def _migrate_sign_in_code(bind: Engine) -> None:
 
     The tokens go first and ``signin_tries`` last, and its presence is what
     says the step is done.  sqlite3 opens the transaction at the first UPDATE
-    and the ALTERs join it, so a failure undoes all of it; and whatever a
-    failure does leave behind, the next start replaces the tokens again and
-    adds the columns that are missing.
+    and the ALTERs join it, so with any recipient a failure undoes all of it;
+    and whatever a failure does leave behind, the next start replaces the
+    tokens again and adds the columns that are missing.
     """
     cols = _columns(bind, "recipients")
     if cols is None or "signin_tries" in cols:

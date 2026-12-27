@@ -569,13 +569,15 @@ def test_a_failed_sign_in_code_step_changes_nothing_and_runs_again(
     before = _recipient_tokens(engine)
     assert "tok" in before
 
-    def fails():
-        raise RuntimeError("the power went")
+    # Fail at the last statement, after every token and two columns are written.
+    def fails(conn, cursor, statement, parameters, context, executemany):
+        if "ADD COLUMN signin_tries" in statement:
+            raise RuntimeError("the power went")
 
-    with monkeypatch.context() as patch:
-        patch.setattr(db, "new_token", fails)
-        with pytest.raises(RuntimeError):
-            db._migrate_sign_in_code(engine)
+    sqlalchemy.event.listen(engine, "before_cursor_execute", fails)
+    with pytest.raises(RuntimeError):
+        db._migrate_sign_in_code(engine)
+    sqlalchemy.event.remove(engine, "before_cursor_execute", fails)
     cols = {c["name"] for c in inspect(engine).get_columns("recipients")}
     assert not cols & {"signin_code", "signin_expires_at", "signin_tries"}
     assert _recipient_tokens(engine) == before
@@ -584,6 +586,18 @@ def test_a_failed_sign_in_code_step_changes_nothing_and_runs_again(
     cols = {c["name"] for c in inspect(engine).get_columns("recipients")}
     assert {"signin_code", "signin_expires_at", "signin_tries"} <= cols
     assert not set(before) & set(_recipient_tokens(engine))
+
+
+def test_a_failed_statement_is_logged_without_its_values():
+    """They can be a member's token or sign-in code."""
+    import aurora.db as db
+
+    with (
+        pytest.raises(sqlalchemy.exc.OperationalError) as failed,
+        db.engine.connect() as conn,
+    ):
+        conn.execute(text("SELECT :secret FROM no_such_table"), {"secret": "K7P4XM"})
+    assert "K7P4XM" not in str(failed.value)
 
 
 def test_a_half_added_sign_in_code_is_finished_at_the_next_start(tmp_path):
