@@ -180,13 +180,14 @@ docker compose logs -f                 # what it is doing
 git pull && docker compose up -d --build   # update
 ```
 
-Back up the `data/` folder. Copy the database with SQLite's own backup so a
-write in progress cannot spoil the copy:
+Back up the database. Copy it with SQLite's own backup so a write in
+progress cannot spoil the copy:
 
 ```bash
 docker compose exec aurora python -c "import sqlite3; s = sqlite3.connect('/app/data/aurora.db'); d = sqlite3.connect('/app/data/backup.db'); s.backup(d)"
 ```
 
-Then keep `data/backup.db` somewhere else, with the `PHOTO_DIR` folder if you
-set one. The rasters can always be rebuilt
-(step 2).
+Then keep `data/backup.db` somewhere else. The rasters can always be rebuilt
+(step 2). Leave the `PHOTO_DIR` folder out of the backup if you set one: a
+backup keeps a photo after its member removed it or you took it down. The
+reports are in the database, and a member can add a lost photo again.
