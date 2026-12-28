@@ -147,9 +147,9 @@ changing it:
 - With `data/calibration.json` loaded, `visibility_score` is `100·P(saw)`, still
   gated by darkness, and the weighted product stays in `heuristic_score`.
 - A reply links to the newest `alerted` snapshot over all of that recipient's
-  subscriptions within 24 h, or to nothing if a later alert failed before the
-  reply was written (a timed-out send may still have arrived). The per-recipient
-  cap makes it unique per cycle, so
+  subscriptions in the 24 h before it was written, or to nothing if a later
+  alert failed before that (a timed-out send may still have arrived). The
+  per-recipient cap makes it unique per cycle, so
   `AlertLog.alerted` must be True only for the snapshot whose alert was sent (or
   would have been, when collect-only).
 - **One label per recipient and snapshot.** `observations.record_observation`
@@ -170,8 +170,8 @@ changing it:
   daily `link_pending` job, and `aurora-import --pending`) gives it a
   reconstructed one. `POST /report` with a `location` waits the same way but
   goes through `"nearest"`, which adds a new row each time: never send a
-  member's report through that. A newer one at the same coordinates in the same clock hour (UTC) replaces it:
-  the archives are hourly. `link_pending` leaves a report waiting rather than
+  member's report through that. A newer one at the same coordinates in the same
+  clock hour (UTC) replaces it: the archives are hourly. `link_pending` leaves a report waiting rather than
   link it without Kp, and leaves out one made in daylight.
 - Whether a label is a true or false positive or negative is derived at fit time
   from `alerted` and `saw_aurora`, never stored.

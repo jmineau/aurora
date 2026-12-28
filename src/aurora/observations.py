@@ -48,7 +48,7 @@ from aurora.db import AlertLog, Observation, Subscription, utcnow
 # How far from observed_at a snapshot may be and still be considered the same
 # night's conditions.
 _LINK_WINDOW = dt.timedelta(hours=3)
-# How far back an SMS reply may reach to find the alert it is answering.
+# How far back from when it was written a reply may reach to find its alert.
 _REPLY_WINDOW = dt.timedelta(hours=24)
 
 _YES = {"y", "yes", "yeah", "yep", "yup", "saw", "seen", "visible", "1"}
@@ -121,7 +121,7 @@ def _replied_alert_snapshot(
     db: Session, sub_ids: list[int], replied_at: dt.datetime
 ) -> AlertLog | None:
     """
-    Return the snapshot of the alert a Y/N reply answers, within _REPLY_WINDOW.
+    Return the snapshot of the alert a Y/N reply answers, within _REPLY_WINDOW before it.
 
     It is the newest alerted snapshot over all of the recipient's subscriptions
     (the per-recipient cap sends, and flags, one per cycle).  None if a later
@@ -131,13 +131,13 @@ def _replied_alert_snapshot(
     """
     if not sub_ids:
         return None
-    cutoff = utcnow() - _REPLY_WINDOW
     snapshot = (
         db.query(AlertLog)
         .filter(
             AlertLog.subscription_id.in_(sub_ids),
             AlertLog.alerted.is_(True),
-            AlertLog.checked_at >= cutoff,
+            # Not the clock: a mailbox can be read days after the reply was written.
+            AlertLog.checked_at.between(replied_at - _REPLY_WINDOW, replied_at),
         )
         .order_by(AlertLog.checked_at.desc(), AlertLog.id.desc())
         .first()

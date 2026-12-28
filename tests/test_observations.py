@@ -262,6 +262,28 @@ class TestLinking:
         late = reply(True, written=now - dt.timedelta(hours=6))
         assert late.id == first.id and late.saw_aurora is True
 
+    def test_reply_read_late_links_to_the_alert_it_was_written_after(self, db):
+        # The mailbox was not read for three days, and another alert went out.
+        sub = _sub(db)
+        now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
+        monday = now - dt.timedelta(days=3)
+        answered = _snapshot(db, sub, checked_at=monday, alerted=True)
+        _snapshot(db, sub, checked_at=now - dt.timedelta(hours=1), alerted=True)
+
+        def reply(written):
+            return record_observation(
+                db,
+                saw_aurora=True,
+                observed_at=written,
+                recipient=sub.recipient,
+                source="email_reply",
+                link="reply",
+            )
+
+        assert reply(monday + dt.timedelta(hours=1)).alert_log_id == answered.id
+        # Written more than a day after its alert and before the next: neither.
+        assert reply(monday + dt.timedelta(hours=30)).alert_log_id is None
+
     def test_unlinked_replies_are_each_kept(self, db):
         for _ in range(2):
             record_observation(
