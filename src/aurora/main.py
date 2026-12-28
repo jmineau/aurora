@@ -131,7 +131,7 @@ app = FastAPI(
 )
 
 # Web front end: the public dashboard (/, /api/public/*), the admin page
-# (/admin, /api/admin/*; 404 unless ADMIN_PASSWORD is set) and the member page
+# (/admin, /api/admin/*; 404 unless ADMIN_PASSWORD or ADMIN_EMAIL is set) and the member page
 # (/account, /api/member/*; 404 unless PUBLIC_BASE_URL is set).  They reach the
 # checker and scheduler through app.state rather than importing this module.
 app.state.checker = cycle.checker

@@ -17,7 +17,8 @@ ADMIN_PASSWORD=<what that printed>
 
 The browser then asks for the user name `admin` and that password (HTTP Basic
 auth), and `/admin` shows service health, channel status, subscriptions with recipients
-masked, pending inReach pairings and recent alerts. It is read-only.
+masked, pending inReach pairings and recent alerts. With the password alone
+it is read-only.
 
 ## Opening it with your own sign-in
 
@@ -36,8 +37,9 @@ then loads with the sign-in that browser already holds. Anyone else who opens
 
 - Whoever can read that mailbox can open the admin page, by asking for a
   sign-in code. A mail already in the mailbox opens nothing: a code works for
-  15 minutes and once. The page is read-only and masks recipients, but it
-  lists every subscriber's place and the last inReach messages.
+  15 minutes and once. The page masks recipients, but it lists every
+  subscriber's place and the last inReach messages, and with this sign-in it
+  can [add a person](#adding-a-person).
 - The sign-in does not open the private JSON API below. That takes the
   password, so set `ADMIN_PASSWORD` as well before the server is reachable from
   the internet.
@@ -48,6 +50,24 @@ then loads with the sign-in that browser already holds. Anyone else who opens
   with a code, or use the password.
 - If you change your own address on `/account`, change `ADMIN_EMAIL` to match
   and restart, or the "Admin" link goes away.
+
+## Adding a person
+
+Signed in as the admin (`ADMIN_EMAIL`), the page has an "Add a person" form:
+an email address and a place, as a name or as `lat,lon`. It starts email
+alerts for that address at that place with the default threshold, as
+[`POST /subscribe`](http-api.md) does. An address that already gets alerts
+gets one more place.
+
+- Nothing is mailed to the person: they hear of it at the first alert. They
+  can then sign in at `/account` with that address, if they can reach it.
+- The form takes your sign-in, not the password, so it is not there when the
+  page was opened with the password alone.
+- Refused: a place that is not found, a closed account (`aurora-photos bar`),
+  a place the address already has, and an address a member moved their alerts
+  away from while they can still undo that.
+
+Phone and inReach recipients are still added with `POST /subscribe`.
 
 ## What the password locks
 

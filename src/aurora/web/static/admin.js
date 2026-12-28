@@ -1,4 +1,4 @@
-/* Aurora admin page: renders GET /api/admin/overview.  Read-only.
+/* Aurora admin page: renders GET /api/admin/overview, and adds a person.
    Two ways in: the browser sends the Basic credentials it was given for /admin,
    or this page sends the sign-in the account page stored (the admin's own).
    Everything is inserted with textContent (inReach messages are untrusted text). */
@@ -103,10 +103,14 @@
     table($("alerts"), alertColumns, d.recent_alerts, "No alerts yet.");
   }
 
+  // Read at each use: the sign-in may have come or gone in another tab.
+  function memberToken() {
+    try { return localStorage.getItem("aurora-member-token"); } catch (e) { return null; }
+  }
+
   function load() {
     $("updated").textContent = "Loading…";
-    var headers = { Accept: "application/json" }, token = null;
-    try { token = localStorage.getItem("aurora-member-token"); } catch (e) {}
+    var headers = { Accept: "application/json" }, token = memberToken();
     // Its own header: Authorization is where the browser puts the admin password.
     if (token) headers["X-Member-Token"] = token;
     fetch("/api/admin/overview", { headers: headers, cache: "no-store" })
@@ -115,9 +119,39 @@
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
       })
-      .then(render)
-      .catch(function (e) { $("updated").textContent = "Could not load: " + e.message; });
+      .then(function (d) {
+        render(d);
+        // Adding a person takes the admin's sign-in, not the password.
+        $("add").hidden = !token;
+      })
+      .catch(function (e) {
+        $("add").hidden = true;
+        $("updated").textContent = "Could not load: " + e.message;
+      });
   }
+  $("add-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var button = ev.target.querySelector("button"), note = $("add-message");
+    button.disabled = true;
+    note.textContent = "Looking up the place…";
+    fetch("/api/admin/people", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json", "X-Member-Token": memberToken() || "" },
+      cache: "no-store",
+      body: JSON.stringify({ email: $("add-email").value, place: $("add-place").value })
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        // The server's own sentence when it sent one (a validation error sends a list).
+        if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "That did not work (HTTP " + r.status + ").");
+        return d;
+      });
+    }).then(function (d) {
+      note.textContent = "Added: alerts for " + d.address + " go to " + d.recipient_masked + ".";
+      ev.target.reset();
+      load();
+    }).catch(function (e) { note.textContent = e.message; })
+      .then(function () { button.disabled = false; });
+  });
   $("reload").addEventListener("click", load);
   load();
 })();

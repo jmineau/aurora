@@ -1,8 +1,9 @@
 """
-Admin page for whoever hosts this instance: read-only skeleton.
+Admin page for whoever hosts this instance.
 
-    GET /admin                 the page (static HTML)
-    GET /api/admin/overview    health, channels, subscriptions, pairings, alert log
+    GET  /admin                 the page (static HTML)
+    GET  /api/admin/overview    health, channels, subscriptions, pairings, alert log
+    POST /api/admin/people      start email alerts for an address at one place
 
 **Off by default.**  With ``ADMIN_PASSWORD`` and ``ADMIN_EMAIL`` unset every
 route here answers 404, so an instance that never configured it exposes
@@ -15,8 +16,10 @@ nothing.  There are two ways in:
   (the ``page`` router) is then served to anyone, since a link cannot carry a
   header and the page holds no data.
 
-Why Basic auth, and what must be added before this page gets buttons that
-change anything, is in docs/service-design.md.
+Why Basic auth is in docs/service-design.md.  A route that changes something
+takes the admin's sign-in only (``require_admin_member``), never the password:
+a browser sends Basic credentials with a request another site starts, but no
+site can make it send that header.
 
 Even for the admin, recipients are masked and inReach reply tokens and
 conversation ids are never sent in full: they are capabilities (anyone holding
@@ -26,12 +29,13 @@ one can message the device), and this page may be open on a shared screen.
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import secrets
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from aurora.channels import notify
@@ -43,13 +47,18 @@ from aurora.db import (
     Recipient,
     Subscription,
     get_db,
+    recipient_for,
+    utcnow,
 )
 from aurora.web.common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     CalibrationOut,
     calibration_out,
+    locate,
 )
+
+log = logging.getLogger(__name__)
 
 basic = HTTPBasic(auto_error=False, realm="aurora admin")
 _NO_STORE = {
@@ -92,6 +101,40 @@ def is_admin_member(member: Recipient | None) -> bool:
     )
 
 
+def _is_admin_token(db: Session, member_token: str | None) -> bool:
+    return bool(
+        settings.admin_member_enabled
+        and member_token
+        and is_admin_member(
+            # A closed account (aurora-photos bar) opens nothing, as on the member page.
+            db.query(Recipient)
+            .filter(
+                Recipient.manage_token == member_token, Recipient.barred_at.is_(None)
+            )
+            .first()
+        )
+    )
+
+
+def require_admin_member(
+    member_token: str | None = Header(default=None, alias="X-Member-Token"),
+    db: Session = Depends(get_db),
+) -> None:
+    """
+    For a route that changes something: the admin's sign-in, not the password.
+
+    A browser sends Basic credentials with a request that another site
+    starts, so the password alone would let a page elsewhere press the button.
+    No site can make a browser send this header, so there is no CSRF check.
+    """
+    if not _is_admin_token(db, member_token):
+        raise HTTPException(
+            status_code=403,
+            detail="This needs the admin's own sign-in at /account (ADMIN_EMAIL), "
+            "not the password.",
+        )
+
+
 def require_admin(
     credentials: HTTPBasicCredentials | None = Depends(basic),
     # Not Authorization: the browser already uses that header for the password.
@@ -101,13 +144,7 @@ def require_admin(
     """404 when the admin page is off; else the password or the admin's sign-in."""
     if not settings.admin_page_enabled:
         raise HTTPException(status_code=404, detail="Not Found")
-    if (
-        settings.admin_member_enabled
-        and member_token
-        and is_admin_member(
-            db.query(Recipient).filter(Recipient.manage_token == member_token).first()
-        )
-    ):
+    if _is_admin_token(db, member_token):
         return
     if not settings.admin_enabled:
         # No password to ask for, so no Basic challenge: the browser would prompt.
@@ -336,3 +373,80 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
             .limit(50)
         ],
     )
+
+
+class PersonIn(BaseModel):
+    email: str = Field(max_length=254)
+    place: str = Field(min_length=1, max_length=200)
+    """A place name or "lat,lon"."""
+
+
+class PersonOut(BaseModel):
+    subscription_id: int
+    recipient_masked: str
+    address: str
+
+
+@router.post(
+    "/api/admin/people",
+    response_model=PersonOut,
+    status_code=201,
+    dependencies=[Depends(require_admin_member)],
+    summary="Start email alerts for an address at one place.",
+)
+def add_person(req: PersonIn, response: Response, db: Session = Depends(get_db)):
+    """
+    Do what POST /subscribe does, for one email address and one place.
+
+    Nothing is mailed: the person hears of it at the first alert.  An address
+    that already gets alerts gets one more place.
+    """
+    response.headers.update(_NO_STORE)
+    place = req.place.strip()
+    try:
+        address = notify.normalize_recipient(notify.EmailNotifier.channel, req.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # Before any write: no write lock is held during a slow lookup.
+    lat, lon = locate(place)
+    moved = (
+        db.query(Recipient)
+        .filter(Recipient.undo_address == address, Recipient.undo_expires_at > utcnow())
+        .first()
+    )
+    if moved is not None:
+        # A new recipient at this address would stop that undo: the address is taken.
+        raise HTTPException(
+            status_code=409,
+            detail="A member moved their alerts away from that address and can "
+            "still undo it. Add it once the undo has run out.",
+        )
+    who = recipient_for(db, notify.EmailNotifier.channel, address)
+    # Both refusals are of a recipient that was there before: nothing to roll back.
+    if who.barred_at is not None:
+        # The check cycle skips a closed account, so the place would do nothing.
+        raise HTTPException(
+            status_code=409,
+            detail="That address's account is closed (aurora-photos allow opens it).",
+        )
+    if (
+        db.query(Subscription)
+        .filter_by(recipient_id=who.id, lat=lat, lon=lon, active=True)
+        .first()
+    ):
+        raise HTTPException(
+            status_code=409, detail="That address already gets alerts for that place."
+        )
+    sub = Subscription(
+        channel=who.channel,
+        recipient=address,
+        recipient_id=who.id,
+        address=place,
+        lat=lat,
+        lon=lon,
+    )
+    db.add(sub)
+    db.commit()
+    masked = notify.mask_recipient(address)
+    log.info("The admin added %s for %s (subscription %d).", place, masked, sub.id)
+    return PersonOut(subscription_id=sub.id, recipient_masked=masked, address=place)

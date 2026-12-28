@@ -102,8 +102,9 @@ class Settings(BaseSettings):
 
     # ── Web dashboard / admin (optional) ──────────────────────────────────────
     # The public dashboard at / is read-only and always on.  The admin page at
-    # /admin (and /api/admin/*) answers 404 unless ADMIN_PASSWORD is set; it then
-    # asks for HTTP Basic credentials (user "admin").  Use a long random password
+    # /admin (and /api/admin/*) answers 404 unless ADMIN_PASSWORD or ADMIN_EMAIL
+    # gives it a way in; with the password it asks for HTTP Basic credentials
+    # (user "admin").  Use a long random password
     # (>= 12 chars): see docs/service-design.md.
     admin_password: str = ""
     # The email address of the member who hosts this instance.  With the member

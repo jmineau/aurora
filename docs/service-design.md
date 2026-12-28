@@ -4,9 +4,9 @@ How Aurora becomes a hosted service with a public dashboard, self-service
 alerts and an admin page, while staying something another person can run on
 their own Pi.
 
-The dashboard, its public API, a read-only admin page and a member page, where
+The dashboard, its public API, an admin page and a member page, where
 an email subscriber signs in by a mailed code, changes their own alerts and
-reports what they saw, exist. Public sign-up, the unsubscribe link, admin actions and the public
+reports what they saw, exist. Public sign-up, the unsubscribe link, most admin actions and the public
 address do not yet: those sections are proposals.
 What is left to build is in the [roadmap](roadmap.md#web-service-auroramineaunet);
 choices that are the owner's are in
@@ -31,7 +31,8 @@ choices that are the owner's are in
 - **Public JSON** under `/api/public/` ([the endpoints](http-api.md)).
   Pydantic-typed. The module has no database access at all, which is what
   guarantees no subscriber data can appear in it.
-- **Admin page** at `/admin` ([Admin](admin.md)): read-only, recipients masked,
+- **Admin page** at `/admin` ([Admin](admin.md)): recipients masked, read-only
+  but for adding a person,
   404 unless `ADMIN_PASSWORD` or `ADMIN_EMAIL` gives it a way in.
 - **Member page** at `/account`, with its JSON under `/api/member/`
   ([what a subscriber sees](alerts.md#changing-your-alerts),
@@ -101,9 +102,13 @@ Its limits, and what covers them:
   password lets anyone lock the admin out. If the admin page is ever exposed
   publicly, rate-limit it at the edge instead.
 - **Browsers send Basic credentials on cross-site requests.** That is harmless
-  while the admin API is read-only. **Before any admin endpoint changes state**
-  (phase 2), require a custom header (for example `X-Requested-With`) on every
-  non-GET request and check `Origin`; a cross-site form cannot set the header.
+  for the routes that only read. The one route that changes something,
+  `POST /api/admin/people`, does not take the password at all: it needs the
+  admin's member sign-in in `X-Member-Token`
+  (`admin.require_admin_member`), a header no other site can make a browser
+  send. A new admin route that changes state does the same. One that must
+  work with the password needs a custom header (for example
+  `X-Requested-With`) on every non-GET request and a check of `Origin`.
 
 Alternatives considered:
 
@@ -428,7 +433,8 @@ Proposed, in the order needed:
    are only deactivated (which is right for SMS STOP/START, and should stay
    for admin-created SMS).
 5. **Admin audit log** (phase 2): `id, at, action, detail`, written by every
-   state-changing admin action.
+   state-changing admin action. Not built: adding a person writes one line to
+   the server log, with the address masked.
 
 Tokens are not hashed; [Member sign-in](#member-sign-in) has the reason.
 

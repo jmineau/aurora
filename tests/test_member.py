@@ -581,7 +581,7 @@ def places(monkeypatch):
         assert text[0].isdigit(), text
         return json_api.geocode(text)
 
-    monkeypatch.setattr(member, "geocode", geocode)
+    monkeypatch.setattr(web_common, "geocode", geocode)
 
 
 def elsewhere(api, who, where="Snowville", when=NIGHT, **body):
@@ -661,7 +661,7 @@ def test_a_report_somewhere_else_that_cannot_be_used_is_not_stored(
             raise TimeoutError("Nominatim did not answer")
         return json_api.geocode(text)  # "lat,lon": no network
 
-    monkeypatch.setattr(member, "geocode", geocode)
+    monkeypatch.setattr(web_common, "geocode", geocode)
     r = elsewhere(api, people[ME][0], where, when)
     assert r.status_code == status
     assert memory_db.query(Observation).count() == 0
@@ -2327,3 +2327,136 @@ def test_the_admins_sign_in_opens_nothing_else(
     for headers in (member_token(who), bearer(who)):
         r = api.get(path, headers=headers)
         assert r.status_code == 401 or r.json() == {"status": "ok"}
+
+
+# ── "Add a person" on the admin page ──────────────────────────────────────────
+
+NEW = "new@example.com"
+
+
+def add(api, who, email=NEW, place="64.2,-21.9", **kw):
+    headers = member_token(who) if who else {}
+    return api.post(
+        "/api/admin/people",
+        json={"email": email, "place": place},
+        headers=headers,
+        **kw,
+    )
+
+
+def test_the_admin_adds_a_person_at_a_place(api, admin_is_me, smtp, people, memory_db):
+    r = add(api, people[ME][0], email=f"  {NEW.upper()} ", place=" 64.2,-21.9 ")
+    assert r.status_code == 201 and r.headers["cache-control"] == "no-store"
+    out = r.json()
+    assert out["recipient_masked"] == "n...@example.com" and NEW not in r.text
+    sub = memory_db.get(Subscription, out["subscription_id"])
+    who = memory_db.query(Recipient).filter_by(channel="email", address=NEW).one()
+    assert (sub.channel, sub.recipient, sub.recipient_id) == ("email", NEW, who.id)
+    assert (sub.address, sub.lat, sub.lon) == ("64.2,-21.9", 64.2, -21.9)
+    assert (sub.threshold, sub.active, sub.max_drive_minutes) == (30.0, True, None)
+    # Nothing is mailed to them, and they can sign in like any member.
+    assert sent() == []
+    assert ask(api, NEW).status_code == 202 and [m["To"] for m in sent()] == [NEW]
+
+
+def test_a_member_who_is_added_again_gets_one_more_place(
+    api, admin_is_me, people, memory_db
+):
+    me, other = people[ME][0], people[OTHER][0]
+    assert add(api, me, email=OTHER).status_code == 201
+    assert memory_db.query(Recipient).filter_by(address=OTHER).count() == 1
+    assert memory_db.query(Subscription).filter_by(recipient_id=other.id).count() == 2
+    # The same place twice (a second press of the button) is refused.
+    again = add(api, me, email=OTHER)
+    assert again.status_code == 409 and "already" in again.json()["detail"]
+    assert memory_db.query(Subscription).filter_by(recipient_id=other.id).count() == 2
+
+
+def test_only_the_admins_sign_in_adds_a_person(
+    api, admin_is_me, people, memory_db, monkeypatch
+):
+    """Not the password: a browser sends that with a request another site starts."""
+    monkeypatch.setattr(settings, "admin_password", ADMIN_PW)
+    before = memory_db.query(Subscription).count()
+    with_password = add(api, None, auth=("admin", ADMIN_PW))
+    assert with_password.status_code == 403
+    assert "sign-in" in with_password.json()["detail"]
+    assert add(api, None).status_code == 401
+    assert add(api, people[OTHER][0]).status_code == 401
+    # The member's own header is the wrong place for it.
+    r = api.post(
+        "/api/admin/people",
+        json={"email": NEW, "place": "64.2,-21.9"},
+        headers=bearer(people[ME][0]),
+    )
+    assert r.status_code == 401
+    assert memory_db.query(Subscription).count() == before
+    assert memory_db.query(Recipient).filter_by(address=NEW).count() == 0
+
+
+def test_a_bad_address_or_place_adds_nothing(
+    api, admin_is_me, people, memory_db, monkeypatch
+):
+    def search(text):
+        if text == "The search is down":
+            raise TimeoutError("Nominatim did not answer")
+        raise ValueError("Could not geocode address")
+
+    me = people[ME][0]
+    assert add(api, me, email="not an address").status_code == 422
+    assert add(api, me, email=PHONE).status_code == 422
+    # A typo in the coordinates would be alerted on, and fail the weather request.
+    assert add(api, me, place="40.7,-1119").status_code == 422
+    monkeypatch.setattr(web_common, "geocode", search)
+    for place in ("", "   ", "Nowhere"):
+        r = add(api, me, place=place)
+        assert r.status_code == 422, place
+    assert "not found" in r.json()["detail"]
+    down = add(api, me, place="The search is down")
+    assert down.status_code == 502 and "unavailable" in down.json()["detail"]
+    assert memory_db.query(Recipient).filter_by(address=NEW).count() == 0
+
+
+def test_an_address_whose_member_can_still_undo_a_change_is_not_added(
+    api, admin_is_me, people, memory_db
+):
+    """A new recipient there would take the address the undo goes back to."""
+    other = people[OTHER][0]
+    other.undo_address, other.undo_token = NEW, "way-back"
+    other.undo_expires_at = utcnow() + HOUR
+    memory_db.commit()
+    r = add(api, people[ME][0])
+    assert r.status_code == 409 and "undo" in r.json()["detail"]
+    assert memory_db.query(Recipient).filter_by(address=NEW).count() == 0
+    # Once the undo has run out the address is free.
+    other.undo_expires_at = utcnow() - HOUR
+    memory_db.commit()
+    assert add(api, people[ME][0]).status_code == 201
+
+
+def test_a_closed_admin_account_opens_nothing(api, admin_is_me, people, memory_db):
+    me = people[ME][0]
+    me.barred_at = utcnow()
+    memory_db.commit()
+    assert api.get("/api/admin/overview", headers=member_token(me)).status_code == 401
+    assert add(api, me).status_code == 401
+    assert memory_db.query(Recipient).filter_by(address=NEW).count() == 0
+
+
+def test_a_closed_account_is_not_added_a_place(api, admin_is_me, people, memory_db):
+    other = people[OTHER][0]
+    other.barred_at = utcnow()
+    memory_db.commit()
+    r = add(api, people[ME][0], email=OTHER)
+    assert r.status_code == 409 and "closed" in r.json()["detail"]
+    assert memory_db.query(Subscription).filter_by(recipient_id=other.id).count() == 1
+
+
+def test_the_admin_page_has_the_form_and_sends_only_the_sign_in(api, admin_is_me):
+    page = api.get("/admin").text
+    assert '<section id="add" hidden>' in page and 'id="add-form"' in page
+    script = api.get("/static/admin.js").text
+    # Shown only once the overview loaded with a sign-in, and sent in its own header.
+    assert '$("add").hidden = !token;' in script and '$("add").hidden = true;' in script
+    assert '"X-Member-Token": memberToken() || ""' in script
+    assert "innerHTML" not in script
