@@ -52,6 +52,7 @@ import sys
 
 import numpy as np
 from scipy.optimize import minimize
+from scipy.stats import rankdata
 from sqlalchemy.orm import Session
 
 from aurora.calibration.model import (
@@ -286,12 +287,12 @@ def calibrate(
 
 
 def roc_auc(y_true: np.ndarray, y_prob: np.ndarray) -> float:
-    """AUC via the Mann–Whitney U statistic (rank-based). NaN if only one class."""
+    """AUC via the Mann–Whitney U statistic; a tie counts half. NaN if only one class."""
     pos = y_prob[y_true == 1]
     neg = y_prob[y_true == 0]
     if len(pos) == 0 or len(neg) == 0:
         return float("nan")
-    ranks = np.argsort(np.argsort(np.concatenate([pos, neg]))) + 1
+    ranks = rankdata(np.concatenate([pos, neg]))
     r_pos = ranks[: len(pos)].sum()
     return float((r_pos - len(pos) * (len(pos) + 1) / 2) / (len(pos) * len(neg)))
 
