@@ -765,6 +765,36 @@ class TestKpOutlook:
             b = await kp_outlook.fetch_kp_outlook(client)
         assert a == b and len(hits) == 1
 
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            httpx.Response(500),
+            httpx.Response(200, text='[{"time_tag": "2026-12-'),
+            httpx.Response(200, json=[]),
+            httpx.Response(200, json=[{"time_tag": None, "kp": None}]),
+            httpx.Response(200, text="null"),
+        ],
+        ids=["error", "truncated", "empty", "no usable entry", "null"],
+    )
+    async def test_a_failed_refresh_keeps_the_last_outlook_for_hours(
+        self, monkeypatch, answer
+    ):
+        now = dt.datetime.now(dt.UTC)
+        held = [kp_outlook.KpStep(now, 4.0, "predicted")]
+        transport = httpx.MockTransport(lambda request: answer)
+        async with httpx.AsyncClient(transport=transport) as client:
+            copy = (held, now - dt.timedelta(hours=5))
+            monkeypatch.setattr(kp_outlook, "_cache", copy)
+            assert await kp_outlook.fetch_kp_outlook(client) == held
+            # Not kept as a fresh one: the next request asks NOAA again.
+            assert kp_outlook._cache == copy
+
+            # Too old, or none: an error, which the pages show as one.
+            for cache in ((held, now - dt.timedelta(hours=7)), None):
+                monkeypatch.setattr(kp_outlook, "_cache", cache)
+                with pytest.raises((httpx.HTTPError, TypeError, ValueError)):
+                    await kp_outlook.fetch_kp_outlook(client)
+
     def test_endpoint_trims_old_history(self, web, monkeypatch):
         now = dt.datetime.now(dt.UTC)
         steps = [
