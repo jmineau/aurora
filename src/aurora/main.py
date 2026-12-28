@@ -3,11 +3,11 @@ Aurora Alert Server – FastAPI application entry point.
 
 Builds the app from its routers and runs the background jobs:
 
-    json_api.py     the private JSON API, its OpenAPI pages and the Twilio webhook
-    public/api.py   GET / (public dashboard) and the JSON under /api/public/
-    admin.py        GET /admin (off unless ADMIN_PASSWORD or ADMIN_EMAIL is set)
-    member.py       GET /account and /account/observations (off unless PUBLIC_BASE_URL is set)
-    GET /health     scheduler, channel and calibration status (here)
+    private/json_api.py  the private JSON API, its OpenAPI pages and the Twilio webhook
+    public/api.py        GET / (public dashboard) and the JSON under /api/public/
+    private/admin.py     GET /admin (off unless ADMIN_PASSWORD or ADMIN_EMAIL is set)
+    private/member.py    GET /account and /account/observations (off unless PUBLIC_BASE_URL is set)
+    GET /health          scheduler, channel and calibration status (here)
 
 The APScheduler background job fires every CHECK_INTERVAL_MINUTES and runs the
 check cycle (``cycle.py``).  With IMAP configured a second job polls the aurora

@@ -529,7 +529,7 @@ def _own_subscription(
     return sub
 
 
-# ── Open: the pages and signing in ────────────────────────────────────────────
+# ── Unguarded: the pages and signing in ───────────────────────────────────────
 
 
 @unguarded.get("/account", include_in_schema=False)

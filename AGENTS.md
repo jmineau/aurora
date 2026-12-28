@@ -94,7 +94,7 @@ src/aurora/
     tonight.py       dashboard hourly outlook at a point
     common.py        what every page shares: security policy, static folder, Budget
     static/          every page: plain HTML, JS and CSS, no build step
-  private/           everything that reads or writes subscribers' data: behind a sign-in, the admin password or a signed webhook
+  private/           the pages and the API that read or write subscribers' data: behind a sign-in, the admin password or a signed webhook
     json_api.py      the private JSON API, /docs, and the Twilio webhook
     admin.py         /admin: the overview, and adding a person; the admin password or the admin's member sign-in
     member.py        /account, /account/observations and /api/member/*: a subscriber's own alerts and reports, by a mailed code
@@ -233,8 +233,8 @@ message costs the owner money:
 
 The design and what is not built yet: [service-design.md](docs/service-design.md).
 
-- **Nothing in `public/` imports `aurora.db` or `private/`, directly or through
-  another module.** That guarantees no recipient, token or log row can reach a public
+- **Nothing in `public/` imports `aurora.db`, `private/` or `channels/`, directly
+  or through another module.** That guarantees no recipient, token or log row can reach a public
   response. New public data is a new typed field, added on purpose.
 - Public endpoints are cached. Those that can cause upstream calls per request
   take from a server-wide `Budget`.
