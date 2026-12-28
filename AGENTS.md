@@ -334,7 +334,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   subscription costs 72 coordinates a day. Reach and nearby use the same cache.
   The map keeps its own two for six hours, because it is hundreds of cells.
 - A failed refresh falls back to the older forecast while it is under 6 h old and
-  covers the hour; the map serves its previous grid as stale instead. The NOAA
+  covers the hour; the map serves its previous grid as stale instead. The next try
+  is a minute later, not at the next check of the cycle. The NOAA
   caches fall back the same way (OVATION 1 h, Kp 30 min), and the limit counts
   from the time inside the data too: a file NOAA stopped updating is a failed
   refresh, however well it downloads.

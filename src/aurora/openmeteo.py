@@ -38,6 +38,9 @@ FORECAST_TTL_S = 3600
 # When a refresh fails, the oldest forecast still used.  Beyond a few hours an
 # old cloud forecast says little more than climatology, so the check fails instead.
 STALE_LIMIT_S = 6 * 3600
+# How long the older forecasts stand in before the next try: every check of a cycle
+# asks for its own, and an upstream that hangs would cost each of them a timeout.
+RETRY_AFTER_S = 60
 _FORECAST_DAYS = 3  # so a cached forecast still covers the whole coming night
 _CACHE_MAX = 2000  # coordinates kept per cache (public point checks add to it)
 
@@ -117,6 +120,7 @@ class HourlyCache:
         self._data: dict[
             tuple[float, float], tuple[float, dict]
         ] = {}  # coord -> (fetched, location)
+        self._retry_at = 0.0  # monotonic
         _caches.append(self)
 
     def _complete(self, loc: dict) -> bool:
@@ -153,14 +157,19 @@ class HourlyCache:
         Only coordinates with no forecast, or one older than the cache's TTL, are
         requested (CHUNK per request).  If that request fails, a forecast less
         than STALE_LIMIT_S old that still covers the current hour is used
-        instead: a network blip then costs some freshness, not the check.
+        instead: a network blip then costs some freshness, not the check.  For
+        the next RETRY_AFTER_S such forecasts are used without a new request.
         """
         now = time.monotonic()
         keys = [_key(c) for c in coords]
         stale = [
             k
             for k in dict.fromkeys(keys)
-            if k not in self._data or now - self._data[k][0] > self.ttl_s
+            if k not in self._data
+            or (
+                now - self._data[k][0] > self.ttl_s
+                and not (now < self._retry_at and self._usable(k, now))
+            )
         ]
         for start in range(0, len(stale), CHUNK):
             chunk = stale[start : start + CHUNK]
@@ -184,6 +193,8 @@ class HourlyCache:
             except (httpx.HTTPError, ValueError) as exc:
                 if not all(self._usable(k, now) for k in chunk):
                     raise
+                # Counted from the failure, which may have taken a long timeout.
+                self._retry_at = time.monotonic() + RETRY_AFTER_S
                 log.warning(
                     "Open-Meteo refresh failed (%s); using the forecast fetched earlier.",
                     exc,
@@ -208,3 +219,4 @@ def reset() -> None:
     _spent.clear()
     for cache in _caches:
         cache._data.clear()
+        cache._retry_at = 0.0

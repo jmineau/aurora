@@ -108,6 +108,27 @@ class TestHourlyCache:
                 await weather.fetch_weather(client, 41.0, -111.0)
             ).cloud_cover == 40.0
 
+    async def test_failed_refresh_waits_before_asking_again(self, meteo, clock):
+        """Every check of a cycle asks: one failed request answers them all."""
+        async with meteo.client() as client:
+            await weather.fetch_weather(client, 41.0, -111.0)
+            clock["now"] += openmeteo.FORECAST_TTL_S + 1
+            meteo.fail = True
+            for _ in range(10):
+                w = await weather.fetch_weather(client, 41.0, -111.0)
+                assert w.cloud_cover == 40.0
+            assert len(meteo.requests) == 2
+            # A place with nothing held is still asked for, and only that place.
+            meteo.fail, meteo.cloud = False, 5.0
+            old, new = await weather.fetch_overhead(
+                client, [(41.0, -111.0), (30.0, -90.0)]
+            )
+            assert (old.cloud_cover, new.cloud_cover) == (40.0, 5.0)
+            assert meteo.requests[2:] == [("forecast", 1)]
+            clock["now"] += openmeteo.RETRY_AFTER_S
+            w = await weather.fetch_weather(client, 41.0, -111.0)
+            assert w.cloud_cover == 5.0
+
     async def test_failed_refresh_does_not_use_a_forecast_hours_old(self, meteo, clock):
         async with meteo.client() as client:
             await weather.fetch_weather(client, 41.0, -111.0)

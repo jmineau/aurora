@@ -457,25 +457,38 @@ class TestKpStaleFallback:
         then = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=10)
         newest = then - dt.timedelta(minutes=4)
         monkeypatch.setattr(kp_module, "_cache", (4.33, newest, then))
+        monkeypatch.setattr(kp_module, "_retry_at", None)
 
     @pytest.mark.parametrize(
         "response", [(503, b""), (200, b'[{"time_tag": "2026-'), (200, b"[]")]
     )
-    async def test_failed_refresh_uses_the_last_value(self, cached_kp, response):
+    async def test_failed_refresh_uses_the_last_value(
+        self, monkeypatch, cached_kp, response
+    ):
         import httpx
 
-        async with httpx.AsyncClient(transport=_failing([], response)) as client:
-            result = await kp_module.fetch_kp(client)
-        assert result.kp_index == pytest.approx(4.33)
+        requests = []
+        async with httpx.AsyncClient(transport=_failing(requests, response)) as client:
+            for _ in range(10):  # every check of a cycle asks
+                result = await kp_module.fetch_kp(client)
+                assert result.kp_index == pytest.approx(4.33)
+            assert len(requests) == 1
+            monkeypatch.setattr(kp_module, "_retry_at", dt.datetime.now(dt.UTC))
+            await kp_module.fetch_kp(client)
+        assert len(requests) == 2  # the minute is over
 
     async def test_too_old_a_value_is_not_used(self, monkeypatch, cached_kp):
         import httpx
 
         then = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=31)
         monkeypatch.setattr(kp_module, "_cache", (4.33, then, then))
-        async with httpx.AsyncClient(transport=_failing([], (503, b""))) as client:
-            with pytest.raises(httpx.HTTPStatusError):
-                await kp_module.fetch_kp(client)
+        requests = []
+        failing = _failing(requests, (503, b""))
+        async with httpx.AsyncClient(transport=failing) as client:
+            for _ in range(2):
+                with pytest.raises(RuntimeError, match="No Kp younger"):
+                    await kp_module.fetch_kp(client)
+        assert len(requests) == 1
 
     @pytest.mark.parametrize(("minutes_old", "current"), [(4, True), (11 * 60, False)])
     async def test_a_feed_that_stopped_updating_is_an_error(
@@ -485,10 +498,9 @@ class TestKpStaleFallback:
         import httpx
 
         monkeypatch.setattr(kp_module, "_cache", None)
+        monkeypatch.setattr(kp_module, "_retry_at", None)
         newest = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=minutes_old)
-        feed = [
-            {"time_tag": newest.strftime("%Y-%m-%dT%H:%M:00"), "estimated_kp": 7.0}
-        ]
+        feed = [{"time_tag": newest.strftime("%Y-%m-%dT%H:%M:00"), "estimated_kp": 7.0}]
         transport = httpx.MockTransport(lambda r: httpx.Response(200, json=feed))
         async with httpx.AsyncClient(transport=transport) as client:
             if current:
