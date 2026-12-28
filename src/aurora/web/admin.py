@@ -44,7 +44,7 @@ from aurora.db import (
     Subscription,
     get_db,
 )
-from aurora.web.web_common import (
+from aurora.web.common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     CalibrationOut,

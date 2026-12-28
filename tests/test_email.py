@@ -12,7 +12,7 @@ from email.message import EmailMessage
 import pytest
 
 from aurora.channels import email_channel, inbox, notify
-from aurora.channels.notify_base import NotifierError
+from aurora.channels.base import NotifierError
 from aurora.config import Settings
 from aurora.db import AlertLog, Observation, Subscription, utcnow
 

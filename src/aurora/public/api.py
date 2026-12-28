@@ -54,7 +54,7 @@ from aurora.public import grid as grid_module
 from aurora.public import nearby as nearby_module
 from aurora.public import tonight as tonight_module
 from aurora.score import FACTOR_NAMES
-from aurora.web.web_common import (
+from aurora.web.common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     Budget,
@@ -623,7 +623,7 @@ async def nearby(
             lon=key[1],
             computed_at=dt.datetime.now(dt.UTC),
             calibrated=checker.calibration is not None,
-            spacing_km=lattice.GRID_KM,
+            spacing_km=lattice.LATTICE_KM,
             drive_minutes=nearby_module.DRIVE_MINUTES,
             sites=[NearbySiteOut(**vars(s)) for s in sites],
         )

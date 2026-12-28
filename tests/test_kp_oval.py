@@ -10,7 +10,7 @@ import datetime as dt
 import pytest
 
 from aurora import geometry
-from aurora.space_weather import (
+from aurora.kp_oval import (
     _select_kp,
     modeled_poleward_profile,
     oval_probability,

@@ -290,7 +290,7 @@ class TestLiveAndBackfillAgree:
     def test_same_cloud_ovation_and_pwv(self, monkeypatch, height_km, kp):
         import asyncio
 
-        import aurora.aurora as live
+        import aurora.checker as live
         from aurora import geometry
         from aurora import space_weather as sw
         from aurora.cycle import _snapshot

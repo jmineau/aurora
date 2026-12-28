@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from aurora.channels import inbox, inreach
-from aurora.channels.notify_base import NotifierError
+from aurora.channels.base import NotifierError
 from aurora.db import AlertLog, InReachConversation, Observation, Subscription, utcnow
 
 from .garmin_fake import (

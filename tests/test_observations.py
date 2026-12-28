@@ -1,5 +1,5 @@
 """
-Tests for calibration ground-truth capture (aurora.feedback + db.Observation).
+Tests for calibration ground-truth capture (aurora.observations + db.Observation).
 
 All offline: an in-memory SQLite DB is built per test and the linking logic and
 SMS reply parser are exercised directly.  The /report endpoint is covered with a
@@ -15,7 +15,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from aurora.db import AlertLog, Base, Observation, Subscription, get_db
-from aurora.feedback import parse_reply, record_observation
+from aurora.observations import parse_reply, record_observation
 
 
 @pytest.fixture()

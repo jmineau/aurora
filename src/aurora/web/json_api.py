@@ -39,7 +39,7 @@ from aurora.channels import notify
 from aurora.channels.inreach import find_conversation
 from aurora.channels.sms import sms_keyword, validate_twilio_signature
 from aurora.db import InReachConversation, Subscription, get_db, recipient_for
-from aurora.feedback import parse_reply, record_observation
+from aurora.observations import parse_reply, record_observation
 from aurora.geocoding import geocode
 from aurora.web import admin
 

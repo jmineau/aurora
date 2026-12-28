@@ -23,7 +23,7 @@ import datetime as dt
 from dataclasses import dataclass
 
 from aurora import geometry, space_weather
-from aurora.aurora import AuroraChecker
+from aurora.checker import AuroraChecker
 from aurora.config import settings
 from aurora.factors import aod as aod_module
 from aurora.factors import weather as weather_module

@@ -68,7 +68,7 @@ from starlette.requests import ClientDisconnect
 
 from aurora import feedback, lattice, messages, photos
 from aurora.channels import notify
-from aurora.channels.email_channel import normalize_address
+from aurora.channels.email import normalize_address
 from aurora.config import settings
 from aurora.db import (
     AlertLog,
@@ -83,7 +83,7 @@ from aurora.db import (
 from aurora.geocoding import geocode, parse_latlon
 from aurora.score import _darkness
 from aurora.web import admin
-from aurora.web.web_common import (
+from aurora.web.common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     Budget,

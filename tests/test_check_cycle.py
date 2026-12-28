@@ -226,7 +226,7 @@ async def test_one_failing_subscription_does_not_stop_the_cycle(cycle):
 
 async def test_reply_links_to_the_snapshot_of_the_alert_sent(cycle):
     """Three locations qualify; the cap sends one; the Y reply labels that one."""
-    from aurora.feedback import record_observation
+    from aurora.observations import record_observation
 
     cycle.add(40.0, 45.0)
     best = cycle.add(41.0, 80.0)
@@ -278,7 +278,7 @@ def test_startup_says_that_a_calibration_is_in_use(api, monkeypatch, caplog):
     from fastapi.testclient import TestClient
 
     import aurora.main as main
-    from aurora.calibration import Calibration
+    from aurora.calibration.model import Calibration
 
     cal = Calibration(0.0, {}, {}, l2=1.0, n_samples=40, n_positive=12)
     monkeypatch.setattr(main.app.state.checker, "calibration", cal)

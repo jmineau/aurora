@@ -23,7 +23,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from aurora import messages, reach
-from aurora.aurora import AuroraChecker, CheckResult
+from aurora.checker import AuroraChecker, CheckResult
 from aurora.channels import notify
 from aurora.config import settings
 from aurora.db import AlertLog, Recipient, Subscription, get_db, utcnow

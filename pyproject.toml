@@ -26,7 +26,7 @@ dependencies = [
 
 [project.scripts]
 aurora-server = "aurora.main:start"
-aurora-calibrate = "aurora.calibration_fit:main"
+aurora-calibrate = "aurora.calibration.fit:main"
 aurora-import = "aurora.backfill:main"
 aurora-photos = "aurora.photos:main"
 
@@ -87,10 +87,10 @@ source_modules = [
     "aurora.score",
     "aurora.geometry",
     "aurora.factors",
-    "aurora.aurora",
-    "aurora.calibration",
+    "aurora.checker",
+    "aurora.calibration.model",
     "aurora.openmeteo",
-    "aurora.space_weather",
+    "aurora.kp_oval",
 ]
 forbidden_modules = [
     "fastapi",
@@ -101,7 +101,7 @@ forbidden_modules = [
     "aurora.cycle",
     "aurora.web",
     "aurora.public",
-    "aurora.calibration_fit",
+    "aurora.calibration.fit",
     "aurora.channels",
 ]
 

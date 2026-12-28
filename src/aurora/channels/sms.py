@@ -1,5 +1,5 @@
 """
-Twilio SMS wrapper.
+The SMS channel, through Twilio: its notifier, the client, carrier keywords and the webhook check.
 
 The client is created lazily on first use so the server starts even if
 Twilio credentials haven't been validated yet.  With no Twilio credentials
@@ -7,7 +7,10 @@ configured (collect-only mode), sends are logged instead of delivered.
 """
 
 import logging
+import re
+from typing import ClassVar
 
+from sqlalchemy.orm import Session
 from twilio.request_validator import RequestValidator
 from twilio.rest import Client
 
@@ -85,3 +88,32 @@ def validate_twilio_signature(url: str, params: dict, signature: str) -> bool:
         return False
     validator = RequestValidator(settings.twilio_auth_token)
     return validator.validate(url, params, signature or "")
+
+
+_E164 = re.compile(r"\+[1-9]\d{6,14}")
+
+
+class TwilioSmsNotifier:
+    """Twilio SMS: the everyday channel.  Wraps ``send_sms``."""
+
+    channel: ClassVar[str] = "sms"
+
+    @staticmethod
+    def normalize(recipient: str) -> str:
+        cleaned = re.sub(r"[\s\-]", "", recipient or "")
+        if not _E164.fullmatch(cleaned):
+            raise ValueError(
+                "Phone must be in E.164 format (e.g. +12125551234 or +447911123456)."
+            )
+        return cleaned
+
+    def register_recipient(self, db: Session, recipient: str) -> str:
+        return recipient
+
+    @property
+    def enabled(self) -> bool:
+        return settings.sms_enabled
+
+    def send(self, recipient: str, subject: str, body: str) -> str | None:
+        # SMS has no subject line; the body already carries the headline.
+        return send_sms(recipient, body)

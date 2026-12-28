@@ -16,7 +16,7 @@ drive.  Physical reasoning for what is fetched:
   coordinates per Open-Meteo request) and served from the same forecast cache
   as the subscriptions.
 
-Candidate sites are the nodes of a global ~25 km lattice (``lattice.grid_points``), so
+Candidate sites are the nodes of a global ~25 km lattice (``lattice.lattice_points``), so
 subscriptions with overlapping radii share ``ReachSite`` rows.  The grid knows
 nothing about land ownership or closures: the alert names the site and its
 coordinates and the user judges.  Roads come from ``roads.py``: a site farther
@@ -53,7 +53,7 @@ import httpx
 from sqlalchemy.orm import Session
 
 from aurora import geocoding, geometry, lattice, openmeteo, roads
-from aurora.aurora import AuroraChecker, CheckResult
+from aurora.checker import AuroraChecker, CheckResult
 from aurora.config import settings
 from aurora.db import ReachSite, Subscription
 from aurora.factors import aod as aod_module
@@ -88,7 +88,7 @@ def drive_penalty(minutes: float) -> float:
 # ── Sites: DB rows with cached static factors ─────────────────────────────────
 
 
-def ensure_sites(db: Session, points: list[lattice.GridPoint]) -> list[ReachSite]:
+def ensure_sites(db: Session, points: list[lattice.LatticePoint]) -> list[ReachSite]:
     """
     Return the ReachSite rows for *points*, creating the missing ones.
 
@@ -213,8 +213,8 @@ async def best_site(
         async with openmeteo.client() as own:
             return await best_site(db, checker, sub, home, client=own)
 
-    points = lattice.grid_points(
-        sub.lat, sub.lon, lattice.radius_km(sub.max_drive_minutes), lattice.GRID_KM
+    points = lattice.lattice_points(
+        sub.lat, sub.lon, lattice.radius_km(sub.max_drive_minutes), lattice.LATTICE_KM
     )
     sites = ensure_sites(db, points)
     db.commit()  # new rows hold SQLite's write lock, and the fetch can take minutes
@@ -254,7 +254,7 @@ async def best_site(
         if site.elevation_m is None or site.horizon_deg is None or site.bortle is None:
             continue
         distance = lattice.haversine_km(sub.lat, sub.lon, site.lat, site.lon)
-        if distance < lattice.GRID_KM / 2:
+        if distance < lattice.LATTICE_KM / 2:
             continue  # effectively the home point, which is scored already
         road = road_of.get(site.grid_key)
         if road is None:
