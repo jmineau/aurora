@@ -21,9 +21,9 @@ from aurora.db import AlertLog, InReachConversation, Subscription
 from aurora.factors import kp_outlook
 from aurora.factors.ovation import _build_interpolator
 from aurora.factors.weather import WeatherResult
+from aurora.private import admin, member
 from aurora.public import api as public_api
 from aurora.public import common, grid, nearby
-from aurora.web import admin, member
 
 NIGHT = dt.datetime(2026, 12, 10, 8, 0, tzinfo=dt.UTC)  # 01:00 MST
 DAY = dt.datetime(2026, 12, 10, 20, 0, tzinfo=dt.UTC)  # 13:00 MST
@@ -1154,7 +1154,7 @@ class TestLegacyLocked:
         assert web.get(path).status_code == 200
 
     def test_twilio_webhook_stays_open(self, web, monkeypatch):
-        from aurora.web import json_api
+        from aurora.private import json_api
 
         monkeypatch.setattr(json_api, "validate_twilio_signature", lambda *a: True)
         assert (

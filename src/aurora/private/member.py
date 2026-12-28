@@ -80,6 +80,7 @@ from aurora.db import (
     utcnow,
 )
 from aurora.geocoding import parse_latlon
+from aurora.private import admin
 from aurora.public.common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
@@ -88,7 +89,6 @@ from aurora.public.common import (
     too_many,
 )
 from aurora.score import _darkness
-from aurora.web import admin
 
 log = logging.getLogger(__name__)
 

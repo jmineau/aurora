@@ -4,7 +4,7 @@ Members' photos of a night, and the ones they chose to show to everyone.
 One photo is two files in ``PHOTO_DIR``: ``<name>.jpg`` and a small
 ``<name>_s.jpg``, both written by `clean`, which draws the picture again so
 that nothing the camera wrote into the file is left.  A photo is private to
-its member (``web/member.py``) until they share it.  Sharing adds no copy: it
+its member (``private/member.py``) until they share it.  Sharing adds no copy: it
 puts the photo in ``public.json``, the list the public pages read instead of
 the database.  The list gives the place as the centre of a square of about
 50 km, never the place itself.

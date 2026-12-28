@@ -40,7 +40,7 @@ from aurora.channels.sms import sms_keyword, validate_twilio_signature
 from aurora.db import InReachConversation, Subscription, get_db, recipient_for
 from aurora.geocoding import geocode
 from aurora.observations import parse_reply, record_observation
-from aurora.web import admin
+from aurora.private import admin
 
 log = logging.getLogger(__name__)
 

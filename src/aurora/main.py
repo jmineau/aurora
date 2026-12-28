@@ -29,8 +29,8 @@ from aurora.channels import inbox
 from aurora.config import settings
 from aurora.db import init_db
 from aurora.geocoding import init_cache
+from aurora.private import admin, json_api, member
 from aurora.public import api
-from aurora.web import admin, json_api, member
 
 logging.basicConfig(
     level=logging.INFO,

@@ -91,7 +91,7 @@ def api(memory_db, monkeypatch):
 
     import aurora.main as main
     from aurora.db import get_db
-    from aurora.web import json_api
+    from aurora.private import json_api
 
     monkeypatch.setattr(main, "init_db", lambda: None)
     monkeypatch.setattr(main, "init_cache", lambda: None)

@@ -87,14 +87,14 @@ src/aurora/
     email.py         SMTP notifier
     inreach.py       Garmin inReach notifier
     inbox.py         IMAP poller: inReach pairing, email and inReach replies
-  public/            what strangers may see; nothing in here imports the database or web/
+  public/            what strangers may see; nothing in here imports the database or private/
     api.py           /api/public/* and the dashboard page
     grid.py          dashboard map grid and oval summary, built in the background
     nearby.py        dashboard "best spots within 3 h": the reach lattice around a point
     tonight.py       dashboard hourly outlook at a point
     common.py        what every page shares: security policy, static folder, Budget
     static/          every page: plain HTML, JS and CSS, no build step
-  web/               the pages and API behind a sign-in or the admin password
+  private/           everything that reads or writes subscribers' data: behind a sign-in, the admin password or a signed webhook
     json_api.py      the private JSON API, /docs, and the Twilio webhook
     admin.py         /admin: the overview, and adding a person; the admin password or the admin's member sign-in
     member.py        /account, /account/observations and /api/member/*: a subscriber's own alerts and reports, by a mailed code
@@ -233,7 +233,7 @@ message costs the owner money:
 
 The design and what is not built yet: [service-design.md](docs/service-design.md).
 
-- **Nothing in `public/` imports `aurora.db` or `web/`, directly or through
+- **Nothing in `public/` imports `aurora.db` or `private/`, directly or through
   another module.** That guarantees no recipient, token or log row can reach a public
   response. New public data is a new typed field, added on purpose.
 - Public endpoints are cached. Those that can cause upstream calls per request
@@ -292,7 +292,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   The two writes of `sign_in` are the exception: it has no token to compare,
   so each carries its own condition in the statement (the tries left, then
   the code and the token it read).
-- The modules in `web/` import the database, so the public modules must not
+- The modules in `private/` import the database, so the public modules must not
   import them (the import-linter contract names the folder).
 - The admin page masks recipients and never returns an inReach token.
   **An admin route that changes state takes `admin.require_admin_member`**

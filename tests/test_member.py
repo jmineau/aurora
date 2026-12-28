@@ -34,8 +34,8 @@ from aurora.db import (
     recipient_for,
     utcnow,
 )
+from aurora.private import json_api, member
 from aurora.public import common
-from aurora.web import json_api, member
 
 from .test_email import FakeSMTP
 
