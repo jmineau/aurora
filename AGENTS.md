@@ -147,9 +147,11 @@ changing it:
 - With `data/calibration.json` loaded, `visibility_score` is `100·P(saw)`, still
   gated by darkness, and the weighted product stays in `heuristic_score`.
 - A reply links to the newest `alerted` snapshot over all of that recipient's
-  subscriptions within 24 h, or to nothing if a later alert failed before the
-  reply was written (a timed-out send may still have arrived). The per-recipient
-  cap makes it unique per cycle, so
+  subscriptions in the 24 h before it was written (or up to 5 minutes after, for
+  a slow clock), or to nothing if a later alert failed before that (a timed-out
+  send may still have arrived). Only the newest attempt is known
+  (`Subscription.last_alerted_at`), so a failed one that another has followed
+  goes unnoticed. The per-recipient cap makes the snapshot unique per cycle, so
   `AlertLog.alerted` must be True only for the snapshot whose alert was sent (or
   would have been, when collect-only).
 - **One label per recipient and snapshot.** `observations.record_observation`
@@ -168,11 +170,12 @@ changing it:
 - A report at a typed place has no snapshot: `record_observation(link="later")`
   stores it with its coordinates, and `backfill.link_pending` (the server's
   daily `link_pending` job, and `aurora-import --pending`) gives it a
-  reconstructed one. It may be of any night since `weather.ARCHIVE_START`;
-  the other two kinds only of the last 7 days. Never send it
-  through `"nearest"`, which would put it on the member's home snapshot. A
-  newer one at the same coordinates in the same clock hour (UTC) replaces it:
-  the archives are hourly. `link_pending` leaves a report waiting rather than
+  reconstructed one. It may be of any night since `weather.ARCHIVE_START`; a
+  report at one of the member's places only of the last 7 days. `POST /report`
+  with a `location` waits the same way but goes through `"nearest"`, which
+  adds a new row each time: never send a member's report through that. A newer
+  one at the same coordinates in the same clock hour (UTC) replaces it: the
+  archives are hourly. `link_pending` leaves a report waiting rather than
   link it without Kp, and leaves out one made in daylight.
 - Whether a label is a true or false positive or negative is derived at fit time
   from `alerted` and `saw_aurora`, never stored.
@@ -292,6 +295,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
 - **Nothing the signed-in member does may stop the undo of an email change**
   (`Recipient.undo_*`): it is the old mailbox's way back from a change someone
   else made. "Sign out everywhere else" leaves it, and a second change waits until it expires.
+  Nor may the host by accident: a route that makes a recipient for an email
+  address calls `admin.refuse_undoable` first.
 - **Write a `Recipient` row through `member._write`**, which changes it only if
   the sign-in token is still the one the request read. FastAPI runs the token
   check and the handler as separate steps, and a confirm, an undo or "Sign out
@@ -335,11 +340,18 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   subscription costs 72 coordinates a day. Reach and nearby use the same cache.
   The map keeps its own two for six hours, because it is hundreds of cells.
 - A failed refresh falls back to the older forecast while it is under 6 h old and
-  covers the hour; the map serves its previous grid as stale instead. The NOAA
-  caches fall back the same way (OVATION 1 h, Kp 30 min).
+  covers the hour; the map serves its previous grid as stale instead. The next try
+  is a minute later, not at the next check of the cycle. The NOAA
+  caches fall back the same way (OVATION 1 h, Kp 30 min, the Kp outlook 6 h).
+  For OVATION and Kp the limit counts from the time inside the data too: a
+  file NOAA stopped updating is a failed refresh, however well it downloads.
+  OVATION's time is the one its grid is for, about an hour after its
+  observation, so a frozen grid is used until about 2 h after that observation.
 - **Reach** pre-screens sites with a clear-sky score and fetches weather only for
   those that could still win, so a quiet night costs nothing. A new factor must
   be set to its clearest value in that screen, or good sites are dropped.
+- **Every Nominatim request goes through `geocoding._nominatim`**, which spaces
+  them a second apart, as its usage policy asks.
 - Per-site elevation and horizon are fetched once and stored on `Subscription`
   or `ReachSite`. The Bortle class is read from the raster every cycle and the
   stored copy updated, so rebuilding `data/bortle.npy` reaches existing rows after a restart (the

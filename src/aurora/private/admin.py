@@ -386,6 +386,22 @@ class PersonOut(BaseModel):
     recipient_masked: str
 
 
+def refuse_undoable(db: Session, address: str) -> None:
+    """409 for an email address that the undo of a member's change goes back to."""
+    moved = (
+        db.query(Recipient)
+        .filter(Recipient.undo_address == address, Recipient.undo_expires_at > utcnow())
+        .first()
+    )
+    if moved is not None:
+        # A new recipient at this address would stop that undo: the address is taken.
+        raise HTTPException(
+            status_code=409,
+            detail="A member moved their alerts away from that address and can "
+            "still undo it. Add it once the undo has run out.",
+        )
+
+
 # The invite is a mail to an address the admin typed: a stolen sign-in must
 # not turn the server into a way to mail strangers.
 _invite_budget = Budget(per_minute=10, per_day=100)
@@ -419,18 +435,7 @@ def add_person(req: PersonIn, response: Response, db: Session = Depends(get_db))
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    moved = (
-        db.query(Recipient)
-        .filter(Recipient.undo_address == address, Recipient.undo_expires_at > utcnow())
-        .first()
-    )
-    if moved is not None:
-        # A new recipient at this address would stop that undo: the address is taken.
-        raise HTTPException(
-            status_code=409,
-            detail="A member moved their alerts away from that address and can "
-            "still undo it. Invite it once the undo has run out.",
-        )
+    refuse_undoable(db, address)
     who = recipient_for(db, channels.EmailNotifier.channel, address)
     refused = None
     if who.barred_at is not None:

@@ -48,6 +48,13 @@ def garmin(monkeypatch, memory_db):
 
 
 class TestSubscribe:
+    @pytest.mark.parametrize("place", ["-111.9,40.7", "95,200", "40.7,-190"])
+    def test_coordinates_off_the_globe_are_refused(self, api, memory_db, place):
+        body = {"phone": "+15551234567", "locations": [*LOC, place]}
+        resp = api.post("/subscribe", json=body)
+        assert resp.status_code == 422 and "latitude" in resp.json()["detail"]
+        assert memory_db.query(Subscription).count() == 0
+
     def test_legacy_phone_body_defaults_to_sms(self, api):
         resp = api.post(
             "/subscribe", json={"phone": "+1 555-123-4567", "locations": LOC}
@@ -265,6 +272,7 @@ class TestSmsInbound:
         assert obs.recipient == PHONE
 
     def test_help(self, api, memory_db):
+        _sms_subs(memory_db)
         resp = _inbound(api, "help")
         assert "STOP" in resp.text and "Reply Y/N" in resp.text
         assert memory_db.query(Observation).count() == 0
@@ -275,7 +283,13 @@ class TestSmsInbound:
         assert all(s.active for s in memory_db.query(Subscription).all())
         assert memory_db.query(Observation).one().saw_aurora is False
 
-    def test_unclassifiable(self, api):
+    @pytest.mark.parametrize("body", ["Y", "No thanks", "who is this?", "help"])
+    def test_a_number_without_subscriptions_gets_no_answer(self, api, memory_db, body):
+        assert _inbound(api, body).text == "<Response></Response>"
+        assert memory_db.query(Observation).count() == 0
+
+    def test_unclassifiable(self, api, memory_db):
+        _sms_subs(memory_db)
         assert "didn't catch" in _inbound(api, "maybe").text
 
     def test_replies_are_gsm7(self, api, memory_db):

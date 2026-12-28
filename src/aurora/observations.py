@@ -21,7 +21,8 @@ Three linking strategies:
   For a reach alert the alerted snapshot is the suggested site's (``site_id``
   set), so the reply labels the site, and the observation takes its lat/lon.
 * **nearest** – an unsolicited report at some ``observed_at`` links to the
-  closest snapshot in time (alerted or not) within a tolerance window.
+  closest snapshot in time (alerted or not) within a tolerance window.  One
+  that names its own place is not about that snapshot, and waits like "later".
 * **later** – a report at a place the server does not check has no snapshot.
   It is stored with its coordinates, and ``backfill.link_pending`` (the
   server's daily job, or ``aurora-import --pending``) reconstructs the
@@ -47,8 +48,10 @@ from aurora.db import AlertLog, Observation, Subscription, utcnow
 # How far from observed_at a snapshot may be and still be considered the same
 # night's conditions.
 _LINK_WINDOW = dt.timedelta(hours=3)
-# How far back an SMS reply may reach to find the alert it is answering.
+# How far back from when it was written a reply may reach to find its alert.
 _REPLY_WINDOW = dt.timedelta(hours=24)
+# How far a reply's own time may lie before its alert: a sender's clock can be slow.
+_CLOCK_SLACK = dt.timedelta(minutes=5)
 
 _YES = {"y", "yes", "yeah", "yep", "yup", "saw", "seen", "visible", "1"}
 _NO = {"n", "no", "nope", "nada", "nothing", "clouds", "cloudy", "0"}
@@ -120,23 +123,29 @@ def _replied_alert_snapshot(
     db: Session, sub_ids: list[int], replied_at: dt.datetime
 ) -> AlertLog | None:
     """
-    Return the snapshot of the alert a Y/N reply answers, within _REPLY_WINDOW.
+    Return the snapshot of the alert a Y/N reply answers, within _REPLY_WINDOW before it.
 
     It is the newest alerted snapshot over all of the recipient's subscriptions
     (the per-recipient cap sends, and flags, one per cycle).  None if a later
     alert failed before the reply was written: a send that timed out may still
     have arrived, so the reply could be about either, and must not replace the
-    older alert's label.
+    older alert's label.  Only the newest attempt's time is kept
+    (``Subscription.last_alerted_at``): a failed one that another attempt has
+    followed by the time the reply is read goes unnoticed.
     """
     if not sub_ids:
         return None
-    cutoff = utcnow() - _REPLY_WINDOW
+    # A reply written in the last minutes before the next alert (which comes at
+    # least RECIPIENT_ALERT_GAP_HOURS after its own) and read after it goes to
+    # that next one.  Rarer than a slow clock and a quick reply, which look the same.
+    until = replied_at + _CLOCK_SLACK
     snapshot = (
         db.query(AlertLog)
         .filter(
             AlertLog.subscription_id.in_(sub_ids),
             AlertLog.alerted.is_(True),
-            AlertLog.checked_at >= cutoff,
+            # Not the clock: a mailbox can be read days after the reply was written.
+            AlertLog.checked_at.between(replied_at - _REPLY_WINDOW, until),
         )
         .order_by(AlertLog.checked_at.desc(), AlertLog.id.desc())
         .first()
@@ -147,7 +156,7 @@ def _replied_alert_snapshot(
         .filter(Subscription.id.in_(sub_ids))
         .scalar()
     )
-    if snapshot and last_attempt and snapshot.checked_at < last_attempt <= replied_at:
+    if snapshot and last_attempt and snapshot.checked_at < last_attempt <= until:
         return None
     return snapshot
 
@@ -184,15 +193,19 @@ def record_observation(
     one snapshot gives one label, and the newest answer wins ("Y", then "N,
     sorry, it was clouds"), whether it came as a reply or as a report.  A
     "nearest" report that names its own place (*lat*, *lon*) is always a new
-    row.  A "later" report replaces the recipient's earlier one at the same
-    coordinates in the same clock hour, which is one reconstructed snapshot.
+    row, linked to nothing yet.  A "later" report replaces the recipient's
+    earlier one at the same coordinates in the same clock hour, which is one
+    reconstructed snapshot.
     """
     observed_at = _naive_utc(observed_at)
+    if link == "reply":  # the sender's clock may be ahead
+        observed_at = min(observed_at, utcnow())
     sub_ids = _subscription_ids(
         db, subscription_id=subscription_id, recipient=recipient
     )
 
     snapshot = earlier = None
+    names_place = lat is not None or lon is not None
     mine = (
         db.query(Observation)
         .filter(Observation.recipient == recipient)
@@ -210,11 +223,12 @@ def record_observation(
             Observation.observed_at >= hour,
             Observation.observed_at < hour + dt.timedelta(hours=1),
         ).first()
-    else:
+    elif alert is not None or link == "reply" or not names_place:
+        # A "nearest" report that names its own place is not about any snapshot
+        # logged here: it waits for its own (backfill.link_pending).
         find = _replied_alert_snapshot if link == "reply" else nearest_snapshot
         snapshot = alert or find(db, sub_ids, observed_at)
-        # A report that names its own place is not an answer about the snapshot's.
-        if snapshot is not None and lat is None and lon is None:
+        if snapshot is not None and not names_place:
             earlier = mine.filter(Observation.alert_log_id == snapshot.id).first()
     if earlier:
         # A Y/N that agrees adds nothing: it has no strength, note or time looked.
@@ -228,12 +242,7 @@ def record_observation(
     # An answer to a reach alert labels the site that was suggested: the linked
     # snapshot carries that site's factors, and the observation its position.
     # (Only an alert's snapshot has a site: "nearest" finds home snapshots.)
-    if (
-        snapshot is not None
-        and snapshot.site is not None
-        and lat is None
-        and lon is None
-    ):
+    if snapshot is not None and snapshot.site is not None and not names_place:
         lat, lon = snapshot.site.lat, snapshot.site.lon
 
     obs = Observation(

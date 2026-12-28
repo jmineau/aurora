@@ -1481,6 +1481,27 @@ def test_a_confirm_mail_goes_once_an_hour_per_member_and_address(api, on, smtp, 
     assert confirm(api, confirm_token(sent()[0])).status_code == 200
 
 
+@pytest.mark.parametrize("ended_by", ["sign-out", "another address", "undo"])
+def test_a_confirm_link_that_no_longer_works_does_not_hold_up_the_next(
+    api, on, smtp, people, ended_by
+):
+    who = people[ME][0]
+    if ended_by == "undo":
+        assert undo(api, moved(api, who)).status_code == 200
+    else:
+        change(api, who, NEW)
+        if ended_by == "sign-out":
+            api.post("/api/member/token", headers=bearer(who))
+        else:
+            change(api, who, "third@example.com")
+    before = len(sent())
+
+    assert change(api, who, NEW).json() == {"detail": member.EMAIL_ANSWER}
+    assert [m["To"] for m in sent()[before:]] == [NEW]
+    assert confirm(api, confirm_token(sent()[-1])).status_code == 200
+    assert who.address == NEW
+
+
 def test_a_change_request_cannot_show_who_is_a_member(
     api, on, smtp, people, monkeypatch
 ):
@@ -1520,6 +1541,29 @@ def test_confirm_mails_count_against_the_server_wide_cap(
     assert ask(api, OTHER).status_code == 202
     assert [m["To"] for m in sent()] == ["a@example.com"]
     assert who.pending_address == "a@example.com"
+
+
+def test_one_member_cannot_use_up_the_mails_of_everyone(
+    api, on, smtp, people, clock, monkeypatch
+):
+    monkeypatch.setattr(member, "_link_budget", common.Budget(100, 11))
+    who = people[ME][0]
+    # Taking turns, each request ends the link before it.
+    turns = ("a@example.com", "b@example.com")
+    for i in range(10):
+        assert change(api, who, turns[i % 2]).status_code == 202
+        clock[0] += 61
+    assert len(sent()) == 10
+    r = change(api, who, turns[0])
+    assert r.status_code == 429 and int(r.headers["retry-after"]) > 60
+    # A new sign-in token is the same member, and the last link still works.
+    assert len(sent()) == 10 and who.pending_address == turns[1]
+    api.post("/api/member/token", headers=bearer(who))
+    assert change(api, who, turns[0]).status_code == 429
+    assert len(sent()) == 10
+
+    ask(api, OTHER)
+    assert [m["To"] for m in sent()[10:]] == [OTHER]
 
 
 def test_a_failed_confirm_mail_does_not_use_up_the_hour(api, on, smtp, people):
@@ -2111,6 +2155,137 @@ def test_a_shared_photo_is_public_with_a_blurred_place_until_it_is_not(
     assert file(old.photo).status_code == 404
 
 
+@pytest.fixture
+def shared(api, on, people, memory_db, monkeypatch, tmp_path):
+    """A report of ME's with a photo that everyone sees; PHOTO_DIR is tmp_path."""
+    monkeypatch.setattr(settings, "photo_dir", str(tmp_path))
+    obs = Observation(
+        observed_at=NIGHT, saw_aurora=True, recipient=ME, lat=41.93, lon=-112.71
+    )
+    memory_db.add(obs)
+    memory_db.commit()
+    me = bearer(people[ME][0])
+    assert api.put(photo_path(obs), headers=me, content=JPEG).status_code == 204
+    r = api.put(photo_path(obs) + "/public", headers=me, json={"agree": True})
+    assert r.status_code == 204
+    return obs
+
+
+def broken(*args):
+    raise OSError(30, "Read-only file system")
+
+
+def shown(api) -> list[str]:
+    """The names on the public list whose pictures are served."""
+    names = [p["name"] for p in api.get("/api/public/photos?days=0").json()]
+    return [
+        n for n in names if api.get(f"/api/public/photos/{n}.jpg").status_code == 200
+    ]
+
+
+@pytest.mark.parametrize("fails", ["write_public", "remove"])
+def test_a_photo_that_could_not_be_removed_can_be_removed_again(
+    api, people, shared, monkeypatch, tmp_path, fails
+):
+    path, me, name = photo_path(shared), bearer(people[ME][0]), shared.photo
+    with monkeypatch.context() as failing:
+        failing.setattr(photos, fails, broken)
+        assert api.delete(path, headers=me).status_code == 503
+    # Nothing changed: still its member's and still public, on the page and on
+    # the map.
+    assert api.get(path, headers=me).status_code == 200
+    mine = api.get("/api/member/observations", headers=me).json()
+    assert [o["public"] for o in mine] == [True] and shown(api) == [name]
+
+    assert api.delete(path, headers=me).status_code == 204
+    assert shown(api) == []
+    assert [f.name for f in tmp_path.iterdir()] == ["public.json"]
+
+
+def test_a_share_that_was_refused_does_not_go_public_later(
+    api, people, shared, memory_db, monkeypatch
+):
+    monkeypatch.setattr(photos, "SessionLocal", lambda: memory_db)
+    monkeypatch.setattr(memory_db, "close", lambda: None)
+    share, me, name = (
+        photo_path(shared) + "/public",
+        bearer(people[ME][0]),
+        shared.photo,
+    )
+
+    def share_on_a_full_disk() -> bool:
+        """Whether the member's page then says that the photo is public."""
+        with monkeypatch.context() as failing:
+            failing.setattr(photos, "write_public", broken)
+            assert api.put(share, headers=me, json={"agree": True}).status_code == 503
+        return api.get("/api/member/observations", headers=me).json()[0]["public"]
+
+    # Shared already: the list still has it, and the page must not say otherwise.
+    assert share_on_a_full_disk() is True and shown(api) == [name]
+
+    assert api.delete(share, headers=me).status_code == 204
+    assert share_on_a_full_disk() is False
+    photos.refresh()  # the next start, or the daily job
+    assert shown(api) == []
+
+
+def test_a_replaced_photo_is_not_public_when_its_files_stay(
+    api, people, shared, monkeypatch
+):
+    path, me, old = photo_path(shared), bearer(people[ME][0]), shared.photo
+    with monkeypatch.context() as failing:
+        failing.setattr(photos, "remove", broken)
+        r = api.put(path, headers=me, content=jpeg("green"))
+    assert r.status_code == 204 and shared.photo != old
+    assert shown(api) == []
+    assert api.get(f"/api/public/photos/{old}.jpg").status_code == 404
+
+
+def test_a_shared_photo_is_not_replaced_when_the_list_cannot_be_written(
+    api, people, shared, monkeypatch, tmp_path
+):
+    path, me, old = photo_path(shared), bearer(people[ME][0]), shared.photo
+    before = sorted(tmp_path.iterdir())
+    with monkeypatch.context() as failing:
+        failing.setattr(photos, "write_public", broken)
+        r = api.put(path, headers=me, content=jpeg("green"))
+    assert r.status_code == 503
+    # As it was: the old photo, still public, and nothing left of the new one.
+    assert shared.photo == old and shown(api) == [old]
+    assert sorted(tmp_path.iterdir()) == before
+
+
+@pytest.mark.parametrize("fails", [["remove"], ["write_public", "remove"]])
+def test_a_photo_file_that_stays_behind_is_named_in_the_log(
+    api, people, shared, monkeypatch, tmp_path, caplog, fails
+):
+    path, me = photo_path(shared), bearer(people[ME][0])
+    with monkeypatch.context() as failing:
+        for name in fails:
+            failing.setattr(photos, name, broken)
+        api.put(path, headers=me, content=jpeg("green"))
+    (left,) = {f.name[:32] for f in tmp_path.glob("*.jpg")} - {shared.photo}
+    assert left in caplog.text
+
+
+def test_a_shared_photo_stays_on_the_map_when_its_replacement_is_not_saved(
+    api, people, shared, memory_db, monkeypatch, tmp_path
+):
+    path, me, old = photo_path(shared), bearer(people[ME][0]), shared.photo
+    before = sorted(tmp_path.iterdir())
+
+    def locked():
+        raise RuntimeError("database is locked")
+
+    with monkeypatch.context() as failing:
+        failing.setattr(memory_db, "commit", locked)
+        with pytest.raises(RuntimeError, match="locked"):
+            api.put(path, headers=me, content=jpeg("green"))
+    # The list was written without it before the commit failed.
+    assert shared.photo == old and shown(api) == [old]
+    assert sorted(tmp_path.iterdir()) == before
+
+
 def test_photos_are_off_without_a_folder_and_limited_per_member(
     api, on, people, memory_db, monkeypatch, tmp_path
 ):
@@ -2231,6 +2406,31 @@ def test_subscribe_gets_or_creates_the_recipient(api, on, memory_db):
     assert [p["address"] for p in places] == ["41.7,-111.8", "45.7,-111.0"]
     # The private API does not hand the token out.
     assert who.manage_token not in first.text + second.text
+
+
+def test_subscribe_cannot_take_the_address_an_undo_goes_back_to(
+    api, on, smtp, people, memory_db, monkeypatch
+):
+    looked_up = []
+
+    def geocode(address):
+        looked_up.append(address)
+        return 41.7, -111.8
+
+    monkeypatch.setattr(json_api, "geocode", geocode)
+    who = people[ME][0]
+    token = moved(api, who)
+    body = {"channel": "email", "recipient": ME.upper(), "locations": ["Logan, UT"]}
+    r = api.post("/subscribe", json=body)
+    assert r.status_code == 409 and "undo" in r.json()["detail"]
+    assert memory_db.query(Recipient).filter_by(address=ME).count() == 0
+    assert looked_up == []
+    # Any other address is added as before.
+    other = body | {"recipient": "third@example.com"}
+    assert api.post("/subscribe", json=other).status_code == 201
+
+    assert undo(api, token).status_code == 200
+    assert who.address == ME
 
 
 def test_subscribe_writes_nothing_when_a_place_is_not_found(

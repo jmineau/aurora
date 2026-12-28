@@ -114,6 +114,13 @@ class TestMetrics:
         p = np.array([0.9, 0.8, 0.2, 0.1])
         assert roc_auc(y, p) == pytest.approx(0.0)
 
+    def test_auc_counts_a_tie_as_half(self):
+        y = np.array([1, 1, 0, 0])
+        assert evaluate(y, np.full(4, 0.5))["roc_auc"] == pytest.approx(0.5)
+        # One of the four pairs ties, the other three are in order.
+        p = np.array([0.9, 0.5, 0.5, 0.1])
+        assert roc_auc(y, p) == pytest.approx(3.5 / 4)
+
     def test_auc_single_class_is_nan(self):
         assert np.isnan(roc_auc(np.array([1, 1.0]), np.array([0.5, 0.6])))
 
@@ -340,6 +347,38 @@ class TestAssembleAndCalibrate:
         loaded = Calibration.load(path)
         assert loaded.coefficients == cal.coefficients
         assert loaded.intercept == pytest.approx(cal.intercept)
+
+    @pytest.mark.parametrize(
+        ("saw", "blank", "writes", "earlier"),
+        [
+            (1, 0, False, None),
+            (0, 12, False, None),
+            (12, 9, False, object()),
+            (10, 10, True, None),
+        ],
+    )
+    def test_the_command_writes_only_with_enough_of_both_labels(
+        self, db, monkeypatch, capsys, saw, blank, writes, earlier
+    ):
+        import aurora.db
+        from aurora.calibration.fit import main
+
+        self._seed(db, [(0.0, True)] * saw + [(100.0, False)] * blank)
+        written = []
+        monkeypatch.setattr(aurora.db, "init_db", lambda: None)
+        monkeypatch.setattr(aurora.db, "SessionLocal", lambda: db)
+        monkeypatch.setattr(Calibration, "to_json", lambda self: written.append(self))
+        monkeypatch.setattr(Calibration, "load", lambda: earlier)
+        monkeypatch.setattr("sys.argv", ["aurora-calibrate"])
+        if writes:
+            main()
+        else:
+            with pytest.raises(SystemExit, match=f"there are {saw} and {blank}") as e:
+                main()
+            # An earlier file may be a bad one: the refusal says it is still in use.
+            assert ("still in use" in str(e.value)) == (earlier is not None)
+        assert len(written) == writes
+        assert "Aurora model calibration" in capsys.readouterr().out
 
 
 # ── Kp / OVATION double-count ─────────────────────────────────────────────────

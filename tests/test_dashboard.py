@@ -6,6 +6,7 @@ httpx.MockTransport for the batched fetchers), and the geocoder is stubbed.
 """
 
 import asyncio
+import dataclasses
 import datetime as dt
 import json
 import re
@@ -570,6 +571,31 @@ class TestGridEndpoint:
         d = web.get("/api/public/oval").json()
         assert d["step_deg"] == 2 and d["cells"] and len(d["cells"][0]) == 3
 
+    def test_oval_is_worked_out_once_per_ovation_download(self, web, monkeypatch):
+        read = []
+
+        class Interp:
+            def __init__(self, prob):
+                self._values = make_interp(prob=prob).values
+
+            @property
+            def values(self):
+                read.append(1)
+                return self._values
+
+        async def space_weather(client):
+            return sw
+
+        monkeypatch.setattr(grid, "space_weather", space_weather)
+        sw = dataclasses.replace(make_sw(), interp=Interp(70.0))
+        first = web.get("/api/public/oval").json()
+        assert web.get("/api/public/oval").json() == first
+        assert len(read) == 1 and first["cells"][0][2] == 70
+
+        sw = dataclasses.replace(sw, interp=Interp(40.0))  # the next download
+        assert web.get("/api/public/oval").json()["cells"][0][2] == 40
+        assert len(read) == 2
+
 
 class FakeResult:
     def __init__(self, lat, lon, dark=1.0):
@@ -739,6 +765,53 @@ class TestKpOutlook:
             b = await kp_outlook.fetch_kp_outlook(client)
         assert a == b and len(hits) == 1
 
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            httpx.Response(500),
+            httpx.Response(200, text='[{"time_tag": "2026-12-'),
+            httpx.Response(200, json=[]),
+            httpx.Response(200, json=[{"time_tag": None, "kp": None}]),
+            httpx.Response(200, text="null"),
+        ],
+        ids=["error", "truncated", "empty", "no usable entry", "null"],
+    )
+    async def test_a_failed_refresh_keeps_the_last_outlook_for_hours(
+        self, monkeypatch, answer
+    ):
+        now = dt.datetime.now(dt.UTC)
+        held = [kp_outlook.KpStep(now, 4.0, "predicted")]
+        asked = []
+
+        def handler(request):
+            asked.append(1)
+            return answer
+
+        def hold(hours):
+            copy = (held, now - dt.timedelta(hours=hours))
+            monkeypatch.setattr(kp_outlook, "_cache", copy)
+            monkeypatch.setattr(kp_outlook, "_retry_at", None)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            hold(hours=5)
+            for _ in range(10):
+                assert await kp_outlook.fetch_kp_outlook(client) == held
+            # NOAA is left alone for a minute, then asked again.
+            assert len(asked) == 1
+            monkeypatch.setattr(kp_outlook, "_retry_at", now)
+            assert await kp_outlook.fetch_kp_outlook(client) == held
+            assert len(asked) == 2
+
+            # Too old, or none: an error, which the pages show as one.
+            hold(hours=7)
+            for _ in range(2):
+                with pytest.raises(RuntimeError, match="No Kp outlook"):
+                    await kp_outlook.fetch_kp_outlook(client)
+            assert len(asked) == 3
+            monkeypatch.setattr(kp_outlook, "_cache", None)
+            with pytest.raises((httpx.HTTPError, TypeError, ValueError)):
+                await kp_outlook.fetch_kp_outlook(client)
+
     def test_endpoint_trims_old_history(self, web, monkeypatch):
         now = dt.datetime.now(dt.UTC)
         steps = [
@@ -851,6 +924,15 @@ class TestPage:
         )
         assert again.status_code == 304
         assert again.headers["cache-control"] == "no-cache"
+
+    @pytest.mark.parametrize(
+        "name", ["index.html", "account.html", "observations.html", "admin.html"]
+    )
+    def test_the_pages_have_their_policy_under_static_too(self, web, name):
+        r = web.get(f"/static/{name}")
+        assert r.status_code == 200
+        assert r.headers["content-security-policy"] == common.CONTENT_SECURITY_POLICY
+        assert r.headers["x-content-type-options"] == "nosniff"
 
     def test_csp_and_no_inline_script_or_style(self, web):
         """The policy has no 'unsafe-inline', so the pages must not need it."""

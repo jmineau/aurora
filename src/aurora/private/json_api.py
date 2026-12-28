@@ -226,6 +226,9 @@ def subscribe(req: SubscribeRequest, db: Session = Depends(get_db)):
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    if req.channel == channels.EmailNotifier.channel:
+        admin.refuse_undoable(db, recipient)
+
     # Geocode first: nothing is written (no write lock held) during a slow lookup.
     places: list[tuple[str, float, float]] = []
     for address in req.locations:
@@ -339,8 +342,9 @@ def report_observation(req: ReportRequest, db: Session = Depends(get_db)):
     Record a ground-truth sighting used to calibrate the model.
 
     Provide *phone* or *recipient* (to link to a subscriber's check snapshots)
-    and/or *location*.  The observation is linked to the nearest logged snapshot so it
-    carries the factor vector that was present at the time.
+    and/or *location*.  Without a location the observation is linked to the nearest
+    logged snapshot so it carries the factor vector that was present at the time;
+    with one it waits for the conditions at that place to be reconstructed.
     """
     lat = lon = None
     if req.location:
@@ -378,6 +382,7 @@ async def sms_inbound(request: Request, From: str = Form(""), Body: str = Form("
     (YES too, but only when all are stopped, since YES is otherwise a "saw it"
     reply), and HELP gets a one-line description.  Anything else is classified
     as saw/didn't-see and linked to the most recent alert sent to that number.
+    A number with no subscription, active or stopped, gets no answer at all.
     Responds with TwiML so Twilio can relay a confirmation back to the user.
     """
     form = await request.form()
@@ -402,9 +407,11 @@ async def sms_inbound(request: Request, From: str = Form(""), Body: str = Form("
             )
             # Twilio sends its own STOP confirmation; reply with nothing.
             return _twiml(None)
-        if keyword == "start" or (
-            keyword == "yes" and subs and not any(s.active for s in subs)
-        ):
+        if not subs:
+            # A wrong number or a stranger: each answer is a billed SMS to someone
+            # who never opted in, and a "Y" would be nobody's label.
+            return _twiml(None)
+        if keyword == "start" or (keyword == "yes" and not any(s.active for s in subs)):
             for sub in subs:
                 # A place taken off the member page stays off.
                 sub.active = sub.removed_at is None

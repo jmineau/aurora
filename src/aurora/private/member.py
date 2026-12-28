@@ -37,6 +37,7 @@ change, which need the token mailed to the new and to the old address.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as dt
 import logging
 import secrets
@@ -108,11 +109,15 @@ _PAGE_HEADERS = {
 # link of an email change goes to an address a member typed.  Each of those
 # mails comes out of the allowance the alerts need: a sign-in code once a
 # minute and ten times a day per address, a confirm link once an hour per
-# member and address, and one cap on both for the whole server (5 a minute,
-# 100 a day).
-# shortcut: in memory, so all three reset on restart; move to the database if a restart is ever used to get around them.
+# member and address while the last one still works, and one cap on both for
+# the whole server (5 a minute, 100 a day).  A member's confirm links have an
+# allowance of their own under that cap, or one sign-in could use it all up
+# and stop everyone's codes.
+# shortcut: in memory, so all of them reset on restart; move to the database if a restart is ever used to get around them.
 _LINK_GAP_S = 3600.0
 _link_sent: dict[str, float] = {}
+_CONFIRMS_PER_DAY = 10  # tries, sent or not
+_confirms_sent: dict[str, Budget] = {}  # by member id
 _code_sent: dict[str, Budget] = {}
 _link_budget = Budget(per_minute=5, per_day=100)
 # How often the code request says that no alerts go to an address.  Past it
@@ -172,6 +177,7 @@ _ALERT_NIGHT = dt.timedelta(hours=12)
 def reset() -> None:
     """Forget when links and codes were sent (tests)."""
     _link_sent.clear()
+    _confirms_sent.clear()
     _code_sent.clear()
     _link_budget._calls.clear()
     _no_alerts_budget._calls.clear()
@@ -559,12 +565,20 @@ def observations_page():
     return FileResponse(STATIC_DIR / "observations.html", headers=_PAGE_HEADERS)
 
 
+def _confirms(key: str) -> Budget:
+    """Return the allowance of the member in the *key* of a confirm link."""
+    return _confirms_sent.setdefault(
+        key.split()[0], Budget(_CONFIRMS_PER_DAY, _CONFIRMS_PER_DAY)
+    )
+
+
 def _may_mail(key: str, code: bool = False) -> bool:
     """
     Take one member mail from the limits; False if it may not go.
 
     *key* names what is limited: an address for a sign-in *code*, a member and
-    an address for a confirm link.
+    an address for a confirm link.  429 past the member's own allowance of
+    confirm links: "on its way" would be untrue, and it says nothing of others.
     """
     now = time.monotonic()
     if code:
@@ -577,6 +591,10 @@ def _may_mail(key: str, code: bool = False) -> bool:
         # Collect-only would write the link or the code to the log; they must only be mailed.
         log.warning("A member mail was asked for, but SMTP is not configured.")
         return False
+    if not code:
+        wait = _confirms(key).take(now)
+        if wait is not None:
+            raise too_many(wait, "email changes")
     if _link_budget.take() is not None:
         log.warning("Member mail not sent: the server-wide cap is reached.")
         return False
@@ -596,7 +614,8 @@ def _mail(address: str, subject: str, body: str, key: str = "") -> None:
             channels.mask_recipient(address),
             exc,
         )
-        # Let them ask again; the server-wide cap still bounds the retries.
+        # Let them ask again; the member's allowance for the day and the
+        # server-wide cap still bound the retries.
         _link_sent.pop(key, None)
         _code_sent.pop(key, None)
 
@@ -1071,23 +1090,30 @@ def put_photo(
         old, was_public = obs.photo, obs.photo_public_at is not None
         obs.photo, obs.photo_public_at = name, None
         try:
-            db.commit()
-        except Exception:
-            photos.remove(folder, name)
+            if was_public:
+                photos.unlist(db, folder)
+            else:
+                db.commit()
+        except Exception as exc:
+            db.rollback()
+            try:
+                photos.remove(folder, name)
+            except OSError as left:
+                log.warning("Photo %s was not saved, nor deleted: %s", name, left)
+            if was_public:
+                # The old photo is still shared: the list may have dropped it.
+                with contextlib.suppress(OSError):
+                    photos.write_public(db, folder)
+            if isinstance(exc, OSError):
+                log.warning("Could not write the list of shared photos: %s", exc)
+                raise _photos_away() from None
             raise
         if old:
-            photos.remove(folder, old)
-        if was_public:
-            _relist(db, folder)
-
-
-def _relist(db: Session, folder: Path) -> None:
-    """Take a photo whose files are gone off the public list."""
-    try:
-        photos.write_public(db, folder)
-    except OSError as exc:
-        # The work is done and the name on the list has no file to serve.
-        log.warning("Could not write the list of shared photos: %s", exc)
+            try:
+                photos.remove(folder, old)
+            except OSError as exc:
+                # The new photo is in place and the old one is off the list.
+                log.warning("Photo %s was replaced but not deleted: %s", old, exc)
 
 
 @router.get("/observations/{observation_id}/photo", summary="My photo of that night.")
@@ -1123,11 +1149,23 @@ def delete_photo(
         obs = _my_observation(db, member, observation_id)
         old, was_public = obs.photo, obs.photo_public_at is not None
         obs.photo = obs.photo_public_at = None
+        db.flush()
+        try:
+            # The row last: while it names the photo, its member can try again.
+            if was_public:
+                photos.write_public(db, folder)
+            if old:
+                photos.remove(folder, old)
+        except OSError as exc:
+            db.rollback()
+            log.warning("Could not remove a photo from %s: %s", folder, exc)
+            if was_public:
+                # The report still says public, so the list must too, now and
+                # not whenever it is next written.
+                with contextlib.suppress(OSError):
+                    photos.write_public(db, folder)
+            raise _photos_away() from None
         db.commit()
-        if old:
-            photos.remove(folder, old)
-        if was_public:
-            _relist(db, folder)
 
 
 class ShareIn(BaseModel):
@@ -1171,12 +1209,16 @@ def share_photo(
 
 
 def _share(db: Session, obs: Observation, folder: Path, public: bool) -> None:
+    before = obs.photo_public_at
     try:
         photos.share(db, obs, folder, public)
     except OSError as exc:
-        # The list could not be written.  An unshare is undone with it, so
-        # the photo is still shown and its member is told so.
+        # The list could not be written, so the row goes back to what the list
+        # says.  A share is committed by now: left there, the photo would go
+        # public with the next list, after its member was told it did not.
         db.rollback()
+        obs.photo_public_at = before
+        db.commit()
         log.warning("Could not write the list of shared photos: %s", exc)
         raise _photos_away() from None
 
@@ -1364,6 +1406,14 @@ def request_email_change(
     # sign-in codes: sharing one would show whether the address is a member's,
     # and let one member hold up another's sign-in.  A space is in no address.
     key = f"{member.id} {address}"
+    # The hour protects a mailed link that still works.  One that was cancelled,
+    # replaced, used or is too old must not hold up the next.
+    if (
+        member.pending_address != address
+        or member.pending_expires_at is None
+        or member.pending_expires_at <= utcnow()
+    ):
+        _link_sent.pop(key, None)
     # Only when the mail goes out: a second request within the hour must not
     # replace the token in the mail that was sent.
     if _may_mail(key):

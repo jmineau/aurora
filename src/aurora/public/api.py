@@ -905,11 +905,14 @@ class _RecheckedStaticFiles(StaticFiles):
 
     Without a ``Cache-Control`` a browser may keep a file for a tenth of its
     age, so after an update a page ran its new HTML with the old stylesheet.
+    The pages are in this folder too, so they carry their policy here as well.
     """
 
     def file_response(self, *args, **kwargs) -> Response:
         response = super().file_response(*args, **kwargs)
         response.headers["Cache-Control"] = "no-cache"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
         return response
 
 

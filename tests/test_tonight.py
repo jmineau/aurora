@@ -78,6 +78,18 @@ class TestNightHours:
             -1
         ] < NOON + dt.timedelta(hours=21)
 
+    def test_just_after_sunrise_it_is_the_coming_night(self):
+        # Salt Lake City, where the sun rises at 14:50 UTC.
+        def hours(minute):
+            now = dt.datetime(2026, 12, 27, 14, minute, tzinfo=UTC)
+            return tonight.night_hours(40.76, -111.89, now)
+
+        last_night = dt.datetime(2026, 12, 27, 14, tzinfo=UTC)
+        assert hours(45) == [last_night]
+        after = hours(55)
+        assert after[0] == dt.datetime(2026, 12, 28, 1, tzinfo=UTC)
+        assert after[-1] == dt.datetime(2026, 12, 28, 14, tzinfo=UTC)
+
     def test_midnight_sun_has_no_night(self):
         assert (
             tonight.night_hours(78.2, 15.6, dt.datetime(2026, 6, 21, 12, tzinfo=UTC))

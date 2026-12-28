@@ -58,7 +58,9 @@ def night_hours(lat: float, lon: float, now: dt.datetime) -> list[dt.datetime]:
     hours: list[dt.datetime] = []
     for k in range(_HOURS_AHEAD + 1):
         t = start + dt.timedelta(hours=k)
-        if _darkness(lat, lon, t) > 0.0:
+        # The hour under way counts only if it is still dark: after sunrise it is
+        # the end of last night.
+        if _darkness(lat, lon, t) > 0.0 and (k or _darkness(lat, lon, now) > 0.0):
             hours.append(t)
         elif hours:
             break

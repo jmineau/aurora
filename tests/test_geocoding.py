@@ -1,8 +1,12 @@
-"""Tests for the geocode cache on disk (aurora.geocoding).  Offline."""
+"""Tests for the place search and its cache on disk (aurora.geocoding).  Offline."""
 
 import pickle
+import time
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace as NS
 
 import pytest
+from geopy.exc import GeocoderUnavailable
 
 from aurora import geocoding
 
@@ -28,3 +32,48 @@ def test_a_damaged_cache_is_ignored_with_a_warning(cache_file, caplog, keep):
     geocoding.init_cache()
     assert geocoding._cache == {}
     assert "geocode_cache.pkl" in caplog.text
+
+
+def test_searches_at_once_reach_nominatim_one_by_one_with_a_gap(
+    cache_file, monkeypatch
+):
+    calls = []
+
+    def _search(address):
+        calls.append((address, time.monotonic()))
+        return NS(latitude=41.7, longitude=-111.8)
+
+    def _reverse(point, **kwargs):
+        calls.append(("reverse", time.monotonic()))
+
+    monkeypatch.setattr(geocoding, "_geolocator", NS(geocode=_search, reverse=_reverse))
+    monkeypatch.setattr(geocoding._nominatim, "min_delay_seconds", 0.1)
+    names = ["Logan", "Preston", "Snowville", "Logan"]
+    with ThreadPoolExecutor(len(names)) as pool:
+        assert set(pool.map(geocoding.geocode, names)) == {(41.7, -111.8)}
+    # A reverse lookup takes its turn too.
+    assert geocoding.reverse_place(41.7, -111.8) is None
+
+    *searches, last = [name for name, _ in calls]
+    assert sorted(searches) == ["Logan", "Preston", "Snowville"] and last == "reverse"
+    times = [when for _, when in calls]
+    assert all(b - a > 0.09 for a, b in zip(times, times[1:], strict=False))
+    assert set(pickle.loads(cache_file.read_bytes())) == set(names)
+
+    # Neither a known name nor coordinates wait for a turn.
+    monkeypatch.setattr(geocoding._nominatim, "min_delay_seconds", 3600)
+    assert geocoding.geocode("Logan") == (41.7, -111.8)
+    assert geocoding.geocode("64.2,-21.9") == (64.2, -21.9)
+
+
+def test_a_failed_search_raises_and_is_not_repeated(cache_file, monkeypatch):
+    calls = []
+
+    def _down(address):
+        calls.append(address)
+        raise GeocoderUnavailable("down")
+
+    monkeypatch.setattr(geocoding, "_geolocator", NS(geocode=_down))
+    with pytest.raises(GeocoderUnavailable):
+        geocoding.geocode("Logan")
+    assert calls == ["Logan"]

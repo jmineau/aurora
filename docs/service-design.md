@@ -237,10 +237,13 @@ How it works, and why:
   request replaces the first, and "Sign out everywhere else" cancels a change that is waiting.
   The confirm mail goes to an address someone typed, so it is limited like
   the sign-in code: once an hour per member and address, out of the same cap
-  for the whole server. Its hour is apart from the limit on the address's
+  for the whole server. A link that no longer works (cancelled, replaced or
+  used) does not count, so asking again mails a new one. Its hour is apart from the limit on the address's
   sign-in codes.
-  A member who wanted to could still use up the day's cap by asking for
-  changes, and the hour is per address as typed, so `name+1@` and `name+2@`
+  A member also gets at most ten tries a day at a confirm mail, to any
+  address and sent or not, so one sign-in cannot use up the cap and stop
+  everyone's codes.
+  Within that the hour is per address as typed, so `name+1@` and `name+2@`
   reach one mailbox; members are people the host added.
 - **The old address can undo the change for 7 days.** Whoever is signed in
   can move the alerts to an address of their own, and so can a
