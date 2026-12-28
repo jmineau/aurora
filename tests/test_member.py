@@ -2042,6 +2042,77 @@ def test_a_shared_photo_is_public_with_a_blurred_place_until_it_is_not(
     assert file(old.photo).status_code == 404
 
 
+@pytest.fixture
+def shared(api, on, people, memory_db, monkeypatch, tmp_path):
+    """A report of ME's with a photo that everyone sees; PHOTO_DIR is tmp_path."""
+    monkeypatch.setattr(settings, "photo_dir", str(tmp_path))
+    obs = Observation(
+        observed_at=NIGHT, saw_aurora=True, recipient=ME, lat=41.93, lon=-112.71
+    )
+    memory_db.add(obs)
+    memory_db.commit()
+    me = bearer(people[ME][0])
+    assert api.put(photo_path(obs), headers=me, content=JPEG).status_code == 204
+    r = api.put(photo_path(obs) + "/public", headers=me, json={"agree": True})
+    assert r.status_code == 204
+    return obs
+
+
+def broken(*args):
+    raise OSError(30, "Read-only file system")
+
+
+def shown(api) -> list[str]:
+    """The names on the public list whose pictures are served."""
+    names = [p["name"] for p in api.get("/api/public/photos?days=0").json()]
+    return [
+        n for n in names if api.get(f"/api/public/photos/{n}.jpg").status_code == 200
+    ]
+
+
+@pytest.mark.parametrize("fails", ["write_public", "remove"])
+def test_a_photo_that_could_not_be_removed_can_be_removed_again(
+    api, people, shared, monkeypatch, tmp_path, fails
+):
+    path, me, name = photo_path(shared), bearer(people[ME][0]), shared.photo
+    with monkeypatch.context() as failing:
+        failing.setattr(photos, fails, broken)
+        assert api.delete(path, headers=me).status_code == 503
+    # Still its member's.  Public only if the list could not be changed.
+    assert api.get(path, headers=me).status_code == 200
+    assert shown(api) == ([name] if fails == "write_public" else [])
+
+    assert api.delete(path, headers=me).status_code == 204
+    assert shown(api) == []
+    assert [f.name for f in tmp_path.iterdir()] == ["public.json"]
+
+
+def test_a_replaced_photo_is_not_public_when_its_files_stay(
+    api, people, shared, monkeypatch
+):
+    path, me, old = photo_path(shared), bearer(people[ME][0]), shared.photo
+    with monkeypatch.context() as failing:
+        failing.setattr(photos, "remove", broken)
+        r = api.put(path, headers=me, content=jpeg("green"))
+    assert r.status_code == 204 and shared.photo != old
+    assert shown(api) == []
+    assert api.get(f"/api/public/photos/{old}.jpg").status_code == 404
+
+
+def test_a_shared_photo_is_not_replaced_when_the_list_cannot_be_written(
+    api, people, shared, monkeypatch, tmp_path
+):
+    path, me, old = photo_path(shared), bearer(people[ME][0]), shared.photo
+    before = sorted(tmp_path.iterdir())
+    with monkeypatch.context() as failing:
+        failing.setattr(photos, "write_public", broken)
+        r = api.put(path, headers=me, content=jpeg("green"))
+    assert r.status_code == 503
+    # As it was: the old photo, still public, and nothing left of the new one.
+    assert shared.photo == old and shown(api) == [old]
+    assert sorted(tmp_path.iterdir()) == before
+
+
 def test_photos_are_off_without_a_folder_and_limited_per_member(
     api, on, people, memory_db, monkeypatch, tmp_path
 ):

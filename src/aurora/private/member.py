@@ -37,6 +37,7 @@ change, which need the token mailed to the new and to the old address.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as dt
 import logging
 import secrets
@@ -1065,23 +1066,24 @@ def put_photo(
         old, was_public = obs.photo, obs.photo_public_at is not None
         obs.photo, obs.photo_public_at = name, None
         try:
-            db.commit()
-        except Exception:
-            photos.remove(folder, name)
+            if was_public:
+                photos.unlist(db, folder)
+            else:
+                db.commit()
+        except Exception as exc:
+            db.rollback()
+            with contextlib.suppress(OSError):
+                photos.remove(folder, name)
+            if isinstance(exc, OSError):
+                log.warning("Could not write the list of shared photos: %s", exc)
+                raise _photos_away() from None
             raise
         if old:
-            photos.remove(folder, old)
-        if was_public:
-            _relist(db, folder)
-
-
-def _relist(db: Session, folder: Path) -> None:
-    """Take a photo whose files are gone off the public list."""
-    try:
-        photos.write_public(db, folder)
-    except OSError as exc:
-        # The work is done and the name on the list has no file to serve.
-        log.warning("Could not write the list of shared photos: %s", exc)
+            try:
+                photos.remove(folder, old)
+            except OSError as exc:
+                # The new photo is in place and the old one is off the list.
+                log.warning("Photo %s was replaced but not deleted: %s", old, exc)
 
 
 @router.get("/observations/{observation_id}/photo", summary="My photo of that night.")
@@ -1117,11 +1119,18 @@ def delete_photo(
         obs = _my_observation(db, member, observation_id)
         old, was_public = obs.photo, obs.photo_public_at is not None
         obs.photo = obs.photo_public_at = None
+        db.flush()
+        try:
+            # The row last: while it names the photo, its member can try again.
+            if was_public:
+                photos.write_public(db, folder)
+            if old:
+                photos.remove(folder, old)
+        except OSError as exc:
+            db.rollback()
+            log.warning("Could not remove a photo from %s: %s", folder, exc)
+            raise _photos_away() from None
         db.commit()
-        if old:
-            photos.remove(folder, old)
-        if was_public:
-            _relist(db, folder)
 
 
 class ShareIn(BaseModel):
