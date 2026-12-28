@@ -15,7 +15,9 @@
   function when(iso) {
     if (!iso) return "–";
     var s = /[zZ]|[+-]\d\d:\d\d$/.test(iso) ? iso : iso + "Z";
-    return new Date(s).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+    var d = new Date(s), o = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
+    if (d.getFullYear() !== new Date().getFullYear()) o.year = "numeric";
+    return d.toLocaleString([], o);
   }
   var num = function (v, d) { return v === null || v === undefined ? "–" : Number(v).toFixed(d || 0); };
   function pill(text, kind) { return el("span", "pill " + kind, text); }
@@ -61,6 +63,7 @@
 
   function render(d) {
     $("updated").textContent = "As of " + when(d.generated_at);
+    $("pairings-box").hidden = !d.pairings.length;
     var h = d.health, health = $("health");
     health.textContent = "";
     health.appendChild(card("Scheduler", h.scheduler_running ? pill("running", "good") : pill("stopped", "warn"),
@@ -135,13 +138,11 @@
     cards.appendChild(card("In use", used ? pill("fitted", "good") : pill("hand weights", "off"),
       used ? d.in_use.n_samples + " labels, " + when(d.in_use.trained_at) : "no fit loaded"));
     [["Saw aurora", d.seen], ["Saw nothing", d.blank]].forEach(function (k) {
-      var bar = el("progress");
-      bar.max = d.needed;
-      bar.value = Math.min(k[1], d.needed);
-      bar.setAttribute("aria-label", k[0] + ": " + k[1] + " of " + d.needed + " needed for a fit");
+      var bar = el("div", "meter");
+      bar.appendChild(el("i")).style.width = 100 * Math.min(k[1] / d.needed, 1) + "%";
       cards.appendChild(card(k[0], k[1] + (k[1] < d.needed ? " of " + d.needed : ""))).appendChild(bar);
     });
-    cards.appendChild(card("Waiting", String(d.waiting), "for that night's conditions"));
+    cards.appendChild(card("Waiting", String(d.waiting), "for the archives"));
     if (d.skill) {
       cards.appendChild(card("Brier score", d.skill.brier.toFixed(3),
         "lower is better; " + d.skill.brier_of_average.toFixed(3) + " knows nothing"));

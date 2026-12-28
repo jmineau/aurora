@@ -47,10 +47,10 @@ subscribers can change their own alerts at `/account`. There is no password:
    for 15 minutes; capitals and the hyphen do not matter.
 3. That browser stays signed in, so the email does not need to be kept.
 
-The page lists your places. For each you can change the threshold, set or
+The page lists your places, each on one line with its last score. Click one to change the threshold, set or
 clear the [drive limit](#worth-the-drive) in hours of driving, and turn its
 alerts off or on. Both numbers have a slider and a box to type in.
-"Pause all alerts" turns every place off.
+"Pause all alerts" at the bottom turns every place off.
 
 "Add a place" takes a town or coordinates like `41.92,-112.71`; its alerts
 start at the default threshold. A page holds five places. "Remove" takes a

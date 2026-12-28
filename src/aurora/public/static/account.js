@@ -84,6 +84,7 @@
   function slider(label, value, max, step, unit, per) {
     var row = el("div", "slide"), i = el("input"), box = el("input"), after = el("span"), moved = false;
     function said() {
+      i.style.setProperty("--at", 100 * i.value / max + "%");  // where the track's color ends
       after.textContent = unit && (box.value === "0" ? "off" : unit);
       i.setAttribute("aria-valuetext", box.value + " " + after.textContent);
     }
@@ -102,20 +103,27 @@
     i.addEventListener("input", function () { moved = true; show(Number(i.value)); });
     box.addEventListener("input", function () { moved = true; i.value = String(box.value * per); said(); });
     [el("span", "", label), i, box, after].forEach(function (n) { row.appendChild(n); });
-    return { row: row, value: function () { return !moved ? undefined : per === 1 ? Number(box.value) : Math.round(box.value * per); } };
+    return { row: row, box: box, value: function () { return !moved ? undefined : per === 1 ? Number(box.value) : Math.round(box.value * per); } };
   }
 
+  // A place is one line, and its settings open under it: one at a time, by the shared name.
   function place(sub) {
-    var form = el("form", "card place");
+    var item = el("details", "place"), head = item.appendChild(el("summary")), form = item.appendChild(el("form"));
+    item.name = "place";
     form.setAttribute("aria-label", sub.address);  // tells one place's "Save" from the next
-    var head = form.appendChild(el("div", "page-head"));
     head.appendChild(el("h3", "", sub.address));
-    if (sub.score !== null) head.appendChild(el("span", "now", "now ")).appendChild(el("b", "", String(Math.round(sub.score))));
+    var now = head.appendChild(el("span", "now"));
     var threshold = slider("Alert at", sub.threshold, 100, 1, "", 1);
     var drive = slider("Drive up to", sub.max_drive_minutes, 240, 15, "hours", 60);
     var active = el("input");
     active.type = "checkbox";
     active.checked = sub.active;
+    // What is saved, not what is being changed.
+    function brief() {
+      now.textContent = !active.checked ? "alerts off" :
+        (sub.score === null ? "" : "now " + Math.round(sub.score) + ", ") + "alert at " + threshold.box.value;
+    }
+    brief();
     form.appendChild(threshold.row);
     form.appendChild(drive.row);
     var foot = form.appendChild(el("div", "actions"));
@@ -142,9 +150,9 @@
         threshold: threshold.value(),
         max_drive_minutes: drive.value(),
         active: active.checked
-      }).then(function () { save.className = "btn"; say("Saved " + sub.address + "."); }).catch(fail);
+      }).then(function () { save.className = "btn"; brief(); say("Saved " + sub.address + "."); }).catch(fail);
     });
-    return form;
+    return item;
   }
 
   // The map: a ring at each of my places, and one dot per place I reported from.  The rows
@@ -300,7 +308,7 @@
     var list = $("places");
     list.textContent = "";
     if (!me.subscriptions.length) list.appendChild(el("p", "empty", "You have no places yet. Add one to get alerts for it."));
-    me.subscriptions.forEach(function (s) { list.appendChild(place(s)); });
+    me.subscriptions.forEach(function (s) { list.appendChild(place(s)).open = me.subscriptions.length === 1; });
     places = me.subscriptions;
     ring();
     choices(me);
@@ -343,7 +351,7 @@
   $("pause").addEventListener("click", function () {
     api("POST", "/api/member/pause").then(function (me) {
       render(me);
-      say("All alerts are off. To turn a place back on, tick \"Alerts on\" and save it.");
+      say("All alerts are off. To turn a place back on, open it, tick \"Alerts on\" and save it.");
     }).catch(fail);
   });
   $("new-link").addEventListener("click", function () {

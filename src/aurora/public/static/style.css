@@ -28,6 +28,7 @@ body {
   font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 a { color: var(--accent); }
+input { accent-color: var(--accent); }
 .sr { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 
 /* ── The header of every page: the logo, on the dashboard a search, the pages ── */
@@ -60,7 +61,7 @@ a { color: var(--accent); }
 .btn:disabled { opacity: .55; cursor: default; }
 select { padding: 6px 10px; }
 @media (pointer: coarse) { .btn, .tabs a, select, .x { min-height: 44px; } .x { min-width: 44px; } }
-:is(.btn, .linklike, a, select, input, .spot, .x, .photo-thumb, .photo-patch):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:is(.btn, .linklike, a, select, input, summary, .spot, .x, .photo-thumb, .photo-patch):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* A card over the map. */
 .float { background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); }
@@ -271,11 +272,15 @@ dialog p { margin: 0 0 10px; }
 .page-head > .btn { margin-left: auto; }
 .box { margin: 0 0 16px; padding: 16px 18px; border-radius: 14px; background: var(--surface-2); }
 .box h2 { margin: 0 0 10px; font-size: 16px; }
-.columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 16px; margin-top: 16px; }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 16px; align-items: start; }
 @media (min-width: 1000px) { .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
-.card { border-radius: 14px; padding: 12px 16px; background: var(--surface-2); }
-.box .card { padding: 0; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px 16px; }
+.card .meter { margin-top: 8px; background: var(--fill); }
+/* The server's state on one line: label, value, note. */
+.strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 26px; }
+.strip .card { display: flex; align-items: baseline; gap: 7px; white-space: nowrap; }
+.strip .card .stat-value { font-size: 15px; }
+.strip .updated { margin-left: auto; }
 .card .stat-value { font-size: 20px; }
 .table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
@@ -290,7 +295,6 @@ td.wrap { white-space: normal; min-width: 180px; }
 .pill.off { color: var(--text-2); }
 /* Calibration: marks on a line, placed by admin.js. */
 #calibration h3 { margin: 20px 0 0; }
-.card progress { display: block; width: 100%; height: 6px; margin-top: 8px; accent-color: var(--accent); }
 .plot { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 6px 14px; align-items: center; max-width: 640px; margin-top: 14px; font-size: 13px; }
 .plot .track { position: relative; height: 18px; margin: 0 7px; background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat; }
 .plot .axis { display: flex; justify-content: space-between; margin: 0 7px; color: var(--text-2); font-size: 12px; }
@@ -303,7 +307,8 @@ td.wrap { white-space: normal; min-width: 180px; }
 
 /* ── Member page ──────────────────────────────────────────────────────────── */
 .notice { min-height: 1.4em; margin: 0; font-weight: 600; }
-/* What the buttons answer stays in view. */
+/* What the buttons answer stays in view; until then it takes no room. */
+.side > .notice { min-height: 0; }
 .notice:not(:empty) { position: sticky; top: 0; z-index: 1; padding: 4px 0 10px; background: var(--surface); }
 .side {
   position: fixed; left: 12px; top: 68px; z-index: 900; width: 420px; max-height: calc(100vh - 80px); overflow-y: auto;
@@ -313,7 +318,7 @@ td.wrap { white-space: normal; min-width: 180px; }
 #seen h2 { margin: 0; font-size: 16px; }
 #seen .empty { margin: 0; padding: 0; }
 :root .member .leaflet-top { top: 64px; }
-.who { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 18px; font-size: 13px; }
+.who { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 14px; font-size: 13px; }
 .who .fine { flex-basis: 100%; margin: 0; }
 /* Signed out: one narrow card in the middle, with the page's message over it
    (under it, a phone's keyboard would cover what the page answers). */
@@ -332,13 +337,17 @@ td.wrap { white-space: normal; min-width: 180px; }
 /* One button is the next step: "Email me a code", then "Sign in". */
 #signin:has(#signin-form:not([hidden])) #code-form .btn { background: var(--fill); color: var(--text); font-weight: 400; }
 .side:has(> #signin:not([hidden]), > #confirm:not([hidden])) > .notice { position: static; padding: 0 2px 10px; font-size: 14px; text-align: center; }
-/* A place: its name and score, two sliders, then on or off. */
-.places { display: grid; gap: 10px; }
-.places .place { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); }
-.places .page-head, .places .actions { margin: 0; }
+/* A place: one line with its name and score; its sliders and buttons open under it. */
+.places { display: grid; gap: 6px; }
+.places .place { border-radius: 12px; background: var(--surface-2); }
+.place summary { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 14px; border-radius: 12px; cursor: pointer; list-style: none; }
+.place summary::-webkit-details-marker { display: none; }
+.place summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: -4px 2px 0; border: solid var(--text-2); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.place[open] summary::after { margin-top: 4px; transform: rotate(-135deg); }
+.places form { display: grid; gap: 6px; padding: 2px 14px 12px; }
+.places .actions { margin: 0; }
 .place .actions label { margin-right: auto; }
-.now { font-size: 13px; color: var(--text-2); }
-.now b { font-size: 18px; color: var(--text); font-variant-numeric: tabular-nums; }
+.now { flex: none; margin-left: auto; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .slide { display: grid; grid-template-columns: 5em minmax(0, 1fr) 4.2em 2.8em; align-items: center; gap: 10px; font-size: 13px; color: var(--text-2); }
 #place-form { margin-top: 10px; }
 /* The report form: fields side by side; they wrap on a phone. */
@@ -350,7 +359,12 @@ form.place { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20
   display: block; max-width: 100%; margin-top: 4px; font: inherit; color: var(--text); background: var(--surface);
   border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; min-height: 40px;
 }
-.place input[type="range"] { width: 100%; margin: 0; padding: 0; border: 0; accent-color: var(--accent); }
+.place input[type="range"] { width: 100%; margin: 0; height: 24px; min-height: 0; padding: 0; border: 0; background: none; appearance: none; }
+/* Drawn here: beside a light accent color, browsers paint the empty track white. */
+.place input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) var(--at), var(--fill) var(--at)); }
+.place input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) var(--at), var(--fill) var(--at)); }
+.place input[type="range"]::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: var(--accent); }
+.place input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--accent); }
 .place input[type="number"] { width: 100%; margin: 0; padding: 4px 6px; }
 .place label.grow { flex: 1 1 14em; }
 .place label.grow input { width: 100%; }

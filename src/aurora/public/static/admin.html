@@ -20,12 +20,12 @@
   </nav>
 </header>
 <div class="admin wide">
-  <div class="page-head">
-    <h1 class="sr">Admin</h1>
+  <h1 class="sr">Admin</h1>
+  <div class="box strip">
+    <div class="strip" id="health"></div>
     <span class="updated" id="updated">Loading…</span>
     <button type="button" class="btn" id="reload">Reload</button>
   </div>
-  <div class="cards" id="health"></div>
   <div class="columns">
     <section class="box">
       <h2>Calibration</h2>
@@ -45,8 +45,8 @@
         <div class="table-wrap" id="channels"></div>
       </section>
       <section class="box">
-        <h2>Pending inReach pairings</h2>
-        <div class="table-wrap" id="pairings"></div>
+        <h2>Recent alerts</h2>
+        <div class="table-wrap" id="alerts"></div>
       </section>
     </div>
   </div>
@@ -54,9 +54,9 @@
     <h2>Subscriptions</h2>
     <div class="table-wrap" id="subscriptions"></div>
   </section>
-  <section class="box">
-    <h2>Recent alerts</h2>
-    <div class="table-wrap" id="alerts"></div>
+  <section class="box" id="pairings-box" hidden>
+    <h2>Pending inReach pairings</h2>
+    <div class="table-wrap" id="pairings"></div>
   </section>
 </div>
 <script src="/static/nav.js"></script>
