@@ -78,33 +78,36 @@
     l.appendChild(input);
     return l;
   }
-  // A slider with its value written out beside the label.  `value()` is undefined
-  // until it is moved: a stored value between two steps stays, and is what shows.
-  function slider(label, value, max, step, say) {
-    var l = el("label", "", label + " "), i = el("input"), moved = false;
-    var out = l.appendChild(el("b"));
-    function show() {
-      out.textContent = say(moved ? Number(i.value) : value || 0);
-      i.setAttribute("aria-valuetext", out.textContent);
-    }
+  // A slider and a box to type the same value in.  The box counts in `unit`s of
+  // `per`.  `value()` is undefined until one of them is changed: a stored value
+  // between two steps stays, and is what shows.
+  function slider(label, value, max, step, unit, per) {
+    var l = el("label", "", label + " "), box = l.appendChild(el("input")), i = el("input"), moved = false;
+    function show(v) { box.value = String(Math.round(v / per * 100) / 100); }
+    box.type = "number";
+    box.min = "0";
+    box.max = String(max / per);
+    box.step = "any";
+    box.required = true;
+    l.appendChild(document.createTextNode(unit));
     i.type = "range";
     i.max = String(max);  // before the value, which is cut to it
     i.step = String(step);
     i.value = String(value || 0);
-    i.addEventListener("input", function () { moved = true; show(); });
+    i.setAttribute("aria-label", label + unit);
+    show(value || 0);
+    i.addEventListener("input", function () { moved = true; show(Number(i.value)); });
+    box.addEventListener("input", function () { moved = true; i.value = String(box.value * per); });
     l.appendChild(i);
-    show();
-    return { label: l, value: function () { return moved ? Number(i.value) : undefined; } };
+    return { label: l, value: function () { return moved ? Math.round(box.value * per) : undefined; } };
   }
 
   function place(sub) {
     var form = el("form", "card place");
     form.setAttribute("aria-label", sub.address);  // tells one place's "Save" from the next
     form.appendChild(el("h3", "", sub.address));
-    var threshold = slider("Alert at a score of", sub.threshold, 100, 1, String);
-    var drive = slider("Drive up to", sub.max_drive_minutes, 240, 15, function (minutes) {
-      return minutes ? Math.round(minutes / 0.6) / 100 + " h" : "0 (off)";
-    });
+    var threshold = slider("Alert at a score of", sub.threshold, 100, 1, "", 1);
+    var drive = slider("Drive up to", sub.max_drive_minutes, 240, 15, " hours (0 is off)", 60);
     var active = el("input");
     active.type = "checkbox";
     active.checked = sub.active;

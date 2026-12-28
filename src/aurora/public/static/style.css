@@ -282,6 +282,17 @@ td.wrap { white-space: normal; min-width: 180px; }
 .pill.good { color: var(--good); border-color: var(--good); }
 .pill.warn { color: var(--warn); border-color: var(--warn); }
 .pill.off { color: var(--text-2); }
+/* Calibration: marks on a line, placed by admin.js. */
+#calibration h3 { margin: 20px 0 0; }
+.card progress { display: block; width: 100%; height: 6px; margin-top: 8px; accent-color: var(--accent); }
+.plot { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 6px 14px; align-items: center; max-width: 640px; margin-top: 14px; font-size: 13px; }
+.plot .track { position: relative; height: 18px; margin: 0 7px; background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat; }
+.plot .axis { display: flex; justify-content: space-between; margin: 0 7px; color: var(--text-2); font-size: 12px; }
+.mark { position: absolute; top: 3px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; border: 2px solid var(--text-2); }
+.mark.fitted, .mark.seen { background: var(--accent); border-color: var(--accent); }
+.mark.label { opacity: .7; }
+.key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; font-size: 12px; color: var(--text-2); }
+.key .mark { position: static; display: inline-block; margin: 0 6px -2px 0; }
 .empty { color: var(--text-2); padding: 10px 12px; font-size: 13px; }
 
 /* ── Member page (uses the admin page's frame) ────────────────────────────── */
@@ -326,7 +337,8 @@ td.wrap { white-space: normal; min-width: 180px; }
   display: block; max-width: 100%; margin-top: 4px; font: inherit; color: var(--text); background: var(--surface);
   border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; min-height: 34px;
 }
-.place input[type="range"] { width: 13em; padding: 0; border: 0; accent-color: var(--accent); }
+.place input[type="range"] { width: 15em; padding: 0; border: 0; accent-color: var(--accent); }
+.place input[type="number"] { display: inline-block; width: 4.5em; margin-top: 0; }
 .place label.grow { flex: 1 1 14em; }
 .place label.grow input { width: 100%; }
 

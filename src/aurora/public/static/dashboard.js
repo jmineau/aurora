@@ -737,8 +737,14 @@
 
   // ── Start ──────────────────────────────────────────────────────────────────
   drawLegend();
-  var m = /^#(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(location.hash);
-  if (m && Math.abs(+m[1]) <= 90 && Math.abs(+m[2]) <= 180) selectPoint(+m[1], +m[2], true);
+  var m = /^#(photo=)?(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(location.hash);
+  if (m && Math.abs(+m[2]) <= 90 && Math.abs(+m[3]) <= 180) {
+    if (m[1]) {
+      // "Show on map" in the gallery: the photo's patch, which may be of any night.
+      $("photos-range").value = "0";
+      map.setView([+m[2], +m[3]], 7);
+    } else selectPoint(+m[2], +m[3], true);
+  }
   refresh();
   setInterval(refresh, REFRESH_MS);
   setInterval(showUpdated, 60 * 1000);

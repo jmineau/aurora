@@ -18,7 +18,7 @@ import pytest
 
 from aurora import openmeteo
 from aurora.config import Settings, settings
-from aurora.db import AlertLog, InReachConversation, Subscription
+from aurora.db import AlertLog, InReachConversation, Observation, Subscription
 from aurora.factors import kp_outlook
 from aurora.factors.ovation import _build_interpolator
 from aurora.factors.weather import WeatherResult
@@ -967,6 +967,9 @@ class TestPage:
         for page, own in ((r.text, "gallery.js"), (web.get("/").text, "dashboard.js")):
             assert page.index("/static/photo_view.js") < page.index(f"/static/{own}")
         assert 'id="gallery-link" href="/gallery" hidden' in web.get("/").text
+        # "Show on map" leads to the photo's patch: the two ends of one hash.
+        assert '"/#photo=" + p.lat' in web.get("/static/gallery.js").text
+        assert "^#(photo=)?" in web.get("/static/dashboard.js").text
 
     def test_page_scripts_never_use_innerhtml(self, web):
         """Untrusted text (inReach messages, place names) must go in via textContent."""
@@ -1076,7 +1079,7 @@ assert "aurora.db" not in sys.modules
 
 # ── Admin ─────────────────────────────────────────────────────────────────────
 
-ADMIN_PATHS = ["/admin", "/api/admin/overview"]
+ADMIN_PATHS = ["/admin", "/api/admin/overview", "/api/admin/calibration"]
 
 
 class TestAdminDisabled:
@@ -1162,7 +1165,6 @@ class TestAdminAuth:
             "subscriptions_inactive": 0,
             "snapshots": 2,
             "alerts": 1,
-            "observations": 0,
         }
         assert {c["channel"]: c["active_subscriptions"] for c in d["channels"]} == {
             "sms": 1,
@@ -1190,7 +1192,59 @@ class TestAdminAuth:
         assert (
             d["health"]["scheduler_running"] is False and d["health"]["last_check_at"]
         )
-        assert d["health"]["calibration"]["active"] is False
+
+    def test_calibration_says_what_a_fit_would_change(self, web, seeded):
+        def report(saw, n, cloud, linked=True):
+            for _ in range(n):
+                snap = AlertLog(
+                    visibility_score=80.0 if saw else 10.0,
+                    ovation_prob=60.0,
+                    kp_index=6.0,
+                    cloud_cover=cloud,
+                )
+                seeded.add(snap)
+                seeded.flush()
+                seeded.add(
+                    Observation(
+                        recipient=EMAIL,
+                        observed_at=dt.datetime(2026, 12, 10, 8, 0),
+                        saw_aurora=saw,
+                        alert_log_id=snap.id if linked else None,
+                    )
+                )
+            seeded.commit()
+
+        def get():
+            r = web.get("/api/admin/calibration", auth=("admin", ADMIN_PW))
+            assert r.status_code == 200, r.text
+            assert r.headers["cache-control"] == "no-store" and EMAIL not in r.text
+            return r.json()
+
+        # No labels: the fit is the hand weights, and nothing is claimed about it.
+        d = get()
+        assert (d["seen"], d["blank"], d["labels"], d["skill"]) == (0, 0, [], None)
+        assert d["in_use"]["active"] is False
+        for w in d["weights"]:
+            hand = getattr(settings, f"weight_{w['factor']}")
+            assert w["in_use"] == hand and w["fitted"] == pytest.approx(hand)
+
+        # One kind of label only has no AUC: the answer must still be valid JSON.
+        report(True, 12, cloud=5.0)
+        report(False, 1, cloud=95.0, linked=False)
+        d = get()
+        assert (d["seen"], d["blank"], d["waiting"], d["skill"]) == (12, 0, 1, None)
+
+        report(False, 12, cloud=95.0)
+        d = get()
+        assert (d["seen"], d["blank"], len(d["labels"])) == (12, 12, 24)
+        assert {(x["score"], x["saw_aurora"]) for x in d["labels"]} == {
+            (80.0, True),
+            (10.0, False),
+        }
+        # Cloud alone tells these nights apart.
+        assert d["skill"]["brier"] < d["skill"]["brier_of_average"] == 0.25
+        assert d["skill"]["roc_auc"] == 1.0
+        assert sum(r["count"] for r in d["skill"]["reliability"]) == 24
 
     def test_backfilled_snapshots_are_not_counted_as_checks(self, web, seeded):
         seeded.add(AlertLog(visibility_score=90.0, alerted=True, backfilled=True))

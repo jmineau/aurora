@@ -96,7 +96,7 @@ src/aurora/
     static/          every page: plain HTML, JS and CSS, no build step
   private/           the pages and the API that read or write subscribers' data: behind a sign-in, the admin password or a signed webhook
     json_api.py      the private JSON API, /docs, and the Twilio webhook
-    admin.py         /admin: the overview, and inviting a person; the admin password or the admin's member sign-in
+    admin.py         /admin: the overview, the calibration so far, and inviting a person; the admin password or the admin's member sign-in
     member.py        /account, /account/observations and /api/member/*: a subscriber's own places and reports, by a mailed code
 data/                scripts that build the rasters, and the CSV template for aurora-import.
                      The rasters (bortle.npy; optional elevation.npy, horizon.npy) are not in git

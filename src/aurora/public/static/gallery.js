@@ -10,6 +10,7 @@
     $("message").textContent = photos.length ? "" : "No photos yet.";
     photoThumbs($("photos-grid"), photos, function (p) {
       showPhoto(p);
+      $("photo-map").href = "/#photo=" + p.lat + "," + p.lon;
       $("photo").showModal();
     });
   }).catch(function (e) { $("message").textContent = e.message; });

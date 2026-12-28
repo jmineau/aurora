@@ -69,9 +69,6 @@
     health.appendChild(card("Active subscriptions", String(d.counts.subscriptions_active),
       d.counts.subscriptions_inactive + " inactive"));
     health.appendChild(card("Snapshots", String(d.counts.snapshots), d.counts.alerts + " alerted"));
-    health.appendChild(card("Observations", String(d.counts.observations), "ground-truth labels"));
-    health.appendChild(card("Calibration", h.calibration.active ? pill("active", "good") : pill("heuristic", "off"),
-      h.calibration.active ? h.calibration.n_samples + " samples" : "no fit loaded"));
     health.appendChild(card("Mailbox (IMAP)", h.mailbox_enabled ? pill("polling", "good") : pill("off", "off")));
     health.appendChild(card("Failure notices", h.ntfy_enabled ? pill("ntfy on", "good") : pill("off", "off")));
     health.appendChild(card("Twilio signature", h.twilio_signature_validated ? pill("validated", "good") : pill("not checked", "warn")));
@@ -103,22 +100,117 @@
     table($("alerts"), alertColumns, d.recent_alerts, "No alerts yet.");
   }
 
+  // One row of a plot: a name, marks on a line from lo to hi, and a word at the end.
+  function track(plot, name, marks, lo, hi, end) {
+    plot.appendChild(el("span", "", name));
+    var line = plot.appendChild(el("div", "track"));
+    marks.forEach(function (m) {
+      var dot = line.appendChild(el("span", "mark " + m.cls));
+      dot.style.left = 100 * (m.at - lo) / (hi - lo) + "%";
+      dot.title = m.title;
+    });
+    plot.appendChild(el("span", "", end));
+  }
+  function axis(plot, texts) {
+    plot.appendChild(el("span"));
+    var row = plot.appendChild(el("div", "axis"));
+    texts.forEach(function (t) { row.appendChild(el("span", "", t)); });
+    plot.appendChild(el("span"));
+  }
+  function key(target, marks) {
+    var row = target.appendChild(el("div", "key"));
+    marks.forEach(function (m) {
+      var item = row.appendChild(el("span"));
+      item.appendChild(el("span", "mark " + m[0]));
+      item.appendChild(document.createTextNode(m[1]));
+    });
+  }
+  var FACTORS = { ovation: "Aurora in view", kp: "Kp", cloud: "Cloud", aod: "Haze", elev: "Elevation",
+    moon: "Moonlight", lp: "Light pollution", pwv: "Humidity", horiz: "Terrain" };
+
+  function renderCalibration(d) {
+    var box = $("calibration"), used = d.in_use.active;
+    box.textContent = "";
+    var cards = box.appendChild(el("div", "cards"));
+    cards.appendChild(card("In use", used ? pill("fitted", "good") : pill("hand weights", "off"),
+      used ? d.in_use.n_samples + " labels, " + when(d.in_use.trained_at) : "no fit loaded"));
+    [["Saw aurora", d.seen], ["Saw nothing", d.blank]].forEach(function (k) {
+      var bar = el("progress");
+      bar.max = d.needed;
+      bar.value = Math.min(k[1], d.needed);
+      bar.setAttribute("aria-label", k[0] + ": " + k[1] + " of " + d.needed + " needed for a fit");
+      cards.appendChild(card(k[0], k[1] + (k[1] < d.needed ? " of " + d.needed : ""))).appendChild(bar);
+    });
+    cards.appendChild(card("Waiting", String(d.waiting), "for that night's conditions"));
+    if (d.skill) {
+      cards.appendChild(card("Brier score", d.skill.brier.toFixed(3),
+        "lower is better; " + d.skill.brier_of_average.toFixed(3) + " knows nothing"));
+      cards.appendChild(card("AUC", d.skill.roc_auc.toFixed(2), "1 is best; 0.5 knows nothing"));
+    }
+
+    box.appendChild(el("h3", "sec", "Score on the nights people reported"));
+    if (d.labels.length) {
+      var nights = box.appendChild(el("div", "plot"));
+      [["Saw aurora", true], ["Saw nothing", false]].forEach(function (k) {
+        var mine = d.labels.filter(function (l) { return l.saw_aurora === k[1]; });
+        track(nights, k[0], mine.map(function (l) {
+          return { at: l.score, cls: "label" + (k[1] ? " seen" : ""), title: "Score " + l.score.toFixed(0) };
+        }), 0, 100, String(mine.length));
+      });
+      axis(nights, ["0", "50", "100"]);
+    } else box.appendChild(el("p", "fine", "No reports with conditions yet."));
+
+    box.appendChild(el("h3", "sec", "Weights"));
+    var all = d.weights.reduce(function (a, w) { return a.concat(w.in_use, w.fitted); }, [0, 1]);
+    var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all);
+    var weights = box.appendChild(el("div", "plot"));
+    d.weights.forEach(function (w) {
+      var change = w.fitted - w.in_use;
+      track(weights, FACTORS[w.factor] || w.factor, [
+        { at: w.in_use, cls: "", title: "In use: " + w.in_use.toFixed(2) },
+        { at: w.fitted, cls: "fitted", title: "Fitted: " + w.fitted.toFixed(2) }
+      ], lo, hi, Math.abs(change) < 0.005 ? "same" : (change > 0 ? "+" : "−") + Math.abs(change).toFixed(2));
+    });
+    axis(weights, [lo.toFixed(1), hi.toFixed(1)]);
+    key(box, [["", "in use"], ["fitted", "fitted to these reports" + (d.skill ? "" : ", too few to use yet")]]);
+
+    if (d.skill) {
+      box.appendChild(el("h3", "sec", "When the fit said this chance, how often was it seen?"));
+      var said = box.appendChild(el("div", "plot"));
+      d.skill.reliability.forEach(function (r) {
+        track(said, Math.round(100 * r.mean_predicted) + "%", [
+          { at: r.mean_predicted, cls: "", title: "Said " + Math.round(100 * r.mean_predicted) + "%" },
+          { at: r.observed_freq, cls: "fitted", title: "Seen " + Math.round(100 * r.observed_freq) + "%" }
+        ], 0, 1, r.count + (r.count === 1 ? " night" : " nights"));
+      });
+      axis(said, ["0%", "50%", "100%"]);
+      key(box, [["", "said"], ["fitted", "seen"]]);
+    }
+  }
+
   // Read at each use: the sign-in may have come or gone in another tab.
   function memberToken() {
     try { return localStorage.getItem("aurora-member-token"); } catch (e) { return null; }
   }
 
-  function load() {
-    $("updated").textContent = "Loading…";
-    var headers = { Accept: "application/json" }, token = memberToken();
+  function get(path, token) {
+    var headers = { Accept: "application/json" };
     // Its own header: Authorization is where the browser puts the admin password.
     if (token) headers["X-Member-Token"] = token;
-    fetch("/api/admin/overview", { headers: headers, cache: "no-store" })
-      .then(function (r) {
-        if (r.status === 401) throw new Error("this page needs the admin's sign-in or password");
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        return r.json();
-      })
+    return fetch(path, { headers: headers, cache: "no-store" }).then(function (r) {
+      if (r.status === 401) throw new Error("this page needs the admin's sign-in or password");
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    });
+  }
+  function load() {
+    $("updated").textContent = "Loading…";
+    var token = memberToken();
+    // On its own: the first fit after a restart takes a few seconds.
+    get("/api/admin/calibration", token).then(renderCalibration).catch(function (e) {
+      $("calibration").textContent = "Could not load: " + e.message;
+    });
+    get("/api/admin/overview", token)
       .then(function (d) {
         render(d);
         // Adding a person takes the admin's sign-in, not the password.

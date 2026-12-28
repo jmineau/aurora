@@ -3,6 +3,7 @@ Admin page for whoever hosts this instance.
 
     GET  /admin                 the page (static HTML)
     GET  /api/admin/overview    health, channels, subscriptions, pairings, alert log
+    GET  /api/admin/calibration the labels so far, and what a fit to them would change
     POST /api/admin/people      invite an address: they add their own places at /account
 
 **Off by default.**  With ``ADMIN_PASSWORD`` and ``ADMIN_EMAIL`` unset every
@@ -194,7 +195,6 @@ class HealthOut(BaseModel):
     mailbox_enabled: bool
     ntfy_enabled: bool
     twilio_signature_validated: bool
-    calibration: CalibrationOut
 
 
 class ChannelOut(BaseModel):
@@ -209,7 +209,6 @@ class CountsOut(BaseModel):
     subscriptions_inactive: int
     snapshots: int
     alerts: int
-    observations: int
 
 
 class AdminSubscriptionOut(BaseModel):
@@ -256,6 +255,50 @@ class AdminOverviewOut(BaseModel):
     pairings: list[AdminPairingOut]
     recent_alerts: list[AdminAlertOut]
     """Snapshots that alerted (or would have, collect-only), newest first."""
+
+
+class LabelOut(BaseModel):
+    score: float
+    """The score the server gave (or, on a reconstructed night, would have)."""
+    saw_aurora: bool
+
+
+class WeightOut(BaseModel):
+    factor: str
+    in_use: float
+    fitted: float
+    """What a fit to today's labels gives."""
+
+
+class ReliabilityOut(BaseModel):
+    count: int
+    mean_predicted: float
+    observed_freq: float
+
+
+class SkillOut(BaseModel):
+    """How well a fit to today's labels does on labels it was not fitted to."""
+
+    brier: float
+    brier_of_average: float
+    """The Brier score of always answering the share of sightings."""
+    roc_auc: float
+    reliability: list[ReliabilityOut]
+    """Of the fit on its own labels, unlike the two scores above."""
+
+
+class AdminCalibrationOut(BaseModel):
+    in_use: CalibrationOut
+    needed: int
+    """Sightings, and blank nights, that aurora-calibrate wants before it writes a fit."""
+    seen: int
+    blank: int
+    waiting: int
+    """Reports with no conditions yet: the fit skips them."""
+    labels: list[LabelOut]
+    weights: list[WeightOut]
+    skill: SkillOut | None
+    """None until there are enough labels of each kind to mean something."""
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
@@ -315,7 +358,6 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
             mailbox_enabled=settings.imap_enabled,
             ntfy_enabled=bool(settings.ntfy_url),
             twilio_signature_validated=settings.twilio_validate_signature,
-            calibration=calibration_out(request),
         ),
         channels=[
             ChannelOut(
@@ -332,7 +374,6 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
             subscriptions_inactive=sum(1 for s in subs if not s.active),
             snapshots=live.count(),
             alerts=live.filter(AlertLog.alerted.is_(True)).count(),
-            observations=db.query(Observation).count(),
         ),
         subscriptions=[
             AdminSubscriptionOut(
@@ -408,6 +449,55 @@ def refuse_undoable(db: Session, address: str) -> None:
 # The invite is a mail to an address the admin typed: a stolen sign-in must
 # not turn the server into a way to mail strangers.
 _invite_budget = Budget(per_minute=10, per_day=100)
+
+
+@router.get(
+    "/api/admin/calibration",
+    response_model=AdminCalibrationOut,
+    tags=["admin"],
+    summary="The labels so far, and what a fit to them would change.",
+)
+def calibration(request: Request, response: Response, db: Session = Depends(get_db)):
+    # Here, not at the top: it loads scipy.stats, some 30 MB nothing else needs.
+    from aurora.calibration import fit
+
+    response.headers.update(_NO_STORE)
+    cal = fit.calibrate(db)
+    blank = cal.n_samples - cal.n_positive
+    in_use = request.app.state.checker.calibration
+    skill = None
+    if min(cal.n_positive, blank) >= fit.MIN_PER_KIND:
+        share = cal.n_positive / cal.n_samples
+        skill = SkillOut(
+            **cal.metrics["cv"],
+            brier_of_average=share * (1 - share),
+            reliability=cal.metrics["reliability"],
+        )
+    return AdminCalibrationOut(
+        in_use=calibration_out(request),
+        needed=fit.MIN_PER_KIND,
+        seen=cal.n_positive,
+        blank=blank,
+        waiting=db.query(Observation)
+        .filter(Observation.alert_log_id.is_(None))
+        .count(),
+        labels=[
+            LabelOut(score=score, saw_aurora=saw)
+            for saw, score in db.query(
+                Observation.saw_aurora, AlertLog.visibility_score
+            ).join(AlertLog, Observation.alert_log_id == AlertLog.id)
+            if score is not None
+        ],
+        weights=[
+            WeightOut(
+                factor=name,
+                in_use=(in_use.coefficients if in_use else cal.prior)[name],
+                fitted=fitted,
+            )
+            for name, fitted in cal.coefficients.items()
+        ],
+        skill=skill,
+    )
 
 
 @router.post(

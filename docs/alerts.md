@@ -49,7 +49,7 @@ subscribers can change their own alerts at `/account`. There is no password:
 
 The page lists your places. For each you can change the threshold, set or
 clear the [drive limit](#worth-the-drive) in hours of driving, and turn its
-alerts off or on.
+alerts off or on. Both numbers have a slider and a box to type in.
 "Pause all alerts" turns every place off.
 
 "Add a place" takes a town or coordinates like `41.92,-112.71`; its alerts
@@ -133,8 +133,9 @@ On the dashboard, shared photos are soft patches on the map, one per area,
 with the number of photos there; zoomed out, areas close together share one patch
 with their sum. Click a patch to see them. The list beside
 "Photos" chooses how far back: the last 24 hours (the default), week, month,
-year, or all time. "Photos" at the top opens the gallery (`/gallery`): all of
-them, newest first, up to 500.
+year, or all time. "Gallery" at the top opens the gallery (`/gallery`): all of
+them, newest first, up to 500. "Show on map" under a photo opens the map at its
+patch, which is only as exact as the blurred place.
 
 To get your alerts at another address, press "Change email" and enter it. A
 link is mailed to the new address and works for 24 hours; open it and press

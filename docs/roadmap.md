@@ -285,6 +285,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   the sky for reports elsewhere; one label per recipient and snapshot (#43).
 - Member page: my observations on a map, colored by what I saw or by how
   recent, and all of them in a table with each report's sky (#46).
+- Admin page: a calibration section, with the labels so far and the weights a
+  fit to them gives (#87).
 - `aurora-calibrate` writes a file only with ten labels of each kind; the
   moon's lit fraction on astral's scale; a NOAA feed that stopped updating is a
   failed refresh; one retry a minute after a failed refresh (#82).

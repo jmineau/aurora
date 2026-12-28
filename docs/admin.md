@@ -16,9 +16,27 @@ ADMIN_PASSWORD=<what that printed>
 ```
 
 The browser then asks for the user name `admin` and that password (HTTP Basic
-auth), and `/admin` shows service health, channel status, subscriptions with their
+auth), and `/admin` shows service health, [calibration](#calibration), channel
+status, subscriptions with their
 email address or phone number, pending inReach pairings and recent alerts. With the password alone
 it is read-only.
+
+## Calibration
+
+The section shows how far the labels have come and what they say about the
+[model](calibration.md). It fits the labels anew each time the page loads and
+changes nothing: `aurora-calibrate` is still what writes a fit.
+
+- **Saw aurora, Saw nothing**: labels so far, out of the ten of each kind that
+  `aurora-calibrate` needs. "Waiting" counts reports without conditions, which
+  the fit skips. A report made in daylight waits for good.
+- **Score on the nights people reported**: one dot per label, at the score its
+  snapshot has. With a good model the two rows sit apart.
+- **Weights**: the ones in use, and what a fit to today's labels would make them.
+- With ten of each kind: the cross-validated Brier score, beside that of always
+  answering the average, and the AUC; and how often the aurora was seen when the fit
+  gave a certain chance. That last plot uses the labels the fit was made from,
+  so it flatters the fit.
 
 ## Opening it with your own sign-in
 

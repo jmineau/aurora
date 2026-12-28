@@ -85,7 +85,7 @@ _DEFAULT_L2 = 1.0
 _REDUNDANT_L2_SCALE = 0.25
 # Sightings and blank nights each needed before a fit replaces the hand weights.
 # With one kind only, the intercept runs off and every night scores near 0 or 100.
-_MIN_PER_KIND = 10
+MIN_PER_KIND = 10
 
 
 # ── Feature construction ──────────────────────────────────────────────────────
@@ -422,7 +422,7 @@ def main() -> None:
     """
     Console entry point (``aurora-calibrate``): fit from the DB and report.
 
-    The fit is saved only with ``_MIN_PER_KIND`` labels of each kind; otherwise
+    The fit is saved only with ``MIN_PER_KIND`` labels of each kind; otherwise
     the exit status is 1.
     """
     parser = argparse.ArgumentParser(
@@ -452,7 +452,7 @@ def main() -> None:
     cal.trained_at = dt.datetime.now(dt.UTC).isoformat()
     print(_format_report(cal))
     n_negative = cal.n_samples - cal.n_positive
-    if min(cal.n_positive, n_negative) < _MIN_PER_KIND:
+    if min(cal.n_positive, n_negative) < MIN_PER_KIND:
         # A file from before this check may be one of the bad ones.
         kept = (
             " The calibration written earlier is still in use: delete it to go back"
@@ -461,8 +461,8 @@ def main() -> None:
             else ""
         )
         sys.exit(
-            f"\nNo calibration written: it takes at least {_MIN_PER_KIND} sightings and "
-            f"{_MIN_PER_KIND} reports of nothing seen, and there are "
+            f"\nNo calibration written: it takes at least {MIN_PER_KIND} sightings and "
+            f"{MIN_PER_KIND} reports of nothing seen, and there are "
             f"{cal.n_positive} and {n_negative}.{kept}"
         )
     path = cal.to_json()
