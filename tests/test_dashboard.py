@@ -951,8 +951,6 @@ class TestPage:
                 and " style=" not in html
             )
             assert not re.search(r"\son\w+=", html)
-            assert "/static/theme.js" in html
-        assert web.get("/static/theme.js").status_code == 200
 
     def test_page_scripts_never_use_innerhtml(self, web):
         """Untrusted text (inReach messages, place names) must go in via textContent."""
@@ -1517,7 +1515,7 @@ class TestLightPollutionOverlay:
         raster[480:500, 680:700] = 8.0  # a city near 41N, 111W
         monkeypatch.setattr(light_pollution, "_grid", raster)
         public_api._raster_png.cache_clear()
-        r = web.get("/api/public/lightpollution.png", params={"theme": "dark"})
+        r = web.get("/api/public/lightpollution.png")
         public_api._raster_png.cache_clear()
         assert r.status_code == 200 and r.headers["content-type"] == "image/png"
         img = Image.open(io.BytesIO(r.content))
@@ -1531,7 +1529,7 @@ class TestLightPollutionOverlay:
         assert abs(lit[:, 0].mean() - row) < 15
         assert (px == 0).mean() > 0.99  # dark sky is transparent
 
-    def test_no_raster_is_404_and_theme_is_validated(self, web, monkeypatch):
+    def test_no_raster_is_404(self, web, monkeypatch):
         from aurora.factors import light_pollution
 
         monkeypatch.setattr(light_pollution, "_grid", None)
@@ -1543,10 +1541,6 @@ class TestLightPollutionOverlay:
         public_api._raster_png.cache_clear()
         assert web.get("/api/public/lightpollution.png").status_code == 404
         public_api._raster_png.cache_clear()
-        assert (
-            web.get("/api/public/lightpollution.png", params={"theme": "x"}).status_code
-            == 422
-        )
 
 
 class TestElevationRaster:

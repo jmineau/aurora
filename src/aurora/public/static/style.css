@@ -1,23 +1,7 @@
-/* Aurora dashboard and admin page.  Plain CSS, no build step.
-   Theme: [data-theme] on <html>, set before first paint by an inline script. */
+/* Every page.  Plain CSS, no build step.  One theme, dark: these are read at night.
+   ":root" before a Leaflet class makes the rule outrank Leaflet's own. */
 
 :root {
-  --surface: #ffffff;
-  --surface-2: #f4f5f7;
-  --border: #d9dce1;
-  --text: #1b1f24;
-  --text-2: #57606a;
-  --accent: #54278f;
-  --good: #1a7f37;
-  --warn: #9a6700;
-  --bad: #cf222e;
-  --shadow: 0 2px 10px rgba(0, 0, 0, .15);
-  /* Sequential ramp, one hue.  Light surface: more = darker. */
-  --ramp-1: #dadaeb; --ramp-2: #bcbddc; --ramp-3: #9e9ac8; --ramp-4: #756bb1; --ramp-5: #54278f;
-  --oval: #1a9850;
-  --photo: #d6336c;
-}
-[data-theme="dark"] {
   --surface: #15181d;
   --surface-2: #1e2229;
   --border: #353b45;
@@ -28,7 +12,7 @@
   --warn: #d4a72c;
   --bad: #ff7b72;
   --shadow: 0 2px 10px rgba(0, 0, 0, .6);
-  /* Dark surface: more = lighter (chosen steps, not an inverted light ramp). */
+  /* Sequential ramp, one hue: more = lighter. */
   --ramp-1: #3b2c6e; --ramp-2: #55409b; --ramp-3: #7560c2; --ramp-4: #9f8ce0; --ramp-5: #d6ccfa;
   --oval: #4ade80;
   --photo: #ff5fa8;
@@ -73,13 +57,13 @@ main { flex: 1; min-height: 0; display: flex; }
 .map-wrap { position: relative; flex: 1; min-width: 0; }
 #map { position: absolute; inset: 0; background: var(--surface-2); }
 /* OpenStreetMap has one (light) style; darken its tiles rather than add a second provider. */
-[data-theme="dark"] .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9); }
+:root .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9); }
 .leaflet-container { font: inherit; }
-[data-theme="dark"] .leaflet-bar a,
-[data-theme="dark"] .leaflet-control-attribution {
+:root .leaflet-bar a,
+:root .leaflet-control-attribution {
   background: var(--surface); color: var(--text); border-color: var(--border);
 }
-[data-theme="dark"] .leaflet-control-attribution a { color: var(--accent); }
+:root .leaflet-control-attribution a { color: var(--accent); }
 .leaflet-control-attribution { font-size: 11px; }
 .leaflet-tooltip.cell-tip {
   background: var(--surface); color: var(--text); border: 1px solid var(--border);
@@ -357,8 +341,8 @@ td.wrap { white-space: normal; min-width: 180px; }
 .obs-key { align-items: center; margin-top: 8px; }
 .obs-key .legend-ramp { flex: 1 1 16em; max-width: 26em; margin: 0; font-size: 12px; }
 .obs-key .legend-ramp i { background: var(--dot); }
-[data-theme="dark"] .leaflet-popup-content-wrapper, [data-theme="dark"] .leaflet-popup-tip { background: var(--surface); color: var(--text); }
-[data-theme="dark"] .leaflet-popup-content a { color: var(--accent); }
+:root .leaflet-popup-content-wrapper, :root .leaflet-popup-tip { background: var(--surface); color: var(--text); }
+:root .leaflet-popup-content a { color: var(--accent); }
 .linklike { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
 .linklike:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* The file box looks like the button beside it: the browser's own "Browse...

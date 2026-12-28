@@ -644,35 +644,26 @@ _RASTERS = {
     "bortle": (
         light_pollution._load_grid,
         (3, 4, 5, 6, 7),
-        {
-            "light": ("#fee6ce", "#fdd0a2", "#fdae6b", "#e6550d", "#a63603"),
-            "dark": ("#5a2a08", "#84400f", "#b35c18", "#e08a3c", "#fbc98f"),
-        },
+        ("#5a2a08", "#84400f", "#b35c18", "#e08a3c", "#fbc98f"),
     ),
     "elevation": (
         terrain.load_raster,
         (250, 500, 1000, 1500, 2500),
-        {
-            "light": ("#d9f0ea", "#a8dccf", "#6cc0ae", "#2f9384", "#0b5f55"),
-            "dark": ("#0c3d37", "#14605a", "#23877c", "#55b8aa", "#a8e6da"),
-        },
+        ("#0c3d37", "#14605a", "#23877c", "#55b8aa", "#a8e6da"),
     ),
     "horizon": (
         terrain.load_horizon_raster,
         (0.5, 1, 2, 4, 7),
-        {
-            "light": ("#f3d9e6", "#e5b3cf", "#d184b2", "#b0508f", "#7a2a63"),
-            "dark": ("#4a1a3c", "#6e2a5a", "#96447e", "#c275a8", "#e8b5d6"),
-        },
+        ("#4a1a3c", "#6e2a5a", "#96447e", "#c275a8", "#e8b5d6"),
     ),
 }
 
 
-@functools.cache  # at most rasters x themes = 6 entries
-def _raster_png(name: str, theme: str) -> bytes | None:
+@functools.cache
+def _raster_png(name: str) -> bytes | None:
     from PIL import Image
 
-    load, bins, ramps = _RASTERS[name]
+    load, bins, colours = _RASTERS[name]
     raster = load()
     if raster is None:
         return None
@@ -689,7 +680,7 @@ def _raster_png(name: str, theme: str) -> bytes | None:
     )  # 0 = under the first bin
     img = Image.fromarray(steps, mode="P")
     palette = [0, 0, 0]
-    for colour in ramps[theme]:
+    for colour in colours:
         palette += [int(colour[i : i + 2], 16) for i in (1, 3, 5)]
     img.putpalette(palette)
     buf = io.BytesIO()
@@ -697,8 +688,8 @@ def _raster_png(name: str, theme: str) -> bytes | None:
     return buf.getvalue()
 
 
-async def _raster_response(name: str, theme: str) -> Response:
-    png = await asyncio.to_thread(_raster_png, name, theme)
+async def _raster_response(name: str) -> Response:
+    png = await asyncio.to_thread(_raster_png, name)
     if png is None:
         raise HTTPException(status_code=404, detail="This server has no such raster.")
     return Response(
@@ -714,8 +705,8 @@ async def _raster_response(name: str, theme: str) -> Response:
     response_class=Response,
     responses={200: {"content": {"image/png": {}}}},
 )
-async def light_pollution_png(theme: str = Query("light", pattern="^(light|dark)$")):
-    return await _raster_response("bortle", theme)
+async def light_pollution_png():
+    return await _raster_response("bortle")
 
 
 @api.get(
@@ -724,8 +715,8 @@ async def light_pollution_png(theme: str = Query("light", pattern="^(light|dark)
     response_class=Response,
     responses={200: {"content": {"image/png": {}}}},
 )
-async def horizon_png(theme: str = Query("light", pattern="^(light|dark)$")):
-    return await _raster_response("horizon", theme)
+async def horizon_png():
+    return await _raster_response("horizon")
 
 
 @api.get(
@@ -734,8 +725,8 @@ async def horizon_png(theme: str = Query("light", pattern="^(light|dark)$")):
     response_class=Response,
     responses={200: {"content": {"image/png": {}}}},
 )
-async def elevation_png(theme: str = Query("light", pattern="^(light|dark)$")):
-    return await _raster_response("elevation", theme)
+async def elevation_png():
+    return await _raster_response("elevation")
 
 
 # ── Kp history and forecast ───────────────────────────────────────────────────

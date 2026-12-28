@@ -213,9 +213,9 @@ the query.
 | `GET /api/public/locate?q=` | Coordinates of a place name |
 | `GET /api/public/photos?days=` | The photos members share, newest first, at most 500: `name`, `observed_at`, `lat` and `lon` (the centre of a square of about 50 km, not the place), `saw_aurora`, `intensity`, `kp`. `days` is how far back (default 1; 0 for all). 404 when `PHOTO_DIR` is unset |
 | `GET /api/public/photos/{name}.jpg` | A shared photo; `{name}_s.jpg` is a small one (480 px). 404 for a photo that is not shared |
-| `GET /api/public/lightpollution.png?theme=` | The Bortle raster as a map overlay |
-| `GET /api/public/elevation.png?theme=` | The elevation raster as a map overlay, if built |
-| `GET /api/public/horizon.png?theme=` | Terrain height toward the pole (map box only), if built |
+| `GET /api/public/lightpollution.png` | The Bortle raster as a map overlay |
+| `GET /api/public/elevation.png` | The elevation raster as a map overlay, if built |
+| `GET /api/public/horizon.png` | Terrain height toward the pole (map box only), if built |
 
 `/grid` answers 503 "being prepared" for about a minute after a restart.
 `/point`, `/tonight`, `/nearby` and `/locate` can cost upstream calls, so they

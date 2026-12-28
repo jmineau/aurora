@@ -88,7 +88,7 @@ Legend: `[ ]` to do · `[~]` partly built
 
 Design and the owner's open decisions: [service-design.md](service-design.md).
 
-- [ ] **Browser check** of the dashboard: phone layout, dark theme, and the
+- [ ] **Browser check** of the dashboard: phone layout, and the
   console for anything the Content-Security-Policy blocks.
 - [~] **Phase 1: go public read-only.** The app side is done. Left for the owner:
   Cloudflare Tunnel with a path allowlist, an edge cache rule for
@@ -209,7 +209,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   cell-centre cloud for both lines of sight, median-of-five Bortle. Fine at
   2.5° × 5°; revisit if the grid gets finer.
 - [ ] **Map tiles** come from OpenStreetMap's public servers (light use only),
-  darkened with a CSS filter in the dark theme. Pick a provider with fitting
+  darkened with a CSS filter. Pick a provider with fitting
   terms before the site is public.
 - [ ] **Place search rewrites `geocode_cache.pkl`** on every new name (bounded by
   the 500/day budget). Move the geocode cache to SQLite before public sign-up.

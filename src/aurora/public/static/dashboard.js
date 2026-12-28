@@ -7,80 +7,70 @@
   var SVG = "http://www.w3.org/2000/svg";
 
   // Map layers: each is one field of the grid, drawn with a one-hue sequential
-  // ramp in five steps.  Light surface: more = darker; dark surface: more =
-  // lighter (separately chosen steps, not an inverted ramp).
+  // ramp in five steps: more = lighter.
   var LAYERS = {
     score: {
       title: function (g) { return g && g.calibrated ? "Chance of seeing it now (%)" : "Visibility score now (0–100)"; },
       bins: [1, 10, 25, 50, 75], labels: ["1+", "10+", "25+", "50+", "75+"],
       note: "No colour: under 1 (daylight, cloud or no aurora).",
       value: function (g, i, j) { return g.score[i][j]; },
-      light: ["#dadaeb", "#bcbddc", "#9e9ac8", "#756bb1", "#54278f"],
-      dark: ["#3b2c6e", "#55409b", "#7560c2", "#9f8ce0", "#d6ccfa"]
+      colors: ["#3b2c6e", "#55409b", "#7560c2", "#9f8ce0", "#d6ccfa"]
     },
     aurora: {
       title: function () { return "Aurora above the horizon (OVATION %)"; },
       bins: [1, 10, 25, 50, 75], labels: ["1+", "10+", "25+", "50+", "75+"],
       note: "The aurora probability that clears the poleward horizon, before cloud, moon or daylight.",
       value: function (g, i, j) { return g.aurora[i][j]; },
-      light: ["#c7e9c0", "#a1d99b", "#74c476", "#31a354", "#006d2c"],
-      dark: ["#0f4a2a", "#1a6e3c", "#2a9552", "#52c47a", "#a5f0bf"]
+      colors: ["#0f4a2a", "#1a6e3c", "#2a9552", "#52c47a", "#a5f0bf"]
     },
     cloud: {
       title: function () { return "Cloud cover (%)"; },
       bins: [10, 30, 50, 70, 90], labels: ["10+", "30+", "50+", "70+", "90+"],
       note: "No colour: clear sky (under 10%).",
       value: function (g, i, j) { return g.cloud[i][j]; },
-      light: ["#e3e5e8", "#c5c9cf", "#9da3ab", "#6e757e", "#434a53"],
-      dark: ["#30353c", "#4a5059", "#6b727c", "#979ea8", "#d0d5db"]
+      colors: ["#30353c", "#4a5059", "#6b727c", "#979ea8", "#d0d5db"]
     },
     dark: {
       title: function () { return "Darkness (sun below the horizon)"; },
       bins: [0.01, 0.25, 0.5, 0.75, 1], labels: ["dusk", "", "", "", "night"],
       note: "No colour: daylight. Full night is the sun 18° below the horizon.",
       value: function (g, i, j) { return g.dark[i][j]; },
-      light: ["#c6dbef", "#9ecae1", "#6baed6", "#3182bd", "#08519c"],
-      dark: ["#12305c", "#1c4a85", "#2f6bb0", "#5c97d6", "#a9cdf2"]
+      colors: ["#12305c", "#1c4a85", "#2f6bb0", "#5c97d6", "#a9cdf2"]
     },
     bortle: {
       title: function () { return "Light pollution (Bortle 1–9)"; },
       bins: [3, 4, 5, 6, 7], labels: ["3+", "4+", "5+", "6+", "7+"],
       note: "No colour: dark sky (Bortle under 3). Sky glow modelled from night lights, about 10 km per pixel.",
       value: function (g, i, j) { return g.bortle[i][j]; },
-      light: ["#fee6ce", "#fdd0a2", "#fdae6b", "#e6550d", "#a63603"],
-      dark: ["#5a2a08", "#84400f", "#b35c18", "#e08a3c", "#fbc98f"]
+      colors: ["#5a2a08", "#84400f", "#b35c18", "#e08a3c", "#fbc98f"]
     },
     moon: {
       title: function () { return "Moonlight (%)"; },
       bins: [1, 20, 40, 60, 80], labels: ["1+", "20+", "40+", "60+", "80+"],
       note: "No colour: the moon is down or new. Lit fraction of the moon, scaled by its height in the sky.",
       value: function (g, i, j) { return g.moon[i][j]; },
-      light: ["#fff3b0", "#fde27a", "#f5c63c", "#d49a12", "#9a6a00"],
-      dark: ["#4d3a05", "#75590a", "#a37e14", "#d4ac3a", "#f7dd8a"]
+      colors: ["#4d3a05", "#75590a", "#a37e14", "#d4ac3a", "#f7dd8a"]
     },
     aod: {
       title: function () { return "Haze and smoke (aerosol optical depth)"; },
       bins: [0.1, 0.2, 0.4, 0.7, 1], labels: ["0.1+", "0.2+", "0.4+", "0.7+", "1+"],
       note: "No colour: clean air (under 0.1).",
       value: function (g, i, j) { return g.aod[i][j]; },
-      light: ["#f0e0d6", "#e0bfae", "#c99882", "#a56c55", "#75422f"],
-      dark: ["#40261c", "#613a2b", "#86553f", "#b3806a", "#e0bba9"]
+      colors: ["#40261c", "#613a2b", "#86553f", "#b3806a", "#e0bba9"]
     },
     elevation: {
       title: function () { return "Ground elevation (m)"; },
       bins: [250, 500, 1000, 1500, 2500], labels: ["250+", "500+", "1000+", "1500+", "2500+"],
       note: "No colour: under 250 m. Higher ground has less air to look through. About 10 km per pixel.",
       value: function (g, i, j) { return g.elevation[i][j]; },
-      light: ["#d9f0ea", "#a8dccf", "#6cc0ae", "#2f9384", "#0b5f55"],
-      dark: ["#0c3d37", "#14605a", "#23877c", "#55b8aa", "#a8e6da"]
+      colors: ["#0c3d37", "#14605a", "#23877c", "#55b8aa", "#a8e6da"]
     },
     horizon: {
       title: function () { return "Terrain blocking the view toward the pole (°)"; },
       bins: [0.5, 1, 2, 4, 7], labels: ["0.5+", "1+", "2+", "4+", "7+"],
       note: "No colour: open horizon. Typical height of the terrain 2–20 km toward the pole, about 10 km per pixel; one valley or summit can differ a lot.",
       value: function (g, i, j) { return 0; },   // the coarse grid assumes a flat horizon
-      light: ["#f3d9e6", "#e5b3cf", "#d184b2", "#b0508f", "#7a2a63"],
-      dark: ["#4a1a3c", "#6e2a5a", "#96447e", "#c275a8", "#e8b5d6"]
+      colors: ["#4a1a3c", "#6e2a5a", "#96447e", "#c275a8", "#e8b5d6"]
     }
   };
   var FACTOR_LABELS = {
@@ -91,7 +81,6 @@
 
   var $ = function (id) { return document.getElementById(id); };
   var css = function (name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); };
-  var theme = function () { return document.documentElement.dataset.theme === "dark" ? "dark" : "light"; };
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -140,7 +129,7 @@
     if (lpOverlay) { lpOverlay.remove(); lpOverlay = null; }
     if (!rasterLayer()) return;
     var name = state.layer;
-    lpOverlay = L.imageOverlay("/api/public/" + RASTERS[name] + "?theme=" + theme(), LP_BOUNDS,
+    lpOverlay = L.imageOverlay("/api/public/" + RASTERS[name], LP_BOUNDS,
       { opacity: 0.75, interactive: false, className: "raster" });
     lpOverlay.on("error", function () {      // no raster on this server: fall back to the cells
       state.noRaster[name] = true;
@@ -201,7 +190,7 @@
   function rampColor(layer, value) {
     var step = 0;
     for (var i = 0; i < layer.bins.length; i++) if (value >= layer.bins[i]) step = i + 1;
-    return step ? layer[theme()][step - 1] : null;
+    return step ? layer.colors[step - 1] : null;
   }
 
   function cellWhy(g, i, j) {
@@ -270,7 +259,7 @@
     for (var i = 0; i < 5; i++) {
       var d = el("div");
       var sw = el("i");
-      sw.style.background = layer[theme()][i];
+      sw.style.background = layer.colors[i];
       d.appendChild(sw);
       d.appendChild(document.createTextNode(layer.labels[i] || " "));
       ramp.appendChild(d);
@@ -796,14 +785,7 @@
   $("photos-toggle").addEventListener("change", drawPhotos);
   $("photos-range").addEventListener("change", loadPhotos);
 
-  // ── Theme and about ────────────────────────────────────────────────────────
-  $("theme").addEventListener("click", function () {
-    var next = theme() === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
-    try { localStorage.setItem("aurora-theme", next); } catch (e) {}
-    drawAll(); drawOval();   // canvas colours follow the theme
-    if (marker) marker.setStyle({ color: css("--text"), fillColor: css("--surface") });
-  });
+  // ── About ──────────────────────────────────────────────────────────────────
   $("about-open").addEventListener("click", function () {
     var d = $("about");
     if (d.showModal) d.showModal(); else d.setAttribute("open", "");

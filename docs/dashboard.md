@@ -30,7 +30,7 @@ no account and no configuration.
   (about 10 km per pixel), if the server has built them.
 - The best cells on the map right now, and a chart of Kp over the last three
   days with NOAA's three-day forecast.
-- Light and dark themes; it works on a phone.
+- One dark theme, to be read at night; it works on a phone.
 
 ## Things to know
 
