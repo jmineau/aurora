@@ -58,9 +58,9 @@ class FakeSMTP:
     instances: list["FakeSMTP"] = []
     fail_login = False
 
-    def __init__(self, host, port, timeout=None, context=None):
+    def __init__(self, host, port, timeout=None):
         self.host, self.port, self.timeout = host, port, timeout
-        self.context = context  # SMTP_SSL takes it here, SMTP in starttls
+        self.context = None
         self.started_tls = False
         self.logged_in = None
         self.sent: list[EmailMessage] = []
@@ -86,7 +86,10 @@ class FakeSMTP:
 
 
 class FakeSMTPSSL(FakeSMTP):
-    pass
+    # Only SMTP_SSL takes the context when it connects; SMTP takes it in starttls.
+    def __init__(self, host, port, timeout=None, context=None):
+        super().__init__(host, port, timeout)
+        self.context = context
 
 
 @pytest.fixture
