@@ -96,8 +96,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     opened in a browser.
   - [ ] The page of all observations gets the newest 1000 and is not paged.
     It and the map on the member page have not been opened in a browser.
-  - [ ] A report takes one photo, added from its detail on the table page
-    and not from the report form. Shrinking and sending it have not run in
+  - [ ] A report takes one photo, from the report form or its detail on the
+    table page. Shrinking and sending it have not run in
     a browser. A photo is no input to the fit.
   - [ ] Shared photos show at once, with no approval, and the host takes one
     down from the command line (`aurora-photos`), not from the admin page.

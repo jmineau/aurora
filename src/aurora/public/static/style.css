@@ -363,7 +363,8 @@ td.wrap { white-space: normal; min-width: 180px; }
 .linklike:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* The file box looks like the button beside it: the browser's own "Browse...
    No file selected." is hidden, and still takes the keyboard. */
-.file-btn { display: inline-flex; align-items: center; position: relative; }
+.file-btn { display: inline-flex; align-items: center; position: relative; overflow-wrap: anywhere; }
+.file-btn[hidden] { display: none; }
 .file-btn input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip-path: inset(50%); }
 .file-btn:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .file-btn:has(input:disabled) { opacity: .55; cursor: default; }

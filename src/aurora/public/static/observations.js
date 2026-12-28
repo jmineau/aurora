@@ -72,7 +72,6 @@
   // ── The report's one photo ────────────────────────────────────────────────
   var shown = null;          // the observation in the detail
   var turn = 0;              // counts what the box was asked to show: a late answer is dropped
-  var PHOTO_BYTES = 3000000; // the server's limit (member.py)
   // path: "" for the photo itself, "/public" for showing it to everyone.
   function send(method, o, body, path) {
     var headers = { Authorization: "Bearer " + token };
@@ -120,27 +119,6 @@
       reader.readAsDataURL(blob);
     }).catch(function (e) { if (mine === turn) busy(false, e.message); });
   }
-  // At most 2400 px on the long side, as a JPEG.  Drawing it again also drops
-  // what the camera wrote into the file: where, when and with which phone.
-  function shrink(file, quality) {
-    // Inside a promise: a browser without createImageBitmap throws here.
-    return Promise.resolve().then(function () { return createImageBitmap(file); }).then(function (pic) {
-      var scale = Math.min(1, 2400 / Math.max(pic.width, pic.height));
-      var canvas = document.createElement("canvas");
-      canvas.width = Math.round(pic.width * scale);
-      canvas.height = Math.round(pic.height * scale);
-      canvas.getContext("2d").drawImage(pic, 0, 0, canvas.width, canvas.height);
-      pic.close();
-      return new Promise(function (done) { canvas.toBlob(done, "image/jpeg", quality); });
-    }, function () {
-      throw new Error("That file could not be read as a picture.");
-    }).then(function (blob) {
-      if (blob && blob.size <= PHOTO_BYTES) return blob;
-      // A noisy night sky compresses badly: once more, harder.
-      if (blob && quality > 0.5) return shrink(file, 0.5);
-      throw new Error("That picture could not be made small enough.");
-    });
-  }
   // After a request for report o: show what is now true, unless the detail
   // has moved on to another report.
   function settle(o, mine, has, text) {
@@ -158,7 +136,7 @@
     this.value = "";
     if (!o || !file) return;
     busy(true, "Sending the photo...");
-    shrink(file, 0.8).then(function (blob) { return send("PUT", o, blob); }).then(function () {
+    shrinkPhoto(file, 0.8).then(function (blob) { return send("PUT", o, blob); }).then(function () {
       settle(o, mine, true, "");
     }, function (e) { settle(o, mine, null, e.message); });
   });

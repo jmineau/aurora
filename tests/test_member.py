@@ -218,6 +218,7 @@ def test_me_lists_only_my_own_subscriptions(api, on, people):
         ],
         "alerted_sites": [],
         "observations": [],
+        "photos": False,
         "is_admin": False,
     }
     assert (
@@ -1585,10 +1586,13 @@ def test_the_page_of_all_observations_is_served_like_the_member_page(api, on, pe
     assert js.count("/api/member/observations") == 2
     assert "document.cookie" not in js and "?token" not in js
     # A photo is shrunk here to what the server takes, and sent with the token.
-    assert f"var PHOTO_BYTES = {member._PHOTO_BYTES};" in js
-    assert f"{photos._SIDE} / Math.max(pic.width, pic.height)" in js
+    assert r.text.index("/static/photo.js") < r.text.index("/static/observations.js")
+    shrink = api.get("/static/photo.js").text
+    assert f"var PHOTO_BYTES = {member._PHOTO_BYTES};" in shrink
+    assert f"{photos._SIDE} / Math.max(pic.width, pic.height)" in shrink
+    assert "shrinkPhoto(file, 0.8)" in js
     assert '"/api/member/observations/" + o.id + "/photo"' in js
-    assert 'canvas.toBlob(done, "image/jpeg", quality)' in js
+    assert 'canvas.toBlob(done, "image/jpeg", quality)' in shrink
     assert 'id="photo-file"' in r.text and 'accept="image/*"' in r.text
     # The file box is inside its label, which is drawn as a button.
     assert '<label class="btn file-btn"><span id="photo-label">' in r.text
@@ -1662,7 +1666,11 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     # The page's own script runs before the one from the CDN.
     assert page.index("/static/account.js") < page.index("leaflet.js")
     assert '"Somewhere else"' in js and "location:" in js
-    assert 'id="report-form"' in api.get("/static/account.html").text
+    assert 'id="report-form"' in page
+    # Its photo is shrunk as on the table page, and goes to the report just saved.
+    assert 'id="report-photo" accept="image/*"' in page
+    assert page.index("/static/photo.js") < page.index("/static/account.js")
+    assert 'api("PUT", saved.location + "/photo", blob)' in js
     # The token never goes into a URL or a cookie.
     assert "document.cookie" not in js and "?token" not in js
     # The drive limit the form offers, in hours, is the one the server accepts.
@@ -1801,6 +1809,42 @@ def test_a_picture_too_large_to_unpack_is_refused(monkeypatch):
     monkeypatch.setattr(photos, "_MAX_PIXELS", 64 * 48 - 1)
     with pytest.raises(ValueError, match="too many pixels"):
         photos.clean(JPEG)
+
+
+def test_a_report_answers_where_its_photo_goes(
+    api, on, night, places, people, memory_db, monkeypatch, tmp_path
+):
+    who, home = people[ME]
+    monkeypatch.setattr(settings, "photo_dir", str(tmp_path))
+    assert api.get("/api/member/me", headers=bearer(who)).json()["photos"] is True
+    # Ten newer reports: the old night is not in the list the answer carries.
+    for i in range(member._LAST_REPORTS):
+        assert elsewhere(api, who, f"41.{i},-112.0").status_code == 201
+    old = dt.datetime(2024, 10, 11, 4)
+    r = elsewhere(api, who, when=old)
+    assert "2024" not in r.text
+    where = r.headers["location"]
+
+    # A picture the server cannot read is refused, and the report stays.
+    r = api.put(where + "/photo", headers=bearer(who), content=b"not a picture")
+    assert r.status_code == 422 and "JPEG" in r.json()["detail"]
+    mine = memory_db.query(Observation).filter(Observation.observed_at == old).one()
+    assert mine.photo is None
+
+    r = api.put(where + "/photo", headers=bearer(who), content=JPEG)
+    assert r.status_code == 204
+    memory_db.refresh(mine)
+    assert mine.photo and mine.photo_public_at is None
+
+    # At a place of mine and at an alert's site too, and for a corrected report.
+    snapshot = sky(memory_db, home, NIGHT)
+    alert = drive_alert(memory_db, home, NIGHT - HOUR)
+    first = report(api, who, home.id).headers["location"]
+    assert report(api, who, home.id, saw_aurora=False).headers["location"] == first
+    site = report(api, who, None, alert_id=alert.id).headers["location"]
+    for path, row in ((first, snapshot), (site, alert)):
+        obs = memory_db.query(Observation).filter_by(alert_log_id=row.id).one()
+        assert path + "/photo" == photo_path(obs)
 
 
 # ── Showing a photo to everyone ───────────────────────────────────────────────

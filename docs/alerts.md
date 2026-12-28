@@ -66,7 +66,9 @@ looked, whether or not an alert came. Choose where you stood: one of your places
 and what you saw. The time must be within the last 7 days, except for
 "Somewhere else", which takes any night since 1940. Nights you saw nothing
 count as much as sightings. A report is refused when the sun was up at the
-place.
+place. If the server's host keeps photos, the form takes
+[one photo](#a-photo-of-the-night) too. It is sent after the report is saved;
+if that fails, the report stays and the page says why.
 
 The list starts at "Choose" so that a night you drove for is not reported
 under the place you drove from: that would pair what you saw with the sky you
@@ -103,8 +105,9 @@ detail: the place and its coordinates, your note, and the sky the server has
 for it (score, cloud toward the aurora, Kp, moonlight, and whether it was
 logged that night or looked up later).
 
-If the server's host keeps photos (`PHOTO_DIR`), the detail also takes one
-photo of that night per report: "Add a photo", then "Replace the photo" or
+(a-photo-of-the-night)=
+If the server's host keeps photos (`PHOTO_DIR`), a report can have one photo of
+that night. Add it on the report form, or in the report's detail: "Add a photo", then "Replace the photo" or
 "Remove the photo". Your browser shrinks it before sending (2400 pixels on the
 long side, a JPEG of at most 3 MB), and the server draws it again before
 keeping it, which drops what the camera wrote into the file, such as where

@@ -154,8 +154,8 @@ _place_budget = Budget(per_minute=10, per_day=200)
 _LAST_REPORTS = 10
 # How many the page of all reports gets.
 _ALL_REPORTS = 1000
-# A photo: what the page's 2400 px JPEG comes to, with room.  observations.js
-# has the same number.
+# A photo: what the page's 2400 px JPEG comes to, with room.  photo.js has
+# the same number.
 _PHOTO_BYTES = 3_000_000
 # 600 MB a member at most.
 _PHOTOS_PER_MEMBER = 200
@@ -371,6 +371,8 @@ class MemberOut(BaseModel):
     """Where the member's "worth the drive" alerts of the last 7 days sent them, newest first."""
     observations: list[ObservationOut]
     """The member's last reports and replies that the fit can use, newest first."""
+    photos: bool
+    """Whether this server keeps photos: the report form then takes one."""
     is_admin: bool = False
     """True for the member ADMIN_EMAIL names: the page then links to /admin."""
 
@@ -431,6 +433,7 @@ def _member_out(db: Session, member: Recipient) -> MemberOut:
             for alert, site in _site_alerts(db, member).limit(_LAST_SITES)
         ],
         observations=_observations_out(db, member),
+        photos=bool(settings.photo_dir),
         is_admin=admin.is_admin_member(member),
     )
 
@@ -1201,6 +1204,7 @@ def unshare_photo(
 )
 def report_observation(
     req: ObservationIn,
+    response: Response,
     member: Recipient = Depends(require_member),
     db: Session = Depends(get_db),
 ):
@@ -1217,6 +1221,9 @@ def report_observation(
     the weather archive starts, in daylight, or, at one of their places, with
     no snapshot within reach (a place is logged only while its alerts are on).
     At their places and an alert's site it must also be in the last 7 days.
+
+    ``Location`` names the stored report, for its photo: an old night is not
+    among the last reports in the answer.
     """
     # Before converting it: a time at the edge of the calendar cannot be made UTC.
     age = utcnow().replace(tzinfo=dt.UTC) - req.observed_at
@@ -1283,15 +1290,16 @@ def report_observation(
         "source": "member_page",
     }
     if alert is not None:
-        observations.record_observation(db, alert=alert, **answer)
+        obs = observations.record_observation(db, alert=alert, **answer)
     elif sub is not None:
-        observations.record_observation(
+        obs = observations.record_observation(
             db, subscription_id=sub.id, link="nearest", **answer
         )
     else:
-        observations.record_observation(
+        obs = observations.record_observation(
             db, lat=lat, lon=lon, place=name, link="later", **answer
         )
+    response.headers["Location"] = f"/api/member/observations/{obs.id}"
     return _observations_out(db, member)
 
 

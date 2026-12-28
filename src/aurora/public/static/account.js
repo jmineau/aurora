@@ -50,15 +50,19 @@
   function api(method, path, body) {
     var headers = { Accept: "application/json" };
     if (token) headers.Authorization = "Bearer " + token;
-    if (body) headers["Content-Type"] = "application/json";
-    return fetch(path, { method: method, headers: headers, cache: "no-store", body: body ? JSON.stringify(body) : undefined })
+    var picture = body instanceof Blob;
+    if (body && !picture) headers["Content-Type"] = "application/json";
+    return fetch(path, { method: method, headers: headers, cache: "no-store", body: body && !picture ? JSON.stringify(body) : body })
       .then(function (r) {
         if (r.status === 401) {
           signOut();
           throw new Error("You are signed out. Sign in again with a code.");
         }
         return r.json().catch(function () { return {}; }).then(function (d) {
-          if (r.ok) return d;
+          if (r.ok) {
+            d.location = r.headers.get("Location");  // of the report just saved
+            return d;
+          }
           // The server's own sentence when it sent one (a validation error sends a list).
           var e = new Error(typeof d.detail === "string" ? d.detail
             : r.status === 422 ? "The server did not accept those values."
@@ -262,6 +266,7 @@
     me.subscriptions.forEach(function (s) { list.appendChild(place(s)); });
     choices(me);
     elsewhere();
+    $("report-photo-row").hidden = !me.photos;
   }
 
   $("code-form").addEventListener("submit", function (ev) {
@@ -329,7 +334,18 @@
   // the reason in it, so the time or place can be corrected and sent again.
   popup("report-dialog", "report-open", "report-cancel");
   function problem(text) { $("report-problem").textContent = text; }
-  $("report-dialog").addEventListener("close", function () { problem(""); });
+  // The file box is hidden in its button, so the button names the chosen file.
+  function named() {
+    var file = $("report-photo").files[0];
+    $("report-photo-name").textContent = file ? "Photo: " + file.name : "Add a photo (optional)";
+  }
+  $("report-photo").addEventListener("change", named);
+  // "Cancel" is also the way to drop a chosen photo.
+  $("report-dialog").addEventListener("close", function () {
+    problem("");
+    $("report-photo").value = "";
+    named();
+  });
   $("report-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
     problem("");
@@ -343,6 +359,7 @@
     send.disabled = true;
     var place = $("report-place").value;  // "s" or "a" and an id, or "other"
     var id = Number(place.slice(1));
+    var photo = $("report-photo").files[0];
     api("POST", "/api/member/observations", {
       // One of the three: a place of mine, an alert's site, or one I typed.
       subscription_id: place[0] === "s" ? id : undefined,
@@ -352,12 +369,21 @@
       saw_aurora: saw[0] === "y",
       intensity: Number(saw[1]),
       note: $("report-note").value
-    }).then(function () {
+    }).then(function (saved) {
       plot();
       // The place stays: the next report is most often for the same one.
       ["report-when", "report-saw", "report-note"].forEach(function (id) { $(id).value = ""; });
       $("report-dialog").close();
-      say("Reported. Thank you.");
+      if (!photo) { say("Reported. Thank you."); return; }
+      // The report is saved whatever happens to its photo, and the form is free again.
+      say("Your report is saved. Sending the photo...");
+      shrinkPhoto(photo, 0.8).then(function (blob) {
+        return api("PUT", saved.location + "/photo", blob);
+      }).then(function () {
+        say("Reported, with your photo. Only you can see it; \"Table\" has the box that shows it to everyone.");
+      }, function (e) {
+        say("Your report is saved, but the photo is not. You can add it to the report under \"Table\". The reason: " + e.message);
+      });
     }).catch(function (e) {
       // Signed out meanwhile (401): the page is the sign-in form now.
       if (token) { problem(e.message); return; }
