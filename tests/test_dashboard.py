@@ -6,6 +6,7 @@ httpx.MockTransport for the batched fetchers), and the geocoder is stubbed.
 """
 
 import asyncio
+import dataclasses
 import datetime as dt
 import json
 import re
@@ -569,6 +570,31 @@ class TestGridEndpoint:
     def test_oval(self, web):
         d = web.get("/api/public/oval").json()
         assert d["step_deg"] == 2 and d["cells"] and len(d["cells"][0]) == 3
+
+    def test_oval_is_worked_out_once_per_ovation_download(self, web, monkeypatch):
+        read = []
+
+        class Interp:
+            def __init__(self, prob):
+                self._values = make_interp(prob=prob).values
+
+            @property
+            def values(self):
+                read.append(1)
+                return self._values
+
+        async def space_weather(client):
+            return sw
+
+        monkeypatch.setattr(grid, "space_weather", space_weather)
+        sw = dataclasses.replace(make_sw(), interp=Interp(70.0))
+        first = web.get("/api/public/oval").json()
+        assert web.get("/api/public/oval").json() == first
+        assert len(read) == 1 and first["cells"][0][2] == 70
+
+        sw = dataclasses.replace(sw, interp=Interp(40.0))  # the next download
+        assert web.get("/api/public/oval").json()["cells"][0][2] == 40
+        assert len(read) == 2
 
 
 class FakeResult:

@@ -35,6 +35,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime as dt
+import functools
 import json
 import logging
 import statistics
@@ -155,6 +156,10 @@ def ovation_summary(interp) -> tuple[float, float | None]:
     return float(north.max()), (float(lit[0] + 1) if lit.size else None)
 
 
+# Slow (a quarter second on a Raspberry Pi) and asked for on every request, so the
+# last answer is kept.  OVATION builds a new interpolator with each download, and
+# one is only ever equal to itself.
+@functools.lru_cache(maxsize=1)
 def oval_cells(
     interp, step: int = _OVAL_STEP_DEG, min_prob: float = _OVAL_MIN_PROB
 ) -> list[tuple[float, float, int]]:
