@@ -19,7 +19,8 @@ stable conversation, then:
   with ``POST /subscribe``.
 
 If the page can't be read (token expired, page changed) the token is matched
-against the tokens already stored.  Processed mail is marked seen; other mail
+against the tokens already stored.  An unknown token stays unseen for the next
+poll while Garmin is down (unreachable, HTTP 5xx or 429).  Processed mail is marked seen; other mail
 in the folder is left alone.
 
 Email subscribers (``channel="email"``) reply to the alert directly: after the
@@ -51,6 +52,7 @@ from sqlalchemy.orm import Session
 from aurora import channels
 from aurora.channels.base import NotifierError
 from aurora.channels.inreach import (
+    GarminUnavailable,
     InReachNotifier,
     ReplyPage,
     extract_token,
@@ -125,8 +127,8 @@ def process_message(
     Turn one Garmin email into an observation, a pairing, or nothing.
 
     *resolve* reads Garmin's reply page for a token (default: the inReach
-    notifier's).  Network errors propagate, so the mail stays unseen and is
-    retried on the next poll.
+    notifier's).  Network errors propagate, and so does GarminUnavailable for a
+    token we don't know, so the mail stays unseen and is retried on the next poll.
     """
     text = message_text(msg)
     token = extract_token(text)
@@ -147,6 +149,8 @@ def process_message(
     except NotifierError as exc:
         conv = find_conversation(db, token)
         if conv is None:
+            if isinstance(exc, GarminUnavailable):
+                raise
             log.warning(
                 "inReach token %s could not be resolved (%s); skipping this mail.",
                 token,

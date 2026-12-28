@@ -71,7 +71,8 @@ Setup, once:
 
 Keep the mailbox polled while you travel: every message you send from the
 device refreshes the conversation's newest token, and alerts reply to the most
-recent message.
+recent message. While Garmin's page is down, a message aurora cannot place stays
+unread and is tried again at the next poll.
 
 Each message an inReach receives counts against its Garmin plan, so aurora
 sends at most one alert per subscription per `ALERT_COOLDOWN_HOURS` and one per

@@ -97,6 +97,10 @@ MESSENGER_POST = "/TextMessage/NonExploreUserTxtMsg"
 RESOLVE_TTL = dt.timedelta(hours=24)
 
 
+class GarminUnavailable(NotifierError):
+    """Garmin's side failed for now (HTTP 5xx or 429); it says nothing about the token."""
+
+
 @dataclass(frozen=True)
 class ReplyPage:
     """What one txtmsg page says about its conversation and message."""
@@ -285,7 +289,10 @@ class InReachNotifier:
                 resp.status_code,
                 resp.text[:500],
             )
-            raise NotifierError(f"Garmin reply page returned HTTP {resp.status_code}")
+            busy = resp.status_code >= 500 or resp.status_code == 429
+            raise (GarminUnavailable if busy else NotifierError)(
+                f"Garmin reply page returned HTTP {resp.status_code}"
+            )
         try:
             return parse_reply_page(resp.text, str(resp.url))
         except NotifierError:

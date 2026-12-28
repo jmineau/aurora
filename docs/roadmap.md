@@ -64,7 +64,9 @@ Legend: `[ ]` to do · `[~]` partly built
 
 - [ ] **Unknowns in Garmin's reply flow** (from two live messages, Nov 2026):
   whether an old token keeps resolving once newer messages exist (treated as
-  "expired", stored ids are used); whether the POST needs the page's cookies (a
+  "expired", stored ids are used); what the page answers for an expired token (an
+  HTTP 5xx or 429 is taken for an outage, so a token that always gets one is
+  tried at every poll until its mail is marked read); whether the POST needs the page's cookies (a
   send from cached ids may have none); whether legacy (non-Messenger) pages
   have a stable id (they are keyed `legacy:<Guid>`, which may be per message, so
   a legacy device may need pairing again after each message).

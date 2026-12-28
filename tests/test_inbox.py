@@ -14,6 +14,7 @@ import pytest
 
 from aurora.channels import inbox, inreach
 from aurora.channels.base import NotifierError
+from aurora.config import Settings
 from aurora.db import AlertLog, InReachConversation, Observation, Subscription, utcnow
 
 from .garmin_fake import (
@@ -26,6 +27,7 @@ from .garmin_fake import (
     OTHER_TOKEN,
     TOKEN1,
     TOKEN2,
+    FakeGarmin,
     message_page,
 )
 
@@ -325,6 +327,39 @@ class TestPollOnce:
         assert imap.seen == set()
         assert len(resolver.calls) == 1  # stopped after the first failure
         assert "unreachable" in caplog.text
+
+    @pytest.mark.parametrize("status", [500, 503, 429])
+    def test_garmin_outage_leaves_mail_unseen_until_it_answers(
+        self, memory_db, monkeypatch, status
+    ):
+        monkeypatch.setattr(memory_db, "close", lambda: None)
+        monkeypatch.setattr(
+            inreach, "settings", Settings(_env_file=None, inreach_base_url=BASE)
+        )
+        garmin = FakeGarmin()
+        resolve = inreach.InReachNotifier(transport=garmin.transport()).resolve
+        _alert(memory_db, _sub(memory_db))
+        imap = FakeImap({b"1": garmin_mail("Y")})
+
+        garmin.page_status = status
+        assert self._poll(imap, memory_db, resolve) == []
+        assert imap.seen == set()
+
+        garmin.page_status = 200
+        (result,) = self._poll(imap, memory_db, resolve)
+        assert result.action == "observation" and imap.seen == {b"1"}
+
+    def test_a_refused_token_is_not_retried(self, memory_db, monkeypatch):
+        monkeypatch.setattr(memory_db, "close", lambda: None)
+        monkeypatch.setattr(
+            inreach, "settings", Settings(_env_file=None, inreach_base_url=BASE)
+        )
+        garmin = FakeGarmin()
+        garmin.page_status = 404
+        resolve = inreach.InReachNotifier(transport=garmin.transport()).resolve
+        imap = FakeImap({b"1": garmin_mail("Y")})
+        assert [r.action for r in self._poll(imap, memory_db, resolve)] == ["ignored"]
+        assert imap.seen == {b"1"}
 
     def test_processing_error_leaves_mail_unseen(
         self, memory_db, monkeypatch, resolver
