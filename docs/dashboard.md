@@ -28,8 +28,7 @@ no account and no configuration.
   drive time. The choice knows nothing about roads, lakes or access.
 - Light-pollution, elevation and terrain-horizon layers drawn from rasters
   (about 10 km per pixel), if the server has built them.
-- The best cells on the map right now, and a chart of Kp over the last three
-  days with NOAA's three-day forecast.
+- A chart of Kp over the last three days with NOAA's three-day forecast.
 - One dark theme, to be read at night; it works on a phone.
 
 ## Things to know

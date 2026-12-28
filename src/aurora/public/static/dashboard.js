@@ -311,36 +311,6 @@
     b.className = "banner" + (isError ? " error" : "");
   }
 
-  // ── Best spots ─────────────────────────────────────────────────────────────
-  function showSpots() {
-    var g = state.grid, list = $("spots");
-    list.textContent = "";
-    if (!g) return;
-    var cells = [], night = 0;
-    for (var i = 0; i < g.lats.length; i++) {
-      for (var j = 0; j < g.lons.length; j++) {
-        if (g.dark[i][j] > 0) night++;
-        if (g.score[i][j] >= 1) cells.push({ i: i, j: j, s: g.score[i][j] });
-      }
-    }
-    cells.sort(function (a, b) { return b.s - a.s; });
-    if (!cells.length) {
-      list.appendChild(el("li", "hint", night === 0
-        ? "It is daylight across the whole map. Check back after dusk."
-        : "Nothing scores above 1 right now: the oval is too far poleward or it is cloudy where it is dark."));
-      return;
-    }
-    cells.slice(0, 5).forEach(function (c) {
-      var li = el("li"), b = el("button", "spot");
-      b.type = "button";
-      b.appendChild(el("b", null, String(c.s)));
-      b.appendChild(el("span", null, coord(g.lats[c.i], g.lons[c.j]) + " · cloud " + g.cloud[c.i][c.j] + "%"));
-      b.addEventListener("click", function () { selectPoint(g.lats[c.i], g.lons[c.j], true); });
-      li.appendChild(b);
-      list.appendChild(li);
-    });
-  }
-
   // ── Kp chart ───────────────────────────────────────────────────────────────
   function drawKp(o) {
     var box = $("kp-chart");
@@ -441,7 +411,7 @@
     return Promise.all([
       getJSON("/api/public/conditions").then(showConditions).catch(note("Conditions")),
       getJSON("/api/public/grid").then(function (g) {
-        state.grid = g; drawAll(); showUpdated(); showSpots();
+        state.grid = g; drawAll(); showUpdated();
       }).catch(note("Map")),
       getJSON("/api/public/oval").then(function (o) { state.oval = o; drawOval(); }).catch(note("Oval")),
       getJSON("/api/public/kp-outlook").then(drawKp).catch(function (e) {
@@ -456,8 +426,6 @@
           clearTimeout(retryTimer);
           retryTimer = setTimeout(refresh, 30 * 1000);
           $("updated").textContent = "No data";
-          $("spots").textContent = "";
-          $("spots").appendChild(el("li", "hint", "The map data is unavailable right now."));
         }
       } else {
         banner(state.grid && state.grid.stale ? "Live data is unavailable; showing the last good map." : "");
