@@ -8,9 +8,9 @@ var navMember = (function () {
       .catch(function () { return null; });
   }
   function show(id, on) { if (on) document.getElementById(id).hidden = false; }
-  get("/api/public/conditions", { Accept: "application/json" }).then(function (c) {
-    show("gallery-link", c && c.photos);
-    show("member-link", c && c.member_page);
+  get("/api/public/pages", { Accept: "application/json" }).then(function (p) {
+    show("gallery-link", p && p.gallery);
+    show("member-link", p && p.member);
   });
   var token = null;
   try { token = localStorage.getItem("aurora-member-token"); } catch (e) {}

@@ -255,8 +255,11 @@
       var points = spots.concat(places).map(function (p) { return [p.lat, p.lon]; });
       if (!points.length) { map.setView([45, -100], 3); return; }
       // Beside the card with the places; on a phone that is below the map (style.css).
-      var beside = window.matchMedia("(min-width: 801px)").matches;
-      map.fitBounds(L.latLngBounds(points).pad(0.2), { maxZoom: 8, paddingTopLeft: [beside ? 460 : 0, beside ? 80 : 0] });
+      var beside = window.matchMedia("(min-width: 801px) and (min-height: 501px)").matches;
+      map.fitBounds(L.latLngBounds(points).pad(0.2), {
+        maxZoom: 8, paddingTopLeft: beside ? [460, 80] : [0, 0],
+        paddingBottomRight: beside ? [20, $("seen").offsetHeight + 50] : [0, 0]
+      });
     }).catch(fail);
   }
 

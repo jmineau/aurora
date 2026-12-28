@@ -418,7 +418,6 @@ def _subscription_out(db: Session, sub: Subscription) -> SubscriptionOut:
         .filter(
             AlertLog.subscription_id == sub.id,
             AlertLog.site_id.is_(None),
-            AlertLog.backfilled.isnot(True),
             AlertLog.checked_at >= utcnow() - dt.timedelta(hours=1),
         )
         .order_by(AlertLog.checked_at.desc())

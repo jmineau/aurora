@@ -457,8 +457,8 @@ class TestConditions:
         """
 
         def member_page(host: str) -> bool:
-            r = web.get("/api/public/conditions", headers={"Host": host})
-            return r.json()["member_page"]
+            r = web.get("/api/public/pages", headers={"Host": host})
+            return r.json()["member"]
 
         assert member_page("aurora.example.net") is False  # the page is off
         monkeypatch.setattr(settings, "public_base_url", "https://aurora.example.net")
@@ -491,9 +491,9 @@ class TestConditions:
                 f"/static/{'dashboard' if name == 'index' else name}.js"
             )
         monkeypatch.setattr(settings, "photo_dir", "")
-        assert web.get("/api/public/conditions").json()["photos"] is False
+        assert web.get("/api/public/pages").json()["gallery"] is False
         monkeypatch.setattr(settings, "photo_dir", "/photos")
-        assert web.get("/api/public/conditions").json()["photos"] is True
+        assert web.get("/api/public/pages").json()["gallery"] is True
 
     def test_upstream_down_is_503(self, web):
         web.calls["fail"] = True
@@ -1002,6 +1002,8 @@ class TestPage:
         assert "^#(photo=)?" in js
         # The first grid fits the map to itself unless told that it is placed already.
         assert js.count("state.fitted = true;") == 3
+        # A member's own place opens by itself and stays out of the address bar.
+        assert "if (!home) history.replaceState" in js
 
     def test_page_scripts_never_use_innerhtml(self, web):
         """Untrusted text (inReach messages, place names) must go in via textContent."""

@@ -91,10 +91,13 @@ class ConditionsOut(BaseModel):
     kp: KpOut
     ovation: OvationOut
     calibration: CalibrationOut
-    member_page: bool = False
-    """True at the address the member page is opened at, so the other pages link to it."""
-    photos: bool = False
-    """Whether this server shows photos: the pages then link to the gallery."""
+
+
+class PagesOut(BaseModel):
+    gallery: bool
+    """Whether this server keeps photos."""
+    member: bool
+    """True at the address the member page is opened at."""
 
 
 class GridOut(BaseModel):
@@ -302,12 +305,24 @@ async def conditions(request: Request, response: Response):
             north_edge_lat=north_edge,
         ),
         calibration=calibration_out(request),
+    )
+
+
+@api.get(
+    "/pages",
+    response_model=PagesOut,
+    summary="Which other pages this server has, for the links in the header.",
+)
+def pages(request: Request, response: Response):
+    # Apart from /conditions, which fails while NOAA is down.
+    _cache(response, 60)
+    return PagesOut(
+        gallery=bool(settings.photo_dir),
         # Only at the PUBLIC_BASE_URL address: a host may publish the
         # dashboard under another name and keep /account off it.
-        member_page=settings.member_enabled
+        member=settings.member_enabled
         and request.headers.get("host", "").lower()
         == urlsplit(settings.public_base_url).netloc.lower(),
-        photos=bool(settings.photo_dir),
     )
 
 

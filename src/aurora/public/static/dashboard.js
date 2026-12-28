@@ -117,14 +117,13 @@
   function free() {
     var phone = getComputedStyle($("sheet")).display !== "contents";
     return {
-      paddingTopLeft: [phone || $("point").hidden ? 20 : 380, phone ? 110 : 84],
+      paddingTopLeft: [phone || $("point").hidden ? 20 : 380, phone ? 132 : 84],
       paddingBottomRight: [20, cover() + 20]
     };
   }
   function cover() { return Math.max($("sheet").offsetHeight, $("dock").offsetHeight); }
   var resized = new ResizeObserver(function () {
     document.documentElement.style.setProperty("--cover", cover() + "px");
-    if (state.point) map.panInside([state.point.lat, state.point.lon], free());
   });
   resized.observe($("sheet"));  // the phone's sheet; on a wide screen it has no box of its own
   resized.observe($("dock"));
@@ -310,7 +309,7 @@
     var b = $("banner");
     b.hidden = !text;
     b.textContent = text || "";
-    b.className = "banner" + (isError ? " error" : "");
+    b.className = "banner float" + (isError ? " error" : "");
   }
 
   // ── Kp chart ───────────────────────────────────────────────────────────────
@@ -320,7 +319,7 @@
     var steps = o.steps;
     if (!steps.length) { box.appendChild(el("p", "hint", "No Kp data.")); return; }
     // Drawn at the width it has, so its text keeps its size.
-    var W = Math.max(box.clientWidth, 240), H = 96, L0 = 18, R0 = 4, T0 = 12, B0 = 18;
+    var W = Math.max(box.clientWidth, 150), H = 96, L0 = 18, R0 = 4, T0 = 12, B0 = 18;
     var pw = W - L0 - R0, ph = H - T0 - B0, bw = pw / steps.length;
     var y = function (kp) { return T0 + ph - Math.min(kp, 9) / 9 * ph; };
     var root = svg("svg", { viewBox: "0 0 " + W + " " + H, role: "img",
@@ -465,10 +464,10 @@
     score.appendChild(el("small", null, p.calibrated ? "% chance" : " / 100"));
     body.appendChild(score);
     var f = p.factors;
-    score.title = "Checked at " + clock(p.checked_at) + ", " + coord(p.lat, p.lon);
     body.appendChild(el("div", "why",
       p.visibility_score >= 50 ? "Good odds right now. Look toward the pole."
         : "Held back most by " + (FACTOR_LABELS[p.limiting_factor] || p.limiting_factor) + "."));
+    body.appendChild(el("p", "fine", "Checked at " + clock(p.checked_at) + ", " + coord(p.lat, p.lon)));
     var night = el("div", "tonight");
     night.appendChild(el("p", "hint", "Loading tonight…"));
     body.appendChild(night);
@@ -590,8 +589,10 @@
     $("near").appendChild(el("li", "hint", "Scoring the area around " + coord(lat, lon) + "…"));
     $("near-sec").scrollIntoView({ behavior: "smooth", block: "nearest" });
     getJSON("/api/public/nearby?lat=" + lat + "&lon=" + lon).then(function (n) {
+      if (!state.point) return;  // closed while this was on its way
       state.near = n;
       drawGrid(); drawNear(); showNear(origin);
+      $("near-sec").scrollIntoView({ behavior: "smooth", block: "nearest" });
       var b = nearBounds();
       if (b) map.fitBounds(b.pad(0.1), free());
     }).catch(function (err) {
@@ -608,6 +609,7 @@
     if (marker) { marker.remove(); marker = null; }
     history.replaceState(null, "", location.pathname + location.search);
     $("point").hidden = true;
+    $("map").focus();
   }
   $("point-close").addEventListener("click", clearPoint);
 
@@ -622,14 +624,14 @@
     $("point-title").textContent = label || coord(lat, lon);
     showMessage("Checking…");
     $("sheet").scrollTop = $("point").scrollTop = 0;
-    if (pan) {
-      state.fitted = true;  // or the first grid would zoom back out
-      map.fitBounds([[lat, lon], [lat, lon]], Object.assign({ maxZoom: Math.max(map.getZoom(), 5) }, free()));
-    } else map.panInside([lat, lon], free());
+    if (!home) state.fitted = true;  // or the first grid would zoom back out
+    if (pan) map.fitBounds([[lat, lon], [lat, lon]], Object.assign({ maxZoom: Math.max(map.getZoom(), 5) }, free()));
     if (!home) history.replaceState(null, "", "#" + lat + "," + lon);
     var token = state.point;
     getJSON("/api/public/point?lat=" + lat + "&lon=" + lon).then(function (p) {
-      if (state.point === token) showPoint(p, label);
+      if (state.point !== token) return;
+      showPoint(p, label);
+      map.panInside([lat, lon], free());  // from under the card, now at its size
     }).catch(function (err) {
       if (state.point !== token) return;
       showMessage(err.status === 429 ? busy("The point check", err) : "Could not check this point: " + err.message);
@@ -640,6 +642,8 @@
 
   // ── Search and location ────────────────────────────────────────────────────
   function searchMsg(text) { $("search-msg").textContent = text || ""; }
+  // It hangs over the card and its X: the next press anywhere takes it away.
+  document.addEventListener("pointerdown", function () { searchMsg(""); });
 
   $("search").addEventListener("submit", function (e) {
     e.preventDefault();
@@ -760,7 +764,7 @@
       // "Show on map" in the gallery: the photo's patch, which may be of any night.
       $("photos-range").value = "0";
       state.fitted = true;  // or the first grid would zoom back out
-      map.setView([+m[2], +m[3]], 7);
+      map.fitBounds([[+m[2], +m[3]], [+m[2], +m[3]]], Object.assign({ maxZoom: 7 }, free()));
     } else selectPoint(+m[2], +m[3], true);
   } else {
     // A signed-in member starts at their own first place.
