@@ -2377,14 +2377,22 @@ def test_subscribe_gets_or_creates_the_recipient(api, on, memory_db):
 
 
 def test_subscribe_cannot_take_the_address_an_undo_goes_back_to(
-    api, on, smtp, people, memory_db
+    api, on, smtp, people, memory_db, monkeypatch
 ):
+    looked_up = []
+
+    def geocode(address):
+        looked_up.append(address)
+        return 41.7, -111.8
+
+    monkeypatch.setattr(json_api, "geocode", geocode)
     who = people[ME][0]
     token = moved(api, who)
-    body = {"channel": "email", "recipient": ME.upper(), "locations": ["41.7,-111.8"]}
+    body = {"channel": "email", "recipient": ME.upper(), "locations": ["Logan, UT"]}
     r = api.post("/subscribe", json=body)
     assert r.status_code == 409 and "undo" in r.json()["detail"]
     assert memory_db.query(Recipient).filter_by(address=ME).count() == 0
+    assert looked_up == []
     # Any other address is added as before.
     other = body | {"recipient": "third@example.com"}
     assert api.post("/subscribe", json=other).status_code == 201

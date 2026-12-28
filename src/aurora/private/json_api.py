@@ -226,6 +226,9 @@ def subscribe(req: SubscribeRequest, db: Session = Depends(get_db)):
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    if req.channel == channels.EmailNotifier.channel:
+        admin.refuse_undoable(db, recipient)
+
     # Geocode first: nothing is written (no write lock held) during a slow lookup.
     places: list[tuple[str, float, float]] = []
     for address in req.locations:
@@ -234,8 +237,6 @@ def subscribe(req: SubscribeRequest, db: Session = Depends(get_db)):
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    if req.channel == channels.EmailNotifier.channel:
-        admin.refuse_undoable(db, recipient)
     owner = recipient_for(db, req.channel, recipient)
     created = [
         Subscription(
