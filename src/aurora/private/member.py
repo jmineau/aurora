@@ -79,6 +79,7 @@ from aurora.db import (
     new_token,
     utcnow,
 )
+from aurora.factors.weather import ARCHIVE_START
 from aurora.geocoding import parse_latlon
 from aurora.private import admin
 from aurora.public.common import (
@@ -142,12 +143,14 @@ _CONFIRM_TTL = dt.timedelta(hours=24)
 # time, or whoever made the first could put the undo out of reach.
 _UNDO_TTL = dt.timedelta(days=7)
 _DEAD_LINK = "That link has been used or is too old."
-# How far back a night can be reported, and how many reports the page lists.
+# How far back a night can be reported where the server logged the sky; a place
+# typed in goes back to ARCHIVE_START.
 _REPORT_WINDOW = dt.timedelta(days=7)
 # A phone's clock may be a little ahead of the server's.
 _CLOCK_SLACK = dt.timedelta(minutes=5)
 # Place names typed into a report go to Nominatim, which allows one request a second.
 _place_budget = Budget(per_minute=10, per_day=200)
+# How many reports the page lists.
 _LAST_REPORTS = 10
 # How many the page of all reports gets.
 _ALL_REPORTS = 1000
@@ -1210,14 +1213,31 @@ def report_observation(
     would.  Anywhere else nothing was logged: the report is stored with its
     coordinates and ``backfill.link_pending`` reconstructs the conditions later.
 
-    Nothing is stored for a time the fit could not use: outside the last 7
-    days, in daylight, or, at one of their places, with no snapshot within
-    reach (a place is logged only while its alerts are on).
+    Nothing is stored for a time the fit could not use: in the future, before
+    the weather archive starts, in daylight, or, at one of their places, with
+    no snapshot within reach (a place is logged only while its alerts are on).
+    At their places and an alert's site it must also be in the last 7 days.
     """
     # Before converting it: a time at the edge of the calendar cannot be made UTC.
     age = utcnow().replace(tzinfo=dt.UTC) - req.observed_at
-    if not -_CLOCK_SLACK <= age <= _REPORT_WINDOW:
-        raise HTTPException(status_code=422, detail="Give a time in the last 7 days.")
+    if age < -_CLOCK_SLACK:
+        raise HTTPException(
+            status_code=422,
+            detail="That time is in the future. Check the date and the time.",
+        )
+    if req.location is not None:
+        if req.observed_at < ARCHIVE_START:
+            raise HTTPException(
+                status_code=422,
+                detail="Reports are taken from January 1, 1940 (UTC) on, where the "
+                "weather archive starts.",
+            )
+    elif age > _REPORT_WINDOW:
+        raise HTTPException(
+            status_code=422,
+            detail="Give a time in the last 7 days here. For an older night choose "
+            '"Somewhere else" and type the place.',
+        )
     when = req.observed_at.astimezone(dt.UTC).replace(tzinfo=None)
     sub = alert = None
     if req.subscription_id is not None:

@@ -119,7 +119,9 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     reports a day, oldest first, so 100 that never link (daylight ones from
     `POST /report`) would hold up the rest. Its aurora
     strength is the Kp oval model, not OVATION, and its haze is a typical
-    value when the aerosol archive does not answer. The same place given two ways
+    value when the aerosol archive does not answer or does not reach back
+    that far (August 2022 outside Europe). An old night, from 1940 on, is
+    paired with today's light pollution and today's geomagnetic pole. The same place given two ways
     (a name, then coordinates) is two labels, and so is a report "somewhere
     else" for a place that also has an alert.
   - [ ] A report links to the nearest snapshot within 3 hours. Where the place

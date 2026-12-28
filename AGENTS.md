@@ -168,7 +168,8 @@ changing it:
 - A report at a typed place has no snapshot: `record_observation(link="later")`
   stores it with its coordinates, and `backfill.link_pending` (the server's
   daily `link_pending` job, and `aurora-import --pending`) gives it a
-  reconstructed one. Never send it
+  reconstructed one. It may be of any night since `weather.ARCHIVE_START`;
+  the other two kinds only of the last 7 days. Never send it
   through `"nearest"`, which would put it on the member's home snapshot. A
   newer one at the same coordinates in the same clock hour (UTC) replaces it:
   the archives are hourly. `link_pending` leaves a report waiting rather than

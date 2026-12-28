@@ -28,6 +28,8 @@ from aurora import geometry, openmeteo
 
 _URL = "https://api.open-meteo.com/v1/forecast"
 _ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
+# The archive refuses an earlier day, so nothing before it can be reconstructed.
+ARCHIVE_START = dt.datetime(1940, 1, 1, tzinfo=dt.UTC)
 _PWV_VAR = "total_column_integrated_water_vapour"
 _HOURLY_VARS = (
     f"cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,{_PWV_VAR}"

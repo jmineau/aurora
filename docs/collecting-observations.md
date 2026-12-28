@@ -5,10 +5,11 @@ wasn't. A log of only sightings can't calibrate anything; the single most useful
 thing you can do is **record the blank nights too**. A "clear sky, looked north,
 saw nothing" entry is as valuable as a photo.
 
-An email subscriber can report a night of the last 7 days on the
-[member page](alerts.md#changing-your-alerts) instead, at one of their places,
-at a site an alert sent them to or anywhere else. The spreadsheet is for older nights and for people who are
-not subscribers.
+An email subscriber can report a night on the
+[member page](alerts.md#changing-your-alerts) instead: one of the last 7 days at
+one of their places or at a site an alert sent them to, and one of any age at a
+place they type in. The spreadsheet is for many nights at once and for people
+who are not subscribers.
 
 Fill in [`data/observations_template.csv`](https://github.com/jmineau/aurora/blob/main/data/observations_template.csv) — one row per
 time someone actually looked at the sky. Delete the three EXAMPLE rows first.
@@ -51,6 +52,11 @@ reconstructs the sky conditions at that time and place from reanalysis (ERA5 clo
 rows are skipped. A row whose cloud or Kp the archives cannot give (they run days
 behind) prints an error and is not stored: run the import again later. You don't
 need the alert server running to collect; a spreadsheet is enough.
+
+The weather archive starts on 1 January 1940, and an earlier night cannot be
+reconstructed. Aerosol starts later (August 2022 outside Europe): before that
+every night gets the same low background value. The light pollution is
+today's, whatever the year.
 
 Space weather (OVATION probability, Kp) is reconstructed from the archived Kp
 index plus an auroral-oval model (`kp_oval.py`), so backfilled rows carry a

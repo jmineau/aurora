@@ -650,7 +650,11 @@ def test_a_report_somewhere_else_waits_for_its_conditions(
         ("95,200", NIGHT, 422),  # not on the globe
         ("x", NIGHT, 422),  # too short to be a place
         ("Snowville", NIGHT - 12 * HOUR, 422),  # noon there
-        ("Snowville", NIGHT - 8 * 24 * HOUR, 422),
+        ("Snowville", NIGHT + HOUR + dt.timedelta(minutes=6), 422),
+        ("Snowville", dt.datetime(1939, 12, 31, 7), 422),  # before the archive
+        # The ends of the calendar, which have no UTC time.
+        ("Snowville", dt.datetime(1, 1, 1), 422),
+        ("Snowville", dt.datetime(9999, 12, 31, 23, 59), 422),
         ("The search is down", NIGHT, 502),
     ],
 )
@@ -672,6 +676,24 @@ def test_a_report_somewhere_else_that_cannot_be_used_is_not_stored(
     assert memory_db.query(Observation).count() == 0
 
 
+@pytest.mark.parametrize(
+    "when",
+    [NIGHT - 8 * 24 * HOUR, dt.datetime(2024, 10, 11, 4), dt.datetime(1940, 1, 1, 7)],
+)
+def test_an_old_night_is_taken_at_a_typed_place_only(
+    api, on, night, places, people, memory_db, when
+):
+    who, home = people[ME]
+    r = elsewhere(api, who, when=when)
+    assert r.status_code == 201
+    assert [(o["place"], o["linked"]) for o in r.json()] == [("Snowville", False)]
+    # At a place of mine it is refused, logged or not, and the answer says what to do.
+    sky(memory_db, home, when)
+    r = report(api, who, home.id, when)
+    assert r.status_code == 422 and '"Somewhere else"' in r.json()["detail"]
+    assert memory_db.query(Observation).count() == 1
+
+
 def test_place_searches_come_out_of_one_allowance(
     api, on, night, places, people, memory_db, monkeypatch
 ):
@@ -683,7 +705,7 @@ def test_place_searches_come_out_of_one_allowance(
     # Coordinates are not searched for, so they still work.
     assert elsewhere(api, who, "41.93,-112.71", NIGHT - 2 * HOUR).status_code == 201
     # A time that is refused anyway does not use it up.
-    assert elsewhere(api, who, when=NIGHT - 8 * 24 * HOUR).status_code == 422
+    assert elsewhere(api, who, when=dt.datetime(1939, 12, 31, 7)).status_code == 422
     assert memory_db.query(Observation).count() == 2
 
 
