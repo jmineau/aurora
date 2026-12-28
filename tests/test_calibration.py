@@ -341,6 +341,30 @@ class TestAssembleAndCalibrate:
         assert loaded.coefficients == cal.coefficients
         assert loaded.intercept == pytest.approx(cal.intercept)
 
+    @pytest.mark.parametrize(
+        ("saw", "blank", "writes"),
+        [(1, 0, False), (0, 12, False), (12, 9, False), (10, 10, True)],
+    )
+    def test_the_command_writes_only_with_enough_of_both_labels(
+        self, db, monkeypatch, capsys, saw, blank, writes
+    ):
+        import aurora.db
+        from aurora.calibration.fit import main
+
+        self._seed(db, [(0.0, True)] * saw + [(100.0, False)] * blank)
+        written = []
+        monkeypatch.setattr(aurora.db, "init_db", lambda: None)
+        monkeypatch.setattr(aurora.db, "SessionLocal", lambda: db)
+        monkeypatch.setattr(Calibration, "to_json", lambda self: written.append(self))
+        monkeypatch.setattr("sys.argv", ["aurora-calibrate"])
+        if writes:
+            main()
+        else:
+            with pytest.raises(SystemExit, match=f"there are {saw} and {blank}"):
+                main()
+        assert len(written) == writes
+        assert "Aurora model calibration" in capsys.readouterr().out
+
 
 # ── Kp / OVATION double-count ─────────────────────────────────────────────────
 

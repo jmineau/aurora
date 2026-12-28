@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import sys
 
 import numpy as np
 from scipy.optimize import minimize
@@ -81,6 +82,9 @@ _DEFAULT_L2 = 1.0
 # Prior strength multiplier for factors that repeat another (Kp vs OVATION): a
 # 4x weaker pull to the hand weight, i.e. a prior standard deviation 2x wider.
 _REDUNDANT_L2_SCALE = 0.25
+# Sightings and blank nights each needed before a fit replaces the hand weights.
+# With one kind only, the intercept runs off and every night scores near 0 or 100.
+_MIN_PER_KIND = 10
 
 
 # ── Feature construction ──────────────────────────────────────────────────────
@@ -414,7 +418,12 @@ def _format_report(cal: Calibration) -> str:
 
 
 def main() -> None:
-    """Console entry point (``aurora-calibrate``): fit from the DB and report."""
+    """
+    Console entry point (``aurora-calibrate``): fit from the DB and report.
+
+    The fit is saved only with ``_MIN_PER_KIND`` labels of each kind; otherwise
+    the exit status is 1.
+    """
     parser = argparse.ArgumentParser(
         description="Fit the visibility model to logged observations."
     )
@@ -441,6 +450,13 @@ def main() -> None:
     # Stamp the training time here (not inside calibrate, which stays pure/testable).
     cal.trained_at = dt.datetime.now(dt.UTC).isoformat()
     print(_format_report(cal))
+    n_negative = cal.n_samples - cal.n_positive
+    if min(cal.n_positive, n_negative) < _MIN_PER_KIND:
+        sys.exit(
+            f"\nNo calibration written: it takes at least {_MIN_PER_KIND} sightings and "
+            f"{_MIN_PER_KIND} nights with nothing seen, and there are "
+            f"{cal.n_positive} and {n_negative}."
+        )
     path = cal.to_json()
     print(f"\nWrote {path}")
 
