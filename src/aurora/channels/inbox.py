@@ -41,6 +41,7 @@ import html
 import imaplib
 import logging
 import re
+import ssl
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import cast
@@ -219,7 +220,13 @@ def _sent_at(msg: email.message.Message):
 
 
 def _connect() -> imaplib.IMAP4:
-    conn = imaplib.IMAP4_SSL(settings.imap_host, settings.imap_port, timeout=30)
+    # Without a context imaplib accepts any certificate.
+    conn = imaplib.IMAP4_SSL(
+        settings.imap_host,
+        settings.imap_port,
+        ssl_context=ssl.create_default_context(),
+        timeout=30,
+    )
     conn.login(settings.imap_user, settings.imap_password)
     return conn
 

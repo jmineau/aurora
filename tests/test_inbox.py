@@ -7,6 +7,7 @@ unknown conversations are pending pairings.  IMAP is a stub server.
 """
 
 import datetime as dt
+import ssl
 from email.message import EmailMessage
 
 import httpx
@@ -352,3 +353,20 @@ class TestPollOnce:
         monkeypatch.setattr(inbox, "poll_once", lambda: _down())
         inbox.poll_job()
         assert "IMAP poll failed" in caplog.text
+
+
+def test_the_mailbox_servers_certificate_is_checked(monkeypatch):
+    # imaplib's own default accepts any certificate.
+    seen = {}
+
+    class FakeImapSSL:
+        def __init__(self, host, port, *, ssl_context=None, timeout=None):
+            seen["context"] = ssl_context
+
+        def login(self, user, password):
+            pass
+
+    monkeypatch.setattr(inbox.imaplib, "IMAP4_SSL", FakeImapSSL)
+    inbox._connect()
+    context = seen["context"]
+    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname

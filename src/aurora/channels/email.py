@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import re
 import smtplib
+import ssl
 from email.message import EmailMessage
 from email.utils import make_msgid
 from typing import ClassVar
@@ -57,12 +58,14 @@ class EmailNotifier:
 
     def _connect(self) -> smtplib.SMTP:
         timeout = settings.smtp_timeout_seconds
+        # Without a context smtplib accepts any certificate.
+        context = ssl.create_default_context()
         if settings.smtp_port == 465:
             return smtplib.SMTP_SSL(
-                settings.smtp_host, settings.smtp_port, timeout=timeout
+                settings.smtp_host, settings.smtp_port, timeout=timeout, context=context
             )
         conn = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=timeout)
-        conn.starttls()
+        conn.starttls(context=context)
         return conn
 
     def send(self, recipient: str, subject: str, body: str) -> str | None:

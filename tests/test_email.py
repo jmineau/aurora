@@ -7,6 +7,7 @@ settings validation, and Y/N replies read from the mailbox.
 
 import datetime as dt
 import smtplib
+import ssl
 from email.message import EmailMessage
 
 import pytest
@@ -57,8 +58,9 @@ class FakeSMTP:
     instances: list["FakeSMTP"] = []
     fail_login = False
 
-    def __init__(self, host, port, timeout=None):
+    def __init__(self, host, port, timeout=None, context=None):
         self.host, self.port, self.timeout = host, port, timeout
+        self.context = context  # SMTP_SSL takes it here, SMTP in starttls
         self.started_tls = False
         self.logged_in = None
         self.sent: list[EmailMessage] = []
@@ -70,8 +72,9 @@ class FakeSMTP:
     def __exit__(self, *exc):
         return False
 
-    def starttls(self):
+    def starttls(self, context=None):
         self.started_tls = True
+        self.context = context
 
     def login(self, user, password):
         if self.fail_login:
@@ -123,6 +126,16 @@ class TestSend:
         )
         channels.get_notifier("email").send(ADDR, "s", "b")
         assert FakeSMTP.instances[0].sent[0]["From"] == "alerts@example.com"
+
+    @pytest.mark.parametrize("port", [587, 465])
+    def test_the_servers_certificate_is_checked(self, smtp, monkeypatch, port):
+        # smtplib's own default accepts any certificate.
+        monkeypatch.setattr(
+            email_channel, "settings", smtp.model_copy(update={"smtp_port": port})
+        )
+        channels.get_notifier("email").send(ADDR, "s", "b")
+        context = FakeSMTP.instances[0].context
+        assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
 
     def test_port_465_uses_implicit_tls(self, smtp, monkeypatch):
         monkeypatch.setattr(

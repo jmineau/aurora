@@ -25,13 +25,13 @@ Restart the server after changing `.env`.
 | `TWILIO_FROM_NUMBER` | _(blank)_ | Your Twilio number in E.164 format, e.g. `+12125551234` |
 | `TWILIO_VALIDATE_SIGNATURE` | `true` | Refuse `/sms/inbound` requests that Twilio did not sign (all of them when Twilio is not configured). `false` is for local testing only |
 | `SMTP_HOST` | _(blank)_ | Outgoing mail server for email alerts. Set host, user and password together, or none |
-| `SMTP_PORT` | `587` | STARTTLS port; `465` uses implicit TLS |
+| `SMTP_PORT` | `587` | STARTTLS port; `465` uses implicit TLS. The server's certificate is checked either way |
 | `SMTP_USER` | _(blank)_ | SMTP login |
 | `SMTP_PASSWORD` | _(blank)_ | SMTP password (an app password for Gmail) |
 | `SMTP_FROM` | _(blank)_ | From and Reply-To address; defaults to `SMTP_USER` |
 | `SMTP_TIMEOUT_SECONDS` | `20` | SMTP connection timeout |
 | `IMAP_HOST` | _(blank)_ | The aurora mailbox, read for email replies and inReach messages. Set host, user and password together, or none |
-| `IMAP_PORT` | `993` | IMAP over TLS |
+| `IMAP_PORT` | `993` | IMAP over TLS; the server's certificate is checked |
 | `IMAP_USER` | _(blank)_ | Mailbox login |
 | `IMAP_PASSWORD` | _(blank)_ | Mailbox password (an app password for Gmail or Fastmail) |
 | `IMAP_FOLDER` | `INBOX` | Folder to read |
