@@ -14,9 +14,8 @@ from types import SimpleNamespace as NS
 import httpx
 import pytest
 
-from aurora import geocoding, lattice, messages, openmeteo, reach, roads
+from aurora import channels, geocoding, lattice, messages, openmeteo, reach, roads
 from aurora.checker import AuroraChecker
-from aurora.channels import notify
 from aurora.config import settings
 from aurora.db import AlertLog, Observation, ReachSite, Subscription
 from aurora.factors import ovation as ovation_module
@@ -88,7 +87,9 @@ class TestGrid:
             for p in lattice.lattice_points(HOME[0] + 0.3, HOME[1] + 0.2, 100.0, 25.0)
         }
         assert len(a & b) > len(a) / 2
-        assert len({p.key for p in lattice.lattice_points(*HOME, 100.0, 25.0)}) == len(a)
+        assert len({p.key for p in lattice.lattice_points(*HOME, 100.0, 25.0)}) == len(
+            a
+        )
 
     def test_keys_differ_by_spacing_and_empty_radius(self):
         assert not {p.key for p in lattice.lattice_points(*HOME, 60.0, 25.0)} & {
@@ -414,7 +415,9 @@ class TestSiteData:
         assert all(s.bortle == 6.0 for s in reach.ensure_sites(world.db, points))
 
     async def test_poleward_ridge_raises_the_horizon(self, world):
-        site = reach.ensure_sites(world.db, lattice.lattice_points(*HOME, 20.0, 25.0))[0]
+        site = reach.ensure_sites(world.db, lattice.lattice_points(*HOME, 20.0, 25.0))[
+            0
+        ]
         # 350 m higher everywhere but the site itself: atan(350 / 2000 m) = 9.9 deg.
         world.meteo.elevation = lambda lat, lon: (
             1500.0 if abs(lat - site.lat) < 1e-4 else 1850.0
@@ -694,7 +697,9 @@ class TestBestSite:
 
 class TestSiteLabel:
     def _pick(self, world):
-        site = reach.ensure_sites(world.db, lattice.lattice_points(*HOME, 20.0, 25.0))[0]
+        site = reach.ensure_sites(world.db, lattice.lattice_points(*HOME, 20.0, 25.0))[
+            0
+        ]
         return reach.ReachPick(
             site=site,
             result=None,
@@ -772,7 +777,7 @@ def cycle(world, monkeypatch):
     from aurora import cycle
 
     rec = _Recorder()
-    monkeypatch.setitem(notify._REGISTRY, "sms", rec)
+    monkeypatch.setitem(channels._REGISTRY, "sms", rec)
     monkeypatch.setattr(cycle, "checker", world.checker)
     monkeypatch.setattr(geocoding, "reverse_place", lambda lat, lon: "Preston ID")
     real_best_site = reach.best_site
@@ -838,7 +843,7 @@ class TestCycle:
         assert f"{site.lat:.3f},{site.lon:.3f}" not in body
 
     async def test_failed_send_logs_no_site_snapshot(self, cycle, monkeypatch):
-        monkeypatch.setattr(notify, "deliver", lambda *a: notify.Delivery(ok=False))
+        monkeypatch.setattr(channels, "deliver", lambda *a: channels.Delivery(ok=False))
         sub = cycle.add_sub()
         await cycle.run()
         (row,) = cycle.db.query(AlertLog).all()

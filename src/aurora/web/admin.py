@@ -38,7 +38,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from aurora.channels import notify
+from aurora import channels
 from aurora.config import settings
 from aurora.db import (
     AlertLog,
@@ -50,7 +50,7 @@ from aurora.db import (
     recipient_for,
     utcnow,
 )
-from aurora.web.common import (
+from aurora.public.common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     CalibrationOut,
@@ -96,7 +96,7 @@ def is_admin_member(member: Recipient | None) -> bool:
     return bool(
         settings.admin_member_enabled
         and member is not None
-        and member.channel == notify.EmailNotifier.channel
+        and member.channel == channels.EmailNotifier.channel
         and member.address == settings.admin_email
     )
 
@@ -267,7 +267,7 @@ def admin_page():
 def _mask_sender(sender: str | None) -> str | None:
     if not sender:
         return None
-    return notify.mask_recipient(sender) if "@" in sender else sender[:40]
+    return channels.mask_recipient(sender) if "@" in sender else sender[:40]
 
 
 @router.get(
@@ -291,7 +291,7 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
     subscribed = {
         s.recipient
         for s in subs
-        if s.active and s.channel == notify.InReachNotifier.channel
+        if s.active and s.channel == channels.InReachNotifier.channel
     }
     pairings = [
         c
@@ -300,7 +300,7 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
         .all()
         if c.conversation_key not in subscribed
     ]
-    enabled = notify.enabled_channels()
+    enabled = channels.enabled_channels()
 
     return AdminOverviewOut(
         generated_at=dt.datetime.now(dt.UTC),
@@ -334,7 +334,7 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
             AdminSubscriptionOut(
                 id=s.id,
                 channel=s.channel,
-                recipient_masked=notify.mask_recipient(s.recipient),
+                recipient_masked=channels.mask_recipient(s.recipient),
                 address=s.address,
                 lat=s.lat,
                 lon=s.lon,
@@ -348,7 +348,7 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
         pairings=[
             AdminPairingOut(
                 id=c.id,
-                conversation_masked=notify.mask_recipient(c.conversation_key),
+                conversation_masked=channels.mask_recipient(c.conversation_key),
                 sender_masked=_mask_sender(c.sender),
                 last_message=(c.last_message or "")[:120] or None,
                 first_seen_at=c.first_seen_at,
@@ -404,7 +404,9 @@ def add_person(req: PersonIn, response: Response, db: Session = Depends(get_db))
     response.headers.update(_NO_STORE)
     place = req.place.strip()
     try:
-        address = notify.normalize_recipient(notify.EmailNotifier.channel, req.email)
+        address = channels.normalize_recipient(
+            channels.EmailNotifier.channel, req.email
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     # Before any write: no write lock is held during a slow lookup.
@@ -421,7 +423,7 @@ def add_person(req: PersonIn, response: Response, db: Session = Depends(get_db))
             detail="A member moved their alerts away from that address and can "
             "still undo it. Add it once the undo has run out.",
         )
-    who = recipient_for(db, notify.EmailNotifier.channel, address)
+    who = recipient_for(db, channels.EmailNotifier.channel, address)
     # Both refusals are of a recipient that was there before: nothing to roll back.
     if who.barred_at is not None:
         # The check cycle skips a closed account, so the place would do nothing.
@@ -447,6 +449,6 @@ def add_person(req: PersonIn, response: Response, db: Session = Depends(get_db))
     )
     db.add(sub)
     db.commit()
-    masked = notify.mask_recipient(address)
+    masked = channels.mask_recipient(address)
     log.info("The admin added %s for %s (subscription %d).", place, masked, sub.id)
     return PersonOut(subscription_id=sub.id, recipient_masked=masked, address=place)

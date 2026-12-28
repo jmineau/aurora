@@ -12,7 +12,7 @@ the lowest poleward horizon, then the darkest sky.  The rasters are local, so
 this costs no API call; cloud is fetched at the viewpoint instead of the node.
 
 No database: sites are plain lattice points, and what is static is kept in
-memory (public_api's rule is that nothing public opens a session).
+memory (``api.py``'s rule is that nothing public opens a session).
 
 Open-Meteo cost, the reason for the approximations (every coordinate is one
 "call" of the free 10,000/day; a 3 h radius is ~150 sites):

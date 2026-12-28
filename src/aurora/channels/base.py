@@ -1,4 +1,4 @@
-"""The Notifier interface, shared by ``notify.py`` (registry) and each channel module."""
+"""The Notifier interface, shared by the registry (the package's ``__init__.py``) and each channel module."""
 
 from __future__ import annotations
 

@@ -12,7 +12,7 @@ import pytest
 
 from aurora.factors import kp as kp_module
 from aurora.factors import ovation
-from aurora.factors.kp import _parse_latest_kp
+from aurora.factors.kp import _parse_latest_kp, _select_kp
 from aurora.factors.moon import fetch_moon
 from aurora.factors.weather import (
     _ARCHIVE_URL,
@@ -497,3 +497,31 @@ class TestSkyGlowRaster:
         assert bortle[3] == pytest.approx(8.0)  # 18.0 mag/arcsec²
         assert bortle[4] == 9.0
         assert list(bortle) == sorted(bortle)
+
+
+class TestSelectKp:
+    def _payload(self):
+        return {
+            "datetime": [
+                "2026-07-04T00:00:00Z",
+                "2026-07-04T03:00:00Z",
+                "2026-07-04T06:00:00Z",
+                "2026-07-04T09:00:00Z",
+            ],
+            "Kp": [5.667, 7.333, 6.333, 4.333],
+        }
+
+    def test_picks_interval_containing_time(self):
+        # 05:00 falls in the 03:00-06:00 interval -> 7.333.
+        when = dt.datetime(2026, 7, 4, 5, 0)
+        assert _select_kp(self._payload(), when) == pytest.approx(7.333)
+
+    def test_before_first_falls_back_to_first(self):
+        when = dt.datetime(2026, 7, 3, 23, 0)
+        assert _select_kp(self._payload(), when) == pytest.approx(5.667)
+
+    def test_empty_payload_returns_none(self):
+        assert (
+            _select_kp({"datetime": [], "Kp": []}, dt.datetime(2026, 7, 4, 5, 0))
+            is None
+        )

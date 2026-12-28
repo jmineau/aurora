@@ -8,8 +8,8 @@ import pytest
 from aurora.checker import AuroraChecker
 from aurora.factors.kp_outlook import KpStep
 from aurora.factors.terrain import TerrainResult
-from aurora.public import public_api, tonight
-from aurora.web import common
+from aurora.public import api as public_api
+from aurora.public import common, tonight
 from tests.test_dashboard import point_checker, web  # noqa: F401 - shared fixtures
 
 UTC = dt.UTC

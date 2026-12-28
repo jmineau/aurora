@@ -21,8 +21,9 @@ from aurora.db import AlertLog, InReachConversation, Subscription
 from aurora.factors import kp_outlook
 from aurora.factors.ovation import _build_interpolator
 from aurora.factors.weather import WeatherResult
-from aurora.public import grid, nearby, public_api
-from aurora.web import admin, member, common
+from aurora.public import api as public_api
+from aurora.public import common, grid, nearby
+from aurora.web import admin, member
 
 NIGHT = dt.datetime(2026, 12, 10, 8, 0, tzinfo=dt.UTC)  # 01:00 MST
 DAY = dt.datetime(2026, 12, 10, 20, 0, tzinfo=dt.UTC)  # 13:00 MST
@@ -951,7 +952,7 @@ class TestPublicLeaksNothing:
 import importlib, pkgutil, sys
 import aurora.factors.kp_outlook, aurora.public
 names = [m.name for m in pkgutil.iter_modules(aurora.public.__path__)]
-assert "public_api" in names
+assert "api" in names
 for name in names:
     importlib.import_module(f"aurora.public.{name}")
 assert "aurora.db" not in sys.modules
@@ -1027,9 +1028,7 @@ class TestAdminAuth:
         r = web.get("/admin", auth=("admin", ADMIN_PW))
         assert r.status_code == 200 and "/static/admin.js" in r.text
         assert r.headers["cache-control"] == "no-store"
-        assert (
-            r.headers["content-security-policy"] == common.CONTENT_SECURITY_POLICY
-        )
+        assert r.headers["content-security-policy"] == common.CONTENT_SECURITY_POLICY
 
     def test_overview_masks_recipients_and_tokens(self, web, seeded):
         r = web.get("/api/admin/overview", auth=("admin", ADMIN_PW))
@@ -1186,7 +1185,7 @@ class TestLegacyLocked:
             "/",
             "/health",
             "/sms/inbound",
-            # member.open: the pages hold no data, the code request says
+            # member.unguarded: the pages hold no data, the code request says
             # only whether alerts go to an address (a few times a day), the sign-in needs the code that was
             # mailed, and the confirm and the undo of an email change need the
             # token that was mailed to the new and to the old address.

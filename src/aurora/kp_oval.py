@@ -6,7 +6,8 @@ research reconstructions (OvationPyme, driven by OMNI solar wind) don't install
 cleanly on this stack.  So to give backfilled sightings a space-weather factor we
 reconstruct it from **archived Kp** plus a simple **auroral-oval model**:
 
-1. Fetch the definitive Kp for the observation time (GFZ Potsdam archive).
+1. Fetch the definitive Kp for the observation time (GFZ Potsdam archive,
+   ``factors.kp.fetch_kp_archive``).
 2. Model the auroral-presence probability at any location as a function of its
    geomagnetic latitude and Kp — the oval sits near a boundary magnetic latitude
    that moves equatorward as Kp rises.
@@ -22,14 +23,9 @@ remove that entirely is to drive *both* live and historical from one reconstruct
 (OvationPyme), which is a larger, own-the-model commitment.  See docs/roadmap.md.
 """
 
-import datetime as dt
 import math
 
-import httpx
-
 from aurora import geometry
-
-_GFZ_KP_URL = "https://kp.gfz-potsdam.de/app/json/"
 
 # Auroral-oval equatorward boundary (geomagnetic latitude) vs Kp.  ~66° at Kp 0,
 # moving ~2.5° equatorward per Kp step.  Approximate; refine/calibrate later.
@@ -67,44 +63,3 @@ def modeled_poleward_profile(
         mlat = geometry.geomagnetic_latitude(plat, plon)
         profile.append((d, oval_probability(mlat, kp)))
     return profile
-
-
-def _select_kp(payload: dict, when: dt.datetime) -> float | None:
-    """Pick the 3-hour Kp interval containing *when* from a GFZ JSON response."""
-    times = payload.get("datetime", [])
-    values = payload.get("Kp", [])
-    target = when.strftime("%Y-%m-%dT%H:%M:%SZ")
-    chosen = None
-    for t, v in zip(times, values, strict=False):
-        if t <= target:
-            chosen = v
-        else:
-            break
-    if chosen is None and values:
-        chosen = values[0]
-    return float(chosen) if chosen is not None else None
-
-
-async def fetch_kp_archive(
-    client: httpx.AsyncClient, when: dt.datetime
-) -> float | None:
-    """
-    Definitive Kp for the 3-hour window containing *when* (UTC), from GFZ.
-
-    Returns None if the archive is unreachable or has no data for the date.
-    """
-    when = when if when.tzinfo is None else when.astimezone(dt.UTC).replace(tzinfo=None)
-    day = when.date()
-    params = {
-        "start": f"{day}T00:00:00Z",
-        "end": f"{day}T23:59:59Z",
-        "index": "Kp",
-    }
-    try:
-        resp = await client.get(
-            _GFZ_KP_URL, params=params, timeout=25.0, follow_redirects=True
-        )
-        resp.raise_for_status()
-        return _select_kp(resp.json(), when)
-    except (httpx.HTTPError, ValueError, KeyError):
-        return None

@@ -13,12 +13,6 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from aurora.calibration.model import (
-    Calibration,
-    apply_calibration,
-    predict_proba,
-    probability_from_bundle,
-)
 from aurora.calibration.fit import (
     assemble_dataset,
     calibrate,
@@ -30,6 +24,12 @@ from aurora.calibration.fit import (
     hand_weight_prior,
     prior_strength,
     roc_auc,
+)
+from aurora.calibration.model import (
+    Calibration,
+    apply_calibration,
+    predict_proba,
+    probability_from_bundle,
 )
 from aurora.config import Settings
 from aurora.db import AlertLog, Base, Observation, Subscription

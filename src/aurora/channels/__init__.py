@@ -33,10 +33,10 @@ from dataclasses import dataclass
 
 import httpx
 
+from aurora.channels.base import Notifier, NotifierError
 from aurora.channels.email import EmailNotifier
 from aurora.channels.inreach import InReachNotifier, extract_token, normalize_token
 from aurora.channels.sms import TwilioSmsNotifier
-from aurora.channels.base import Notifier, NotifierError
 from aurora.config import settings
 
 __all__ = [

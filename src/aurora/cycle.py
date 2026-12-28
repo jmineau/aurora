@@ -4,7 +4,7 @@ The check cycle: score every subscription, decide who is alerted, send, log.
 The scheduler (``main.py``) runs ``check_all_subscriptions`` every
 CHECK_INTERVAL_MINUTES.  An alert goes out when a subscription's score meets its
 threshold AND its cooldown has elapsed, through its channel
-(``notify.deliver``: Twilio SMS, email or Garmin inReach).  A recipient with
+(``channels.deliver``: Twilio SMS, email or Garmin inReach).  A recipient with
 several subscriptions gets at most one alert per RECIPIENT_ALERT_GAP_HOURS, for
 the best-scoring location.  A subscription with ``max_drive_minutes`` also
 scores nearby sites and alerts on one that is worth the drive (``reach.py``).
@@ -22,9 +22,8 @@ from dataclasses import dataclass
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from aurora import messages, reach
+from aurora import channels, messages, reach
 from aurora.checker import AuroraChecker, CheckResult
-from aurora.channels import notify
 from aurora.config import settings
 from aurora.db import AlertLog, Recipient, Subscription, get_db, utcnow
 
@@ -310,7 +309,7 @@ def _select_alerts(db: Session, scored: list[_Scored], now: dt.datetime) -> set[
 
 async def _send_alert(
     sub: Subscription, d: dict, pick: reach.ReachPick | None = None
-) -> notify.Delivery:
+) -> channels.Delivery:
     """
     Send the compact alert via the channel's Notifier: the one delivery call site.
 
@@ -338,5 +337,5 @@ async def _send_alert(
         )
     # Sends are blocking HTTP calls; keep them off the event loop.
     return await asyncio.to_thread(
-        notify.deliver, sub.channel, sub.recipient, messages.ALERT_SUBJECT, body
+        channels.deliver, sub.channel, sub.recipient, messages.ALERT_SUBJECT, body
     )

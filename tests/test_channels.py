@@ -8,7 +8,7 @@ check-loop call site.  InReachNotifier's HTTP flow is in test_inreach.py.
 import httpx
 import pytest
 
-from aurora.channels import notify
+from aurora import channels
 from aurora.config import Settings
 
 TOKEN = "Zx9_kQ2-ab7LmN4pR8sT1uV"  # synthetic reply-link token
@@ -19,21 +19,21 @@ TOKEN = "Zx9_kQ2-ab7LmN4pR8sT1uV"  # synthetic reply-link token
 
 class TestRegistry:
     def test_channels(self):
-        assert notify.CHANNELS == ("sms", "inreach", "email")
-        assert notify.DEFAULT_CHANNEL == "sms"
+        assert channels.CHANNELS == ("sms", "inreach", "email")
+        assert channels.DEFAULT_CHANNEL == "sms"
 
     def test_get_notifier_dispatches_by_channel(self):
-        assert isinstance(notify.get_notifier("sms"), notify.TwilioSmsNotifier)
-        assert isinstance(notify.get_notifier("inreach"), notify.InReachNotifier)
-        assert notify.get_notifier("sms") is notify.get_notifier("sms")
+        assert isinstance(channels.get_notifier("sms"), channels.TwilioSmsNotifier)
+        assert isinstance(channels.get_notifier("inreach"), channels.InReachNotifier)
+        assert channels.get_notifier("sms") is channels.get_notifier("sms")
 
     def test_unknown_channel(self):
         with pytest.raises(ValueError, match="Unknown channel"):
-            notify.get_notifier("pigeon")
+            channels.get_notifier("pigeon")
 
     def test_enabled_channels_collect_only_by_default(self):
         # conftest stubs Twilio creds but sets no INREACH_REPLY_ADDRESS.
-        assert notify.enabled_channels() == {
+        assert channels.enabled_channels() == {
             "sms": True,
             "inreach": False,
             "email": False,
@@ -42,21 +42,23 @@ class TestRegistry:
     def test_sms_send_wraps_send_sms(self, monkeypatch):
         sent = []
         monkeypatch.setattr(
-            notify.sms, "send_sms", lambda to, msg: sent.append((to, msg)) or "SM1"
+            channels.sms, "send_sms", lambda to, msg: sent.append((to, msg)) or "SM1"
         )
-        assert notify.get_notifier("sms").send("+15551234567", "subj", "body") == "SM1"
+        assert (
+            channels.get_notifier("sms").send("+15551234567", "subj", "body") == "SM1"
+        )
         assert sent == [("+15551234567", "body")]
 
 
 class TestSmsRecipient:
     @pytest.mark.parametrize("raw", ["+1 555-123-4567", "+447911123456"])
     def test_e164(self, raw):
-        assert notify.normalize_recipient("sms", raw).startswith("+")
+        assert channels.normalize_recipient("sms", raw).startswith("+")
 
     @pytest.mark.parametrize("raw", ["5551234567", "+0123", "hello"])
     def test_bad_phone(self, raw):
         with pytest.raises(ValueError, match="E.164"):
-            notify.normalize_recipient("sms", raw)
+            channels.normalize_recipient("sms", raw)
 
 
 # ── deliver(): failure reporting + ntfy fallback ──────────────────────────────
@@ -67,29 +69,29 @@ class _Boom:
     enabled = True
 
     def send(self, recipient, subject, body):
-        raise notify.NotifierError("Garmin returned HTTP 500")
+        raise channels.NotifierError("Garmin returned HTTP 500")
 
 
 class TestDeliver:
     def test_success(self, monkeypatch):
-        monkeypatch.setattr(notify.sms, "send_sms", lambda to, msg: "SM9")
-        d = notify.deliver("sms", "+15551234567", "s", "b")
-        assert d == notify.Delivery(ok=True, message_id="SM9")
+        monkeypatch.setattr(channels.sms, "send_sms", lambda to, msg: "SM9")
+        d = channels.deliver("sms", "+15551234567", "s", "b")
+        assert d == channels.Delivery(ok=True, message_id="SM9")
 
     def test_failure_logs_error_and_posts_ntfy(self, monkeypatch, caplog):
-        monkeypatch.setitem(notify._REGISTRY, "inreach", _Boom())
+        monkeypatch.setitem(channels._REGISTRY, "inreach", _Boom())
         monkeypatch.setattr(
-            notify,
+            channels,
             "settings",
             Settings(_env_file=None, ntfy_url="https://ntfy.test/secret"),
         )
         posts = []
         monkeypatch.setattr(
-            notify.httpx,
+            channels.httpx,
             "post",
             lambda url, content, timeout: posts.append((url, content)),
         )
-        d = notify.deliver("inreach", TOKEN, "s", "b")
+        d = channels.deliver("inreach", TOKEN, "s", "b")
         assert d.ok is False and "HTTP 500" in d.error
         assert any(r.levelname == "ERROR" for r in caplog.records)
         assert len(posts) == 1
@@ -100,23 +102,25 @@ class TestDeliver:
         assert TOKEN not in line and TOKEN[-4:] in line  # TOKEN masked
 
     def test_failure_without_ntfy_posts_nothing(self, monkeypatch):
-        monkeypatch.setitem(notify._REGISTRY, "inreach", _Boom())
-        monkeypatch.setattr(notify, "settings", Settings(_env_file=None))
+        monkeypatch.setitem(channels._REGISTRY, "inreach", _Boom())
+        monkeypatch.setattr(channels, "settings", Settings(_env_file=None))
         monkeypatch.setattr(
-            notify.httpx, "post", lambda *a, **k: pytest.fail("no ntfy")
+            channels.httpx, "post", lambda *a, **k: pytest.fail("no ntfy")
         )
-        assert notify.deliver("inreach", TOKEN, "s", "b").ok is False
+        assert channels.deliver("inreach", TOKEN, "s", "b").ok is False
 
     def test_ntfy_error_is_swallowed(self, monkeypatch):
         monkeypatch.setattr(
-            notify, "settings", Settings(_env_file=None, ntfy_url="https://ntfy.test/x")
+            channels,
+            "settings",
+            Settings(_env_file=None, ntfy_url="https://ntfy.test/x"),
         )
 
         def _raise(*a, **k):
             raise httpx.ConnectError("down")
 
-        monkeypatch.setattr(notify.httpx, "post", _raise)
-        notify.notify_failure("x")  # does not raise
+        monkeypatch.setattr(channels.httpx, "post", _raise)
+        channels.notify_failure("x")  # does not raise
 
 
 # ── The check-loop call site ──────────────────────────────────────────────────
@@ -138,7 +142,7 @@ async def test_send_alert_goes_through_channel_notifier(monkeypatch):
     from aurora.db import Subscription
 
     rec = _Recorder()
-    monkeypatch.setitem(notify._REGISTRY, "inreach", rec)
+    monkeypatch.setitem(channels._REGISTRY, "inreach", rec)
     sub = Subscription(
         channel="inreach",
         recipient=TOKEN,
@@ -172,7 +176,7 @@ async def test_sms_gets_the_same_compact_body(monkeypatch):
     from aurora.db import Subscription
 
     rec = _Recorder()
-    monkeypatch.setitem(notify._REGISTRY, "sms", rec)
+    monkeypatch.setitem(channels._REGISTRY, "sms", rec)
     sub = Subscription(
         channel="sms", recipient="+15551234567", address="N Utah", lat=41.7, lon=-111.8
     )
@@ -220,7 +224,7 @@ async def test_failed_send_still_logs_snapshot_and_starts_cooldown(
 
     async def _fail(s, d, pick=None):
         attempts.append(s.recipient)
-        return notify.Delivery(ok=False, error="boom")
+        return channels.Delivery(ok=False, error="boom")
 
     monkeypatch.setattr(cycle.checker, "check", _check)
     monkeypatch.setattr(cycle, "_send_alert", _fail)

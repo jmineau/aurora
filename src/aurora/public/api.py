@@ -53,8 +53,7 @@ from aurora.messages import site_timezone
 from aurora.public import grid as grid_module
 from aurora.public import nearby as nearby_module
 from aurora.public import tonight as tonight_module
-from aurora.score import FACTOR_NAMES
-from aurora.web.common import (
+from aurora.public.common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     Budget,
@@ -62,6 +61,7 @@ from aurora.web.common import (
     calibration_out,
     too_many,
 )
+from aurora.score import FACTOR_NAMES
 
 log = logging.getLogger(__name__)
 
@@ -639,7 +639,7 @@ async def nearby(
 # can stretch each over the map as one image.  No upstream calls.
 
 _RASTER_MAX_LAT = 75.0
-# Bins and colours of the page's layers: keep in step with LAYERS in app.js.
+# Bins and colours of the page's layers: keep in step with LAYERS in dashboard.js.
 _RASTERS = {
     "bortle": (
         light_pollution._load_grid,
@@ -914,5 +914,5 @@ class _RecheckedStaticFiles(StaticFiles):
 
 
 def mount_static(app: FastAPI) -> None:
-    """Serve src/aurora/web/static at /static (CSS and JS for the pages; no secrets)."""
+    """Serve src/aurora/public/static at /static (CSS and JS for the pages; no secrets)."""
     app.mount("/static", _RecheckedStaticFiles(directory=STATIC_DIR), name="static")

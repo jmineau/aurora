@@ -53,7 +53,7 @@ behind) prints an error and is not stored: run the import again later. You don't
 need the alert server running to collect; a spreadsheet is enough.
 
 Space weather (OVATION probability, Kp) is reconstructed from the archived Kp
-index plus an auroral-oval model (`space_weather.py`), so backfilled rows carry a
+index plus an auroral-oval model (`kp_oval.py`), so backfilled rows carry a
 full factor vector. It's a proxy for the real OVATION grid — good enough to
 condition storm-vs-quiet nights. Build the light-pollution raster first
 (`uv run python data/download_bortle.py`) so Bortle isn't a constant.

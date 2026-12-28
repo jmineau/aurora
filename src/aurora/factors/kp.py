@@ -84,3 +84,48 @@ async def fetch_kp(client: httpx.AsyncClient) -> KpResult:
         return KpResult(kp_index=_cache[0])
     _cache = (kp, now)
     return KpResult(kp_index=kp)
+
+
+# The definitive 3-hourly Kp of past days, from GFZ Potsdam: what the backfill uses.
+_ARCHIVE_URL = "https://kp.gfz-potsdam.de/app/json/"
+
+
+def _select_kp(payload: dict, when: dt.datetime) -> float | None:
+    """Pick the 3-hour Kp interval containing *when* from a GFZ JSON response."""
+    times = payload.get("datetime", [])
+    values = payload.get("Kp", [])
+    target = when.strftime("%Y-%m-%dT%H:%M:%SZ")
+    chosen = None
+    for t, v in zip(times, values, strict=False):
+        if t <= target:
+            chosen = v
+        else:
+            break
+    if chosen is None and values:
+        chosen = values[0]
+    return float(chosen) if chosen is not None else None
+
+
+async def fetch_kp_archive(
+    client: httpx.AsyncClient, when: dt.datetime
+) -> float | None:
+    """
+    Definitive Kp for the 3-hour window containing *when* (UTC), from GFZ.
+
+    Returns None if the archive is unreachable or has no data for the date.
+    """
+    when = when if when.tzinfo is None else when.astimezone(dt.UTC).replace(tzinfo=None)
+    day = when.date()
+    params = {
+        "start": f"{day}T00:00:00Z",
+        "end": f"{day}T23:59:59Z",
+        "index": "Kp",
+    }
+    try:
+        resp = await client.get(
+            _ARCHIVE_URL, params=params, timeout=25.0, follow_redirects=True
+        )
+        resp.raise_for_status()
+        return _select_kp(resp.json(), when)
+    except (httpx.HTTPError, ValueError, KeyError):
+        return None

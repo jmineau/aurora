@@ -2,7 +2,7 @@
 Apply a fitted calibration to a score.
 
 The fit is a logistic regression over the log-transmittances the scorer uses
-(``calibration_fit.py`` says how and why, and trains it).  This half reads the
+(``fit.py`` says how and why, and trains it).  This half reads the
 saved result and turns a score into P(saw aurora).  It never imports the
 database: every live score and the public pages go through it.
 """

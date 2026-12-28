@@ -21,7 +21,8 @@ from sqlalchemy.orm import sessionmaker
 
 import aurora.main as main
 from aurora import lattice, photos
-from aurora.channels import email_channel, inbox
+from aurora.channels import email as email_channel
+from aurora.channels import inbox
 from aurora.config import Settings, settings
 from aurora.db import (
     AlertLog,
@@ -33,9 +34,10 @@ from aurora.db import (
     recipient_for,
     utcnow,
 )
-from aurora.web import json_api, member, common
+from aurora.public import common
+from aurora.web import json_api, member
 
-from .test_email_channel import FakeSMTP
+from .test_email import FakeSMTP
 
 BASE = "https://aurora.example.net"
 ME = "me@example.com"
@@ -581,7 +583,7 @@ def places(monkeypatch):
         assert text[0].isdigit(), text
         return json_api.geocode(text)
 
-    monkeypatch.setattr(web_common, "geocode", geocode)
+    monkeypatch.setattr(common, "geocode", geocode)
 
 
 def elsewhere(api, who, where="Snowville", when=NIGHT, **body):
@@ -661,7 +663,7 @@ def test_a_report_somewhere_else_that_cannot_be_used_is_not_stored(
             raise TimeoutError("Nominatim did not answer")
         return json_api.geocode(text)  # "lat,lon": no network
 
-    monkeypatch.setattr(web_common, "geocode", geocode)
+    monkeypatch.setattr(common, "geocode", geocode)
     r = elsewhere(api, people[ME][0], where, when)
     assert r.status_code == status
     assert memory_db.query(Observation).count() == 0
@@ -2407,7 +2409,7 @@ def test_a_bad_address_or_place_adds_nothing(
     assert add(api, me, email=PHONE).status_code == 422
     # A typo in the coordinates would be alerted on, and fail the weather request.
     assert add(api, me, place="40.7,-1119").status_code == 422
-    monkeypatch.setattr(web_common, "geocode", search)
+    monkeypatch.setattr(common, "geocode", search)
     for place in ("", "   ", "Nowhere"):
         r = add(api, me, place=place)
         assert r.status_code == 422, place

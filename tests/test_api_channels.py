@@ -7,7 +7,8 @@ API surface for channels.
 
 import pytest
 
-from aurora.channels import inreach, notify
+from aurora import channels
+from aurora.channels import inreach
 from aurora.config import Settings
 from aurora.db import InReachConversation, Observation, Subscription
 
@@ -37,7 +38,7 @@ def garmin(monkeypatch, memory_db):
         inreach, "settings", Settings(_env_file=None, inreach_base_url=BASE)
     )
     monkeypatch.setitem(
-        notify._REGISTRY,
+        channels._REGISTRY,
         "inreach",
         inreach.InReachNotifier(
             transport=g.transport(), session_factory=lambda: memory_db

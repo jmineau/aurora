@@ -107,12 +107,13 @@ forbidden_modules = [
 
 # Indirect imports count too: a public module may not import something that
 # imports the database.  tests/test_dashboard.py checks the public responses
-# themselves.  aurora.web.member reads and writes a signed-in member's rows, so it is kept out too.
+# themselves.  aurora.web holds the pages behind a sign-in or the password, which read and
+# write subscribers' rows, so the whole folder is kept out too.
 [[tool.importlinter.contracts]]
 name = "Public modules never import the database"
 type = "forbidden"
 source_modules = ["aurora.public", "aurora.factors.kp_outlook"]
-forbidden_modules = ["aurora.db", "aurora.web.member"]
+forbidden_modules = ["aurora.db", "aurora.web"]
 
 [tool.pyrefly]
 project-includes = ["src"]

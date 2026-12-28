@@ -27,7 +27,7 @@ act as the member.  Why is in docs/service-design.md.
 
 Two routers.  ``router`` needs a valid token and every query on it filters on
 that member's ``Recipient.id`` (observations, which have none, on the member's
-address).  ``open`` needs none: the page itself, which
+address).  ``unguarded`` needs none: the page itself, which
 holds no data, the code request, which holds none either (it says when no
 alerts go to an address, a few times a day), the
 sign-in, which needs the code, and the confirmation and the undo of an email
@@ -66,8 +66,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.query import RowReturningQuery
 from starlette.requests import ClientDisconnect
 
-from aurora import feedback, lattice, messages, photos
-from aurora.channels import notify
+from aurora import channels, lattice, messages, observations, photos
 from aurora.channels.email import normalize_address
 from aurora.config import settings
 from aurora.db import (
@@ -81,15 +80,15 @@ from aurora.db import (
     utcnow,
 )
 from aurora.geocoding import parse_latlon
-from aurora.score import _darkness
-from aurora.web import admin
-from aurora.web.common import (
+from aurora.public.common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     Budget,
     locate,
     too_many,
 )
+from aurora.score import _darkness
+from aurora.web import admin
 
 log = logging.getLogger(__name__)
 
@@ -254,7 +253,7 @@ def _no_store(response: Response) -> None:
     response.headers.update(_NO_STORE)
 
 
-open = APIRouter(dependencies=[Depends(require_enabled)])
+unguarded = APIRouter(dependencies=[Depends(require_enabled)])
 router = APIRouter(
     prefix="/api/member",
     tags=["member"],
@@ -533,12 +532,12 @@ def _own_subscription(
 # ── Open: the pages and signing in ────────────────────────────────────────────
 
 
-@open.get("/account", include_in_schema=False)
+@unguarded.get("/account", include_in_schema=False)
 def account_page():
     return FileResponse(STATIC_DIR / "account.html", headers=_PAGE_HEADERS)
 
 
-@open.get("/account/observations", include_in_schema=False)
+@unguarded.get("/account/observations", include_in_schema=False)
 def observations_page():
     return FileResponse(STATIC_DIR / "observations.html", headers=_PAGE_HEADERS)
 
@@ -572,17 +571,20 @@ def _may_mail(key: str, code: bool = False) -> bool:
 def _mail(address: str, subject: str, body: str, key: str = "") -> None:
     """Send a member mail.  Not an alert, so it does not go through deliver()."""
     try:
-        notify.get_notifier("email").send(address, subject, body)
+        channels.get_notifier("email").send(address, subject, body)
     except Exception as exc:
         log.error(
-            '"%s" to %s was not sent: %s', subject, notify.mask_recipient(address), exc
+            '"%s" to %s was not sent: %s',
+            subject,
+            channels.mask_recipient(address),
+            exc,
         )
         # Let them ask again; the server-wide cap still bounds the retries.
         _link_sent.pop(key, None)
         _code_sent.pop(key, None)
 
 
-@open.post(
+@unguarded.post(
     "/api/member/code",
     response_model=MailedOut,
     status_code=202,
@@ -635,7 +637,7 @@ def request_code(
     return MailedOut(detail=CODE_ANSWER)
 
 
-@open.post(
+@unguarded.post(
     "/api/member/signin",
     response_model=TokenOut,
     tags=["member"],
@@ -732,7 +734,7 @@ def _move(db: Session, member: Recipient, new: str, undo: dict) -> str:
     return token
 
 
-@open.post(
+@unguarded.post(
     "/api/member/email/confirm",
     response_model=TokenOut,
     tags=["member"],
@@ -777,12 +779,12 @@ def confirm_email(
             _mail,
             old,
             messages.EMAIL_CHANGED_SUBJECT,
-            messages.format_email_changed(notify.mask_recipient(new), link),
+            messages.format_email_changed(channels.mask_recipient(new), link),
         )
     return TokenOut(token=token)
 
 
-@open.post(
+@unguarded.post(
     "/api/member/email/undo",
     response_model=TokenOut,
     tags=["member"],
@@ -817,7 +819,7 @@ def undo_email(
             _mail,
             left,
             messages.EMAIL_UNDONE_SUBJECT,
-            messages.format_email_undone(notify.mask_recipient(back)),
+            messages.format_email_undone(channels.mask_recipient(back)),
         )
     return TokenOut(token=token)
 
@@ -1163,7 +1165,7 @@ def report_observation(
             status_code=422,
             detail=f"The sun was up at {name} then. Check the date and the time.",
         )
-    if sub is not None and feedback.nearest_snapshot(db, [sub.id], when) is None:
+    if sub is not None and observations.nearest_snapshot(db, [sub.id], when) is None:
         raise HTTPException(
             status_code=409,
             detail=f"Not saved: the server has no record of the sky at {name} "
@@ -1180,13 +1182,13 @@ def report_observation(
         "source": "member_page",
     }
     if alert is not None:
-        feedback.record_observation(db, alert=alert, **answer)
+        observations.record_observation(db, alert=alert, **answer)
     elif sub is not None:
-        feedback.record_observation(
+        observations.record_observation(
             db, subscription_id=sub.id, link="nearest", **answer
         )
     else:
-        feedback.record_observation(
+        observations.record_observation(
             db, lat=lat, lon=lon, place=name, link="later", **answer
         )
     return _observations_out(db, member)

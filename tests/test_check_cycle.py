@@ -11,7 +11,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from aurora.channels import notify
+from aurora import channels
 from aurora.config import Settings
 from aurora.db import AlertLog, Subscription, recipient_for, utcnow
 
@@ -58,7 +58,7 @@ def cycle(memory_db, monkeypatch):
 
     async def _send(sub, d, pick=None):
         state.sent.append(sub.id)
-        return notify.Delivery(ok=True, message_id="id")
+        return channels.Delivery(ok=True, message_id="id")
 
     def _db():
         yield memory_db
