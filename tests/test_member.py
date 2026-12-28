@@ -654,8 +654,8 @@ def test_a_report_somewhere_else_waits_for_its_conditions(
         ("Snowville", NIGHT + HOUR + dt.timedelta(minutes=6), 422),
         ("Snowville", dt.datetime(1939, 12, 31, 7), 422),  # before the archive
         # The ends of the calendar, which have no UTC time.
-        ("Snowville", dt.datetime(1, 1, 1), 422),
-        ("Snowville", dt.datetime(9999, 12, 31, 23, 59), 422),
+        ("Snowville", "0001-01-01T00:00:00+23:59", 422),
+        ("Snowville", "9999-12-31T23:59:59-23:59", 422),
         ("The search is down", NIGHT, 502),
     ],
 )
@@ -672,7 +672,10 @@ def test_a_report_somewhere_else_that_cannot_be_used_is_not_stored(
         return json_api.geocode(text)  # "lat,lon": no network
 
     monkeypatch.setattr(common, "geocode", geocode)
-    r = elsewhere(api, people[ME][0], where, when)
+    if isinstance(when, str):
+        r = elsewhere(api, people[ME][0], where, observed_at=when)
+    else:
+        r = elsewhere(api, people[ME][0], where, when)
     assert r.status_code == status
     assert memory_db.query(Observation).count() == 0
 

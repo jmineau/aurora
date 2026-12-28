@@ -24,6 +24,9 @@ people actually saw, so that a score of 40 means a 40 % chance.
   [`POST /report`](http-api.md#report-a-sighting) or imported from a
   spreadsheet with past conditions reconstructed from reanalysis (see
   [Collecting observations](collecting-observations.md)).
+  A label on reconstructed conditions is weaker the older the night: the
+  light pollution, the terrain and the geomagnetic pole are today's, and
+  before the aerosol archive starts the haze is one fixed value.
 
 Nights when you looked and saw nothing matter as much as sightings: the model
 learns from the contrast.

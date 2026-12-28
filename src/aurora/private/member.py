@@ -1239,7 +1239,9 @@ def report_observation(
                 detail="Reports are taken from January 1, 1940 (UTC) on, where the "
                 "weather archive starts.",
             )
-    elif age > _REPORT_WINDOW:
+    # An alert's site has its own rule below: an older time there is a typo, and
+    # must not be sent to "Somewhere else", which would take it.
+    elif req.subscription_id is not None and age > _REPORT_WINDOW:
         raise HTTPException(
             status_code=422,
             detail="Give a time in the last 7 days here. For an older night choose "

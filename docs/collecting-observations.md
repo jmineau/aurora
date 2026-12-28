@@ -54,9 +54,10 @@ behind) prints an error and is not stored: run the import again later. You don't
 need the alert server running to collect; a spreadsheet is enough.
 
 The weather archive starts on 1 January 1940, and an earlier night cannot be
-reconstructed. Aerosol starts later (August 2022 outside Europe): before that
-every night gets the same low background value. The light pollution is
-today's, whatever the year.
+reconstructed. The aerosol archive starts later (August 2022 for its global data, by
+Open-Meteo's documentation): before that every night gets the same low
+background value. The light pollution and the geomagnetic pole are today's,
+whatever the year.
 
 Space weather (OVATION probability, Kp) is reconstructed from the archived Kp
 index plus an auroral-oval model (`kp_oval.py`), so backfilled rows carry a

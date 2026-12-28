@@ -219,3 +219,25 @@ class TestCycleBatches:
         from aurora.db import AlertLog
 
         assert memory_db.query(AlertLog).count() == 2
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(400, json={"reason": "out of allowed range"}),
+        httpx.Response(
+            200,
+            json={"hourly": {"time": ["1950-03-01T05:00"], aod._HOURLY_VARS: [None]}},
+        ),
+    ],
+)
+async def test_a_night_the_aerosol_archive_does_not_hold_gets_the_background(
+    answer,
+):
+    """Old reports depend on it: without the fallback they would wait for ever."""
+    transport = httpx.MockTransport(lambda request: answer)
+    async with httpx.AsyncClient(transport=transport) as client:
+        result = await aod.fetch_aod_archive(
+            client, 41.0, -111.0, dt.datetime(1950, 3, 1, 5)
+        )
+    assert result.aod == aod._DEFAULT_AOD

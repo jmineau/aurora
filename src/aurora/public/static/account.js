@@ -376,7 +376,7 @@
       $("report-dialog").close();
       if (!photo) { say("Reported. Thank you."); return; }
       // The report is saved whatever happens to its photo, and the form is free again.
-      say("Your report is saved. Sending the photo...");
+      say("Your report is saved. Sending the photo... Keep this page open.");
       shrinkPhoto(photo, 0.8).then(function (blob) {
         return api("PUT", saved.location + "/photo", blob);
       }).then(function () {

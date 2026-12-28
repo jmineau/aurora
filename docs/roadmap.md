@@ -120,7 +120,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     `POST /report`) would hold up the rest. Its aurora
     strength is the Kp oval model, not OVATION, and its haze is a typical
     value when the aerosol archive does not answer or does not reach back
-    that far (August 2022 outside Europe). An old night, from 1940 on, is
+    that far (August 2022 for its global data). An old night, from 1940 on, is
     paired with today's light pollution and today's geomagnetic pole. The same place given two ways
     (a name, then coordinates) is two labels, and so is a report "somewhere
     else" for a place that also has an alert.
