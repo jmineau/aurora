@@ -157,6 +157,18 @@ class TestImportRow:
         assert asyncio.run(import_row(memory_db, None, row)).startswith("imported")
         assert memory_db.query(AlertLog).one().kp_index == 7.3
 
+    def test_a_row_made_in_daylight_is_refused(self, memory_db, monkeypatch):
+        import asyncio
+
+        from aurora.factors.weather import WeatherResult
+
+        _stub_fetches(monkeypatch, WeatherResult(0, 0, 0, 0, 6.0, 0, 0, 0, 0))
+        row = ObsRow("2026-07-04 19:00", *UTAH, None, False, 0, None)
+        with pytest.raises(ValueError, match="the sun was up"):
+            asyncio.run(import_row(memory_db, None, row))
+        assert memory_db.query(Observation).count() == 0
+        assert memory_db.query(AlertLog).count() == 0
+
 
 class TestLinkPending:
     """``aurora-import --pending``: reports stored without a snapshot get one."""

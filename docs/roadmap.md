@@ -18,10 +18,18 @@ Legend: `[ ]` to do · `[~]` partly built
     One model for both (OvationPyme) would remove it, but its `aacgmv2`
     C extension did not install on Python 3.14.
   - [ ] A reply sent after a *later* alert at another place is attributed to the
-    later one: replies carry no reference to an alert.
+    later one: replies carry no reference to an alert. The same goes for one
+    written up to 5 minutes before the later alert and read after it.
+  - [ ] Only the time of the newest send attempt is kept. A reply that may be
+    about a failed alert is linked to nothing, but when another attempt has
+    followed before the reply is read, it is linked to the alert before the
+    failed one.
   - [ ] Live rows logged before #33 hold overhead total cloud and the raw moon
     phase, and rows from before 2026-12-09 a constant 20 mm of water vapour.
     Leave them out of a fit if they ever get labels.
+  - [ ] Rows logged before #82 hold the moon's lit fraction on the wrong scale
+    (up to 0.13 too bright for a waning moon), and a CSV row imported before
+    it may be from daylight.
   - [ ] Decide with labels whether Kp earns its place: compare the
     cross-validated Brier score with and without `--drop kp`.
   - [ ] The cloud layers' optical depths (10 / 4 / 0.4) are climatological
@@ -64,10 +72,16 @@ Legend: `[ ]` to do · `[~]` partly built
 
 - [ ] **Unknowns in Garmin's reply flow** (from two live messages, Nov 2026):
   whether an old token keeps resolving once newer messages exist (treated as
-  "expired", stored ids are used); whether the POST needs the page's cookies (a
-  send from cached ids may have none); whether legacy (non-Messenger) pages
-  have a stable id (they are keyed `legacy:<Guid>`, which may be per message, so
-  a legacy device may need pairing again after each message).
+  "expired", stored ids are used); what the page answers for an expired token (an
+  HTTP 5xx or 429 is taken for an outage, so a token that always gets one is
+  tried at every poll until its mail is a week old); whether the POST needs the
+  page's cookies (a send from cached ids may have none); whether legacy
+  (non-Messenger) pages have a stable id (they are keyed `legacy:<Guid>`, which
+  may be per message, so a legacy device may need pairing again after each
+  message).
+- [ ] The conversation's newest inReach message is the one processed last, not
+  the one sent last. A mail held up by a Garmin outage can take that place, and
+  the next alert then replies to an older message.
 - [ ] Email replies have not been exercised against a real mailbox.
 
 ## Web service (aurora.mineau.net)
@@ -219,6 +233,12 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   changed"; anything but HTTP 200 + `"Success": true` is a failure; `NTFY_URL`
   gets a notice; the cooldown stops repeat attempts. Test with a real device
   before each trip.
+- **While NOAA is down or one of its feeds has stopped updating, no alert goes
+  out, no snapshot is logged, and only the server's log says so.** A check
+  needs both OVATION and Kp. Since #82 a feed that downloads but is older than
+  its limit (OVATION's grid 60 min past the time it is for, Kp's newest value
+  30 min old) counts too. Not built: a notice when a whole cycle could score
+  no place.
 
 ---
 
@@ -263,3 +283,6 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   the sky for reports elsewhere; one label per recipient and snapshot (#43).
 - Member page: my observations on a map, colored by what I saw or by how
   recent, and all of them in a table with each report's sky (#46).
+- `aurora-calibrate` writes a file only with ten labels of each kind; the
+  moon's lit fraction on astral's scale; a NOAA feed that stopped updating is a
+  failed refresh; one retry a minute after a failed refresh (#82).

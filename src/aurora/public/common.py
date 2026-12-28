@@ -103,7 +103,7 @@ def locate(place: str) -> tuple[float, float]:
     if not place.strip():
         raise not_found
     try:
-        lat, lon = geocode(place)
+        return geocode(place)
     except ValueError:
         raise not_found from None
     except Exception as exc:
@@ -113,6 +113,3 @@ def locate(place: str) -> tuple[float, float]:
             detail="The place search is unavailable right now. Coordinates "
             "like 41.92,-112.71 still work.",
         ) from exc
-    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-        raise not_found
-    return lat, lon

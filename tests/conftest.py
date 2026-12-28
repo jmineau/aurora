@@ -46,11 +46,12 @@ def _offline_open_meteo(monkeypatch):
     Tests are offline: a real HTTP transport fails at once.
 
     MockTransport is unaffected.  The shared Open-Meteo limiter and forecast cache
-    start empty with no per-minute cap (the pacing test sets its own).
+    start empty with no per-minute cap, and place searches have no gap between
+    them (the pacing tests set their own).
     """
     import httpx
 
-    from aurora import openmeteo, roads
+    from aurora import geocoding, openmeteo, roads
 
     async def _refuse(self, request):
         raise httpx.ConnectError("network is disabled in tests", request=request)
@@ -58,6 +59,7 @@ def _offline_open_meteo(monkeypatch):
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", _refuse)
     monkeypatch.setattr(openmeteo, "COST_PER_MINUTE", 10**9)
     monkeypatch.setattr(roads, "_PAUSE_S", 0.0)
+    monkeypatch.setattr(geocoding._nominatim, "min_delay_seconds", 0)
     openmeteo.reset()
     roads.reset()
     yield

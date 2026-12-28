@@ -132,8 +132,10 @@ def deliver(channel: str, recipient: str, subject: str, body: str) -> Delivery:
         log.error(
             "Alert via %s to %s failed: %s", channel, recipient, exc, exc_info=True
         )
+        # The provider's own text often names the recipient too.
+        reason = str(exc).replace(recipient, who)
         notify_failure(
-            f"aurora: {channel} alert to {who} failed: {exc}. Check the server log."
+            f"aurora: {channel} alert to {who} failed: {reason}. Check the server log."
         )
         return Delivery(ok=False, error=str(exc))
 

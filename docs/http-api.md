@@ -38,7 +38,7 @@ Content-Type: application/json
 | `channel` | no | `sms` (default), `email` or `inreach` |
 | `recipient` | yes, or `phone` | E.164 phone number, email address, or an inReach reply-link token or `inreachlink.com` link |
 | `phone` | | Shorthand for an SMS recipient |
-| `locations` | yes | Place names or `"lat,lon"` strings; one subscription each |
+| `locations` | yes | Place names or `"lat,lon"` strings; one subscription each. 422, and no subscription is stored, when one is not found or not on the globe |
 | `threshold` | no | Minimum score (0–100) to alert on; default 30 |
 | `max_drive_minutes` | no | Up to 240; turns on [worth the drive](alerts.md#worth-the-drive) |
 
@@ -95,12 +95,15 @@ Content-Type: application/json
 }
 ```
 
-Records an observation for [calibration](calibration.md) and links it to the
-nearest logged conditions snapshot. Give `phone` or `recipient` to link it to a
-subscriber's snapshots, and/or `location`. With a recipient and no `location`, the recipient has one observation per
-snapshot: a newer report replaces it. `observed_at` is UTC and defaults to
-now; `intensity` is 0 (nothing), 1 (faint or camera only), 2 (visible glow) or
-3 (bright).
+Records an observation for [calibration](calibration.md). Give `phone` or
+`recipient` to link it to that subscriber's nearest logged conditions snapshot,
+and/or `location`. A report with a `location` is about that place, not the
+subscriber's: it links to no logged snapshot and waits for the
+[conditions there to be reconstructed](calibration.md#running-it).
+With a recipient and no `location`, the recipient has one observation per
+snapshot: a newer report replaces it. `observed_at` is UTC and defaults to now;
+`intensity` is 0 (nothing), 1 (faint or camera only), 2 (visible glow) or 3
+(bright).
 
 ### Health
 
@@ -116,7 +119,8 @@ collect-only), plus `mailbox_enabled` and `ntfy_enabled`. With
 ### Twilio webhook
 
 `POST /sms/inbound` receives SMS replies from Twilio: STOP/START/HELP keywords,
-then Y/N answers to alerts. It needs no password, but a request that Twilio did
+then Y/N answers to alerts. A number with no subscription gets no answer, and
+nothing is stored. It needs no password, but a request that Twilio did
 not sign gets a 403 (see `TWILIO_VALIDATE_SIGNATURE` in
 [Configuration](configuration.md)).
 

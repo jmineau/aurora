@@ -19,7 +19,9 @@ stable conversation, then:
   with ``POST /subscribe``.
 
 If the page can't be read (token expired, page changed) the token is matched
-against the tokens already stored.  Processed mail is marked seen; other mail
+against the tokens already stored.  An unknown token stays unseen for the next
+poll while Garmin is down (unreachable, or HTTP 5xx or 429 for mail of the last
+week).  Processed mail is marked seen; other mail
 in the folder is left alone.
 
 Email subscribers (``channel="email"``) reply to the alert directly: after the
@@ -32,6 +34,7 @@ subscriber's address, and a leading Y/N becomes an ``Observation`` with
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import email
 import email.message
 import email.policy
@@ -41,6 +44,7 @@ import html
 import imaplib
 import logging
 import re
+import ssl
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import cast
@@ -51,6 +55,7 @@ from sqlalchemy.orm import Session
 from aurora import channels
 from aurora.channels.base import NotifierError
 from aurora.channels.inreach import (
+    GarminUnavailable,
     InReachNotifier,
     ReplyPage,
     extract_token,
@@ -58,8 +63,8 @@ from aurora.channels.inreach import (
     record_page,
 )
 from aurora.config import settings
-from aurora.db import SessionLocal, Subscription
-from aurora.observations import parse_reply, record_observation
+from aurora.db import SessionLocal, Subscription, utcnow
+from aurora.observations import _naive_utc, parse_reply, record_observation
 
 log = logging.getLogger(__name__)
 
@@ -69,6 +74,9 @@ EMAIL_SOURCE = "email_reply"
 # carries an inreachlink.com reply link; searching server-side for either keeps
 # us from downloading the rest of the mailbox.
 _GARMIN = ("OR", "FROM", '"garmin.com"', "BODY", '"inreachlink.com"')
+# How old a mail may be and still be tried again when Garmin answers HTTP 5xx or
+# 429: it may answer an expired token that way, which would never end.
+_RETRY_FOR = dt.timedelta(days=7)
 
 
 @dataclass(frozen=True)
@@ -125,8 +133,9 @@ def process_message(
     Turn one Garmin email into an observation, a pairing, or nothing.
 
     *resolve* reads Garmin's reply page for a token (default: the inReach
-    notifier's).  Network errors propagate, so the mail stays unseen and is
-    retried on the next poll.
+    notifier's).  Network errors propagate, and so does GarminUnavailable for a
+    token we don't know (until the mail is _RETRY_FOR old), so the mail stays
+    unseen and is retried on the next poll.
     """
     text = message_text(msg)
     token = extract_token(text)
@@ -147,6 +156,8 @@ def process_message(
     except NotifierError as exc:
         conv = find_conversation(db, token)
         if conv is None:
+            if isinstance(exc, GarminUnavailable) and _is_recent(msg):
+                raise
             log.warning(
                 "inReach token %s could not be resolved (%s); skipping this mail.",
                 token,
@@ -215,11 +226,23 @@ def _sent_at(msg: email.message.Message):
         return None
 
 
+def _is_recent(msg: email.message.Message) -> bool:
+    """Whether the email's Date is within _RETRY_FOR of now; False without a usable one."""
+    sent = _sent_at(msg)
+    return sent is not None and abs(utcnow() - _naive_utc(sent)) < _RETRY_FOR
+
+
 # ── IMAP polling ──────────────────────────────────────────────────────────────
 
 
 def _connect() -> imaplib.IMAP4:
-    conn = imaplib.IMAP4_SSL(settings.imap_host, settings.imap_port, timeout=30)
+    # Without a context imaplib accepts any certificate.
+    conn = imaplib.IMAP4_SSL(
+        settings.imap_host,
+        settings.imap_port,
+        ssl_context=ssl.create_default_context(),
+        timeout=30,
+    )
     conn.login(settings.imap_user, settings.imap_password)
     return conn
 
@@ -254,6 +277,11 @@ def _process_unseen(
             log.warning("Garmin reply page unreachable (%s); leaving mail unseen.", exc)
             db.rollback()
             break
+        except GarminUnavailable as exc:
+            # Go on: this may be about one token, and must not block later mail.
+            log.warning("%s; leaving mail %s unseen.", exc, uid)
+            db.rollback()
+            continue
         except Exception:
             log.exception("Could not process mail %s; leaving it unseen.", uid)
             db.rollback()

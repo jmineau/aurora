@@ -14,7 +14,8 @@ It reconstructs the atmospheric/visibility and static factors:
 
 and the space weather: archived Kp, and a Kp-driven oval model in place of
 OVATION, which isn't archived (``kp_oval.py``).  A CSV row whose cloud
-or Kp the archives cannot give is not stored: run the import again later.
+or Kp the archives cannot give is not stored: run the import again later.  Nor
+is one made in daylight, which the fit has no feature for.
 
 CSV columns: observed_at_local, lat, lon, place, saw, intensity, notes.  Local
 time is resolved to UTC using the time zone at the coordinate.
@@ -282,6 +283,8 @@ async def import_row(db, client: httpx.AsyncClient, row: ObsRow) -> str:
     """Reconstruct and store one observation; returns a status string."""
     lat, lon = _resolve_latlon(row)
     when = resolve_utc(row.observed_at_local, lat, lon)
+    if _darkness(lat, lon, when) == 0:
+        raise ValueError("the sun was up")
 
     if _already_imported(db, when, lat, lon):
         return f"skip (already imported): {row.observed_at_local} @ {lat:.3f},{lon:.3f}"

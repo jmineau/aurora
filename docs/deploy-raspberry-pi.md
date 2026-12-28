@@ -136,7 +136,8 @@ journalctl -u aurora --since "1 hour ago"
 # update to latest code
 cd /home/pi/aurora && git pull && uv sync --no-dev && sudo systemctl restart aurora
 
-# after fitting a calibration, the running server picks it up on restart
+# fit a calibration and restart to load it; without ten sightings and ten blank
+# nights nothing is written and the server is not restarted
 uv run aurora-calibrate && sudo systemctl restart aurora
 ```
 

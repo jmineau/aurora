@@ -262,6 +262,48 @@ class TestLinking:
         late = reply(True, written=now - dt.timedelta(hours=6))
         assert late.id == first.id and late.saw_aurora is True
 
+    def test_reply_read_late_links_to_the_alert_it_was_written_after(self, db):
+        # The mailbox was not read for three days, and another alert went out.
+        sub = _sub(db)
+        now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
+        monday = now - dt.timedelta(days=3)
+        answered = _snapshot(db, sub, checked_at=monday, alerted=True)
+        _snapshot(db, sub, checked_at=now - dt.timedelta(hours=1), alerted=True)
+
+        def reply(written):
+            return record_observation(
+                db,
+                saw_aurora=True,
+                observed_at=written,
+                recipient=sub.recipient,
+                source="email_reply",
+                link="reply",
+            )
+
+        assert reply(monday + dt.timedelta(hours=1)).alert_log_id == answered.id
+        # Written more than a day after its alert and before the next: neither.
+        assert reply(monday + dt.timedelta(hours=30)).alert_log_id is None
+
+    @pytest.mark.parametrize(
+        "clock_error", [dt.timedelta(minutes=-3), dt.timedelta(days=2)]
+    )
+    def test_reply_from_a_wrong_clock_links_to_its_alert(self, db, clock_error):
+        # Written a minute after the alert; three minutes slow is two before it.
+        sub = _sub(db)
+        now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
+        sent_at = now - dt.timedelta(minutes=2)
+        alert = _snapshot(db, sub, checked_at=sent_at, alerted=True)
+        obs = record_observation(
+            db,
+            saw_aurora=True,
+            observed_at=sent_at + dt.timedelta(minutes=1) + clock_error,
+            recipient=sub.recipient,
+            source="email_reply",
+            link="reply",
+        )
+        assert obs.alert_log_id == alert.id
+        assert obs.observed_at <= dt.datetime.now(dt.UTC).replace(tzinfo=None)
+
     def test_unlinked_replies_are_each_kept(self, db):
         for _ in range(2):
             record_observation(
@@ -408,6 +450,8 @@ class TestReportEndpoint:
                     json=body | {"saw_aurora": False, "location": "65.0,-147.0"},
                 )
                 assert r.status_code == 201 and r.json()["lat"] == pytest.approx(65.0)
+                # It waits for its own conditions (backfill.link_pending).
+                assert r.json()["alert_log_id"] is None
             db.refresh(label)
             assert label.saw_aurora is True and db.query(Observation).count() == 2
         finally:

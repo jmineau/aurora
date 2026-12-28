@@ -28,10 +28,15 @@ _URL = "https://services.swpc.noaa.gov/json/planetary_k_index_1m.json"
 _CACHE_TTL_SECONDS = 5 * 60  # re-fetch at most every 5 minutes
 _WINDOW_MIN = 15  # estimates averaged (one a minute)
 # When a refresh fails (on 2026-12-18 the feed came back as truncated JSON), keep
-# using a value up to this old instead of failing every check in the cycle.
+# using a value up to this old instead of failing every check in the cycle.  The age
+# is that of the newest estimate in it, so a feed that stops updating ends too: in
+# a healthy one that is a few minutes (4 on 2026-12-28).
 _STALE_LIMIT_SECONDS = 30 * 60
+_RETRY_AFTER_SECONDS = 60  # after a failed refresh: every check of a cycle asks
+_retry_at: dt.datetime | None = None
 
-_cache: tuple[float, dt.datetime] | None = None  # (kp_value, fetched_at)
+# (kp_value, time of its newest estimate, fetched_at)
+_cache: tuple[float, dt.datetime, dt.datetime] | None = None
 
 
 @dataclass
@@ -39,51 +44,65 @@ class KpResult:
     kp_index: float  # current planetary Kp, 0–9
 
 
-def _parse_latest_kp(data: list[dict]) -> float:
+def _parse_latest_kp(data: list[dict]) -> tuple[float, dt.datetime]:
     """
-    Mean of the newest ``_WINDOW_MIN`` estimated Kp values of the SWPC feed.
+    Mean of the newest ``_WINDOW_MIN`` estimated Kp values, and the newest's time.
 
     Each entry is a dict: {"time_tag", "kp_index", "estimated_kp", "kp"}.  Prefer
     the real-time estimated Kp; fall back to the integer kp_index; skip entries
     with neither.  No value at all is a ValueError: it does not mean a quiet sky.
     """
     values = []
+    newest = {}
     for entry in data:
         kp = entry.get("estimated_kp")
         if kp is None:
             kp = entry.get("kp_index")
         if kp is not None:
             values.append(float(kp))
+            newest = entry
     if not values:
         raise ValueError("no Kp value in the SWPC feed")
-    return statistics.fmean(values[-_WINDOW_MIN:])
+    # The feed's times are UTC without saying so.
+    time = dt.datetime.fromisoformat(newest["time_tag"]).replace(tzinfo=dt.UTC)
+    return statistics.fmean(values[-_WINDOW_MIN:]), time
 
 
 async def fetch_kp(client: httpx.AsyncClient) -> KpResult:
     """Return the current planetary Kp index."""
-    global _cache
+    global _cache, _retry_at
 
     now = dt.datetime.now(dt.UTC)
-    if _cache is not None and (now - _cache[1]).total_seconds() < _CACHE_TTL_SECONDS:
-        return KpResult(kp_index=_cache[0])
-
-    try:
-        resp = await client.get(_URL, timeout=20.0)
-        resp.raise_for_status()
-        kp = _parse_latest_kp(resp.json())
-    except (httpx.HTTPError, ValueError) as exc:
-        if _cache is None or (now - _cache[1]).total_seconds() > _STALE_LIMIT_SECONDS:
-            raise
-        age = (now - _cache[1]).total_seconds()
-        log.warning(
-            "Kp refresh failed (%s); using Kp %.2f from %.0f min ago.",
-            exc,
-            _cache[0],
-            age / 60,
+    expired = _cache is None or (now - _cache[2]).total_seconds() >= _CACHE_TTL_SECONDS
+    if expired and (_cache is None or _retry_at is None or now >= _retry_at):
+        try:
+            resp = await client.get(_URL, timeout=20.0)
+            resp.raise_for_status()
+            kp, newest = _parse_latest_kp(resp.json())
+            if (now - newest).total_seconds() > _STALE_LIMIT_SECONDS:
+                raise ValueError(
+                    f"the Kp feed stopped: its newest value is from {newest:%Y-%m-%d %H:%M} UTC"
+                )
+            _cache, _retry_at = (kp, newest, now), None
+        except (httpx.HTTPError, ValueError, LookupError) as exc:
+            if _cache is None:
+                raise
+            # Counted from the failure, which may have taken a long timeout.
+            _retry_at = dt.datetime.now(dt.UTC) + dt.timedelta(
+                seconds=_RETRY_AFTER_SECONDS
+            )
+            log.warning(
+                "Kp refresh failed (%s); the last one is Kp %.2f from %.0f min ago.",
+                exc,
+                _cache[0],
+                (now - _cache[1]).total_seconds() / 60,
+            )
+    if _cache is None or (now - _cache[1]).total_seconds() > _STALE_LIMIT_SECONDS:
+        raise RuntimeError(
+            f"No Kp younger than {_STALE_LIMIT_SECONDS // 60} min: "
+            "NOAA refreshes keep failing."
         )
-        return KpResult(kp_index=_cache[0])
-    _cache = (kp, now)
-    return KpResult(kp_index=kp)
+    return KpResult(kp_index=_cache[0])
 
 
 # The definitive 3-hourly Kp of past days, from GFZ Potsdam: what the backfill uses.
