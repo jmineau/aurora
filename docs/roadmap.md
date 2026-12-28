@@ -237,7 +237,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - Admin page: an "Add a person" form (an email address and a place), with
   the admin's own sign-in (#54).
 - Member page: add and remove places. "Add a person" takes an address only
-  and mails an invite (#PRNUM).
+  and mails an invite (#56).
 - Shared Open-Meteo limiter and batched forecast cache for the checks (#1), then
   for reach, nearby and the map (#34).
 - Self-hosting kit, Raspberry Pi guide, documentation site (#7), CI and typed
