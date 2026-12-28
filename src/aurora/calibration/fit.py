@@ -48,9 +48,11 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import sys
 
 import numpy as np
 from scipy.optimize import minimize
+from scipy.stats import rankdata
 from sqlalchemy.orm import Session
 
 from aurora.calibration.model import (
@@ -81,6 +83,9 @@ _DEFAULT_L2 = 1.0
 # Prior strength multiplier for factors that repeat another (Kp vs OVATION): a
 # 4x weaker pull to the hand weight, i.e. a prior standard deviation 2x wider.
 _REDUNDANT_L2_SCALE = 0.25
+# Sightings and blank nights each needed before a fit replaces the hand weights.
+# With one kind only, the intercept runs off and every night scores near 0 or 100.
+_MIN_PER_KIND = 10
 
 
 # ── Feature construction ──────────────────────────────────────────────────────
@@ -282,12 +287,12 @@ def calibrate(
 
 
 def roc_auc(y_true: np.ndarray, y_prob: np.ndarray) -> float:
-    """AUC via the Mann–Whitney U statistic (rank-based). NaN if only one class."""
+    """AUC via the Mann–Whitney U statistic; a tie counts half. NaN if only one class."""
     pos = y_prob[y_true == 1]
     neg = y_prob[y_true == 0]
     if len(pos) == 0 or len(neg) == 0:
         return float("nan")
-    ranks = np.argsort(np.argsort(np.concatenate([pos, neg]))) + 1
+    ranks = rankdata(np.concatenate([pos, neg]))
     r_pos = ranks[: len(pos)].sum()
     return float((r_pos - len(pos) * (len(pos) + 1) / 2) / (len(pos) * len(neg)))
 
@@ -414,7 +419,12 @@ def _format_report(cal: Calibration) -> str:
 
 
 def main() -> None:
-    """Console entry point (``aurora-calibrate``): fit from the DB and report."""
+    """
+    Console entry point (``aurora-calibrate``): fit from the DB and report.
+
+    The fit is saved only with ``_MIN_PER_KIND`` labels of each kind; otherwise
+    the exit status is 1.
+    """
     parser = argparse.ArgumentParser(
         description="Fit the visibility model to logged observations."
     )
@@ -441,6 +451,20 @@ def main() -> None:
     # Stamp the training time here (not inside calibrate, which stays pure/testable).
     cal.trained_at = dt.datetime.now(dt.UTC).isoformat()
     print(_format_report(cal))
+    n_negative = cal.n_samples - cal.n_positive
+    if min(cal.n_positive, n_negative) < _MIN_PER_KIND:
+        # A file from before this check may be one of the bad ones.
+        kept = (
+            " The calibration written earlier is still in use: delete it to go back"
+            " to the hand weights."
+            if Calibration.load() is not None
+            else ""
+        )
+        sys.exit(
+            f"\nNo calibration written: it takes at least {_MIN_PER_KIND} sightings and "
+            f"{_MIN_PER_KIND} reports of nothing seen, and there are "
+            f"{cal.n_positive} and {n_negative}.{kept}"
+        )
     path = cal.to_json()
     print(f"\nWrote {path}")
 

@@ -33,7 +33,7 @@ from astral.moon import phase as moon_phase
 @dataclass
 class MoonResult:
     illumination: float  # raw illuminated fraction, 0 (new) – 1 (full)
-    phase_days: float  # days since new moon, 0–29.53
+    phase_days: float  # astral's phase, 0 (new) – 14 (full) – 27.99
     altitude_deg: float | None = (
         None  # moon elevation above the horizon (None if no location)
     )
@@ -51,7 +51,7 @@ def fetch_moon(
     altitude gate is skipped and effective == illuminated fraction.
     """
     phase_days = moon_phase(date=when.date())
-    phase_angle = 2.0 * math.pi * phase_days / 29.53
+    phase_angle = 2.0 * math.pi * phase_days / 28.0
     illumination = max(0.0, min(1.0, (1.0 - math.cos(phase_angle)) / 2.0))
 
     if lat is None or lon is None:

@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     # SMTP_PASSWORD together, or none to log email alerts instead of sending.
     # Port 465 uses implicit TLS; anything else uses STARTTLS.  SMTP_FROM
     # defaults to SMTP_USER; replies go there, so point the IMAP_* mailbox at it.
+    # It may carry the name mail apps show: Aurora Alerts <aurora@example.net>.
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""

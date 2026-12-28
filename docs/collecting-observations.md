@@ -49,7 +49,9 @@ reconstructs the sky conditions at that time and place from reanalysis (ERA5 clo
 + PWV, CAMS aerosol, terrain, moon, light pollution), and stores a labelled
 `Observation` the calibration fit trains on. Re-running is safe — already-imported
 rows are skipped. A row whose cloud or Kp the archives cannot give (they run days
-behind) prints an error and is not stored: run the import again later. You don't
+behind) prints an error and is not stored: run the import again later. A row made
+while the sun was up is refused too, because the fit has no feature for daylight;
+check its date and time. You don't
 need the alert server running to collect; a spreadsheet is enough.
 
 Space weather (OVATION probability, Kp) is reconstructed from the archived Kp

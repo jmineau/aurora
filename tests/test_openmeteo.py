@@ -108,6 +108,42 @@ class TestHourlyCache:
                 await weather.fetch_weather(client, 41.0, -111.0)
             ).cloud_cover == 40.0
 
+    async def test_failed_refresh_waits_before_asking_again(self, meteo, clock):
+        """Every check of a cycle asks: one failed request answers them all."""
+        async with meteo.client() as client:
+            await weather.fetch_weather(client, 41.0, -111.0)
+            clock["now"] += openmeteo.FORECAST_TTL_S + 1
+            meteo.fail = True
+            for _ in range(10):
+                w = await weather.fetch_weather(client, 41.0, -111.0)
+                assert w.cloud_cover == 40.0
+            assert len(meteo.requests) == 2
+            # A place with nothing held is still asked for, and only that place.
+            meteo.fail, meteo.cloud = False, 5.0
+            old, new = await weather.fetch_overhead(
+                client, [(41.0, -111.0), (30.0, -90.0)]
+            )
+            assert (old.cloud_cover, new.cloud_cover) == (40.0, 5.0)
+            assert meteo.requests[2:] == [("forecast", 1)]
+            clock["now"] += openmeteo.RETRY_AFTER_S
+            w = await weather.fetch_weather(client, 41.0, -111.0)
+            assert w.cloud_cover == 5.0
+
+    async def test_the_wait_never_serves_a_forecast_past_the_stale_limit(
+        self, meteo, clock
+    ):
+        near, far = (41.0, -111.0), (30.0, -90.0)
+        async with meteo.client() as client:
+            await weather.fetch_weather(client, *far)
+            clock["now"] += openmeteo.STALE_LIMIT_S - 1800
+            await weather.fetch_weather(client, *near)
+            clock["now"] += openmeteo.FORECAST_TTL_S + 1
+            meteo.fail = True
+            await weather.fetch_weather(client, *near)  # fails: the wait begins
+            # The other place's forecast is over 6 h old by now, wait or not.
+            with pytest.raises(httpx.HTTPStatusError):
+                await weather.fetch_weather(client, *far)
+
     async def test_failed_refresh_does_not_use_a_forecast_hours_old(self, meteo, clock):
         async with meteo.client() as client:
             await weather.fetch_weather(client, 41.0, -111.0)

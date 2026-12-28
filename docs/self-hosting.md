@@ -170,8 +170,9 @@ ingress:
   use. A busy public site should use a tile provider with fitting terms.
 - **SMS costs money** per text and needs Twilio's A2P 10DLC registration in the
   US. Email is free. inReach messages count against the device owner's plan.
-- **The score is uncalibrated** until you collect sightings and run
-  `docker compose run --rm aurora aurora-calibrate`. See
+- **The score is uncalibrated** until you collect at least ten sightings and ten
+  reports of nothing seen, run
+  `docker compose run --rm aurora aurora-calibrate` and restart the server. See
   [Collecting observations](collecting-observations.md).
 
 ## 7. Look after it

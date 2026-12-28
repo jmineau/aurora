@@ -29,36 +29,51 @@ from aurora.score import _darkness
 # ── SWPC Kp parsing (regression: feed is dicts, not lists) ────────────────────
 
 
+def _kp_feed(*entries):
+    """An SWPC-shaped Kp feed: one entry a minute, the newest at 06:00 UTC."""
+    newest = dt.datetime(2026, 12, 28, 6, 0)
+    n = len(entries)
+    return [
+        {"time_tag": (newest - dt.timedelta(minutes=n - 1 - i)).isoformat()} | entry
+        for i, entry in enumerate(entries)
+    ]
+
+
+def _mean_kp(*entries):
+    return _parse_latest_kp(_kp_feed(*entries))[0]
+
+
 class TestKpParsing:
     def test_prefers_estimated_kp(self):
         data = [
-            {"time_tag": "t1", "kp_index": 2, "estimated_kp": 1.67, "kp": "2M"},
-            {"time_tag": "t2", "kp_index": 3, "estimated_kp": 3.33, "kp": "3Z"},
+            {"kp_index": 2, "estimated_kp": 1.67, "kp": "2M"},
+            {"kp_index": 3, "estimated_kp": 3.33, "kp": "3Z"},
         ]
-        assert _parse_latest_kp(data) == pytest.approx(2.5)
+        assert _mean_kp(*data) == pytest.approx(2.5)
 
     def test_noisy_minutes_are_averaged(self):
         noisy = [{"estimated_kp": v} for v in [0.0, 1.33] * 15]
-        assert _parse_latest_kp(noisy) == pytest.approx(0.67, abs=0.05)
+        assert _mean_kp(*noisy) == pytest.approx(0.67, abs=0.05)
 
     def test_only_the_newest_quarter_hour_counts(self):
         data = [{"estimated_kp": 8.0}] * 60 + [{"estimated_kp": 2.0}] * 15
-        assert _parse_latest_kp(data) == pytest.approx(2.0)
+        assert _mean_kp(*data) == pytest.approx(2.0)
 
     def test_falls_back_to_kp_index(self):
-        assert _parse_latest_kp([{"time_tag": "t", "kp_index": 4}]) == pytest.approx(
-            4.0
-        )
+        assert _mean_kp({"kp_index": 4}) == pytest.approx(4.0)
 
     def test_a_null_estimate_falls_back_to_kp_index(self):
-        assert _parse_latest_kp([{"estimated_kp": None, "kp_index": 6}]) == 6.0
+        assert _mean_kp({"estimated_kp": None, "kp_index": 6}) == 6.0
 
     def test_skips_trailing_nulls(self):
         data = [
             {"estimated_kp": 5.0},
             {"estimated_kp": None, "kp_index": None},
         ]
-        assert _parse_latest_kp(data) == pytest.approx(5.0)
+        kp, newest = _parse_latest_kp(_kp_feed(*data))
+        assert kp == pytest.approx(5.0)
+        # The time of the newest value, not of the empty entry after it.
+        assert newest == dt.datetime(2026, 12, 28, 5, 59, tzinfo=dt.UTC)
 
     @pytest.mark.parametrize("data", [[], [{"time_tag": "t", "estimated_kp": None}]])
     def test_a_feed_without_a_value_is_an_error_not_quiet(self, data):
@@ -110,11 +125,17 @@ class TestMoon:
             result = fetch_moon(when)
             assert 0.0 <= result.illumination <= 1.0
 
+    @pytest.mark.parametrize("day", [11, 25])
+    def test_a_quarter_moon_is_half_lit(self, day):
+        """Last quarter was 2026-03-11, first quarter 2026-03-25."""
+        when = dt.datetime(2026, 3, day, 12, 0, tzinfo=dt.UTC)
+        assert fetch_moon(when).illumination == pytest.approx(0.5, abs=0.05)
+
     def test_phase_days_bounded(self):
-        """Phase days must be in [0, 29.53)."""
+        """The phase must be on astral's scale, [0, 28)."""
         when = dt.datetime(2025, 6, 15, 0, 0, tzinfo=dt.UTC)
         result = fetch_moon(when)
-        assert 0.0 <= result.phase_days < 29.53
+        assert 0.0 <= result.phase_days < 28.0
 
     def test_without_location_effective_equals_illumination(self):
         """No lat/lon -> altitude gate skipped, effective == illuminated fraction."""
@@ -303,11 +324,13 @@ class TestRealPwv:
 # ── OVATION grid across the Greenwich meridian (issue 11) ─────────────────────
 
 
-def _ovation_payload(prob_at_lon):
+def _ovation_payload(prob_at_lon, minutes_old=5):
     """An SWPC-shaped OVATION feed whose probability depends only on longitude."""
+    observed = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=minutes_old)
+    forecast = observed + dt.timedelta(minutes=65)
     return {
-        "Observation Time": "2026-12-19T06:00:00Z",
-        "Forecast Time": "2026-12-19T06:30:00Z",
+        "Observation Time": observed.strftime("%Y-%m-%dT%H:%M:00Z"),
+        "Forecast Time": forecast.strftime("%Y-%m-%dT%H:%M:00Z"),
         "coordinates": [
             [lon, lat, prob_at_lon(lon)] for lon in range(360) for lat in range(-90, 91)
         ],
@@ -394,6 +417,29 @@ class TestOvationStaleFallback:
             with pytest.raises(RuntimeError, match="No OVATION grid"):
                 await ovation.fetch_ovation(client, 45, -100)
 
+    async def test_a_feed_that_stopped_updating_is_an_error(self, monkeypatch):
+        """NOAA answers 200 with the same old file: not current conditions."""
+        frozen = _ovation_payload(lambda lon: 80.0, minutes_old=12 * 60)
+        with pytest.raises(ValueError, match="OVATION feed stopped"):
+            await _fetch_ovation(monkeypatch, frozen, 45, -100)
+
+    async def test_a_held_grid_ages_by_its_own_time(self, monkeypatch):
+        """Fetched while just good enough, it is not held for another hour."""
+        import httpx
+
+        old = _ovation_payload(lambda lon: 80.0, minutes_old=65 + 55)
+        await _fetch_ovation(monkeypatch, old, 45, -100)
+        interp, observed, forecast, fetched = ovation._cache
+        shift = dt.timedelta(minutes=20)  # past the 15 min TTL
+        monkeypatch.setattr(
+            ovation,
+            "_cache",
+            (interp, observed - shift, forecast - shift, fetched - shift),
+        )
+        async with httpx.AsyncClient(transport=_failing([], (500, b""))) as client:
+            with pytest.raises(RuntimeError, match="No OVATION grid"):
+                await ovation.fetch_ovation(client, 45, -100)
+
     async def test_no_grid_yet_raises_the_error(self, monkeypatch):
         import httpx
 
@@ -407,27 +453,67 @@ class TestOvationStaleFallback:
 class TestKpStaleFallback:
     @pytest.fixture()
     def cached_kp(self, monkeypatch):
-        """A Kp of 4.33 in the cache, as if fetched 10 min ago."""
+        """A Kp of 4.33 in the cache, as if fetched 10 min ago, then 4 min old."""
         then = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=10)
-        monkeypatch.setattr(kp_module, "_cache", (4.33, then))
+        newest = then - dt.timedelta(minutes=4)
+        monkeypatch.setattr(kp_module, "_cache", (4.33, newest, then))
+        monkeypatch.setattr(kp_module, "_retry_at", None)
 
     @pytest.mark.parametrize(
         "response", [(503, b""), (200, b'[{"time_tag": "2026-'), (200, b"[]")]
     )
-    async def test_failed_refresh_uses_the_last_value(self, cached_kp, response):
+    async def test_failed_refresh_uses_the_last_value(
+        self, monkeypatch, cached_kp, response
+    ):
         import httpx
 
-        async with httpx.AsyncClient(transport=_failing([], response)) as client:
-            result = await kp_module.fetch_kp(client)
-        assert result.kp_index == pytest.approx(4.33)
+        requests = []
+        async with httpx.AsyncClient(transport=_failing(requests, response)) as client:
+            for _ in range(10):  # every check of a cycle asks
+                result = await kp_module.fetch_kp(client)
+                assert result.kp_index == pytest.approx(4.33)
+            assert len(requests) == 1
+            monkeypatch.setattr(kp_module, "_retry_at", dt.datetime.now(dt.UTC))
+            await kp_module.fetch_kp(client)
+        assert len(requests) == 2  # the minute is over
 
-    async def test_too_old_a_value_is_not_used(self, cached_kp):
+    async def test_too_old_a_value_is_not_used(self, monkeypatch, cached_kp):
         import httpx
 
-        _age_cache(kp_module, 31)
-        async with httpx.AsyncClient(transport=_failing([], (503, b""))) as client:
-            with pytest.raises(httpx.HTTPStatusError):
-                await kp_module.fetch_kp(client)
+        # Downloaded 10 minutes ago, but its newest estimate is 31 minutes old:
+        # the limit counts from the data's own time.
+        now = dt.datetime.now(dt.UTC)
+        monkeypatch.setattr(
+            kp_module,
+            "_cache",
+            (4.33, now - dt.timedelta(minutes=31), now - dt.timedelta(minutes=10)),
+        )
+        requests = []
+        failing = _failing(requests, (503, b""))
+        async with httpx.AsyncClient(transport=failing) as client:
+            for _ in range(2):
+                with pytest.raises(RuntimeError, match="No Kp younger"):
+                    await kp_module.fetch_kp(client)
+        assert len(requests) == 1
+
+    @pytest.mark.parametrize(("minutes_old", "current"), [(4, True), (11 * 60, False)])
+    async def test_a_feed_that_stopped_updating_is_an_error(
+        self, monkeypatch, minutes_old, current
+    ):
+        """NOAA answers 200 with the same old file: not current conditions."""
+        import httpx
+
+        monkeypatch.setattr(kp_module, "_cache", None)
+        monkeypatch.setattr(kp_module, "_retry_at", None)
+        newest = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=minutes_old)
+        feed = [{"time_tag": newest.strftime("%Y-%m-%dT%H:%M:00"), "estimated_kp": 7.0}]
+        transport = httpx.MockTransport(lambda r: httpx.Response(200, json=feed))
+        async with httpx.AsyncClient(transport=transport) as client:
+            if current:
+                assert (await kp_module.fetch_kp(client)).kp_index == 7.0
+            else:
+                with pytest.raises(ValueError, match="Kp feed stopped"):
+                    await kp_module.fetch_kp(client)
 
 
 # ── Light-pollution raster: night lights spread into sky glow ─────────────────
