@@ -34,6 +34,9 @@ _CACHE_TTL_SECONDS = 15 * 60  # re-fetch after 15 minutes
 # When a refresh fails, keep using a grid up to this old (the feed updates about
 # every 30 min, so this is two missed updates), and wait this long before asking
 # NOAA again: reach scores ~100 sites per cycle through fetch_ovation.
+# The same limit holds for how far the grid's own Forecast Time may lie behind the
+# clock, for when NOAA keeps serving an old file.  A healthy grid is made for about
+# an hour ahead (59 min on 2026-12-28), so it never comes near the limit.
 _STALE_LIMIT_SECONDS = 60 * 60
 _RETRY_AFTER_SECONDS = 60
 _retry_at: dt.datetime | None = None
@@ -118,6 +121,10 @@ async def fetch_ovation(
             fcast_time = dt.datetime.fromisoformat(
                 data["Forecast Time"].replace("Z", "+00:00")
             )
+            if (now - fcast_time).total_seconds() > _STALE_LIMIT_SECONDS:
+                raise ValueError(
+                    f"the OVATION feed stopped: its grid is for {fcast_time:%Y-%m-%d %H:%M} UTC"
+                )
             _cache, _retry_at = (interp, obs_time, fcast_time, now), None
         except (httpx.HTTPError, ValueError, LookupError) as exc:
             # A truncated, empty or failed download: fall back to the last grid.
@@ -129,7 +136,8 @@ async def fetch_ovation(
                 exc,
                 (now - _cache[3]).total_seconds() / 60,
             )
-    if _cache is None or (now - _cache[3]).total_seconds() > _STALE_LIMIT_SECONDS:
+    # Too old by its fetch or by its forecast time, whichever is earlier.
+    if _cache is None or (now - min(_cache[2:])).total_seconds() > _STALE_LIMIT_SECONDS:
         raise RuntimeError(
             "No OVATION grid younger than "
             f"{_STALE_LIMIT_SECONDS // 60} min: NOAA refreshes keep failing."

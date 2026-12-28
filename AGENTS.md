@@ -335,7 +335,9 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   The map keeps its own two for six hours, because it is hundreds of cells.
 - A failed refresh falls back to the older forecast while it is under 6 h old and
   covers the hour; the map serves its previous grid as stale instead. The NOAA
-  caches fall back the same way (OVATION 1 h, Kp 30 min).
+  caches fall back the same way (OVATION 1 h, Kp 30 min), and the limit counts
+  from the time inside the data too: a file NOAA stopped updating is a failed
+  refresh, however well it downloads.
 - **Reach** pre-screens sites with a clear-sky score and fetches weather only for
   those that could still win, so a quiet night costs nothing. A new factor must
   be set to its clearest value in that screen, or good sites are dropped.

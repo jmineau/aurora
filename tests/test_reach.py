@@ -311,7 +311,7 @@ def _set_ovation(monkeypatch, probability: float) -> None:
     interp = ovation_module._build_interpolator({"coordinates": coords})
     now = dt.datetime.now(dt.UTC)
     monkeypatch.setattr(
-        ovation_module, "_cache", (interp, NIGHT, NIGHT + dt.timedelta(minutes=30), now)
+        ovation_module, "_cache", (interp, now, now + dt.timedelta(minutes=30), now)
     )
 
 
