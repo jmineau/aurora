@@ -1074,6 +1074,10 @@ def put_photo(
             db.rollback()
             with contextlib.suppress(OSError):
                 photos.remove(folder, name)
+            if was_public:
+                # The old photo is still shared: the list may have dropped it.
+                with contextlib.suppress(OSError):
+                    photos.write_public(db, folder)
             if isinstance(exc, OSError):
                 log.warning("Could not write the list of shared photos: %s", exc)
                 raise _photos_away() from None
@@ -1129,6 +1133,11 @@ def delete_photo(
         except OSError as exc:
             db.rollback()
             log.warning("Could not remove a photo from %s: %s", folder, exc)
+            if was_public:
+                # The report still says public, so the list must too, now and
+                # not whenever it is next written.
+                with contextlib.suppress(OSError):
+                    photos.write_public(db, folder)
             raise _photos_away() from None
         db.commit()
 

@@ -2099,9 +2099,11 @@ def test_a_photo_that_could_not_be_removed_can_be_removed_again(
     with monkeypatch.context() as failing:
         failing.setattr(photos, fails, broken)
         assert api.delete(path, headers=me).status_code == 503
-    # Still its member's.  Public only if the list could not be changed.
+    # Nothing changed: still its member's and still public, on the page and on
+    # the map.
     assert api.get(path, headers=me).status_code == 200
-    assert shown(api) == ([name] if fails == "write_public" else [])
+    mine = api.get("/api/member/observations", headers=me).json()
+    assert [o["public"] for o in mine] == [True] and shown(api) == [name]
 
     assert api.delete(path, headers=me).status_code == 204
     assert shown(api) == []
@@ -2157,6 +2159,24 @@ def test_a_shared_photo_is_not_replaced_when_the_list_cannot_be_written(
         r = api.put(path, headers=me, content=jpeg("green"))
     assert r.status_code == 503
     # As it was: the old photo, still public, and nothing left of the new one.
+    assert shared.photo == old and shown(api) == [old]
+    assert sorted(tmp_path.iterdir()) == before
+
+
+def test_a_shared_photo_stays_on_the_map_when_its_replacement_is_not_saved(
+    api, people, shared, memory_db, monkeypatch, tmp_path
+):
+    path, me, old = photo_path(shared), bearer(people[ME][0]), shared.photo
+    before = sorted(tmp_path.iterdir())
+
+    def locked():
+        raise RuntimeError("database is locked")
+
+    with monkeypatch.context() as failing:
+        failing.setattr(memory_db, "commit", locked)
+        with pytest.raises(RuntimeError, match="locked"):
+            api.put(path, headers=me, content=jpeg("green"))
+    # The list was written without it before the commit failed.
     assert shared.photo == old and shown(api) == [old]
     assert sorted(tmp_path.iterdir()) == before
 
