@@ -1285,6 +1285,7 @@ class TestLegacyLocked:
         }
         assert {p for p in bare if not p.startswith("/api/public/")} == {
             "/",
+            "/gallery",
             "/health",
             "/sms/inbound",
             # member.unguarded: the pages hold no data, the code request says
