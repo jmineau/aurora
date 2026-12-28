@@ -781,19 +781,36 @@ class TestKpOutlook:
     ):
         now = dt.datetime.now(dt.UTC)
         held = [kp_outlook.KpStep(now, 4.0, "predicted")]
-        transport = httpx.MockTransport(lambda request: answer)
-        async with httpx.AsyncClient(transport=transport) as client:
-            copy = (held, now - dt.timedelta(hours=5))
+        asked = []
+
+        def handler(request):
+            asked.append(1)
+            return answer
+
+        def hold(hours):
+            copy = (held, now - dt.timedelta(hours=hours))
             monkeypatch.setattr(kp_outlook, "_cache", copy)
+            monkeypatch.setattr(kp_outlook, "_retry_at", None)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            hold(hours=5)
+            for _ in range(10):
+                assert await kp_outlook.fetch_kp_outlook(client) == held
+            # NOAA is left alone for a minute, then asked again.
+            assert len(asked) == 1
+            monkeypatch.setattr(kp_outlook, "_retry_at", now)
             assert await kp_outlook.fetch_kp_outlook(client) == held
-            # Not kept as a fresh one: the next request asks NOAA again.
-            assert kp_outlook._cache == copy
+            assert len(asked) == 2
 
             # Too old, or none: an error, which the pages show as one.
-            for cache in ((held, now - dt.timedelta(hours=7)), None):
-                monkeypatch.setattr(kp_outlook, "_cache", cache)
-                with pytest.raises((httpx.HTTPError, TypeError, ValueError)):
+            hold(hours=7)
+            for _ in range(2):
+                with pytest.raises(RuntimeError, match="No Kp outlook"):
                     await kp_outlook.fetch_kp_outlook(client)
+            assert len(asked) == 3
+            monkeypatch.setattr(kp_outlook, "_cache", None)
+            with pytest.raises((httpx.HTTPError, TypeError, ValueError)):
+                await kp_outlook.fetch_kp_outlook(client)
 
     def test_endpoint_trims_old_history(self, web, monkeypatch):
         now = dt.datetime.now(dt.UTC)
