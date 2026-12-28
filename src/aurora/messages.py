@@ -30,6 +30,7 @@ MAX_CHARS = 160
 REPLY_PROMPT = "Saw it? Reply Y or N"
 ALERT_SUBJECT = "Aurora alert"
 SIGN_IN_SUBJECT = "Your aurora alerts sign-in code"
+INVITE_SUBJECT = "You are invited to aurora alerts"
 EMAIL_CONFIRM_SUBJECT = "Confirm your new address for aurora alerts"
 EMAIL_CHANGED_SUBJECT = "Your aurora alerts moved to a new address"
 EMAIL_UNDONE_SUBJECT = "Your aurora alerts moved back to the old address"
@@ -233,6 +234,19 @@ def format_sign_in(code: str, minutes: int) -> str:
         "and the browser you type it in stays signed in.\n\n"
         "Nobody from this server will ask you for the code, so do not pass it on.\n\n"
         "If you did not ask for it, ignore this message: nothing has changed."
+    )
+
+
+def format_invite(page: str, admin: str) -> str:
+    """Body of the email that tells a person the admin added their address (email only)."""
+    return (
+        f"{admin} added this address to their aurora alert server.  It emails "
+        "you when the aurora may be visible from a place you choose.\n\n"
+        "To choose your places, open\n\n"
+        f"    {page}\n\n"
+        "enter this address, and type the code the page mails you.\n\n"
+        "You get no alerts until you add a place there.  If you did not expect "
+        "this, ignore this message."
     )
 
 

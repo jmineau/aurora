@@ -20,7 +20,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 import aurora.main as main
-from aurora import lattice, photos
+from aurora import lattice, messages, photos
 from aurora.channels import email_channel, inbox
 from aurora.config import Settings, settings
 from aurora.db import (
@@ -33,7 +33,8 @@ from aurora.db import (
     recipient_for,
     utcnow,
 )
-from aurora.web import json_api, member, web_common
+from aurora.web import admin, json_api, member, web_common
+from aurora.web.web_common import Budget
 
 from .test_email_channel import FakeSMTP
 
@@ -127,6 +128,7 @@ def test_the_route_list_is_what_this_file_expects():
     assert ROUTES == [
         ("DELETE", "/api/member/observations/1/photo"),
         ("DELETE", "/api/member/observations/1/photo/public"),
+        ("DELETE", "/api/member/subscriptions/1"),
         ("GET", "/account"),
         ("GET", "/account/observations"),
         ("GET", "/api/member/me"),
@@ -140,6 +142,7 @@ def test_the_route_list_is_what_this_file_expects():
         ("POST", "/api/member/observations"),
         ("POST", "/api/member/pause"),
         ("POST", "/api/member/signin"),
+        ("POST", "/api/member/subscriptions"),
         ("POST", "/api/member/token"),
         ("PUT", "/api/member/observations/1/photo"),
         ("PUT", "/api/member/observations/1/photo/public"),
@@ -2185,6 +2188,7 @@ def member_token(who: Recipient) -> dict[str, str]:
 @pytest.fixture
 def admin_is_me(monkeypatch, on):
     monkeypatch.setattr(settings, "admin_email", ME)
+    admin._invite_budget._calls.clear()
 
 
 @pytest.mark.parametrize(
@@ -2334,50 +2338,58 @@ def test_the_admins_sign_in_opens_nothing_else(
 NEW = "new@example.com"
 
 
-def add(api, who, email=NEW, place="64.2,-21.9", **kw):
+def add(api, who, email=NEW, **kw):
     headers = member_token(who) if who else {}
-    return api.post(
-        "/api/admin/people",
-        json={"email": email, "place": place},
-        headers=headers,
-        **kw,
-    )
+    return api.post("/api/admin/people", json={"email": email}, headers=headers, **kw)
 
 
-def test_the_admin_adds_a_person_at_a_place(api, admin_is_me, smtp, people, memory_db):
-    r = add(api, people[ME][0], email=f"  {NEW.upper()} ", place=" 64.2,-21.9 ")
+def test_the_admin_invites_a_person(api, admin_is_me, smtp, people, memory_db):
+    r = add(api, people[ME][0], email=f"  {NEW.upper()} ")
     assert r.status_code == 201 and r.headers["cache-control"] == "no-store"
-    out = r.json()
-    assert out["recipient_masked"] == "n...@example.com" and NEW not in r.text
-    sub = memory_db.get(Subscription, out["subscription_id"])
+    assert r.json() == {"recipient_masked": "n...@example.com"}
     who = memory_db.query(Recipient).filter_by(channel="email", address=NEW).one()
-    assert (sub.channel, sub.recipient, sub.recipient_id) == ("email", NEW, who.id)
-    assert (sub.address, sub.lat, sub.lon) == ("64.2,-21.9", 64.2, -21.9)
-    assert (sub.threshold, sub.active, sub.max_drive_minutes) == (30.0, True, None)
-    # Nothing is mailed to them, and they can sign in like any member.
-    assert sent() == []
-    assert ask(api, NEW).status_code == 202 and [m["To"] for m in sent()] == [NEW]
+    # A member with no place: no alerts until they add one.
+    assert memory_db.query(Subscription).filter_by(recipient_id=who.id).count() == 0
+    (mail,) = sent()
+    assert (mail["To"], mail["Subject"]) == (NEW, messages.INVITE_SUBJECT)
+    body = mail.get_content()
+    # Who added them and where to go, and nothing that signs anyone in.
+    assert f"{BASE}/account" in body and ME in body
+    assert who.manage_token not in body and "#" not in body
+    # They sign in like any member, and their page is empty.
+    assert ask(api, NEW).status_code == 202 and len(sent()) == 2
+    assert api.get("/api/member/me", headers=bearer(who)).json()["subscriptions"] == []
 
 
-def test_a_member_who_is_added_again_gets_one_more_place(
-    api, admin_is_me, people, memory_db
+def test_an_invited_address_without_a_place_is_mailed_again(
+    api, admin_is_me, smtp, people, memory_db
 ):
-    me, other = people[ME][0], people[OTHER][0]
+    me = people[ME][0]
+    assert add(api, me).status_code == 201 and add(api, me).status_code == 201
+    assert [m["To"] for m in sent()] == [NEW, NEW]
+    assert memory_db.query(Recipient).filter_by(address=NEW).count() == 1
+
+
+def test_an_address_that_has_places_is_not_invited(
+    api, admin_is_me, smtp, people, memory_db
+):
+    me, place = people[ME][0], people[OTHER][1]
+    r = add(api, me, email=OTHER)
+    assert r.status_code == 409 and "already has places" in r.json()["detail"]
+    assert sent() == []
+    # A place they took off their page does not count: they may have none left.
+    place.removed_at, place.active = utcnow(), False
+    memory_db.commit()
     assert add(api, me, email=OTHER).status_code == 201
+    assert [m["To"] for m in sent()] == [OTHER]
     assert memory_db.query(Recipient).filter_by(address=OTHER).count() == 1
-    assert memory_db.query(Subscription).filter_by(recipient_id=other.id).count() == 2
-    # The same place twice (a second press of the button) is refused.
-    again = add(api, me, email=OTHER)
-    assert again.status_code == 409 and "already" in again.json()["detail"]
-    assert memory_db.query(Subscription).filter_by(recipient_id=other.id).count() == 2
 
 
-def test_only_the_admins_sign_in_adds_a_person(
-    api, admin_is_me, people, memory_db, monkeypatch
+def test_only_the_admins_sign_in_invites_a_person(
+    api, admin_is_me, smtp, people, memory_db, monkeypatch
 ):
     """Not the password: a browser sends that with a request another site starts."""
     monkeypatch.setattr(settings, "admin_password", ADMIN_PW)
-    before = memory_db.query(Subscription).count()
     with_password = add(api, None, auth=("admin", ADMIN_PW))
     assert with_password.status_code == 403
     assert "sign-in" in with_password.json()["detail"]
@@ -2385,40 +2397,60 @@ def test_only_the_admins_sign_in_adds_a_person(
     assert add(api, people[OTHER][0]).status_code == 401
     # The member's own header is the wrong place for it.
     r = api.post(
-        "/api/admin/people",
-        json={"email": NEW, "place": "64.2,-21.9"},
-        headers=bearer(people[ME][0]),
+        "/api/admin/people", json={"email": NEW}, headers=bearer(people[ME][0])
     )
     assert r.status_code == 401
-    assert memory_db.query(Subscription).count() == before
     assert memory_db.query(Recipient).filter_by(address=NEW).count() == 0
+    assert sent() == []
 
 
-def test_a_bad_address_or_place_adds_nothing(
-    api, admin_is_me, people, memory_db, monkeypatch
-):
-    def search(text):
-        if text == "The search is down":
-            raise TimeoutError("Nominatim did not answer")
-        raise ValueError("Could not geocode address")
-
+def test_a_bad_address_is_not_invited(api, admin_is_me, smtp, people, memory_db):
     me = people[ME][0]
     assert add(api, me, email="not an address").status_code == 422
     assert add(api, me, email=PHONE).status_code == 422
-    # A typo in the coordinates would be alerted on, and fail the weather request.
-    assert add(api, me, place="40.7,-1119").status_code == 422
-    monkeypatch.setattr(web_common, "geocode", search)
-    for place in ("", "   ", "Nowhere"):
-        r = add(api, me, place=place)
-        assert r.status_code == 422, place
-    assert "not found" in r.json()["detail"]
-    down = add(api, me, place="The search is down")
-    assert down.status_code == 502 and "unavailable" in down.json()["detail"]
+    assert memory_db.query(Recipient).count() == len(people) and sent() == []
+
+
+def test_nobody_is_invited_from_a_server_without_email(
+    api, admin_is_me, people, memory_db
+):
+    """No SMTP: the invite could not go, and no sign-in code after it."""
+    r = add(api, people[ME][0])
+    assert r.status_code == 503 and "SMTP" in r.json()["detail"]
     assert memory_db.query(Recipient).filter_by(address=NEW).count() == 0
 
 
-def test_an_address_whose_member_can_still_undo_a_change_is_not_added(
-    api, admin_is_me, people, memory_db
+def test_an_invite_that_was_not_sent_can_be_sent_again(
+    api, admin_is_me, smtp, people, memory_db
+):
+    me = people[ME][0]
+    FakeSMTP.fail_login = True
+    r = add(api, me)
+    assert r.status_code == 502 and "Press Add again" in r.json()["detail"]
+    assert sent() == []
+    FakeSMTP.fail_login = False
+    assert add(api, me).status_code == 201
+    assert [m["To"] for m in sent()] == [NEW]
+    assert memory_db.query(Recipient).filter_by(address=NEW).count() == 1
+
+
+def test_invites_are_capped(api, admin_is_me, smtp, people, memory_db, monkeypatch):
+    """A stolen admin sign-in must not mail a list of strangers."""
+    assert (admin._invite_budget.per_minute, admin._invite_budget.per_day) == (10, 100)
+    monkeypatch.setattr(admin, "_invite_budget", Budget(per_minute=1, per_day=1))
+    me = people[ME][0]
+    assert add(api, me).status_code == 201
+    r = add(api, me, email="second@example.com")
+    assert r.status_code == 429 and "Retry-After" in r.headers
+    # Not added either: an address nobody can tell about is not a member.
+    assert (
+        memory_db.query(Recipient).filter_by(address="second@example.com").count() == 0
+    )
+    assert [m["To"] for m in sent()] == [NEW]
+
+
+def test_an_address_whose_member_can_still_undo_a_change_is_not_invited(
+    api, admin_is_me, smtp, people, memory_db
 ):
     """A new recipient there would take the address the undo goes back to."""
     other = people[OTHER][0]
@@ -2434,7 +2466,9 @@ def test_an_address_whose_member_can_still_undo_a_change_is_not_added(
     assert add(api, people[ME][0]).status_code == 201
 
 
-def test_a_closed_admin_account_opens_nothing(api, admin_is_me, people, memory_db):
+def test_a_closed_admin_account_opens_nothing(
+    api, admin_is_me, smtp, people, memory_db
+):
     me = people[ME][0]
     me.barred_at = utcnow()
     memory_db.commit()
@@ -2443,20 +2477,165 @@ def test_a_closed_admin_account_opens_nothing(api, admin_is_me, people, memory_d
     assert memory_db.query(Recipient).filter_by(address=NEW).count() == 0
 
 
-def test_a_closed_account_is_not_added_a_place(api, admin_is_me, people, memory_db):
+def test_a_closed_account_is_not_invited(api, admin_is_me, smtp, people, memory_db):
     other = people[OTHER][0]
     other.barred_at = utcnow()
     memory_db.commit()
     r = add(api, people[ME][0], email=OTHER)
     assert r.status_code == 409 and "closed" in r.json()["detail"]
-    assert memory_db.query(Subscription).filter_by(recipient_id=other.id).count() == 1
+    assert sent() == []
 
 
 def test_the_admin_page_has_the_form_and_sends_only_the_sign_in(api, admin_is_me):
     page = api.get("/admin").text
     assert '<section id="add" hidden>' in page and 'id="add-form"' in page
+    assert 'id="add-place"' not in page
     script = api.get("/static/admin.js").text
     # Shown only once the overview loaded with a sign-in, and sent in its own header.
     assert '$("add").hidden = !token;' in script and '$("add").hidden = true;' in script
     assert '"X-Member-Token": memberToken() || ""' in script
     assert "innerHTML" not in script
+
+
+# ── Adding and removing places ────────────────────────────────────────────────
+
+
+def add_place(api, who, place="64.2,-21.9"):
+    return api.post(
+        "/api/member/subscriptions", headers=bearer(who), json={"place": place}
+    )
+
+
+def remove_place(api, who, sub):
+    return api.delete(f"/api/member/subscriptions/{sub.id}", headers=bearer(who))
+
+
+def test_a_member_adds_a_place(api, on, people, places, memory_db):
+    who, home = people[ME]
+    r = add_place(api, who, "  Snowville ")
+    assert r.status_code == 201
+    assert [s["address"] for s in r.json()["subscriptions"]] == [
+        "Logan, UT",
+        "Snowville",
+    ]
+    new = memory_db.query(Subscription).order_by(Subscription.id.desc()).first()
+    assert (new.channel, new.recipient, new.recipient_id) == ("email", ME, who.id)
+    assert (new.address, new.lat, new.lon) == ("Snowville", *SNOWVILLE)
+    assert (new.threshold, new.active, new.max_drive_minutes) == (30.0, True, None)
+    # Nobody else's page changed.
+    other = api.get("/api/member/me", headers=bearer(people[OTHER][0])).json()
+    assert [s["address"] for s in other["subscriptions"]] == ["Bozeman, MT"]
+
+
+def test_a_place_is_added_once_and_a_page_holds_five(api, on, people, memory_db):
+    who = people[ME][0]
+    assert add_place(api, who, "41.7,-111.8").status_code == 409  # Logan, UT: there
+    for i in range(4):
+        assert add_place(api, who, f"6{i}.5,-21.9").status_code == 201
+    full = add_place(api, who)
+    assert full.status_code == 409 and "5 places" in full.json()["detail"]
+    assert memory_db.query(Subscription).filter_by(recipient_id=who.id).count() == 5
+
+
+@pytest.mark.parametrize(
+    ("place", "status"),
+    [("", 422), ("   ", 422), ("Nowhere at all", 422), ("40.7,-1119", 422),
+     ("The search is down", 502)],
+)  # fmt: skip
+def test_a_place_that_is_not_found_is_not_added(
+    api, on, people, memory_db, monkeypatch, place, status
+):
+    def geocode(text):
+        if text == "Nowhere at all":
+            raise ValueError("Could not geocode address")
+        if text == "The search is down":
+            raise TimeoutError("Nominatim did not answer")
+        return json_api.geocode(text)  # "lat,lon": no network
+
+    monkeypatch.setattr(web_common, "geocode", geocode)
+    assert add_place(api, people[ME][0], place).status_code == status
+    assert memory_db.query(Subscription).count() == len(people)
+
+
+def test_a_place_is_not_added_under_an_address_that_moved_during_the_lookup(
+    api, on, people, memory_db, monkeypatch
+):
+    """The lookup can take seconds, and an email change replaces the token."""
+    who = people[ME][0]
+    token = bearer(who)
+
+    def geocode(text):
+        # Another request's write: this one's copy of the row is not told.
+        memory_db.connection().exec_driver_sql(
+            "UPDATE recipients SET manage_token = 'replaced-by-a-confirmed-change' "
+            f"WHERE id = {who.id}"
+        )
+        return json_api.geocode(text)
+
+    monkeypatch.setattr(web_common, "geocode", geocode)
+    r = api.post(
+        "/api/member/subscriptions", headers=token, json={"place": "64.2,-21.9"}
+    )
+    assert r.status_code == 401
+    assert memory_db.query(Subscription).count() == len(people)
+
+
+def test_a_member_removes_a_place_and_its_history_stays(
+    api, admin_is_me, night, people, memory_db
+):
+    who, home = people[ME]
+    snapshot = AlertLog(subscription_id=home.id, visibility_score=40.0)
+    memory_db.add(snapshot)
+    memory_db.commit()
+    r = remove_place(api, who, home)
+    assert r.status_code == 200 and r.json()["subscriptions"] == []
+    memory_db.refresh(home)
+    # Kept, switched off: its snapshots stay its own and its id is not reused.
+    assert home.removed_at is not None and home.active is False
+    assert memory_db.get(AlertLog, snapshot.id).subscription_id == home.id
+    # Gone from every route of the page, like an id that never was.
+    url = f"/api/member/subscriptions/{home.id}"
+    assert api.patch(url, headers=bearer(who), json={"active": True}).status_code == 404
+    assert remove_place(api, who, home).status_code == 404
+    assert report(api, who, home.id).status_code == 404
+    memory_db.refresh(home)
+    assert home.active is False
+    # The admin's list leaves it out too.
+    seen = api.get("/api/admin/overview", headers=member_token(who)).json()
+    assert home.id not in {s["id"] for s in seen["subscriptions"]}
+    assert len(seen["subscriptions"]) == len(people) - 1
+
+
+def test_a_member_cannot_remove_another_recipients_place(api, on, people, memory_db):
+    theirs = people[OTHER][1]
+    r = remove_place(api, people[ME][0], theirs)
+    assert r.status_code == 404
+    memory_db.refresh(theirs)
+    assert theirs.removed_at is None and theirs.active is True
+
+
+def test_a_removed_place_comes_back_as_the_same_row(api, on, people, memory_db):
+    who, home = people[ME]
+    home.threshold, home.max_drive_minutes = 55.0, 90
+    memory_db.commit()
+    assert remove_place(api, who, home).status_code == 200
+    # Removed places are not counted: four more fit, and then it is the fifth.
+    for i in range(4):
+        assert add_place(api, who, f"6{i}.5,-21.9").status_code == 201
+    r = add_place(api, who, "41.7,-111.8")
+    assert r.status_code == 201
+    back = next(s for s in r.json()["subscriptions"] if s["id"] == home.id)
+    # Under the name typed now, with the settings it had.
+    assert (back["address"], back["threshold"], back["max_drive_minutes"]) == (
+        "41.7,-111.8", 55.0, 90,
+    )  # fmt: skip
+    assert back["active"] is True
+    assert memory_db.query(Subscription).filter_by(recipient_id=who.id).count() == 5
+
+
+def test_the_page_has_the_place_form_and_a_remove_button(api, on):
+    page = api.get("/account").text
+    assert 'id="place-form"' in page and 'id="place-name"' in page
+    script = api.get("/static/account.js").text
+    assert 'api("POST", "/api/member/subscriptions", { place: name })' in script
+    assert 'api("DELETE", "/api/member/subscriptions/" + sub.id)' in script

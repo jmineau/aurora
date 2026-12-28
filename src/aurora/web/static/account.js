@@ -101,6 +101,15 @@
     var save = el("button", "btn", "Save");
     save.type = "submit";
     form.appendChild(save);
+    var remove = el("button", "btn", "Remove");
+    remove.type = "button";
+    form.appendChild(remove);
+    remove.addEventListener("click", function () {
+      api("DELETE", "/api/member/subscriptions/" + sub.id).then(function (me) {
+        render(me);
+        say("Removed " + sub.address + ". Add it again to bring it back with its settings.");
+      }).catch(fail);
+    });
     form.addEventListener("submit", function (ev) {
       ev.preventDefault();
       api("PATCH", "/api/member/subscriptions/" + sub.id, {
@@ -247,7 +256,7 @@
     $("admin-link").hidden = !me.is_admin;
     var list = $("places");
     list.textContent = "";
-    if (!me.subscriptions.length) list.appendChild(el("p", "empty", "You have no places yet."));
+    if (!me.subscriptions.length) list.appendChild(el("p", "empty", "You have no places yet. Add one to get alerts for it."));
     me.subscriptions.forEach(function (s) { list.appendChild(place(s)); });
     choices(me);
     elsewhere();
@@ -271,6 +280,16 @@
       keep(d.token);
       say("");
       load();
+    }).catch(fail);
+  });
+  $("place-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var name = $("place-name").value.trim();
+    say("Looking up the place…");
+    api("POST", "/api/member/subscriptions", { place: name }).then(function (me) {
+      ev.target.reset();
+      render(me);
+      say("Added " + name + ". Its alerts are on.");
     }).catch(fail);
   });
   $("pause").addEventListener("click", function () {

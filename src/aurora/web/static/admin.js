@@ -133,12 +133,12 @@
     ev.preventDefault();
     var button = ev.target.querySelector("button"), note = $("add-message");
     button.disabled = true;
-    note.textContent = "Looking up the place…";
+    note.textContent = "Sending the invite…";
     fetch("/api/admin/people", {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json", "X-Member-Token": memberToken() || "" },
       cache: "no-store",
-      body: JSON.stringify({ email: $("add-email").value, place: $("add-place").value })
+      body: JSON.stringify({ email: $("add-email").value })
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (d) {
         // The server's own sentence when it sent one (a validation error sends a list).
@@ -146,7 +146,7 @@
         return d;
       });
     }).then(function (d) {
-      note.textContent = "Added: alerts for " + d.address + " go to " + d.recipient_masked + ".";
+      note.textContent = "Invited " + d.recipient_masked + ". They show below once they add a place.";
       ev.target.reset();
       load();
     }).catch(function (e) { note.textContent = e.message; })

@@ -93,8 +93,8 @@ src/aurora/
     tonight.py       dashboard hourly outlook at a point
   web/               the private API, the admin and member pages
     json_api.py      the private JSON API, /docs, and the Twilio webhook
-    admin.py         /admin: the overview, and adding a person; the admin password or the admin's member sign-in
-    member.py        /account, /account/observations and /api/member/*: a subscriber's own alerts and reports, by a mailed code
+    admin.py         /admin: the overview, and inviting a person; the admin password or the admin's member sign-in
+    member.py        /account, /account/observations and /api/member/*: a subscriber's own places and reports, by a mailed code
     web_common.py    what the pages share: security policy, static folder, Budget; no DB
     static/          the pages: plain HTML, JS and CSS, no build step
 data/                scripts that build the rasters, and the CSV template for aurora-import.
@@ -206,6 +206,8 @@ else.
   the sign-in code, the confirm link of an email change and the notices after
   it. They call the email notifier itself, only when SMTP is
   configured: a collect-only send would write the code or the link to the log.
+  The admin's invite (`admin.add_person`) goes the same way, and carries
+  nothing that signs anyone in.
 - `deliver()` never raises. It logs an error and posts a notice with the
   recipient masked to `NTFY_URL`. The cooldown starts on every attempt, failed or
   not, so a broken channel is not retried every cycle.
@@ -275,6 +277,11 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   nothing: the check cycle skips its subscriptions, `require_member` refuses
   its token and `request_code` mails it no code. A new way to get alerts or a
   token must check it too.
+- **A place a member removed stays as a row** (`Subscription.removed_at`,
+  with `active` off), so its snapshots and reports keep their place and its
+  id is never given to another place. Whatever lists a person's places or
+  switches subscriptions on must leave those rows out, as `_own_subscription`,
+  the admin overview and the SMS `START` reply do.
 - **A member's address is stored three times**: `Recipient.address` and the
   `recipient` string on their `Subscription` and `Observation` rows, which the
   check cycle and the replies read. `member._move` changes all three in one

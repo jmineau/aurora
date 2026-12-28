@@ -45,6 +45,12 @@
   <section id="account" hidden>
     <h2>My places</h2>
     <div class="places" id="places"></div>
+    <form class="card place" id="place-form">
+      <label class="grow">Add a place: a town or coordinates
+        <input id="place-name" type="text" required maxlength="200" autocomplete="off" placeholder="Snowville, UT or 41.92,-112.71">
+      </label>
+      <button type="submit" class="btn">Add</button>
+    </form>
     <div class="actions">
       <button type="button" class="btn" id="pause">Pause all alerts</button>
     </div>

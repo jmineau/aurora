@@ -407,7 +407,8 @@ async def sms_inbound(request: Request, From: str = Form(""), Body: str = Form("
             keyword == "yes" and subs and not any(s.active for s in subs)
         ):
             for sub in subs:
-                sub.active = True
+                # A place taken off the member page stays off.
+                sub.active = sub.removed_at is None
             db.commit()
             log.info(
                 "SMS opt-in from %s: %d subscription(s) reactivated.", From, len(subs)

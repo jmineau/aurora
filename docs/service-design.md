@@ -36,8 +36,8 @@ choices that are the owner's are in
   404 unless `ADMIN_PASSWORD` or `ADMIN_EMAIL` gives it a way in.
 - **Member page** at `/account`, with its JSON under `/api/member/`
   ([what a subscriber sees](alerts.md#changing-your-alerts),
-  [the endpoints](http-api.md#member-endpoints)): a subscriber's own places
-  and their reports of what they saw, 404 unless `PUBLIC_BASE_URL` is set.
+  [the endpoints](http-api.md#member-endpoints)): a subscriber's own places,
+  which they add and remove, and their reports of what they saw, 404 unless `PUBLIC_BASE_URL` is set.
 
 ## Public pages and admin pages
 

@@ -3,7 +3,7 @@ Admin page for whoever hosts this instance.
 
     GET  /admin                 the page (static HTML)
     GET  /api/admin/overview    health, channels, subscriptions, pairings, alert log
-    POST /api/admin/people      start email alerts for an address at one place
+    POST /api/admin/people      invite an address: they add their own places at /account
 
 **Off by default.**  With ``ADMIN_PASSWORD`` and ``ADMIN_EMAIL`` unset every
 route here answers 404, so an instance that never configured it exposes
@@ -38,6 +38,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from aurora import messages
 from aurora.channels import notify
 from aurora.config import settings
 from aurora.db import (
@@ -53,9 +54,10 @@ from aurora.db import (
 from aurora.web.web_common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
+    Budget,
     CalibrationOut,
     calibration_out,
-    locate,
+    too_many,
 )
 
 log = logging.getLogger(__name__)
@@ -282,6 +284,8 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
 
     subs = (
         db.query(Subscription)
+        # A place its member took off their page is not one of theirs any more.
+        .filter(Subscription.removed_at.is_(None))
         .order_by(Subscription.active.desc(), Subscription.id)
         .all()
     )
@@ -377,14 +381,15 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
 
 class PersonIn(BaseModel):
     email: str = Field(max_length=254)
-    place: str = Field(min_length=1, max_length=200)
-    """A place name or "lat,lon"."""
 
 
 class PersonOut(BaseModel):
-    subscription_id: int
     recipient_masked: str
-    address: str
+
+
+# The invite is a mail to an address the admin typed: a stolen sign-in must
+# not turn the server into a way to mail strangers.
+_invite_budget = Budget(per_minute=10, per_day=100)
 
 
 @router.post(
@@ -392,23 +397,27 @@ class PersonOut(BaseModel):
     response_model=PersonOut,
     status_code=201,
     dependencies=[Depends(require_admin_member)],
-    summary="Start email alerts for an address at one place.",
+    summary="Invite an address: they sign in at /account and add their places.",
 )
 def add_person(req: PersonIn, response: Response, db: Session = Depends(get_db)):
     """
-    Do what POST /subscribe does, for one email address and one place.
+    Make the address a member with no places, and mail it the invite.
 
-    Nothing is mailed: the person hears of it at the first alert.  An address
-    that already gets alerts gets one more place.
+    The person signs in at /account with a mailed code, as any member does,
+    and adds their own places; they get no alerts before that.  An address
+    that was invited and has no place yet is mailed the invite again.
     """
     response.headers.update(_NO_STORE)
-    place = req.place.strip()
+    if not settings.email_enabled:
+        # Without SMTP there is no invite, and no sign-in code after it.
+        raise HTTPException(
+            status_code=503,
+            detail="Email is not set up on this server (SMTP_*), so nobody can be invited.",
+        )
     try:
         address = notify.normalize_recipient(notify.EmailNotifier.channel, req.email)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    # Before any write: no write lock is held during a slow lookup.
-    lat, lon = locate(place)
     moved = (
         db.query(Recipient)
         .filter(Recipient.undo_address == address, Recipient.undo_expires_at > utcnow())
@@ -419,34 +428,45 @@ def add_person(req: PersonIn, response: Response, db: Session = Depends(get_db))
         raise HTTPException(
             status_code=409,
             detail="A member moved their alerts away from that address and can "
-            "still undo it. Add it once the undo has run out.",
+            "still undo it. Invite it once the undo has run out.",
         )
     who = recipient_for(db, notify.EmailNotifier.channel, address)
-    # Both refusals are of a recipient that was there before: nothing to roll back.
+    refused = None
     if who.barred_at is not None:
-        # The check cycle skips a closed account, so the place would do nothing.
-        raise HTTPException(
-            status_code=409,
-            detail="That address's account is closed (aurora-photos allow opens it).",
-        )
-    if (
+        refused = "That address's account is closed (aurora-photos allow opens it)."
+    elif (
         db.query(Subscription)
-        .filter_by(recipient_id=who.id, lat=lat, lon=lon, active=True)
+        .filter(Subscription.recipient_id == who.id, Subscription.removed_at.is_(None))
         .first()
     ):
-        raise HTTPException(
-            status_code=409, detail="That address already gets alerts for that place."
+        refused = (
+            "That address already has places. They sign in at /account to change them."
         )
-    sub = Subscription(
-        channel=who.channel,
-        recipient=address,
-        recipient_id=who.id,
-        address=place,
-        lat=lat,
-        lon=lon,
-    )
-    db.add(sub)
+    if refused:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=refused)
+    wait = _invite_budget.take()
+    if wait is not None:
+        db.rollback()
+        raise too_many(wait, "invites")
+    # Before the mail: no write lock is held while the mail server answers.
     db.commit()
     masked = notify.mask_recipient(address)
-    log.info("The admin added %s for %s (subscription %d).", place, masked, sub.id)
-    return PersonOut(subscription_id=sub.id, recipient_masked=masked, address=place)
+    try:
+        # Not an alert, so it does not go through deliver(), like the member mails.
+        notify.get_notifier(notify.EmailNotifier.channel).send(
+            address,
+            messages.INVITE_SUBJECT,
+            messages.format_invite(
+                f"{settings.public_base_url}/account", settings.admin_email
+            ),
+        )
+    except Exception as exc:
+        log.error("The invite to %s was not sent: %s", masked, exc)
+        raise HTTPException(
+            status_code=502,
+            detail="The address is added, but the invite could not be sent. "
+            "Press Add again to send it.",
+        ) from exc
+    log.info("The admin invited %s.", masked)
+    return PersonOut(recipient_masked=masked)

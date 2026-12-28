@@ -53,21 +53,30 @@ then loads with the sign-in that browser already holds. Anyone else who opens
 
 ## Adding a person
 
-Signed in as the admin (`ADMIN_EMAIL`), the page has an "Add a person" form:
-an email address and a place, as a name or as `lat,lon`. It starts email
-alerts for that address at that place with the default threshold, as
-[`POST /subscribe`](http-api.md) does. An address that already gets alerts
-gets one more place.
+Signed in as the admin (`ADMIN_EMAIL`), the page has an "Add a person" form
+that takes an email address. The address becomes a member with no places and
+is mailed an invite: who added it (your `ADMIN_EMAIL`), the address of
+`/account`, and what to do there. The person signs in with a mailed code, as
+every member does, and [adds their own places](alerts.md#changing-your-alerts).
+They get no alerts before that.
 
-- Nothing is mailed to the person: they hear of it at the first alert. They
-  can then sign in at `/account` with that address, if they can reach it.
+- The invite can only be used by someone who can open `/account`, so the
+  member page has to be reachable for them (`PUBLIC_BASE_URL`).
+- An address that was invited and has no place yet is mailed the invite again
+  when you add it again. One that has places is refused.
 - The form takes your sign-in, not the password, so it is not there when the
   page was opened with the password alone.
-- Refused: a place that is not found, a closed account (`aurora-photos bar`),
-  a place the address already has, and an address a member moved their alerts
-  away from while they can still undo that.
+- Also refused: a closed account (`aurora-photos bar`), an address a member
+  moved their alerts away from while they can still undo that, and any
+  address when the server has no SMTP settings. At most 10 invites go out a
+  minute and 100 a day.
+- If the invite cannot be sent, the page says so; the address is a member
+  already, and adding it again sends the invite.
 
-Phone and inReach recipients are still added with `POST /subscribe`.
+A person with no place does not show on the page: the tables list places.
+
+Phone and inReach recipients, and an email address at a place you choose for
+them, are still added with [`POST /subscribe`](http-api.md).
 
 ## What the password locks
 

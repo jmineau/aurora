@@ -9,7 +9,7 @@ import pytest
 
 from aurora.channels import inreach, notify
 from aurora.config import Settings
-from aurora.db import InReachConversation, Observation, Subscription
+from aurora.db import InReachConversation, Observation, Subscription, utcnow
 
 from .garmin_fake import (
     BASE,
@@ -239,6 +239,15 @@ class TestSmsInbound:
         _sms_subs(memory_db, active=False)
         assert _inbound(api, word).text == "<Response></Response>"
         assert all(s.active for s in memory_db.query(Subscription).all())
+
+    def test_start_leaves_a_place_taken_off_the_member_page_off(self, api, memory_db):
+        _sms_subs(memory_db, active=False)
+        gone = memory_db.query(Subscription).filter_by(address="site1").one()
+        gone.removed_at = utcnow()
+        memory_db.commit()
+        _inbound(api, "START")
+        on = {s.address: s.active for s in memory_db.query(Subscription)}
+        assert on == {"site0": True, "site1": False}
 
     def test_yes_resubscribes_only_when_all_stopped(self, api, memory_db):
         _sms_subs(memory_db, active=False)

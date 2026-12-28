@@ -9,7 +9,7 @@ import pytest
 import sqlalchemy
 from sqlalchemy import inspect, text
 
-from aurora.db import init_db
+from aurora.db import Subscription, init_db
 
 _engines = []
 
@@ -339,6 +339,22 @@ def test_observations_gets_the_photo_column(tmp_path):
     obs.photo = "name.jpg"
     db.commit()
     assert db.get(Observation, 20).photo == "name.jpg"
+    db.close()
+
+
+def test_subscriptions_gets_the_removed_column(tmp_path):
+    from sqlalchemy.orm import sessionmaker
+
+    engine = _pre_reach_db(tmp_path)
+    assert "removed_at" not in {
+        c["name"] for c in inspect(engine).get_columns("subscriptions")
+    }
+    init_db(engine)
+    init_db(engine)  # idempotent
+    db = sessionmaker(bind=engine)()
+    subs = db.query(Subscription).all()
+    # Every place that was there is still on its member's page.
+    assert subs and all(s.removed_at is None for s in subs)
     db.close()
 
 

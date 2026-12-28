@@ -52,6 +52,12 @@ clear the [drive limit](#worth-the-drive) in hours of driving, and turn its
 alerts off or on.
 "Pause all alerts" turns every place off.
 
+"Add a place" takes a town or coordinates like `41.92,-112.71`; its alerts
+start at the default threshold. A page holds five places. "Remove" takes a
+place off the page and stops its alerts. The server keeps the sky it logged
+there and your reports from it, and adding the same place again brings it back
+with its settings.
+
 Under "My observations", "Report a night" opens a form for a night you
 looked, whether or not an alert came. Choose where you stood: one of your places, a site a
 ["worth the drive"](#worth-the-drive) alert sent you to in the last 7 days (the newest five are listed), or
