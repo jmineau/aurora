@@ -1728,8 +1728,8 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     assert '$("report-form").reset();' in js and "ask.defaultSelected = true" in js
     # The token never goes into a URL or a cookie.
     assert "document.cookie" not in js and "?token" not in js
-    # The drive limit the form offers, in hours, is the one the server accepts.
-    assert f", {lattice.MAX_DRIVE_MINUTES} / 60," in js
+    # The drive limit the slider ends at is the one the server accepts.
+    assert f"sub.max_drive_minutes, {lattice.MAX_DRIVE_MINUTES}, 15," in js
 
 
 # ── A photo of the night ──────────────────────────────────────────────────────

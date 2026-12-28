@@ -325,7 +325,7 @@ td.wrap { white-space: normal; min-width: 180px; }
   display: block; max-width: 100%; margin-top: 4px; font: inherit; color: var(--text); background: var(--surface);
   border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; min-height: 34px;
 }
-.place input[type="number"] { width: 7em; }
+.place input[type="range"] { width: 13em; padding: 0; border: 0; accent-color: var(--accent); }
 .place label.grow { flex: 1 1 14em; }
 .place label.grow input { width: 100%; }
 

@@ -78,29 +78,38 @@
     l.appendChild(input);
     return l;
   }
-  function number(value, max, step) {
-    var i = el("input");
-    i.type = "number";
-    i.min = "0";
-    i.max = String(max);
-    i.step = step;
-    i.required = true;
+  // A slider with its value written out beside the label.  `value()` is undefined
+  // until it is moved: a stored value between two steps then stays as it is.
+  function slider(label, value, max, step, say) {
+    var l = el("label", "", label + " "), i = el("input"), moved = false;
+    var out = l.appendChild(el("b"));
+    function show() {
+      out.textContent = say(Number(i.value));
+      i.setAttribute("aria-valuetext", out.textContent);
+    }
+    i.type = "range";
+    i.max = String(max);  // before the value, which is cut to it
+    i.step = String(step);
     i.value = String(value || 0);
-    return i;
+    i.addEventListener("input", function () { moved = true; show(); });
+    l.appendChild(i);
+    show();
+    return { label: l, value: function () { return moved ? Number(i.value) : undefined; } };
   }
 
   function place(sub) {
     var form = el("form", "card place");
     form.setAttribute("aria-label", sub.address);  // tells one place's "Save" from the next
     form.appendChild(el("h3", "", sub.address));
-    var threshold = number(sub.threshold, 100, "any");
-    // Hours on the page, whole minutes on the server; two decimals bring any minute back exactly.
-    var drive = number(Math.round((sub.max_drive_minutes || 0) / 0.6) / 100, 240 / 60, "any");
+    var threshold = slider("Alert at a score of", sub.threshold, 100, 1, String);
+    var drive = slider("Drive up to", sub.max_drive_minutes, 240, 15, function (minutes) {
+      return minutes ? minutes / 60 + " h" : "0 (off)";
+    });
     var active = el("input");
     active.type = "checkbox";
     active.checked = sub.active;
-    form.appendChild(field("Alert at a score of (0 to 100)", threshold));
-    form.appendChild(field("Drive up to, in hours (0 is off)", drive));
+    form.appendChild(threshold.label);
+    form.appendChild(drive.label);
     form.appendChild(field("Alerts on", active)).className = "check";
     var save = el("button", "btn", "Save");
     save.type = "submit";
@@ -119,8 +128,8 @@
     form.addEventListener("submit", function (ev) {
       ev.preventDefault();
       api("PATCH", "/api/member/subscriptions/" + sub.id, {
-        threshold: Number(threshold.value),
-        max_drive_minutes: Math.round(Number(drive.value) * 60),
+        threshold: threshold.value(),
+        max_drive_minutes: drive.value(),
         active: active.checked
       }).then(function () { say("Saved " + sub.address + "."); }).catch(fail);
     });
