@@ -58,11 +58,16 @@ def geocode(address: str) -> tuple[float, float]:
       - "lat,lon" strings          e.g. "64.2,-21.9"
       - Plain addresses            e.g. "Fairbanks, AK"
 
-    Raises ValueError if the address cannot be geocoded.
+    Raises ValueError if the address cannot be geocoded or is off the globe.
     """
     # Bare "lat,lon" string – no API call needed.
     bare = parse_latlon(address)
     if bare:
+        lat, lon = bare
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise ValueError(
+                f"Not a latitude (-90 to 90) and a longitude (-180 to 180): {address!r}"
+            )
         return bare
 
     if address in _cache:

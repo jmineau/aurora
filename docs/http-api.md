@@ -38,7 +38,7 @@ Content-Type: application/json
 | `channel` | no | `sms` (default), `email` or `inreach` |
 | `recipient` | yes, or `phone` | E.164 phone number, email address, or an inReach reply-link token or `inreachlink.com` link |
 | `phone` | | Shorthand for an SMS recipient |
-| `locations` | yes | Place names or `"lat,lon"` strings; one subscription each |
+| `locations` | yes | Place names or `"lat,lon"` strings; one subscription each. 422, and nothing stored, when one is not found or not on the globe |
 | `threshold` | no | Minimum score (0–100) to alert on; default 30 |
 | `max_drive_minutes` | no | Up to 240; turns on [worth the drive](alerts.md#worth-the-drive) |
 

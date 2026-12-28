@@ -48,6 +48,13 @@ def garmin(monkeypatch, memory_db):
 
 
 class TestSubscribe:
+    @pytest.mark.parametrize("place", ["-111.9,40.7", "95,200", "40.7,-190"])
+    def test_coordinates_off_the_globe_are_refused(self, api, memory_db, place):
+        body = {"phone": "+15551234567", "locations": [*LOC, place]}
+        resp = api.post("/subscribe", json=body)
+        assert resp.status_code == 422 and "latitude" in resp.json()["detail"]
+        assert memory_db.query(Subscription).count() == 0
+
     def test_legacy_phone_body_defaults_to_sms(self, api):
         resp = api.post(
             "/subscribe", json={"phone": "+1 555-123-4567", "locations": LOC}
