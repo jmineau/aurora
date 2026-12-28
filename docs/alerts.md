@@ -94,10 +94,10 @@ left.
   the same place in the same clock hour replaces the first: the archives are
   hourly.
 
-The section shows your reports and replies (the newest 1000) on a map, one
-dot per place you reported from. "Color the dots by" chooses what a dot's
-color says: the strongest thing you saw there, or how recent your latest
-report there is. Click a dot for the place's name, its number of reports and
+The map behind the page has a green ring at each of your places, and one dot per
+place you reported from (your newest 1000 reports and replies). The list in the
+"My observations" card chooses what a dot's color says: the strongest thing you
+saw there, or how recent your latest report there is. Click a dot for the place's name, its number of reports and
 a link to them. The map's tiles come from OpenStreetMap, as on the dashboard.
 
 "Table" opens a page with all of them: when, where, what you saw, the score

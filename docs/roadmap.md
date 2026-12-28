@@ -88,8 +88,8 @@ Legend: `[ ]` to do · `[~]` partly built
 
 Design and the owner's open decisions: [service-design.md](service-design.md).
 
-- [ ] **Browser check** of the dashboard, the gallery and the member page's
-  sliders and share box: phone layout, and the console for anything the
+- [ ] **Browser check** of every page since the map fills the window: phone
+  layout, the sliders and the share box, and the console for anything the
   Content-Security-Policy blocks.
 - [~] **Phase 1: go public read-only.** The app side is done. Left for the owner:
   Cloudflare Tunnel with a path allowlist, an edge cache rule for

@@ -270,7 +270,7 @@
 
   function drawLegend() {
     var layer = LAYERS[state.layer], ramp = $("ramp");
-    $("legend-title").textContent = layer.title(state.grid);
+    $("legend-title").textContent = ramp.title = layer.title(state.grid);
     $("legend-note").textContent = layer.note;
     ramp.textContent = "";
     for (var i = 0; i < 5; i++) {

@@ -87,7 +87,7 @@ GRID_LON_MAX=34
 GRID_LON_STEP=4
 ```
 
-The oval summary in the header is for the northern hemisphere only.
+The oval summary in the bottom bar is for the northern hemisphere only.
 
 ## 4. Lock it before anyone else can reach it
 

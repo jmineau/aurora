@@ -184,7 +184,7 @@ the query.
 
 | Endpoint | Does |
 |---|---|
-| `GET /api/member/me` | The member's channel, address, subscriptions (`id`, `address`, `threshold`, `max_drive_minutes`, `active`), `alerted_sites` (the sites their [worth the drive](alerts.md#worth-the-drive) alerts of the last 7 days sent them to, newest first, at most 5: `id`, `place`, `sent_at` in UTC) and `observations`: their last 10 reports and replies that the fit can use, newest first (`observed_at` in UTC, `place`, `saw_aurora`, `intensity`, `note`, `linked`, false while a report away from their subscriptions waits for its conditions, `lat` and `lon` of where they stood, and `sky`: the linked snapshot's `score`, `cloud_cover` (toward the aurora, not overhead), `kp_index`, `moon_illumination` (0 while the moon is down) and `reconstructed`, or null while not linked, its `id`, `photo`: whether it has a photo, or null when the server keeps none, and `public`: whether that photo is shared), and `photos`: whether the server keeps photos |
+| `GET /api/member/me` | The member's channel, address, subscriptions (`id`, `address`, `lat`, `lon`, `threshold`, `max_drive_minutes`, `active`, and `score`: the last check's, or null when that was over an hour ago), `alerted_sites` (the sites their [worth the drive](alerts.md#worth-the-drive) alerts of the last 7 days sent them to, newest first, at most 5: `id`, `place`, `sent_at` in UTC) and `observations`: their last 10 reports and replies that the fit can use, newest first (`observed_at` in UTC, `place`, `saw_aurora`, `intensity`, `note`, `linked`, false while a report away from their subscriptions waits for its conditions, `lat` and `lon` of where they stood, and `sky`: the linked snapshot's `score`, `cloud_cover` (toward the aurora, not overhead), `kp_index`, `moon_illumination` (0 while the moon is down) and `reconstructed`, or null while not linked, its `id`, `photo`: whether it has a photo, or null when the server keeps none, and `public`: whether that photo is shared), and `photos`: whether the server keeps photos |
 | `GET /api/member/observations` | All of the member's observations in the same form as `observations` above, newest first, at most 1000. Not paged |
 | `PUT /api/member/observations/{id}/photo` | The body is a JPEG of at most 3 MB: the member's photo of that night, replacing the one there (and private, even if that one was shared). The server draws it again, so nothing the camera wrote is kept. 204. 404 for a report that is not theirs or when `PHOTO_DIR` is unset, 413 when too large, 408 when the body takes more than a minute, 422 when not a JPEG or when the member already has 200 photos, 503 when the folder is missing or cannot be written |
 | `GET /api/member/observations/{id}/photo` | That photo as `image/jpeg`; 404 without one |
@@ -203,7 +203,7 @@ the query.
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/public/conditions` | Kp, OVATION summary, calibration status, whether the member page is at this address |
+| `GET /api/public/conditions` | Kp, OVATION summary, calibration status, whether the member page is at this address, whether the server keeps photos |
 | `GET /api/public/grid` | The visibility grid: score, aurora in view, cloud, darkness, light pollution, moonlight, haze and elevation per cell |
 | `GET /api/public/oval` | The OVATION oval, thinned to 2° cells |
 | `GET /api/public/point?lat=&lon=` | A full check at one point (rounded to 0.1°) |

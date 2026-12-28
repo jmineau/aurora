@@ -5,17 +5,21 @@ no account and no configuration.
 
 ## What it shows
 
-- A map of the **visibility score** on a coarse grid, with the **auroral oval**
-  (NOAA OVATION) drawn over it. Switchable layers show each input on its own:
-  the aurora in view, cloud, darkness, light pollution, moonlight, haze and
-  elevation.
-- Current **Kp**, how far toward the equator the oval reaches, and whether the
-  model is calibrated.
-- A **"My alerts" link** to the [member page](alerts.md#changing-your-alerts),
-  where the host has turned it on and only at the address the host gave as
-  `PUBLIC_BASE_URL`.
+The map fills the window, with cards on it.
+
+- The **visibility score** on a coarse grid, with the **auroral oval** (NOAA
+  OVATION) drawn over it. The list in the bottom bar shows each input on its own
+  instead: the aurora in view, cloud, darkness, light pollution, moonlight, haze
+  and elevation.
+- In the bottom bar, current **Kp** and how far toward the equator the oval
+  reaches.
+- At the top, **links to the other pages**: the gallery where the host keeps
+  photos, "My alerts" (the [member page](alerts.md#changing-your-alerts)) where
+  the host has turned it on and only at the address the host gave as
+  `PUBLIC_BASE_URL`, and the admin page for the admin.
 - A **full check at one point**: click the map, search for a place, or use your
-  location. Each factor gets a bar, so you can see what limits the score.
+  location, and a card opens. Each factor gets a bar, so you can see what limits
+  the score. If you are signed in, the page opens with your own first place.
 - **Tonight, hour by hour** for a checked point: an outlook for the coming
   night from NOAA's 3-hourly Kp forecast and the hourly cloud forecast, with the
   best hour named. It is rougher than the live score (there is no forecast of
@@ -29,6 +33,8 @@ no account and no configuration.
 - Light-pollution, elevation and terrain-horizon layers drawn from rasters
   (about 10 km per pixel), if the server has built them.
 - A chart of Kp over the last three days with NOAA's three-day forecast.
+- "How to read this": a picture of the line of sight, what the score needs, and
+  the data sources.
 - **Photos** that members chose to share, on the map and in a gallery at
   `/gallery`, where the host keeps photos ([sharing one](alerts.md#a-photo-of-the-night)).
 - One dark theme, to be read at night; it works on a phone.
@@ -45,7 +51,7 @@ no account and no configuration.
   the server, per minute and per day, so a busy server may ask you to try
   again later.
 - **Until the server has a fitted calibration, the score is a relative index**,
-  not a percentage chance. The header says which.
+  not a percentage chance. "How to read this" says which.
 
 ## How it is built
 

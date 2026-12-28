@@ -93,7 +93,7 @@ src/aurora/
     nearby.py        dashboard "best spots within 3 h": the reach lattice around a point
     tonight.py       dashboard hourly outlook at a point
     common.py        what every page shares: security policy, static folder, Budget
-    static/          every page: plain HTML, JS and CSS, no build step
+    static/          every page: plain HTML, JS and CSS, no build step; nav.js is the header's links
   private/           the pages and the API that read or write subscribers' data: behind a sign-in, the admin password or a signed webhook
     json_api.py      the private JSON API, /docs, and the Twilio webhook
     admin.py         /admin: the overview, the calibration so far, and inviting a person; the admin password or the admin's member sign-in
