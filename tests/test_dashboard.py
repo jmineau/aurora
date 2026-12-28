@@ -908,6 +908,15 @@ class TestPage:
         assert again.status_code == 304
         assert again.headers["cache-control"] == "no-cache"
 
+    @pytest.mark.parametrize(
+        "name", ["index.html", "account.html", "observations.html", "admin.html"]
+    )
+    def test_the_pages_have_their_policy_under_static_too(self, web, name):
+        r = web.get(f"/static/{name}")
+        assert r.status_code == 200
+        assert r.headers["content-security-policy"] == common.CONTENT_SECURITY_POLICY
+        assert r.headers["x-content-type-options"] == "nosniff"
+
     def test_csp_and_no_inline_script_or_style(self, web):
         """The policy has no 'unsafe-inline', so the pages must not need it."""
         r = web.get("/")
