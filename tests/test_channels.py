@@ -101,6 +101,30 @@ class TestDeliver:
         assert "\n" not in line and "inreach" in line
         assert TOKEN not in line and TOKEN[-4:] in line  # TOKEN masked
 
+    @pytest.mark.parametrize(
+        ("recipient", "error"),
+        [
+            (
+                "jane.doe@example.org",
+                "SMTP send failed: {'jane.doe@example.org': (550, b'No such user')}",
+            ),
+            (TOKEN, f"No inReach conversation {TOKEN!r}; pair the device first."),
+        ],
+    )
+    def test_the_notice_masks_a_recipient_named_in_the_error(
+        self, monkeypatch, recipient, error
+    ):
+        def _refused(*args):
+            raise channels.NotifierError(error)
+
+        monkeypatch.setattr(channels.get_notifier("email"), "send", _refused)
+        lines = []
+        monkeypatch.setattr(channels, "notify_failure", lines.append)
+        assert channels.deliver("email", recipient, "s", "b").error == error
+        (line,) = lines
+        assert recipient not in line
+        assert line.count(channels.mask_recipient(recipient)) == 2
+
     def test_failure_without_ntfy_posts_nothing(self, monkeypatch):
         monkeypatch.setitem(channels._REGISTRY, "inreach", _Boom())
         monkeypatch.setattr(channels, "settings", Settings(_env_file=None))
