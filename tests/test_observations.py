@@ -408,6 +408,8 @@ class TestReportEndpoint:
                     json=body | {"saw_aurora": False, "location": "65.0,-147.0"},
                 )
                 assert r.status_code == 201 and r.json()["lat"] == pytest.approx(65.0)
+                # It waits for its own conditions (backfill.link_pending).
+                assert r.json()["alert_log_id"] is None
             db.refresh(label)
             assert label.saw_aurora is True and db.query(Observation).count() == 2
         finally:

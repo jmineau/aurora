@@ -339,8 +339,9 @@ def report_observation(req: ReportRequest, db: Session = Depends(get_db)):
     Record a ground-truth sighting used to calibrate the model.
 
     Provide *phone* or *recipient* (to link to a subscriber's check snapshots)
-    and/or *location*.  The observation is linked to the nearest logged snapshot so it
-    carries the factor vector that was present at the time.
+    and/or *location*.  Without a location the observation is linked to the nearest
+    logged snapshot so it carries the factor vector that was present at the time;
+    with one it waits for the conditions at that place to be reconstructed.
     """
     lat = lon = None
     if req.location:

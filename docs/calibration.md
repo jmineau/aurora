@@ -58,7 +58,7 @@ uv run aurora-calibrate --drop kp   # the same without Kp
 Once a day, at 12:00 by the server's clock (UTC in a container unless `TZ`
 is set), the server reconstructs the conditions of
 stored reports that have a place but no snapshot (member reports "somewhere
-else", and `POST /report` with only a `location`), the way a
+else", and `POST /report` with a `location`), the way a
 [spreadsheet import](collecting-observations.md) does: up to 100 a day,
 oldest first, one line each in the server log. `aurora-import --pending` does
 the same at once, for all of them, and prints the lines. The fit skips a

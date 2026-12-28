@@ -92,12 +92,15 @@ Content-Type: application/json
 }
 ```
 
-Records an observation for [calibration](calibration.md) and links it to the
-nearest logged conditions snapshot. Give `phone` or `recipient` to link it to a
-subscriber's snapshots, and/or `location`. With a recipient and no `location`, the recipient has one observation per
-snapshot: a newer report replaces it. `observed_at` is UTC and defaults to
-now; `intensity` is 0 (nothing), 1 (faint or camera only), 2 (visible glow) or
-3 (bright).
+Records an observation for [calibration](calibration.md). Give `phone` or
+`recipient` to link it to that subscriber's nearest logged conditions snapshot,
+and/or `location`. A report with a `location` is about that place, not the
+subscriber's: it links to no logged snapshot and waits for the
+[conditions there to be reconstructed](calibration.md#running-it).
+With a recipient and no `location`, the recipient has one observation per
+snapshot: a newer report replaces it. `observed_at` is UTC and defaults to now;
+`intensity` is 0 (nothing), 1 (faint or camera only), 2 (visible glow) or 3
+(bright).
 
 ### Health
 

@@ -21,7 +21,8 @@ Three linking strategies:
   For a reach alert the alerted snapshot is the suggested site's (``site_id``
   set), so the reply labels the site, and the observation takes its lat/lon.
 * **nearest** – an unsolicited report at some ``observed_at`` links to the
-  closest snapshot in time (alerted or not) within a tolerance window.
+  closest snapshot in time (alerted or not) within a tolerance window.  One
+  that names its own place is not about that snapshot, and waits like "later".
 * **later** – a report at a place the server does not check has no snapshot.
   It is stored with its coordinates, and ``backfill.link_pending`` (the
   server's daily job, or ``aurora-import --pending``) reconstructs the
@@ -184,7 +185,7 @@ def record_observation(
     one snapshot gives one label, and the newest answer wins ("Y", then "N,
     sorry, it was clouds"), whether it came as a reply or as a report.  A
     "nearest" report that names its own place (*lat*, *lon*) is always a new
-    row.  A "later" report replaces the recipient's earlier one at the same
+    row, linked to nothing yet.  A "later" report replaces the recipient's earlier one at the same
     coordinates in the same clock hour, which is one reconstructed snapshot.
     """
     observed_at = _naive_utc(observed_at)
@@ -193,6 +194,7 @@ def record_observation(
     )
 
     snapshot = earlier = None
+    names_place = lat is not None or lon is not None
     mine = (
         db.query(Observation)
         .filter(Observation.recipient == recipient)
@@ -210,11 +212,12 @@ def record_observation(
             Observation.observed_at >= hour,
             Observation.observed_at < hour + dt.timedelta(hours=1),
         ).first()
-    else:
+    elif alert is not None or link == "reply" or not names_place:
+        # A "nearest" report that names its own place is not about any snapshot
+        # logged here: it waits for its own (backfill.link_pending).
         find = _replied_alert_snapshot if link == "reply" else nearest_snapshot
         snapshot = alert or find(db, sub_ids, observed_at)
-        # A report that names its own place is not an answer about the snapshot's.
-        if snapshot is not None and lat is None and lon is None:
+        if snapshot is not None and not names_place:
             earlier = mine.filter(Observation.alert_log_id == snapshot.id).first()
     if earlier:
         # A Y/N that agrees adds nothing: it has no strength, note or time looked.
@@ -228,12 +231,7 @@ def record_observation(
     # An answer to a reach alert labels the site that was suggested: the linked
     # snapshot carries that site's factors, and the observation its position.
     # (Only an alert's snapshot has a site: "nearest" finds home snapshots.)
-    if (
-        snapshot is not None
-        and snapshot.site is not None
-        and lat is None
-        and lon is None
-    ):
+    if snapshot is not None and snapshot.site is not None and not names_place:
         lat, lon = snapshot.site.lat, snapshot.site.lon
 
     obs = Observation(
