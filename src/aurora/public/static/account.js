@@ -31,7 +31,7 @@
     $("confirm").hidden = true;
     $("signed").hidden = !signedIn;
     $("signin").hidden = signedIn;
-    $("account").hidden = !signedIn;
+    $("account").hidden = $("seen").hidden = !signedIn;
     if (!signedIn) $("admin-link").hidden = true;
   }
   function signOut() {
@@ -82,45 +82,52 @@
   // `per`.  `value()` is undefined until one of them is changed: a stored value
   // between two steps stays, and is what shows.
   function slider(label, value, max, step, unit, per) {
-    var l = el("label", "", label + " "), box = l.appendChild(el("input")), i = el("input"), moved = false;
-    function show(v) { box.value = String(Math.round(v / per * 100) / 100); spoken(); }
-    function spoken() { i.setAttribute("aria-valuetext", box.value + unit); }
+    var row = el("div", "slide"), i = el("input"), box = el("input"), after = el("span"), moved = false;
+    function said() {
+      after.textContent = unit && (box.value === "0" ? "off" : unit);
+      i.setAttribute("aria-valuetext", box.value + " " + after.textContent);
+    }
+    function show(v) { box.value = String(Math.round(v / per * 100) / 100); said(); }
     box.type = "number";
     box.min = "0";
     box.max = String(max / per);
     box.step = "any";
     box.required = true;
-    l.appendChild(document.createTextNode(unit));
     i.type = "range";
     i.max = String(max);  // before the value, which is cut to it
     i.step = String(step);
     i.value = String(value || 0);
-    i.setAttribute("aria-label", label);
+    [i, box].forEach(function (n) { n.setAttribute("aria-label", label + (unit && ", in " + unit)); });
     show(value || 0);
     i.addEventListener("input", function () { moved = true; show(Number(i.value)); });
-    box.addEventListener("input", function () { moved = true; i.value = String(box.value * per); spoken(); });
-    l.appendChild(i);
-    return { label: l, value: function () { return !moved ? undefined : per === 1 ? Number(box.value) : Math.round(box.value * per); } };
+    box.addEventListener("input", function () { moved = true; i.value = String(box.value * per); said(); });
+    [el("span", "", label), i, box, after].forEach(function (n) { row.appendChild(n); });
+    return { row: row, value: function () { return !moved ? undefined : per === 1 ? Number(box.value) : Math.round(box.value * per); } };
   }
 
   function place(sub) {
     var form = el("form", "card place");
     form.setAttribute("aria-label", sub.address);  // tells one place's "Save" from the next
-    form.appendChild(el("h3", "", sub.address));
-    var threshold = slider("Alert at a score of", sub.threshold, 100, 1, "", 1);
-    var drive = slider("Drive up to", sub.max_drive_minutes, 240, 15, " hours (0 is off)", 60);
+    var head = form.appendChild(el("div", "page-head"));
+    head.appendChild(el("h3", "", sub.address));
+    if (sub.score !== null) head.appendChild(el("span", "now", "now ")).appendChild(el("b", "", String(Math.round(sub.score))));
+    var threshold = slider("Alert at", sub.threshold, 100, 1, "", 1);
+    var drive = slider("Drive up to", sub.max_drive_minutes, 240, 15, "hours", 60);
     var active = el("input");
     active.type = "checkbox";
     active.checked = sub.active;
-    form.appendChild(threshold.label);
-    form.appendChild(drive.label);
-    form.appendChild(field("Alerts on", active)).className = "check";
+    form.appendChild(threshold.row);
+    form.appendChild(drive.row);
+    var foot = form.appendChild(el("div", "actions"));
+    foot.appendChild(field("Alerts on", active)).className = "check";
     var save = el("button", "btn", "Save");
     save.type = "submit";
-    form.appendChild(save);
+    // Filled while there is something to save.
+    form.addEventListener("input", function () { save.className = "btn main"; });
     var remove = el("button", "btn", "Remove");
     remove.type = "button";
-    form.appendChild(remove);
+    foot.appendChild(remove);
+    foot.appendChild(save);
     remove.addEventListener("click", function () {
       // A second press would find the place gone and say so over the answer.
       remove.disabled = true;
@@ -135,15 +142,23 @@
         threshold: threshold.value(),
         max_drive_minutes: drive.value(),
         active: active.checked
-      }).then(function () { say("Saved " + sub.address + "."); }).catch(fail);
+      }).then(function () { save.className = "btn"; say("Saved " + sub.address + "."); }).catch(fail);
     });
     return form;
   }
 
-  // My observations on a map: one dot per place I reported from.  The rows
+  // The map: a ring at each of my places, and one dot per place I reported from.  The rows
   // are on their own page (observations.js), and a dot's pop-up links to that
   // place's rows there.
-  var map = null, dots = null, spots = [];
+  var map = null, dots = null, rings = null, spots = [], places = [];
+  function spot(lat, lon, box, look, layer) { L.circleMarker([lat, lon], look).bindPopup(box).addTo(layer); }
+  function ring() {
+    if (!map) return;
+    rings.clearLayers();
+    places.forEach(function (s) {
+      spot(s.lat, s.lon, el("b", "", s.address), { radius: 9, weight: 4, fillOpacity: 1, className: "my-place" }, rings);
+    });
+  }
   // What a dot's color can say, weakest to strongest of the five ramp steps.
   var COLORS = {
     // The strongest thing seen at the place, in the report form's order.
@@ -180,16 +195,15 @@
       box.appendChild(el("div", "", p.n + (p.n === 1 ? " report, " : " reports, ") + p.seen + " with aurora"));
       box.appendChild(el("div", "", "Last: " + new Date(p.latest).toLocaleDateString([], { dateStyle: "medium" })));
       box.appendChild(el("a", "", p.n === 1 ? "See it" : "See them")).href = "/account/observations#" + p.key;
-      L.circleMarker([p.lat, p.lon], {
-        radius: 10, weight: 1, fillOpacity: 0.9, className: "obs-dot r" + (by.step(p) + 1)
-      }).bindPopup(box).addTo(dots);
+      spot(p.lat, p.lon, box, { radius: 8, weight: 1, fillOpacity: 0.9, className: "obs-dot r" + (by.step(p) + 1) }, dots);
     });
   }
   $("dot-color").addEventListener("change", paint);
   // The next person to sign in on this page must not see the last one's places.
   function forget() {
     spots = [];
-    if (dots) dots.clearLayers();
+    places = [];
+    if (map) { dots.clearLayers(); rings.clearLayers(); map.closePopup(); }
     $("places-map").hidden = $("dot-key").hidden = true;
   }
   function plot() {
@@ -217,25 +231,32 @@
         p.latest = Math.max(p.latest, new Date(o.observed_at).getTime());
       });
       // Leaflet comes from a CDN: without it the rest of the page still works.
-      var none = !spots.length || !window.L;
-      $("places-map").hidden = $("dot-key").hidden = none;
-      $("no-reports").hidden = !none;
+      $("places-map").hidden = !window.L;
+      $("dot-key").hidden = !spots.length || !window.L;
+      $("no-reports").hidden = !$("dot-key").hidden;
       $("no-reports").textContent = spots.length ? "The map did not load. \"Table\" has your reports." : "No reports yet.";
-      if (none) return;
+      if (!window.L) return;
       if (!map) {
-        map = L.map("places-map", { worldCopyJump: true, minZoom: 2 });
+        map = L.map("places-map", { worldCopyJump: true, minZoom: 2, zoomControl: false });
+        L.control.zoom({ position: "topright" }).addTo(map);
         L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
           maxZoom: 10,
           // This page sends no referrer; OpenStreetMap's tile policy asks for one.
           referrerPolicy: "origin",
           attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         }).addTo(map);
+        rings = L.layerGroup().addTo(map);
         dots = L.layerGroup().addTo(map);
       }
       paint();
+      ring();
       // The box may have been hidden since the map last measured it (signed out).
       map.invalidateSize();
-      map.fitBounds(L.latLngBounds(spots.map(function (p) { return [p.lat, p.lon]; })).pad(0.3), { maxZoom: 8 });
+      var points = spots.concat(places).map(function (p) { return [p.lat, p.lon]; });
+      if (!points.length) { map.setView([45, -100], 3); return; }
+      // Beside the card with the places; on a phone that is below the map (style.css).
+      var beside = window.matchMedia("(min-width: 801px)").matches;
+      map.fitBounds(L.latLngBounds(points).pad(0.2), { maxZoom: 8, paddingTopLeft: [beside ? 460 : 0, beside ? 80 : 0] });
     }).catch(fail);
   }
 
@@ -277,6 +298,8 @@
     list.textContent = "";
     if (!me.subscriptions.length) list.appendChild(el("p", "empty", "You have no places yet. Add one to get alerts for it."));
     me.subscriptions.forEach(function (s) { list.appendChild(place(s)); });
+    places = me.subscriptions;
+    ring();
     choices(me);
     elsewhere();
     $("report-photo-row").hidden = !me.photos;

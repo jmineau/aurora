@@ -6,20 +6,21 @@
 <meta name="color-scheme" content="dark">
 <meta name="robots" content="noindex">
 <title>My aurora observations</title>
+<link rel="icon" href="/static/logo.svg">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body class="admin-page">
-<header class="bar">
-  <div class="bar-title">
-    <h1>My observations</h1>
-    <span class="updated" id="count"></span>
-  </div>
-  <div class="bar-end">
-    <a class="btn" href="/account">My alerts</a>
-    <a class="btn" href="/">Dashboard</a>
-  </div>
+<header class="top">
+  <a class="brand" href="/" aria-label="Aurora, the map"><img src="/static/logo.svg" width="30" height="30" alt=""><span>aurora</span></a>
+  <nav class="tabs" aria-label="Pages">
+    <a href="/">Map</a>
+    <a id="gallery-link" href="/gallery" hidden>Gallery</a>
+    <a id="member-link" href="/account" aria-current="page">My alerts</a>
+    <a id="admin-link" href="/admin" hidden>Admin</a>
+  </nav>
 </header>
 <div class="admin">
+  <h1>My observations <span class="updated" id="count"></span></h1>
   <p class="notice" id="message" role="status"></p>
   <noscript><p>This page needs JavaScript.</p></noscript>
   <div class="actions" id="one-place" hidden>
@@ -65,6 +66,7 @@
   <p>Untick the box to take the photo back. The host can take a photo down, and closes the account of anyone who breaks these rules.</p>
   <form method="dialog"><button class="btn">Close</button></form>
 </dialog>
+<script src="/static/nav.js"></script>
 <script src="/static/photo.js"></script>
 <script src="/static/observations.js"></script>
 </body>

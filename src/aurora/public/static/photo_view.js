@@ -22,6 +22,9 @@ function photoThumbs(grid, photos, open) {
     img.loading = "lazy";
     img.alt = "Photo of the sky. " + photoCaption(p);
     img.src = "/api/public/photos/" + p.name + "_s.jpg";
+    // The large grid of the gallery shows it (style.css).
+    button.appendChild(document.createElement("span")).textContent =
+      new Date(p.observed_at).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) + ", near " + coord(p.lat, p.lon);
     button.addEventListener("click", function () { open(p); });
   });
 }

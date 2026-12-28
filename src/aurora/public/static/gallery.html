@@ -5,17 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>Aurora photos</title>
+<link rel="icon" href="/static/logo.svg">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body class="admin-page">
-<header class="bar">
-  <h1>Aurora photos</h1>
-  <div class="bar-end">
-    <a class="btn" href="/">Dashboard</a>
-  </div>
+<header class="top">
+  <a class="brand" href="/" aria-label="Aurora, the map"><img src="/static/logo.svg" width="30" height="30" alt=""><span>aurora</span></a>
+  <nav class="tabs" aria-label="Pages">
+    <a href="/">Map</a>
+    <a id="gallery-link" href="/gallery" aria-current="page">Gallery</a>
+    <a id="member-link" href="/account" hidden>My alerts</a>
+    <a id="admin-link" href="/admin" hidden>Admin</a>
+  </nav>
 </header>
-<div class="admin">
-  <p class="hint">Shared by people who get alerts here, newest first. A place is shown only to about 50 km.</p>
+<div class="admin wide">
+  <h1 class="sr">Gallery</h1>
   <p class="notice" id="message" role="status">Loading…</p>
   <noscript><p>This page needs JavaScript.</p></noscript>
   <div class="photo-grid large" id="photos-grid"></div>
@@ -27,10 +31,11 @@
     <figcaption id="photo-caption"></figcaption>
   </figure>
   <form method="dialog">
-    <a class="btn" id="photo-map" href="/">Show on map</a>
+    <a class="btn main" id="photo-map" href="/">Show on map</a>
     <button class="btn">Close</button>
   </form>
 </dialog>
+<script src="/static/nav.js"></script>
 <script src="/static/photo_view.js"></script>
 <script src="/static/gallery.js"></script>
 </body>

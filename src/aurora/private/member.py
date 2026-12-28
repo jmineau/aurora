@@ -296,9 +296,13 @@ class SubscriptionOut(BaseModel):
     id: int
     address: str
     """The place as it was typed when subscribing."""
+    lat: float
+    lon: float
     threshold: float
     max_drive_minutes: int | None
     active: bool
+    score: float | None
+    """The last check's score there; None when that was over an hour ago."""
 
 
 class ObservationIn(BaseModel):
@@ -408,10 +412,24 @@ class TokenOut(BaseModel):
     token: str
 
 
-def _subscription_out(sub: Subscription) -> SubscriptionOut:
+def _subscription_out(db: Session, sub: Subscription) -> SubscriptionOut:
+    last = (
+        db.query(AlertLog)
+        .filter(
+            AlertLog.subscription_id == sub.id,
+            AlertLog.site_id.is_(None),
+            AlertLog.backfilled.isnot(True),
+            AlertLog.checked_at >= utcnow() - dt.timedelta(hours=1),
+        )
+        .order_by(AlertLog.checked_at.desc())
+        .first()
+    )
     return SubscriptionOut(
         id=sub.id,
         address=sub.address,
+        lat=sub.lat,
+        lon=sub.lon,
+        score=last.visibility_score if last else None,
         threshold=sub.threshold,
         max_drive_minutes=sub.max_drive_minutes,
         active=bool(sub.active),
@@ -429,7 +447,7 @@ def _member_out(db: Session, member: Recipient) -> MemberOut:
     return MemberOut(
         channel=member.channel,
         address=member.address,
-        subscriptions=[_subscription_out(s) for s in subs],
+        subscriptions=[_subscription_out(db, s) for s in subs],
         alerted_sites=[
             AlertedSiteOut(
                 id=alert.id,
@@ -887,7 +905,7 @@ def update_subscription(
     for name, value in patch.model_dump(exclude_unset=True).items():
         setattr(sub, name, value)
     db.commit()
-    return _subscription_out(sub)
+    return _subscription_out(db, sub)
 
 
 @router.post(

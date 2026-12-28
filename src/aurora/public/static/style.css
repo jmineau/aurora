@@ -4,6 +4,7 @@
 :root {
   --surface: #15181d;
   --surface-2: #1e2229;
+  --fill: #2a303a;
   --border: #353b45;
   --text: #e6e9ee;
   --text-2: #9aa4b2;
@@ -19,43 +20,87 @@
 }
 
 * { box-sizing: border-box; }
+/* Over every "display" below: a hidden element stays hidden. */
+[hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
 body {
-  display: flex; flex-direction: column;
   background: var(--surface); color: var(--text);
   font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 a { color: var(--accent); }
+.sr { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 
-.bar {
-  display: flex; align-items: center; gap: 12px 20px; flex-wrap: wrap;
-  padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
-  border-bottom: 1px solid var(--border); background: var(--surface);
+/* ── The header of every page: the logo, on the dashboard a search, the pages ── */
+.top {
+  display: flex; align-items: center; gap: 8px 12px; z-index: 1000;
+  padding: 12px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
 }
-.bar h1 { font-size: 17px; margin: 0; font-weight: 650; }
-.stats { display: flex; gap: 8px 22px; flex-wrap: wrap; flex: 1; }
-.stat { display: grid; grid-template-columns: auto auto; column-gap: 8px; align-items: baseline; }
-.stat-label { grid-column: 1 / -1; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); }
-.stat-value { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.1; }
-.stat-value.small { font-size: 15px; }
-.stat-note { font-size: 13px; color: var(--text-2); }
-.bar-end { display: flex; align-items: center; gap: 10px; margin-left: auto; }
-/* On a narrow header the "Updated" text wraps, never a button. */
-.bar-end .btn { flex: none; white-space: nowrap; }
-.updated { font-size: 13px; color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
+.brand {
+  display: flex; align-items: center; gap: 10px; margin: 0 10px 0 6px;
+  color: var(--text); font-size: 21px; font-weight: 650; line-height: 1; letter-spacing: .01em; text-decoration: none;
+  filter: drop-shadow(0 1px 3px #000);
+}
+.tabs { display: flex; margin-left: auto; padding: 4px; border-radius: 12px; background: var(--surface); }
+.tabs a {
+  display: flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 9px;
+  color: var(--text-2); font-size: 14px; white-space: nowrap; text-decoration: none;
+}
+.tabs a:hover { color: var(--text); }
+.tabs a[aria-current] { color: var(--text); background: var(--fill); }
 
-.btn {
-  font: inherit; font-size: 13px; color: var(--text); background: var(--surface-2);
-  border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; cursor: pointer; min-height: 34px;
+/* ── Buttons and fields: soft fill, and .main for a card's one next step ── */
+.btn, select {
+  font: inherit; font-size: 14px; color: var(--text); background: var(--fill);
+  border: 0; border-radius: 10px; min-height: 40px; cursor: pointer;
 }
-.btn:hover { border-color: var(--text-2); }
+.btn { display: inline-flex; align-items: center; justify-content: center; padding: 6px 16px; text-decoration: none; }
+.btn.main { background: var(--accent); color: var(--surface); font-weight: 600; }
+.btn.icon { flex: none; width: 40px; padding: 0; background: none; color: var(--text-2); }
+.btn:hover, select:hover { filter: brightness(1.15); }
 .btn:disabled { opacity: .55; cursor: default; }
-a.btn { text-decoration: none; }
-.btn:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+select { padding: 6px 10px; }
+@media (pointer: coarse) { .btn, .tabs a, select { min-height: 44px; } }
+:is(.btn, .linklike, a, select, input, .spot, .x, .photo-thumb, .photo-patch):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-main { flex: 1; min-height: 0; display: flex; }
-.map-wrap { position: relative; flex: 1; min-width: 0; }
-#map { position: absolute; inset: 0; background: var(--surface-2); }
+/* A card over the map. */
+.float { background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); }
+.stat { display: grid; align-content: center; gap: 1px; white-space: nowrap; }
+.stat-label { font-size: 12px; color: var(--text-2); }
+.stat-value { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.stat-note, .updated { font-size: 13px; color: var(--text-2); }
+
+/* ── The map pages: the map fills the window, everything else floats on it ── */
+.map-page { overflow: hidden; }
+.map-page .top { position: fixed; inset: 0 0 auto; pointer-events: none; }
+.map-page .top > * { pointer-events: auto; }
+.map-page .tabs { box-shadow: var(--shadow); }
+#map, #places-map { position: fixed; inset: 0; z-index: 0; background: var(--surface-2); }
+:root .map-page .leaflet-bottom { bottom: calc(var(--cover, 0px) + 14px); }
+#search {
+  position: relative; flex-wrap: nowrap; gap: 0; width: 320px; padding: 2px; border-radius: 12px;
+  background: var(--surface); box-shadow: var(--shadow);
+}
+#search input { border: 0; background: none; }
+#search-msg {
+  position: absolute; top: 100%; left: 0; right: 0; margin-top: 6px; padding: 8px 12px; font-size: 13px;
+  border-radius: 10px; background: var(--surface); box-shadow: var(--shadow);
+}
+#search-msg:empty { display: none; }
+#sheet { display: contents; }
+#point {
+  position: fixed; left: 12px; top: 68px; z-index: 900; width: 340px; padding: 14px 16px;
+  max-height: calc(100vh - 94px - var(--cover, 140px)); overflow-y: auto;
+}
+#point h2 { margin: 0 0 4px; font-size: 17px; overflow-wrap: anywhere; }
+#point > .x { position: sticky; top: 0; float: right; margin: -4px -6px 0 0; background: var(--surface); }
+#near-sec { margin-top: 16px; }
+#dock {
+  position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 900;
+  display: flex; align-items: center; gap: 28px; padding: 10px 18px;
+}
+#kp-chart { flex: 1 1 200px; min-width: 0; max-width: 560px; }
+.map-key { flex: 0 1 330px; margin-left: auto; font-size: 12px; }
+
 /* OpenStreetMap has one (light) style; darken its tiles rather than add a second provider. */
 :root .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9); }
 .leaflet-container { font: inherit; }
@@ -72,41 +117,18 @@ main { flex: 1; min-height: 0; display: flex; }
 .leaflet-tooltip.cell-tip::before { display: none; }
 .cell-tip b { font-variant-numeric: tabular-nums; }
 
-.legend, .banner, .layers {
-  position: absolute; z-index: 800; background: var(--surface); color: var(--text);
-  border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow);
-}
-.layers { left: 54px; top: 10px; display: flex; flex-wrap: wrap; max-width: calc(100% - 64px); overflow: hidden; }
 .raster { image-rendering: pixelated; }
-.seg {
-  font: inherit; font-size: 13px; color: var(--text); background: transparent; border: 0;
-  border-right: 1px solid var(--border); padding: 7px 10px; cursor: pointer; min-height: 34px;
-}
-.seg:last-child { border-right: 0; }
-.seg[aria-checked="true"] { background: var(--accent); color: var(--surface); font-weight: 600; }
-.seg:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-
-.legend { left: 10px; bottom: 24px; padding: 8px 10px; font-size: 12px; max-width: 240px; }
-.legend-title { font-weight: 600; margin-bottom: 6px; }
-.legend-ramp { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; margin-bottom: 6px; }
+.legend-ramp { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; margin: 6px 0; }
 .legend-ramp div { text-align: center; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .legend-ramp i { display: block; height: 10px; border-radius: 2px; margin-bottom: 2px; }
-.legend-row { display: flex; align-items: center; gap: 6px; margin: 2px 0; cursor: pointer; }
+.legend-row { display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.legend-row label { display: flex; align-items: center; gap: 6px; }
 .legend-row input { margin: 0; }
 .swatch { width: 14px; height: 10px; border-radius: 2px; display: inline-block; }
 .swatch.oval { background: var(--oval); opacity: .55; }
-.swatch.obs { background: var(--accent); }
-.swatch.pred { background: var(--accent); opacity: .4; }
 .legend-note { color: var(--text-2); margin-top: 4px; }
 .legend-note:empty { display: none; }
-/* One line: the box, the patch, "Photos", then how far back. */
-#photos-row { cursor: default; flex-wrap: wrap; }   /* the list drops below on a phone's narrow legend */
-#photos-row[hidden] { display: none; }
-#photos-row label { margin: 0; flex: none; }
-#photos-row select {
-  font: inherit; min-width: 0; flex: 0 1 auto; margin-left: 2px; padding: 2px 4px;
-  color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px;
-}
+#photos-range { min-height: 32px; padding: 2px 6px; font-size: 12px; }
 
 /* Photos that members share: a soft patch, since the place is only known to
    about 50 km.  The number is how many photos are there. */
@@ -118,33 +140,29 @@ main { flex: 1; min-height: 0; display: flex; }
   display: flex; align-items: center; justify-content: center; cursor: pointer;
   color: #fff; font-weight: 700; font-size: 12px; text-shadow: 0 0 3px #000, 0 0 3px #000;
 }
-.photo-patch:focus-visible { outline: 2px solid var(--accent); }
 .swatch.photo { width: 14px; height: 14px; }
 .photo-dialog { width: 720px; max-width: calc(100vw - 24px); }
 .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; margin-bottom: 12px; }
-.photo-grid.large { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
-.photo-grid[hidden] { display: none; }
-.photo-thumb { padding: 0; border: 0; background: none; cursor: pointer; border-radius: 6px; }
-.photo-thumb img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: var(--surface-2); }
+.photo-grid.large { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 10px; }
+.photo-thumb { position: relative; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 10px; overflow: hidden; }
+.photo-thumb img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; background: var(--surface-2); }
+.photo-thumb span { display: none; }
+.large .photo-thumb img { aspect-ratio: 4 / 3; }
+.large .photo-thumb span {
+  display: block; position: absolute; inset: auto 0 0; padding: 28px 12px 10px; font: inherit; font-size: 13px;
+  text-align: left; color: #fff; background: linear-gradient(transparent, rgba(0, 0, 0, .75));
+}
 .photo-one { margin: 0 0 12px; }
 .photo-one img { display: block; max-width: 100%; max-height: 65vh; margin: 0 auto 8px; border-radius: 6px; }
 .photo-one figcaption { margin-bottom: 8px; }
 
-.panel {
-  width: 340px; flex: none; overflow-y: auto; border-left: 1px solid var(--border);
-  background: var(--surface); padding: 4px 14px 16px;
-}
-.panel section { padding: 12px 0; border-bottom: 1px solid var(--border); }
-.panel section:last-child { border-bottom: 0; }
-h2.sec, h3.sec { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); }
+h3.sec { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
 .hint { color: var(--text-2); margin: 0; font-size: 13px; }
 .search { display: flex; gap: 6px; flex-wrap: wrap; }
 .search input {
   flex: 1 1 140px; min-width: 0; font: inherit; color: var(--text); background: var(--surface);
-  border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; min-height: 34px;
+  border: 1px solid var(--border); border-radius: 10px; padding: 6px 12px; min-height: 40px;
 }
-.search input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.where { margin: 0 0 2px; font-size: 13px; color: var(--text-2); }
 .score { font-size: 40px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .score small { font-size: 15px; font-weight: 500; color: var(--text-2); }
 .why { margin: 2px 0 10px; }
@@ -154,8 +172,8 @@ h2.sec, h3.sec { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spac
 .meter { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; min-width: 50px; }
 .meter i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
 .fine { font-size: 12px; color: var(--text-2); margin: 8px 0 0; }
-.actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.tonight { margin-top: 14px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; }
+.tonight { margin: 14px 0; }
 .tonight .sec { margin: 0 0 2px; }
 .night { list-style: none; margin: 6px 0 0; padding: 0; display: flex; align-items: flex-end; gap: 2px; }
 .night li { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; font-size: 10px;
@@ -175,7 +193,6 @@ h2.sec, h3.sec { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spac
   border-radius: 6px; padding: 5px 6px; cursor: pointer;
 }
 .spot:hover { background: var(--surface-2); }
-.spot:focus-visible { outline: 2px solid var(--accent); }
 .spot b { font-variant-numeric: tabular-nums; text-align: right; }
 .spot span { font-size: 13px; color: var(--text-2); }
 
@@ -194,87 +211,70 @@ h2.sec, h3.sec { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spac
   border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--shadow);
   padding: 4px 8px; font-size: 12px; white-space: nowrap; transform: translate(-50%, -100%);
 }
-.chart-legend { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: center; font-size: 12px; margin-top: 4px; }
-.chart-legend .fine { margin: 0; }
 
-.banner { left: 50%; bottom: 24px; transform: translateX(-50%); padding: 6px 12px; font-size: 13px; max-width: 60%; }
-.banner.error { border-color: var(--bad); }
+.banner { position: fixed; left: 50%; top: 68px; z-index: 850; transform: translateX(-50%); padding: 8px 14px; font-size: 13px; }
+.banner.error { color: var(--bad); }
 
 dialog {
   max-width: min(560px, calc(100vw - 24px)); background: var(--surface); color: var(--text);
-  border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 18px 20px;
+  border: 0; border-radius: 14px; box-shadow: var(--shadow); padding: 18px 20px;
 }
 dialog::backdrop { background: rgba(0, 0, 0, .45); }
 dialog h2 { margin: 0 0 8px; padding-right: 28px; font-size: 17px; }
 /* The X in a pop-up's top corner. It scrolls away with the top; "Close" is at the bottom. */
-dialog .x {
-  position: absolute; top: 8px; right: 10px; padding: 2px 8px; font: inherit; font-size: 22px; line-height: 1;
+.x {
+  padding: 2px 8px; font: inherit; font-size: 22px; line-height: 1;
   color: var(--text-2); background: none; border: 0; border-radius: 6px; cursor: pointer;
 }
-dialog .x:hover { color: var(--text); }
-dialog .x:focus-visible { outline: 2px solid var(--accent); }
+dialog .x { position: absolute; top: 8px; right: 10px; }
+.x:hover { color: var(--text); }
 dialog p { margin: 0 0 10px; }
 
-.foot {
-  display: flex; gap: 4px 16px; flex-wrap: wrap; justify-content: space-between;
-  padding: 6px max(12px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-  font-size: 12px; color: var(--text-2); border-top: 1px solid var(--border);
-}
+/* "How to read this": the sight line, and the things that must all be good. */
+.sight { display: block; width: 100%; margin: 4px 0 12px; border-radius: 10px; background: #0e1116; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
+.chips li { padding: 5px 12px; border-radius: 10px; background: var(--fill); font-size: 13px; }
 
-@media (max-width: 800px) {
-  /* Phone: the page scrolls; the map keeps most of the first screen. */
-  html, body { height: auto; }
-  body { min-height: 100%; }
-  .bar { gap: 6px 10px; padding-top: 6px; padding-bottom: 6px; }
-  /* Dashboard header (the one with .stats): title, last update and buttons on
-     one line, the numbers on their own lines below, from the left edge. */
-  .stats { order: 1; flex-basis: 100%; }
-  .stats ~ .bar-end { display: contents; }
-  .stats ~ .bar-end .updated { flex: 1; min-width: 0; }
-  .stat-value { font-size: 18px; }
-  .stat-note, .updated { font-size: 12px; }
-  main { flex-direction: column; }
-  .map-wrap { flex: none; height: 62vh; min-height: 320px; }
-  .panel {
-    width: auto; overflow: visible; border-left: 0; border-top: 1px solid var(--border);
-    padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right));
+@media (max-width: 800px), (max-height: 500px) {
+  .top { flex-wrap: wrap; }
+  .brand { margin: 0 4px 0 2px; }
+  .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tabs { max-width: calc(100% - 48px); overflow-x: auto; }
+  .tabs a { padding: 0 11px; }
+  #search { order: 1; width: 100%; }
+  .search input { font-size: 16px; }  /* smaller, and iOS zooms the page in on focus */
+  /* The cards are one sheet at the bottom: the point, then the conditions. */
+  #sheet {
+    display: block; position: fixed; inset: auto 0 0; z-index: 900; max-height: 46vh; max-height: 46dvh; overflow-y: auto;
+    padding: 12px max(16px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    border-radius: 16px 16px 0 0; background: var(--surface); box-shadow: var(--shadow);
   }
-  .legend { max-width: 190px; }
-  .layers { left: 54px; right: 10px; }
-  .seg { flex: 1 0 auto; padding: 7px 6px; }
-  .banner { bottom: auto; top: 54px; width: max-content; max-width: 90%; }
-}
-
-/* Portrait only: a phone on its side has a short map, where three rows would reach the legend. */
-@media (max-width: 700px) and (orientation: portrait) {
-  /* The nine layers no longer fit one row: three even rows, not a ragged wrap.
-     The 1px gaps over the border colour draw the lines between cells. */
-  .layers {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--border);
-    max-width: 420px;
-  }
-  .seg { border: 0; background: var(--surface); font-size: 12px; padding: 7px 2px; }
-  .banner { top: 122px; }
-  /* Beside three buttons the update time had room for two words a line: it
-     goes under the numbers, and the title pushes the buttons to the right. */
-  .bar h1 { margin-right: auto; }
-  .stats ~ .bar-end .updated { order: 2; flex-basis: 100%; }
-  /* Without the model's note (About has it) the three numbers fit one line. */
-  .stat-value.small ~ .stat-note { display: none; }
+  #point, #dock { position: static; width: auto; max-height: none; overflow: visible; padding: 0; box-shadow: none; border-radius: 0; }
+  #point { margin-bottom: 18px; }
+  #dock { flex-wrap: wrap; gap: 10px 24px; }
+  .map-key { flex: 1 1 100%; }
+  #kp-chart { order: 1; flex-basis: 100%; max-width: none; }
+  .banner { top: 122px; width: max-content; max-width: calc(100vw - 24px); }
 }
 
 /* ── Admin page ───────────────────────────────────────────────────────────── */
-body.admin-page { display: block; }
-.admin { max-width: 1100px; margin: 0 auto; padding: 12px 16px 40px; width: 100%; }
-.admin h2 { font-size: 15px; margin: 26px 0 8px; }
-#add-form { max-width: 640px; }
+.admin { max-width: 1100px; margin: 0 auto; padding: 8px 16px 40px; }
+.admin.wide { max-width: 1500px; }
+.admin h1, .side h1 { margin: 0; font-size: 20px; }
+.page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 12px; }
+.page-head > .btn { margin-left: auto; }
+.box { margin: 0 0 16px; padding: 16px 18px; border-radius: 14px; background: var(--surface-2); }
+.box h2 { margin: 0 0 10px; font-size: 16px; }
+.columns { display: grid; gap: 0 16px; margin-top: 16px; }
+@media (min-width: 1000px) { .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
-.card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--surface-2); }
+.card { border-radius: 14px; padding: 12px 16px; background: var(--surface-2); }
+.box .card { padding: 0; }
 .card .stat-value { font-size: 20px; }
-.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+.table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
 th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-th { color: var(--text-2); font-weight: 500; background: var(--surface-2); }
+th { color: var(--text-2); font-weight: 500; }
 tr:last-child td { border-bottom: 0; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 td.wrap { white-space: normal; min-width: 180px; }
@@ -295,73 +295,74 @@ td.wrap { white-space: normal; min-width: 180px; }
 .key .mark { position: static; display: inline-block; margin: 0 6px -2px 0; }
 .empty { color: var(--text-2); padding: 10px 12px; font-size: 13px; }
 
-/* ── Member page (uses the admin page's frame) ────────────────────────────── */
+/* ── Member page ──────────────────────────────────────────────────────────── */
 .notice { min-height: 1.4em; margin: 0; font-weight: 600; }
-/* The buttons are far down the page: what they answer stays in view. */
-.notice:not(:empty) { position: sticky; top: 0; z-index: 1; padding: 4px 0; background: var(--surface); }
-.notice ~ section > p:first-child { margin-top: 4px; }
-.notice ~ section > h2:first-child { margin-top: 8px; }
-/* Signed out: the sign-in form (or the confirm of an email change) is one
-   narrow card in the middle, with the page's message over it (under it, a
-   phone's keyboard would cover what the page answers). */
-.admin:has(> #signin:not([hidden]), > #confirm:not([hidden])) { display: flex; flex-direction: column; align-items: center; }
-#signin, #confirm {
-  width: 100%; max-width: 380px; padding: 22px 24px 24px;
-  border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2);
+/* What the buttons answer stays in view. */
+.notice:not(:empty) { position: sticky; top: 0; z-index: 1; padding: 4px 0 10px; background: var(--surface); }
+.side {
+  position: fixed; left: 12px; top: 68px; z-index: 900; width: 420px; max-height: calc(100vh - 80px); overflow-y: auto;
+  padding: 14px 16px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow);
 }
+#seen { position: fixed; right: 12px; bottom: 34px; z-index: 900; width: 320px; padding: 14px 16px; }
+#seen h2 { margin: 0; font-size: 16px; }
+#seen .empty { margin: 0; padding: 0; }
+:root .member .leaflet-top { top: 64px; }
+.who { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 18px; font-size: 13px; }
+.who .fine { flex-basis: 100%; margin: 0; }
+/* Signed out: one narrow card in the middle, with the page's message over it
+   (under it, a phone's keyboard would cover what the page answers). */
+.side:has(> #signin:not([hidden]), > #confirm:not([hidden])) {
+  position: static; width: auto; max-width: 412px; max-height: none; margin: 96px auto 0; padding: 0 16px;
+  background: none; box-shadow: none; overflow: visible;
+}
+#signin, #confirm { padding: 22px 24px 24px; border-radius: 14px; background: var(--surface-2); }
 #signin h2, #confirm h2 { margin: 0 0 6px; font-size: 18px; }
 #signin p, #confirm p { margin: 0 0 14px; font-size: 14px; color: var(--text-2); }
 #signin .search { flex-direction: column; gap: 8px; }
 #signin-form { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
 #signin .search input { flex: none; min-height: 42px; padding: 8px 10px; font-size: 16px; }
 #code { text-align: center; text-transform: uppercase; letter-spacing: .18em; font-variant-numeric: tabular-nums; }
-#signin .btn, #confirm .btn { min-height: 42px; font-size: 14px; font-weight: 600; }
+#signin .btn, #confirm .btn { min-height: 42px; }
 /* One button is the next step: "Email me a code", then "Sign in". */
-#signin .btn, #confirm .btn { background: var(--accent); border-color: var(--accent); color: var(--surface); }
-#signin:has(#signin-form:not([hidden])) #code-form .btn { background: var(--surface); border-color: var(--border); color: var(--text); font-weight: 400; }
-.admin:has(> #signin:not([hidden]), > #confirm:not([hidden])) > .notice {
-  position: static; width: 100%; max-width: 380px; margin-top: min(6vh, 48px); padding: 0 2px 10px;
-  font-size: 14px; text-align: center;
-}
-#signin .btn:hover, #confirm .btn:hover { filter: brightness(1.12); }
-/* The title with "Signed in as" under it; the button stays on the title's row. */
-.bar-title { flex: 1 1 0; min-width: 0; display: grid; }
-/* One row per place: its name, then the settings side by side; they wrap on a phone. */
-.places { display: grid; gap: 8px; }
-#place-form { margin-top: 8px; }
-.place { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20px; }
-.place h3 { flex: 1 1 12em; margin: 0 0 8px; font-size: 15px; overflow-wrap: anywhere; }
+#signin:has(#signin-form:not([hidden])) #code-form .btn { background: var(--fill); color: var(--text); font-weight: 400; }
+.side:has(> #signin:not([hidden]), > #confirm:not([hidden])) > .notice { position: static; padding: 0 2px 10px; font-size: 14px; text-align: center; }
+/* A place: its name and score, two sliders, then on or off. */
+.places { display: grid; gap: 10px; }
+.places .place { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); }
+.places .page-head, .places .actions { margin: 0; }
+.place .actions .btn { margin-left: auto; }
+.now { font-size: 13px; color: var(--text-2); }
+.now b { font-size: 18px; color: var(--text); font-variant-numeric: tabular-nums; }
+.slide { display: grid; grid-template-columns: 5em minmax(0, 1fr) 4.2em 2.8em; align-items: center; gap: 10px; font-size: 13px; color: var(--text-2); }
+#place-form { margin-top: 10px; }
+/* The report form: fields side by side; they wrap on a phone. */
+form.place { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20px; }
+.place h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
 .place label { font-size: 13px; max-width: 100%; }
 .place label.check { display: flex; align-items: center; gap: 6px; min-height: 34px; }
 .place input:not([type="checkbox"]), .place select {
   display: block; max-width: 100%; margin-top: 4px; font: inherit; color: var(--text); background: var(--surface);
-  border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; min-height: 34px;
+  border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; min-height: 40px;
 }
-.place input[type="range"] { width: 15em; padding: 0; border: 0; accent-color: var(--accent); }
-.place input[type="number"] { display: inline-block; width: 4.5em; margin-top: 0; }
+.place input[type="range"] { width: 100%; margin: 0; padding: 0; border: 0; accent-color: var(--accent); }
+.place input[type="number"] { width: 100%; margin: 0; padding: 4px 6px; }
 .place label.grow { flex: 1 1 14em; }
 .place label.grow input { width: 100%; }
 
 /* ── My observations: the map on the member page, the table on its own ───── */
-/* isolate: Leaflet's panes have z-indexes that would cover the message line. */
-.obs-map { height: min(50vh, 420px); margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); isolation: isolate; }
 /* A dot's fill is one of the five ramp steps (r1 to r5), as in its legend. */
 .r1 { --dot: var(--ramp-1); } .r2 { --dot: var(--ramp-2); } .r3 { --dot: var(--ramp-3); }
 .r4 { --dot: var(--ramp-4); } .r5 { --dot: var(--ramp-5); }
 .obs-dot { stroke: var(--text); fill: var(--dot); }
-/* All three are flex rows, which would show a hidden element. */
-.obs-key[hidden], #one-place[hidden], #signin-form[hidden] { display: none; }
-.obs-key { align-items: center; margin-top: 8px; }
-.obs-key .legend-ramp { flex: 1 1 16em; max-width: 26em; margin: 0; font-size: 12px; }
+.my-place { stroke: var(--oval); fill: var(--surface); }
+.obs-key .legend-ramp { margin: 10px 0 0; font-size: 12px; }
 .obs-key .legend-ramp i { background: var(--dot); }
 :root .leaflet-popup-content-wrapper, :root .leaflet-popup-tip { background: var(--surface); color: var(--text); }
 :root .leaflet-popup-content a { color: var(--accent); }
 .linklike { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
-.linklike:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* The file box looks like the button beside it: the browser's own "Browse...
    No file selected." is hidden, and still takes the keyboard. */
-.file-btn { display: inline-flex; align-items: center; position: relative; overflow-wrap: anywhere; }
-.file-btn[hidden] { display: none; }
+.file-btn { position: relative; overflow-wrap: anywhere; }
 .file-btn input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip-path: inset(50%); }
 .file-btn:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .file-btn:has(input:disabled) { opacity: .55; cursor: default; }
@@ -373,7 +374,17 @@ td.wrap { white-space: normal; min-width: 180px; }
 .share-box .linklike { color: inherit; }
 dialog ul { margin: 0 0 10px; padding-left: 20px; }
 .obs-photo { display: block; max-width: 100%; max-height: 50vh; margin: 10px 0; border-radius: 6px; }
-.obs-photo[hidden] { display: none; }
 dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0 0 12px; }
 dialog dt { color: var(--text-2); }
 dialog dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Phone: the page scrolls, the map on top, then its key, then the places. */
+@media (max-width: 800px), (max-height: 500px) {
+  .member { display: flex; flex-direction: column; height: auto; min-height: 100%; overflow: visible; }
+  .member .top, #places-map, .side, #seen { position: static; width: auto; }
+  #places-map { position: relative; flex: none; height: 38vh; }
+  #seen, .side { max-height: none; overflow: visible; border-radius: 0; box-shadow: none; }
+  .side { order: 1; }
+  .side:has(> #signin:not([hidden]), > #confirm:not([hidden])) { width: 100%; margin-top: 24px; }
+  :root .member .leaflet-top { top: 0; }
+}

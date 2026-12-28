@@ -92,7 +92,9 @@ class ConditionsOut(BaseModel):
     ovation: OvationOut
     calibration: CalibrationOut
     member_page: bool = False
-    """True at the address the member page is opened at, so the dashboard links to it."""
+    """True at the address the member page is opened at, so the other pages link to it."""
+    photos: bool = False
+    """Whether this server shows photos: the pages then link to the gallery."""
 
 
 class GridOut(BaseModel):
@@ -305,6 +307,7 @@ async def conditions(request: Request, response: Response):
         member_page=settings.member_enabled
         and request.headers.get("host", "").lower()
         == urlsplit(settings.public_base_url).netloc.lower(),
+        photos=bool(settings.photo_dir),
     )
 
 

@@ -211,9 +211,12 @@ def test_me_lists_only_my_own_subscriptions(api, on, people):
             {
                 "id": sub.id,
                 "address": "Logan, UT",
+                "lat": sub.lat,
+                "lon": sub.lon,
                 "threshold": 30.0,
                 "max_drive_minutes": None,
                 "active": True,
+                "score": None,
             }
         ],
         "alerted_sites": [],
@@ -226,6 +229,30 @@ def test_me_lists_only_my_own_subscriptions(api, on, people):
         and "Bozeman" not in r.text
         and who.manage_token not in r.text
     )
+
+
+def test_a_place_shows_the_score_of_its_last_check(api, on, people, memory_db):
+    """Only a check at home of the last hour: not a reach site's, nor an old one's."""
+    who, sub = people[ME]
+    now = utcnow()
+
+    def score():
+        r = api.get("/api/member/me", headers=bearer(who))
+        return r.json()["subscriptions"][0]["score"]
+
+    def log(minutes, value, **kw):
+        at = now - dt.timedelta(minutes=minutes)
+        kw = {"subscription_id": sub.id} | kw
+        memory_db.add(AlertLog(checked_at=at, visibility_score=value, **kw))
+        memory_db.commit()
+
+    log(61, 70.0)
+    log(1, 90.0, site_id=1)
+    log(1, 80.0, subscription_id=people[OTHER][1].id)
+    assert score() is None
+    log(20, 10.0)
+    log(5, 12.5)
+    assert score() == 12.5
 
 
 def test_a_member_cannot_change_another_recipients_subscription(
@@ -280,9 +307,12 @@ def test_patch_changes_only_the_fields_that_are_sent(api, on, people, memory_db)
     assert r.json() == {
         "id": sub.id,
         "address": "Logan, UT",
+        "lat": sub.lat,
+        "lon": sub.lon,
         "threshold": 55.5,
         "max_drive_minutes": 90,
         "active": False,
+        "score": None,
     }
 
     # 0 and null both turn reach off, as on POST /subscribe.
@@ -1656,7 +1686,7 @@ def test_the_page_of_all_observations_is_served_like_the_member_page(api, on, pe
     # the header goes straight back to the dashboard as well as to the alerts.
     assert r.text.count('<button class="x" aria-label="Close">') == 2
     assert js.count('.addEventListener("click", closeOutside);') == 2
-    assert '<a class="btn" href="/">Dashboard</a>' in r.text
+    assert '<a href="/">Map</a>' in r.text
     assert "JSON.stringify({ agree: true })" in js
     # What was seen is named in the report form's words, and the form links here.
     form = api.get("/static/account.html").text
@@ -2773,7 +2803,7 @@ def test_a_closed_account_is_not_invited(api, admin_is_me, smtp, people, memory_
 
 def test_the_admin_page_has_the_form_and_sends_only_the_sign_in(api, admin_is_me):
     page = api.get("/admin").text
-    assert '<section id="add" hidden>' in page and 'id="add-form"' in page
+    assert '<section class="box" id="add" hidden>' in page and 'id="add-form"' in page
     assert 'id="add-place"' not in page
     script = api.get("/static/admin.js").text
     # Shown only once the overview loaded with a sign-in, and sent in its own header.

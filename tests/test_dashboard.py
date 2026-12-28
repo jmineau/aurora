@@ -451,7 +451,7 @@ class TestConditions:
 
     def test_says_whether_the_member_page_is_here(self, web, monkeypatch):
         """
-        "My alerts" shows only at the PUBLIC_BASE_URL address.
+        "My alerts" shows only at the PUBLIC_BASE_URL address, on every page.
 
         Under another name the host may not publish /account.
         """
@@ -466,6 +466,34 @@ class TestConditions:
         assert member_page("AURORA.example.net") is True
         assert member_page("public.example.org") is False
         assert 'id="member-link" href="/account" hidden' in web.get("/").text
+
+    def test_every_page_has_the_same_links(self, web, monkeypatch):
+        """Each link is hidden until nav.js knows that its page is there for this visitor."""
+        links = {"/": "Map", "/gallery": "Gallery", "/account": "My alerts"}
+        links["/admin"] = "Admin"
+        for name, current in (
+            ("index", "Map"),
+            ("gallery", "Gallery"),
+            ("account", "My alerts"),
+            ("observations", "My alerts"),
+            ("admin", "Admin"),
+        ):
+            html = (common.STATIC_DIR / f"{name}.html").read_text()
+            nav = html[html.index('<nav class="tabs"') : html.index("</nav>")]
+            found = re.findall(
+                r'<a (?:id="\w+-link" )?href="([^"]+)"([^>]*)>([^<]+)<', nav
+            )
+            assert {href: text for href, _, text in found} == links, name
+            for href, rest, text in found:
+                shown = ' aria-current="page"' if text == current else " hidden"
+                assert rest == ("" if href == "/" and text != current else shown), name
+            assert html.index("/static/nav.js") < html.index(
+                f"/static/{'dashboard' if name == 'index' else name}.js"
+            )
+        monkeypatch.setattr(settings, "photo_dir", "")
+        assert web.get("/api/public/conditions").json()["photos"] is False
+        monkeypatch.setattr(settings, "photo_dir", "/photos")
+        assert web.get("/api/public/conditions").json()["photos"] is True
 
     def test_upstream_down_is_503(self, web):
         web.calls["fail"] = True
@@ -973,7 +1001,7 @@ class TestPage:
         js = web.get("/static/dashboard.js").text
         assert "^#(photo=)?" in js
         # The first grid fits the map to itself unless told that it is placed already.
-        assert js.count("state.fitted = true;") == 2
+        assert js.count("state.fitted = true;") == 3
 
     def test_page_scripts_never_use_innerhtml(self, web):
         """Untrusted text (inReach messages, place names) must go in via textContent."""

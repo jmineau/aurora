@@ -6,40 +6,60 @@
 <meta name="color-scheme" content="dark">
 <meta name="robots" content="noindex">
 <title>Aurora admin</title>
+<link rel="icon" href="/static/logo.svg">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body class="admin-page">
-<header class="bar">
-  <h1 id="title">Aurora admin</h1>
-  <div class="bar-end">
+<header class="top">
+  <a class="brand" href="/" aria-label="Aurora, the map"><img src="/static/logo.svg" width="30" height="30" alt=""><span>aurora</span></a>
+  <nav class="tabs" aria-label="Pages">
+    <a href="/">Map</a>
+    <a id="gallery-link" href="/gallery" hidden>Gallery</a>
+    <a id="member-link" href="/account" hidden>My alerts</a>
+    <a id="admin-link" href="/admin" aria-current="page">Admin</a>
+  </nav>
+</header>
+<div class="admin wide">
+  <div class="page-head">
+    <h1 class="sr">Admin</h1>
     <span class="updated" id="updated">Loading…</span>
-    <a class="btn" href="/">Dashboard</a>
     <button type="button" class="btn" id="reload">Reload</button>
   </div>
-</header>
-<div class="admin">
-  <p class="fine">inReach conversations are masked. Times are local to this browser.</p>
-  <h2>Service health</h2>
   <div class="cards" id="health"></div>
-  <h2>Calibration</h2>
-  <div id="calibration"><p class="fine">Loading…</p></div>
-  <h2>Channels</h2>
-  <div class="table-wrap" id="channels"></div>
-  <h2>Subscriptions</h2>
-  <div class="table-wrap" id="subscriptions"></div>
-  <section id="add" hidden>
-    <h2>Add a person</h2>
-    <form class="search" id="add-form">
-      <input id="add-email" type="email" autocomplete="off" required maxlength="254" aria-label="Their email address" placeholder="friend@example.com">
-      <button type="submit" class="btn">Add</button>
-    </form>
-    <p class="fine" id="add-message" role="status">They are mailed an invite to sign in at /account and add their places. They get no alerts before that.</p>
+  <div class="columns">
+    <section class="box">
+      <h2>Calibration</h2>
+      <div id="calibration"><p class="fine">Loading…</p></div>
+    </section>
+    <div>
+      <section class="box" id="add" hidden>
+        <h2>Invite a person</h2>
+        <form class="search" id="add-form">
+          <input id="add-email" type="email" autocomplete="off" required maxlength="254" aria-label="Their email address" placeholder="friend@example.com">
+          <button type="submit" class="btn main">Invite</button>
+        </form>
+        <p class="fine" id="add-message" role="status">They get alerts once they add a place.</p>
+      </section>
+      <section class="box">
+        <h2>Channels</h2>
+        <div class="table-wrap" id="channels"></div>
+      </section>
+      <section class="box">
+        <h2>Pending inReach pairings</h2>
+        <div class="table-wrap" id="pairings"></div>
+      </section>
+    </div>
+  </div>
+  <section class="box">
+    <h2>Subscriptions</h2>
+    <div class="table-wrap" id="subscriptions"></div>
   </section>
-  <h2>Pending inReach pairings</h2>
-  <div class="table-wrap" id="pairings"></div>
-  <h2>Recent alerts</h2>
-  <div class="table-wrap" id="alerts"></div>
+  <section class="box">
+    <h2>Recent alerts</h2>
+    <div class="table-wrap" id="alerts"></div>
+  </section>
 </div>
+<script src="/static/nav.js"></script>
 <script src="/static/admin.js"></script>
 </body>
 </html>
