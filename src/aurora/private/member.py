@@ -1072,8 +1072,10 @@ def put_photo(
                 db.commit()
         except Exception as exc:
             db.rollback()
-            with contextlib.suppress(OSError):
+            try:
                 photos.remove(folder, name)
+            except OSError as left:
+                log.warning("Photo %s was not saved, nor deleted: %s", name, left)
             if was_public:
                 # The old photo is still shared: the list may have dropped it.
                 with contextlib.suppress(OSError):

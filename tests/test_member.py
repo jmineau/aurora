@@ -2163,6 +2163,19 @@ def test_a_shared_photo_is_not_replaced_when_the_list_cannot_be_written(
     assert sorted(tmp_path.iterdir()) == before
 
 
+@pytest.mark.parametrize("fails", [["remove"], ["write_public", "remove"]])
+def test_a_photo_file_that_stays_behind_is_named_in_the_log(
+    api, people, shared, monkeypatch, tmp_path, caplog, fails
+):
+    path, me = photo_path(shared), bearer(people[ME][0])
+    with monkeypatch.context() as failing:
+        for name in fails:
+            failing.setattr(photos, name, broken)
+        api.put(path, headers=me, content=jpeg("green"))
+    (left,) = {f.name[:32] for f in tmp_path.glob("*.jpg")} - {shared.photo}
+    assert left in caplog.text
+
+
 def test_a_shared_photo_stays_on_the_map_when_its_replacement_is_not_saved(
     api, people, shared, memory_db, monkeypatch, tmp_path
 ):
