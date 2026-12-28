@@ -11,6 +11,7 @@ import re
 from typing import ClassVar
 
 from sqlalchemy.orm import Session
+from twilio.http.http_client import TwilioHttpClient
 from twilio.request_validator import RequestValidator
 from twilio.rest import Client
 
@@ -51,7 +52,12 @@ _client: Client | None = None
 def _get_client() -> Client:
     global _client
     if _client is None:
-        _client = Client(settings.twilio_account_sid, settings.twilio_auth_token)
+        _client = Client(
+            settings.twilio_account_sid,
+            settings.twilio_auth_token,
+            # Twilio's default has no timeout, and the check cycle waits for the send.
+            http_client=TwilioHttpClient(timeout=20),
+        )
     return _client
 
 

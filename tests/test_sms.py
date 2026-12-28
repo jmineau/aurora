@@ -1,12 +1,14 @@
 """
 Tests for optional Twilio config (collect-only mode) and the SMS wrapper.
 
-No HTTP calls are made; the Twilio client is never constructed.
+No HTTP calls are made: the one test that sends stops at ``requests``.
 """
 
 import pytest
+import requests
 from pydantic import ValidationError
 
+from aurora import channels
 from aurora.channels import sms
 from aurora.config import Settings
 
@@ -60,3 +62,17 @@ def test_send_sms_disabled_does_not_touch_twilio(no_twilio_env, monkeypatch):
 
     monkeypatch.setattr(sms, "_get_client", _fail)
     assert sms.send_sms("+10000000000", "test") is None
+
+
+def test_a_twilio_that_never_answers_is_a_failed_send(monkeypatch):
+    # The check cycle waits for the send: without a timeout it would never end.
+    timeouts = []
+
+    def _stalled(self, request, *, timeout, **kwargs):
+        timeouts.append(timeout)
+        raise requests.ReadTimeout("no answer")
+
+    monkeypatch.setattr(requests.Session, "send", _stalled)
+    monkeypatch.setattr(sms, "_client", None)
+    assert channels.deliver("sms", "+15551234567", "s", "b").ok is False
+    assert timeouts == [20]
