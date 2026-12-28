@@ -116,6 +116,8 @@ select { padding: 6px 10px; }
   box-shadow: var(--shadow); font-size: 13px; line-height: 1.35; padding: 6px 8px;
 }
 .leaflet-tooltip.cell-tip::before { display: none; }
+/* A finger has no hover: the label would stay after a tap, which opens the card anyway. */
+@media (hover: none) { .leaflet-tooltip.cell-tip { display: none; } }
 .cell-tip b { font-variant-numeric: tabular-nums; }
 
 .raster { image-rendering: pixelated; }
@@ -253,14 +255,17 @@ dialog p { margin: 0 0 10px; }
   #point, #dock { position: static; width: auto; max-height: none; overflow: visible; padding: 0; box-shadow: none; border-radius: 0; }
   #point { margin-bottom: 18px; }
   #dock { flex-wrap: wrap; gap: 10px 24px; }
+  :root .map-page .leaflet-bottom { bottom: var(--cover, 0px); }
   .map-key { flex: 1 1 100%; }
   #kp-chart { order: 1; flex-basis: 100%; max-width: none; }
   .banner { top: 122px; width: max-content; max-width: calc(100vw - 24px); }
 }
-/* A phone on its side: the header stays one row, or no map is left. */
+/* A phone on its side: the header stays one row and the sheet goes to the left, or no map is left. */
 @media (min-width: 600px) and (max-height: 500px) {
   .top { flex-wrap: nowrap; }
   #search { order: 0; width: 240px; }
+  #sheet { right: auto; width: 44vw; max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px); border-radius: 0 16px 0 0; }
+  .map-page .leaflet-control-attribution { max-width: 54vw; }
   .banner { top: 68px; }
 }
 

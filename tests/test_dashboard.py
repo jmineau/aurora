@@ -1008,6 +1008,11 @@ class TestPage:
         # A member's own place opens by itself and stays out of the address bar.
         assert "if (!home) history.replaceState" in js
         assert "mine.address, true)" in js
+        # The dock scrolls inside the phone's sheet, so the sheet's height is what covers the map.
+        assert (
+            'return aside() ? 0 : $("sheet").offsetHeight || $("dock").offsetHeight;'
+            in js
+        )
 
     def test_page_scripts_never_use_innerhtml(self, web):
         """Untrusted text (inReach messages, place names) must go in via textContent."""

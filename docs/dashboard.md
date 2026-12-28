@@ -37,7 +37,8 @@ The map fills the window, with cards on it.
   the data sources.
 - **Photos** that members chose to share, on the map and in a gallery at
   `/gallery`, where the host keeps photos ([sharing one](alerts.md#a-photo-of-the-night)).
-- One dark theme, to be read at night; it works on a phone.
+- One dark theme, to be read at night. On a phone the cards are a sheet at the
+  bottom, or on the left when the phone is on its side.
 
 ## Things to know
 

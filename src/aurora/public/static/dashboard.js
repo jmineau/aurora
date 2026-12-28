@@ -106,27 +106,35 @@
     .setView([52, -105], 3);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 10,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, ' +
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, ' +
       '<a href="https://www.swpc.noaa.gov/products/aurora-30-minute-forecast">NOAA SWPC</a>, ' +
       '<a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0), <a href="https://github.com/jmineau/aurora">source</a>'
   }).addTo(map);
   L.control.zoom({ position: "bottomright" }).addTo(map);
 
   // The cards lie over the map: what must stay in view goes in the part they
-  // leave free.  On a phone they are one sheet at the bottom.
+  // leave free.  On a phone they are one sheet: at the bottom, or on the left
+  // when the phone is on its side.  On a wide screen the sheet has no size.
+  function aside() { return $("sheet").offsetWidth > 0 && $("sheet").offsetWidth < $("map").offsetWidth; }
   function free() {
-    var phone = getComputedStyle($("sheet")).display !== "contents";
+    var phone = $("sheet").offsetWidth > 0;
     return {
-      paddingTopLeft: [phone || $("point").hidden ? 20 : 380, phone ? 132 : 84],
+      paddingTopLeft: [aside() ? $("sheet").offsetWidth + 20 : phone || $("point").hidden ? 20 : 380, $("top").offsetHeight + 16],
       paddingBottomRight: [20, cover() + 20]
     };
   }
-  function cover() { return Math.max($("sheet").offsetHeight, $("dock").offsetHeight); }
+  // The height covered at the bottom.  The sheet scrolls, so the dock in it can be taller than what shows.
+  function cover() { return aside() ? 0 : $("sheet").offsetHeight || $("dock").offsetHeight; }
   var resized = new ResizeObserver(function () {
     document.documentElement.style.setProperty("--cover", cover() + "px");
   });
   resized.observe($("sheet"));  // the phone's sheet; on a wide screen it has no box of its own
   resized.observe($("dock"));
+  map.attributionControl.setPrefix(false);  // the credits fit on one line of a phone without it
+  // A phone was turned: the open point stays in the part that is free now.
+  map.on("resize", function () {
+    if (state.point && !state.point.dragged) map.panInside([state.point.lat, state.point.lon], free());
+  });
 
   var ovalLayer = L.layerGroup().addTo(map);
   var gridLayer = L.layerGroup().addTo(map);
