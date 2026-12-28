@@ -33,6 +33,7 @@ import datetime as dt
 import logging
 import secrets
 
+import numpy as np
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
@@ -259,7 +260,7 @@ class AdminOverviewOut(BaseModel):
 
 class LabelOut(BaseModel):
     score: float
-    """The score the server gave (or, on a reconstructed night, would have)."""
+    """What the model in use gives those conditions, 0 to 100."""
     saw_aurora: bool
 
 
@@ -316,10 +317,72 @@ def _mask_sender(sender: str | None) -> str | None:
 
 
 @router.get(
+    "/api/admin/calibration",
+    response_model=AdminCalibrationOut,
+    tags=["admin"],
+    summary="The labels so far, and what a fit to them would change.",
+)
+def calibration(request: Request, response: Response, db: Session = Depends(get_db)):
+    # Here, not at the top: it loads scipy.stats, some 30 MB nothing else needs.
+    from aurora.calibration import fit
+
+    response.headers.update(_NO_STORE)
+    cal = fit.calibrate(db)
+    X, saw = fit.assemble_dataset(db)
+    blank = cal.n_samples - cal.n_positive
+    in_use = request.app.state.checker.calibration
+    weights = {
+        name: in_use.coefficients.get(name, 0.0) if in_use else hand
+        for name, hand in cal.prior.items()
+    }
+    # Scored again from the logged conditions: a reconstructed night has no score
+    # of its own, and an older one has the score of the model of that time.
+    beta = np.array(list(weights.values()))
+    scores = 100 * (
+        fit.predict_proba(X, in_use.intercept, beta) if in_use else np.exp(X @ beta)
+    )
+    skill = None
+    if min(cal.n_positive, blank) >= fit.MIN_PER_KIND:
+        share = cal.n_positive / cal.n_samples
+        skill = SkillOut(
+            **cal.metrics["cv"],
+            brier_of_average=share * (1 - share),
+            reliability=cal.metrics["reliability"],
+        )
+    return AdminCalibrationOut(
+        in_use=calibration_out(request),
+        needed=fit.MIN_PER_KIND,
+        seen=cal.n_positive,
+        blank=blank,
+        waiting=db.query(Observation)
+        # What the daily look-up takes (backfill.link_pending): a stray Y has no place.
+        .filter(
+            Observation.alert_log_id.is_(None),
+            Observation.lat.isnot(None),
+            Observation.lon.isnot(None),
+        )
+        .count(),
+        labels=[
+            LabelOut(score=score, saw_aurora=bool(y))
+            for score, y in zip(scores, saw, strict=True)
+        ],
+        weights=[
+            WeightOut(
+                factor=name,
+                in_use=weights[name],
+                fitted=fitted,
+            )
+            for name, fitted in cal.coefficients.items()
+        ],
+        skill=skill,
+    )
+
+
+@router.get(
     "/api/admin/overview",
     response_model=AdminOverviewOut,
     tags=["admin"],
-    summary="Everything the admin page shows.",
+    summary="Health, channels, subscriptions, pairings and recent alerts.",
 )
 def overview(request: Request, response: Response, db: Session = Depends(get_db)):
     response.headers.update(_NO_STORE)
@@ -449,55 +512,6 @@ def refuse_undoable(db: Session, address: str) -> None:
 # The invite is a mail to an address the admin typed: a stolen sign-in must
 # not turn the server into a way to mail strangers.
 _invite_budget = Budget(per_minute=10, per_day=100)
-
-
-@router.get(
-    "/api/admin/calibration",
-    response_model=AdminCalibrationOut,
-    tags=["admin"],
-    summary="The labels so far, and what a fit to them would change.",
-)
-def calibration(request: Request, response: Response, db: Session = Depends(get_db)):
-    # Here, not at the top: it loads scipy.stats, some 30 MB nothing else needs.
-    from aurora.calibration import fit
-
-    response.headers.update(_NO_STORE)
-    cal = fit.calibrate(db)
-    blank = cal.n_samples - cal.n_positive
-    in_use = request.app.state.checker.calibration
-    skill = None
-    if min(cal.n_positive, blank) >= fit.MIN_PER_KIND:
-        share = cal.n_positive / cal.n_samples
-        skill = SkillOut(
-            **cal.metrics["cv"],
-            brier_of_average=share * (1 - share),
-            reliability=cal.metrics["reliability"],
-        )
-    return AdminCalibrationOut(
-        in_use=calibration_out(request),
-        needed=fit.MIN_PER_KIND,
-        seen=cal.n_positive,
-        blank=blank,
-        waiting=db.query(Observation)
-        .filter(Observation.alert_log_id.is_(None))
-        .count(),
-        labels=[
-            LabelOut(score=score, saw_aurora=saw)
-            for saw, score in db.query(
-                Observation.saw_aurora, AlertLog.visibility_score
-            ).join(AlertLog, Observation.alert_log_id == AlertLog.id)
-            if score is not None
-        ],
-        weights=[
-            WeightOut(
-                factor=name,
-                in_use=(in_use.coefficients if in_use else cal.prior)[name],
-                fitted=fitted,
-            )
-            for name, fitted in cal.coefficients.items()
-        ],
-        skill=skill,
-    )
 
 
 @router.post(

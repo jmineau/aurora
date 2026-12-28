@@ -17,6 +17,7 @@ import httpx
 import pytest
 
 from aurora import openmeteo
+from aurora.calibration.model import Calibration
 from aurora.config import Settings, settings
 from aurora.db import AlertLog, InReachConversation, Observation, Subscription
 from aurora.factors import kp_outlook
@@ -969,7 +970,10 @@ class TestPage:
         assert 'id="gallery-link" href="/gallery" hidden' in web.get("/").text
         # "Show on map" leads to the photo's patch: the two ends of one hash.
         assert '"/#photo=" + p.lat' in web.get("/static/gallery.js").text
-        assert "^#(photo=)?" in web.get("/static/dashboard.js").text
+        js = web.get("/static/dashboard.js").text
+        assert "^#(photo=)?" in js
+        # The first grid fits the map to itself unless told that it is placed already.
+        assert js.count("state.fitted = true;") == 2
 
     def test_page_scripts_never_use_innerhtml(self, web):
         """Untrusted text (inReach messages, place names) must go in via textContent."""
@@ -1193,11 +1197,11 @@ class TestAdminAuth:
             d["health"]["scheduler_running"] is False and d["health"]["last_check_at"]
         )
 
-    def test_calibration_says_what_a_fit_would_change(self, web, seeded):
+    def test_calibration_says_what_a_fit_would_change(self, web, seeded, monkeypatch):
         def report(saw, n, cloud, linked=True):
             for _ in range(n):
-                snap = AlertLog(
-                    visibility_score=80.0 if saw else 10.0,
+                snap = AlertLog(  # reconstructed: no score of its own
+                    backfilled=True,
                     ovation_prob=60.0,
                     kp_index=6.0,
                     cloud_cover=cloud,
@@ -1230,21 +1234,47 @@ class TestAdminAuth:
 
         # One kind of label only has no AUC: the answer must still be valid JSON.
         report(True, 12, cloud=5.0)
-        report(False, 1, cloud=95.0, linked=False)
+        report(False, 1, cloud=95.0, linked=False)  # a stray N: no place to look up
+        seeded.add(
+            Observation(
+                recipient=EMAIL,
+                observed_at=dt.datetime(2026, 12, 10, 8, 0),
+                saw_aurora=True,
+                lat=41.9,
+                lon=-112.7,
+            )
+        )
+        seeded.commit()
         d = get()
         assert (d["seen"], d["blank"], d["waiting"], d["skill"]) == (12, 0, 1, None)
 
         report(False, 12, cloud=95.0)
         d = get()
         assert (d["seen"], d["blank"], len(d["labels"])) == (12, 12, 24)
-        assert {(x["score"], x["saw_aurora"]) for x in d["labels"]} == {
-            (80.0, True),
-            (10.0, False),
-        }
+        seen = {x["score"] for x in d["labels"] if x["saw_aurora"]}
+        blank = {x["score"] for x in d["labels"] if not x["saw_aurora"]}
+        assert 0 <= max(blank) < min(seen) <= 100
         # Cloud alone tells these nights apart.
         assert d["skill"]["brier"] < d["skill"]["brier_of_average"] == 0.25
         assert d["skill"]["roc_auc"] == 1.0
         assert sum(r["count"] for r in d["skill"]["reliability"]) == 24
+
+        # With a fit loaded, its weights are the ones in use, and it gives the scores.
+        # A file from before a factor was added has none for it: 0, as in scoring.
+        cal = Calibration(
+            intercept=0.0,
+            coefficients={"cloud": 0.0},
+            prior={},
+            l2=1.0,
+            n_samples=24,
+            n_positive=12,
+            metrics={},
+        )
+        monkeypatch.setattr(web.app.state.checker, "calibration", cal)
+        d = get()
+        assert d["in_use"]["active"] is True
+        assert {w["in_use"] for w in d["weights"]} == {0.0}
+        assert {x["score"] for x in d["labels"]} == {50.0}
 
     def test_backfilled_snapshots_are_not_counted_as_checks(self, web, seeded):
         seeded.add(AlertLog(visibility_score=90.0, alerted=True, backfilled=True))

@@ -30,8 +30,9 @@ changes nothing: `aurora-calibrate` is still what writes a fit.
 - **Saw aurora, Saw nothing**: labels so far, out of the ten of each kind that
   `aurora-calibrate` needs. "Waiting" counts reports without conditions, which
   the fit skips. A report made in daylight waits for good.
-- **Score on the nights people reported**: one dot per label, at the score its
-  snapshot has. With a good model the two rows sit apart.
+- **Score on the nights people reported**: one dot per label, at the score the
+  model in use gives that night's conditions. With a good model the two rows sit
+  apart.
 - **Weights**: the ones in use, and what a fit to today's labels would make them.
 - With ten of each kind: the cross-validated Brier score, beside that of always
   answering the average, and the AUC; and how often the aurora was seen when the fit

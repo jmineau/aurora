@@ -742,6 +742,7 @@
     if (m[1]) {
       // "Show on map" in the gallery: the photo's patch, which may be of any night.
       $("photos-range").value = "0";
+      state.fitted = true;  // or the first grid would zoom back out
       map.setView([+m[2], +m[3]], 7);
     } else selectPoint(+m[2], +m[3], true);
   }

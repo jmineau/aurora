@@ -1,4 +1,4 @@
-/* Aurora admin page: renders GET /api/admin/overview, and adds a person.
+/* Aurora admin page: renders GET /api/admin/overview and /calibration, and adds a person.
    Two ways in: the browser sends the Basic credentials it was given for /admin,
    or this page sends the sign-in the account page stored (the admin's own).
    Everything is inserted with textContent (inReach messages are untrusted text). */
@@ -165,11 +165,10 @@
     var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all);
     var weights = box.appendChild(el("div", "plot"));
     d.weights.forEach(function (w) {
-      var change = w.fitted - w.in_use;
       track(weights, FACTORS[w.factor] || w.factor, [
         { at: w.in_use, cls: "", title: "In use: " + w.in_use.toFixed(2) },
         { at: w.fitted, cls: "fitted", title: "Fitted: " + w.fitted.toFixed(2) }
-      ], lo, hi, Math.abs(change) < 0.005 ? "same" : (change > 0 ? "+" : "−") + Math.abs(change).toFixed(2));
+      ], lo, hi, w.in_use.toFixed(2) + " → " + w.fitted.toFixed(2));
     });
     axis(weights, [lo.toFixed(1), hi.toFixed(1)]);
     key(box, [["", "in use"], ["fitted", "fitted to these reports" + (d.skill ? "" : ", too few to use yet")]]);
@@ -181,7 +180,7 @@
         track(said, Math.round(100 * r.mean_predicted) + "%", [
           { at: r.mean_predicted, cls: "", title: "Said " + Math.round(100 * r.mean_predicted) + "%" },
           { at: r.observed_freq, cls: "fitted", title: "Seen " + Math.round(100 * r.observed_freq) + "%" }
-        ], 0, 1, r.count + (r.count === 1 ? " night" : " nights"));
+        ], 0, 1, "seen " + Math.round(100 * r.observed_freq) + "%, " + r.count + (r.count === 1 ? " night" : " nights"));
       });
       axis(said, ["0%", "50%", "100%"]);
       key(box, [["", "said"], ["fitted", "seen"]]);

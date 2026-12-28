@@ -83,7 +83,8 @@
   // between two steps stays, and is what shows.
   function slider(label, value, max, step, unit, per) {
     var l = el("label", "", label + " "), box = l.appendChild(el("input")), i = el("input"), moved = false;
-    function show(v) { box.value = String(Math.round(v / per * 100) / 100); }
+    function show(v) { box.value = String(Math.round(v / per * 100) / 100); spoken(); }
+    function spoken() { i.setAttribute("aria-valuetext", box.value + unit); }
     box.type = "number";
     box.min = "0";
     box.max = String(max / per);
@@ -94,12 +95,12 @@
     i.max = String(max);  // before the value, which is cut to it
     i.step = String(step);
     i.value = String(value || 0);
-    i.setAttribute("aria-label", label + unit);
+    i.setAttribute("aria-label", label);
     show(value || 0);
     i.addEventListener("input", function () { moved = true; show(Number(i.value)); });
-    box.addEventListener("input", function () { moved = true; i.value = String(box.value * per); });
+    box.addEventListener("input", function () { moved = true; i.value = String(box.value * per); spoken(); });
     l.appendChild(i);
-    return { label: l, value: function () { return moved ? Math.round(box.value * per) : undefined; } };
+    return { label: l, value: function () { return !moved ? undefined : per === 1 ? Number(box.value) : Math.round(box.value * per); } };
   }
 
   function place(sub) {
