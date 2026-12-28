@@ -8,6 +8,7 @@ settings validation, and Y/N replies read from the mailbox.
 import datetime as dt
 import smtplib
 from email.message import EmailMessage
+from email.utils import getaddresses
 
 import pytest
 
@@ -99,6 +100,38 @@ def smtp(monkeypatch):
     return cfg
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "alerts@example.com",
+        "Alerts@Example.com",
+        "Aurora Alerts <alerts@example.com>",
+        "  J. O'Neil-2 <a.b+c@mail.example.com> ",
+    ],
+)
+def test_smtp_from_is_an_address_or_a_name_and_an_address(value):
+    assert Settings(_env_file=None, smtp_from=value).smtp_from == value.strip()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Aurora Alerts alerts@example.com",
+        "Aurora Alerts <alerts@example.com",
+        "<alerts@example.com>",
+        "Aurora, Alerts <alerts@example.com>",
+        '"Aurora" <alerts@example.com>',
+        "Aurora <alerts@example.com>\nBcc: x@y.com",
+        "Aurora <a@example.com>, b@example.com",
+        "not an address",
+    ],
+)
+def test_smtp_from_refuses_what_a_header_would_mangle(value):
+    with pytest.raises(ValueError, match="SMTP_FROM must be"):
+        Settings(_env_file=None, smtp_from=value)
+
+
 class TestSend:
     def test_sends_alert_with_reply_to(self, smtp):
         mid = channels.get_notifier("email").send(
@@ -123,6 +156,25 @@ class TestSend:
         )
         channels.get_notifier("email").send(ADDR, "s", "b")
         assert FakeSMTP.instances[0].sent[0]["From"] == "alerts@example.com"
+
+    def test_smtp_from_may_carry_a_name(self, smtp, monkeypatch):
+        monkeypatch.setattr(
+            email_channel,
+            "settings",
+            smtp.model_copy(update={"smtp_from": "Aurora Alerts <alerts@example.com>"}),
+        )
+        mid = channels.get_notifier("email").send(ADDR, "s", "b")
+        msg = FakeSMTP.instances[0].sent[0]
+        (sender,) = msg["From"].addresses
+        assert (sender.display_name, sender.addr_spec) == (
+            "Aurora Alerts",
+            "alerts@example.com",
+        )
+        assert msg["Reply-To"] == "Aurora Alerts <alerts@example.com>"
+        # The id is built from the address alone, not from "example.com>".
+        assert mid.endswith("@example.com>") and not mid.endswith(">>")
+        # smtplib takes the envelope sender from this header.
+        assert getaddresses([msg["From"]])[0][1] == "alerts@example.com"
 
     def test_port_465_uses_implicit_tls(self, smtp, monkeypatch):
         monkeypatch.setattr(

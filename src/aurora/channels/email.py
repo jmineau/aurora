@@ -14,7 +14,7 @@ import logging
 import re
 import smtplib
 from email.message import EmailMessage
-from email.utils import make_msgid
+from email.utils import make_msgid, parseaddr
 from typing import ClassVar
 
 from sqlalchemy.orm import Session
@@ -79,7 +79,10 @@ class EmailNotifier:
         msg["To"] = recipient
         msg["Reply-To"] = sender
         msg["Subject"] = subject
-        msg["Message-ID"] = make_msgid(domain=sender.rpartition("@")[2] or None)
+        # SMTP_FROM may carry a name; the id takes the domain of the address alone.
+        msg["Message-ID"] = make_msgid(
+            domain=parseaddr(sender)[1].rpartition("@")[2] or None
+        )
         msg.set_content(body)
         try:
             with self._connect() as conn:
