@@ -85,11 +85,7 @@
     table($("subscriptions"), [
       { label: "#", cls: "num", get: function (r) { return String(r.id); } },
       { label: "Channel", get: function (r) { return r.channel; } },
-      { label: "Recipient", get: function (r) {
-        var who = el("span", "", r.recipient_masked);
-        if (r.email) who.title = r.email;
-        return who;
-      } },
+      { label: "Recipient", get: function (r) { return r.recipient; } },
       { label: "Location", get: function (r) { return r.address; } },
       { label: "Threshold", cls: "num", get: function (r) { return num(r.threshold); } },
       { label: "Status", get: function (r) { return r.active ? pill("active", "good") : pill("inactive", "off"); } },

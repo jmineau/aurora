@@ -16,8 +16,8 @@ ADMIN_PASSWORD=<what that printed>
 ```
 
 The browser then asks for the user name `admin` and that password (HTTP Basic
-auth), and `/admin` shows service health, channel status, subscriptions with recipients
-masked (hover over one to see a full email address), pending inReach pairings and recent alerts. With the password alone
+auth), and `/admin` shows service health, channel status, subscriptions with their
+email address or phone number, pending inReach pairings and recent alerts. With the password alone
 it is read-only.
 
 ## Opening it with your own sign-in
@@ -38,7 +38,7 @@ then loads with the sign-in that browser already holds. Anyone else who opens
 - Whoever can read that mailbox can open the admin page, by asking for a
   sign-in code. A mail already in the mailbox opens nothing: a code works for
   15 minutes and once. The page has every subscriber's email
-  address and place, and the last inReach messages, and with this sign-in it
+  address or phone number and place, and the last inReach messages, and with this sign-in it
   can [add a person](#adding-a-person).
 - The sign-in does not open the private JSON API below. That takes the
   password, so set `ADMIN_PASSWORD` as well before the server is reachable from

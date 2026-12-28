@@ -21,11 +21,9 @@ takes the admin's sign-in only (``require_admin_member``), never the password:
 a browser sends Basic credentials with a request another site starts, but no
 site can make it send that header.
 
-The page writes recipients masked, since it may be open on a shared screen; a
-subscriber's email address is sent in full too and shows on hover.  Inbound
-senders and phone numbers are sent masked only.  inReach reply tokens and
-conversation ids are never sent in full: they are capabilities (anyone holding
-one can message the device).
+The page shows subscribers' email addresses and phone numbers in full: only the
+host can open it.  inReach reply tokens and conversation ids are never sent in
+full: they are capabilities (anyone holding one can message the device).
 """
 
 from __future__ import annotations
@@ -217,9 +215,8 @@ class CountsOut(BaseModel):
 class AdminSubscriptionOut(BaseModel):
     id: int
     channel: str
-    recipient_masked: str
-    email: str | None
-    """The full address, for an email subscription only."""
+    recipient: str
+    """The email address or phone number; masked for inReach."""
     address: str
     lat: float
     lon: float
@@ -341,8 +338,9 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
             AdminSubscriptionOut(
                 id=s.id,
                 channel=s.channel,
-                recipient_masked=channels.mask_recipient(s.recipient),
-                email=s.recipient if s.channel == "email" else None,
+                recipient=channels.mask_recipient(s.recipient)
+                if s.channel == channels.InReachNotifier.channel
+                else s.recipient,
                 address=s.address,
                 lat=s.lat,
                 lon=s.lon,

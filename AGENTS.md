@@ -307,8 +307,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   the code and the token it read).
 - The modules in `private/` import the database, so the public modules must not
   import them (the import-linter contract names the folder).
-- The admin page writes recipients masked; only a subscriber's email address is
-  returned in full, for the hover. It never returns an inReach token.
+- The admin page shows subscribers' email addresses and phone numbers in full. It
+  masks inReach conversations and never returns an inReach token.
   **An admin route that changes state takes `admin.require_admin_member`**
   (the admin's member sign-in only), as `POST /api/admin/people` does:
   browsers send Basic credentials on cross-site requests, so the password

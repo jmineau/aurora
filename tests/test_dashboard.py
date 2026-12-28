@@ -1128,13 +1128,11 @@ class TestAdminAuth:
         assert r.headers["cache-control"] == "no-store"
         assert r.headers["content-security-policy"] == common.CONTENT_SECURITY_POLICY
 
-    def test_overview_masks_recipients_and_tokens(self, web, seeded):
+    def test_overview_shows_recipients_but_no_inreach_ids_or_tokens(self, web, seeded):
         r = web.get("/api/admin/overview", auth=("admin", ADMIN_PW))
         assert r.status_code == 200, r.text
         assert r.headers["cache-control"] == "no-store"
         for secret in (
-            PHONE,
-            PHONE[-10:],
             INREACH_KEY,
             INREACH_TOKEN,
             PENDING_KEY,
@@ -1144,20 +1142,13 @@ class TestAdminAuth:
         ):
             assert secret not in r.text, secret
         d = r.json()
-        # Only a subscriber's email is sent in full, for the page to show on hover.
-        assert {s["channel"]: s["email"] for s in d["subscriptions"]} == {
-            "sms": None,
+        # An inReach conversation is a way to message the device: never in full.
+        assert {s["channel"]: s["recipient"] for s in d["subscriptions"]} == {
+            "sms": PHONE,
             "email": EMAIL,
-            "inreach": None,
-        }
-        masked = {s["channel"]: s["recipient_masked"] for s in d["subscriptions"]}
-        assert masked == {
-            "sms": "...4567",
-            "email": "p...@example.com",
             "inreach": "...CRET",
         }
         assert not {
-            "recipient",
             "phone",
             "token",
             "latest_token",
