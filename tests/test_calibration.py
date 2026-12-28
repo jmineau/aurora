@@ -349,11 +349,16 @@ class TestAssembleAndCalibrate:
         assert loaded.intercept == pytest.approx(cal.intercept)
 
     @pytest.mark.parametrize(
-        ("saw", "blank", "writes"),
-        [(1, 0, False), (0, 12, False), (12, 9, False), (10, 10, True)],
+        ("saw", "blank", "writes", "earlier"),
+        [
+            (1, 0, False, None),
+            (0, 12, False, None),
+            (12, 9, False, object()),
+            (10, 10, True, None),
+        ],
     )
     def test_the_command_writes_only_with_enough_of_both_labels(
-        self, db, monkeypatch, capsys, saw, blank, writes
+        self, db, monkeypatch, capsys, saw, blank, writes, earlier
     ):
         import aurora.db
         from aurora.calibration.fit import main
@@ -363,12 +368,15 @@ class TestAssembleAndCalibrate:
         monkeypatch.setattr(aurora.db, "init_db", lambda: None)
         monkeypatch.setattr(aurora.db, "SessionLocal", lambda: db)
         monkeypatch.setattr(Calibration, "to_json", lambda self: written.append(self))
+        monkeypatch.setattr(Calibration, "load", lambda: earlier)
         monkeypatch.setattr("sys.argv", ["aurora-calibrate"])
         if writes:
             main()
         else:
-            with pytest.raises(SystemExit, match=f"there are {saw} and {blank}"):
+            with pytest.raises(SystemExit, match=f"there are {saw} and {blank}") as e:
                 main()
+            # An earlier file may be a bad one: the refusal says it is still in use.
+            assert ("still in use" in str(e.value)) == (earlier is not None)
         assert len(written) == writes
         assert "Aurora model calibration" in capsys.readouterr().out
 

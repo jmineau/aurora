@@ -70,8 +70,9 @@ no feature for daylight.
 With Docker: `docker compose run --rm aurora aurora-calibrate`.
 
 The command always prints the report, but writes the file only when there are at
-least ten sightings and ten nights with nothing seen. With fewer it says so and
-exits with status 1, and an existing file stays as it was. A fit to one kind of
+least ten sightings and ten reports of nothing seen. With fewer it says so and
+exits with status 1, and an existing file stays in use: delete it to go back to
+the hand weights. A fit to one kind of
 label alone would score every dark night near 100, or near 0.
 
 The report gives the Brier score, ROC AUC, precision and recall at a threshold,

@@ -129,6 +129,21 @@ class TestHourlyCache:
             w = await weather.fetch_weather(client, 41.0, -111.0)
             assert w.cloud_cover == 5.0
 
+    async def test_the_wait_never_serves_a_forecast_past_the_stale_limit(
+        self, meteo, clock
+    ):
+        near, far = (41.0, -111.0), (30.0, -90.0)
+        async with meteo.client() as client:
+            await weather.fetch_weather(client, *far)
+            clock["now"] += openmeteo.STALE_LIMIT_S - 1800
+            await weather.fetch_weather(client, *near)
+            clock["now"] += openmeteo.FORECAST_TTL_S + 1
+            meteo.fail = True
+            await weather.fetch_weather(client, *near)  # fails: the wait begins
+            # The other place's forecast is over 6 h old by now, wait or not.
+            with pytest.raises(httpx.HTTPStatusError):
+                await weather.fetch_weather(client, *far)
+
     async def test_failed_refresh_does_not_use_a_forecast_hours_old(self, meteo, clock):
         async with meteo.client() as client:
             await weather.fetch_weather(client, 41.0, -111.0)

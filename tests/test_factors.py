@@ -480,8 +480,14 @@ class TestKpStaleFallback:
     async def test_too_old_a_value_is_not_used(self, monkeypatch, cached_kp):
         import httpx
 
-        then = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=31)
-        monkeypatch.setattr(kp_module, "_cache", (4.33, then, then))
+        # Downloaded 10 minutes ago, but its newest estimate is 31 minutes old:
+        # the limit counts from the data's own time.
+        now = dt.datetime.now(dt.UTC)
+        monkeypatch.setattr(
+            kp_module,
+            "_cache",
+            (4.33, now - dt.timedelta(minutes=31), now - dt.timedelta(minutes=10)),
+        )
         requests = []
         failing = _failing(requests, (503, b""))
         async with httpx.AsyncClient(transport=failing) as client:

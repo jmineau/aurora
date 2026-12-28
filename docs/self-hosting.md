@@ -171,7 +171,7 @@ ingress:
 - **SMS costs money** per text and needs Twilio's A2P 10DLC registration in the
   US. Email is free. inReach messages count against the device owner's plan.
 - **The score is uncalibrated** until you collect at least ten sightings and ten
-  nights with nothing seen, run
+  reports of nothing seen, run
   `docker compose run --rm aurora aurora-calibrate` and restart the server. See
   [Collecting observations](collecting-observations.md).
 

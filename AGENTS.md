@@ -338,7 +338,9 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   is a minute later, not at the next check of the cycle. The NOAA
   caches fall back the same way (OVATION 1 h, Kp 30 min), and the limit counts
   from the time inside the data too: a file NOAA stopped updating is a failed
-  refresh, however well it downloads.
+  refresh, however well it downloads. OVATION's time is the one its grid is
+  for, about an hour after its observation, so a frozen grid is used until
+  about 2 h after that observation.
 - **Reach** pre-screens sites with a clear-sky score and fetches weather only for
   those that could still win, so a quiet night costs nothing. A new factor must
   be set to its clearest value in that screen, or good sites are dropped.

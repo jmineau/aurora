@@ -22,6 +22,9 @@ Legend: `[ ]` to do · `[~]` partly built
   - [ ] Live rows logged before #33 hold overhead total cloud and the raw moon
     phase, and rows from before 2026-12-09 a constant 20 mm of water vapour.
     Leave them out of a fit if they ever get labels.
+  - [ ] Rows logged before #82 hold the moon's lit fraction on the wrong scale
+    (up to 0.13 too bright for a waning moon), and a CSV row imported before
+    it may be from daylight.
   - [ ] Decide with labels whether Kp earns its place: compare the
     cross-validated Brier score with and without `--drop kp`.
   - [ ] The cloud layers' optical depths (10 / 4 / 0.4) are climatological
@@ -216,6 +219,12 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   changed"; anything but HTTP 200 + `"Success": true` is a failure; `NTFY_URL`
   gets a notice; the cooldown stops repeat attempts. Test with a real device
   before each trip.
+- **While NOAA is down or one of its feeds has stopped updating, no alert goes
+  out, no snapshot is logged, and only the server's log says so.** A check
+  needs both OVATION and Kp. Since #82 a feed that downloads but is older than
+  its limit (OVATION's grid 60 min past the time it is for, Kp's newest value
+  30 min old) counts too. Not built: a notice when a whole cycle could score
+  no place.
 
 ---
 
@@ -260,3 +269,6 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   the sky for reports elsewhere; one label per recipient and snapshot (#43).
 - Member page: my observations on a map, colored by what I saw or by how
   recent, and all of them in a table with each report's sky (#46).
+- `aurora-calibrate` writes a file only with ten labels of each kind; the
+  moon's lit fraction on astral's scale; a NOAA feed that stopped updating is a
+  failed refresh; one retry a minute after a failed refresh (#82).

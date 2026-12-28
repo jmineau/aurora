@@ -453,10 +453,17 @@ def main() -> None:
     print(_format_report(cal))
     n_negative = cal.n_samples - cal.n_positive
     if min(cal.n_positive, n_negative) < _MIN_PER_KIND:
+        # A file from before this check may be one of the bad ones.
+        kept = (
+            " The calibration written earlier is still in use: delete it to go back"
+            " to the hand weights."
+            if Calibration.load() is not None
+            else ""
+        )
         sys.exit(
             f"\nNo calibration written: it takes at least {_MIN_PER_KIND} sightings and "
-            f"{_MIN_PER_KIND} nights with nothing seen, and there are "
-            f"{cal.n_positive} and {n_negative}."
+            f"{_MIN_PER_KIND} reports of nothing seen, and there are "
+            f"{cal.n_positive} and {n_negative}.{kept}"
         )
     path = cal.to_json()
     print(f"\nWrote {path}")
