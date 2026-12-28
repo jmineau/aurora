@@ -1117,8 +1117,6 @@ class TestAdminAuth:
         for secret in (
             PHONE,
             PHONE[-10:],
-            EMAIL,
-            "private.person",
             INREACH_KEY,
             INREACH_TOKEN,
             PENDING_KEY,
@@ -1128,6 +1126,12 @@ class TestAdminAuth:
         ):
             assert secret not in r.text, secret
         d = r.json()
+        # Only a subscriber's email is sent in full, for the page to show on hover.
+        assert {s["channel"]: s["email"] for s in d["subscriptions"]} == {
+            "sms": None,
+            "email": EMAIL,
+            "inreach": None,
+        }
         masked = {s["channel"]: s["recipient_masked"] for s in d["subscriptions"]}
         assert masked == {
             "sms": "...4567",

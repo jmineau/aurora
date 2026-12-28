@@ -21,9 +21,11 @@ takes the admin's sign-in only (``require_admin_member``), never the password:
 a browser sends Basic credentials with a request another site starts, but no
 site can make it send that header.
 
-Even for the admin, recipients are masked and inReach reply tokens and
+The page writes recipients masked, since it may be open on a shared screen; a
+subscriber's email address is sent in full too and shows on hover.  Inbound
+senders and phone numbers are sent masked only.  inReach reply tokens and
 conversation ids are never sent in full: they are capabilities (anyone holding
-one can message the device), and this page may be open on a shared screen.
+one can message the device).
 """
 
 from __future__ import annotations
@@ -216,6 +218,8 @@ class AdminSubscriptionOut(BaseModel):
     id: int
     channel: str
     recipient_masked: str
+    email: str | None
+    """The full address, for an email subscription only."""
     address: str
     lat: float
     lon: float
@@ -275,7 +279,7 @@ def _mask_sender(sender: str | None) -> str | None:
     "/api/admin/overview",
     response_model=AdminOverviewOut,
     tags=["admin"],
-    summary="Everything the admin page shows, recipients masked.",
+    summary="Everything the admin page shows.",
 )
 def overview(request: Request, response: Response, db: Session = Depends(get_db)):
     response.headers.update(_NO_STORE)
@@ -338,6 +342,7 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
                 id=s.id,
                 channel=s.channel,
                 recipient_masked=channels.mask_recipient(s.recipient),
+                email=s.recipient if s.channel == "email" else None,
                 address=s.address,
                 lat=s.lat,
                 lon=s.lon,
