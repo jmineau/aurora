@@ -8,6 +8,7 @@ unknown conversations are pending pairings.  IMAP is a stub server.
 
 import datetime as dt
 from email.message import EmailMessage
+from email.utils import format_datetime
 
 import httpx
 import pytest
@@ -86,6 +87,10 @@ def garmin_mail(
             "James sent this message from: Lat 45.8 Lon -78.4\n\nDo not reply directly to this message."
         )
     return msg
+
+
+def _days_ago(days: float) -> str:
+    return format_datetime(dt.datetime.now(dt.UTC) - dt.timedelta(days=days))
 
 
 def _sub(db, key=KEY, active=True):
@@ -330,7 +335,7 @@ class TestPollOnce:
 
     @pytest.mark.parametrize("status", [500, 503, 429])
     def test_garmin_outage_leaves_mail_unseen_until_it_answers(
-        self, memory_db, monkeypatch, status
+        self, memory_db, monkeypatch, caplog, status
     ):
         monkeypatch.setattr(memory_db, "close", lambda: None)
         monkeypatch.setattr(
@@ -339,15 +344,27 @@ class TestPollOnce:
         garmin = FakeGarmin()
         resolve = inreach.InReachNotifier(transport=garmin.transport()).resolve
         _alert(memory_db, _sub(memory_db))
-        imap = FakeImap({b"1": garmin_mail("Y")})
+        imap = FakeImap(
+            {
+                b"1": garmin_mail("Y", date=_days_ago(0)),
+                b"2": garmin_mail("Y", OTHER_TOKEN, date=_days_ago(8)),
+                b"3": garmin_mail("Y", OTHER_TOKEN),
+            }
+        )
 
         garmin.page_status = status
-        assert self._poll(imap, memory_db, resolve) == []
-        assert imap.seen == set()
+        # Too old, or of unknown age: not tried for ever.
+        assert [r.action for r in self._poll(imap, memory_db, resolve)] == [
+            "ignored",
+            "ignored",
+        ]
+        assert imap.seen == {b"2", b"3"}
+        assert "leaving mail" in caplog.text
+        assert "ERROR" not in {r.levelname for r in caplog.records}  # no traceback
 
         garmin.page_status = 200
         (result,) = self._poll(imap, memory_db, resolve)
-        assert result.action == "observation" and imap.seen == {b"1"}
+        assert result.action == "observation" and b"1" in imap.seen
 
     def test_a_refused_token_is_not_retried(self, memory_db, monkeypatch):
         monkeypatch.setattr(memory_db, "close", lambda: None)

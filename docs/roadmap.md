@@ -66,10 +66,14 @@ Legend: `[ ]` to do · `[~]` partly built
   whether an old token keeps resolving once newer messages exist (treated as
   "expired", stored ids are used); what the page answers for an expired token (an
   HTTP 5xx or 429 is taken for an outage, so a token that always gets one is
-  tried at every poll until its mail is marked read); whether the POST needs the page's cookies (a
-  send from cached ids may have none); whether legacy (non-Messenger) pages
-  have a stable id (they are keyed `legacy:<Guid>`, which may be per message, so
-  a legacy device may need pairing again after each message).
+  tried at every poll until its mail is a week old); whether the POST needs the
+  page's cookies (a send from cached ids may have none); whether legacy
+  (non-Messenger) pages have a stable id (they are keyed `legacy:<Guid>`, which
+  may be per message, so a legacy device may need pairing again after each
+  message).
+- [ ] The conversation's newest inReach message is the one processed last, not
+  the one sent last. A mail held up by a Garmin outage can take that place, and
+  the next alert then replies to an older message.
 - [ ] Email replies have not been exercised against a real mailbox.
 
 ## Web service (aurora.mineau.net)
