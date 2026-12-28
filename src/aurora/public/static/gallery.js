@@ -13,10 +13,5 @@
       $("photo").showModal();
     });
   }).catch(function (e) { $("message").textContent = e.message; });
-  // A click on the dimmed page around the pop-up closes it. A click on the pop-up's
-  // own padding also has the pop-up as its target, hence the edges.
-  $("photo").addEventListener("click", function (e) {
-    var r = this.getBoundingClientRect();
-    if (e.target === this && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) this.close();
-  });
+  $("photo").addEventListener("click", closeOutside);
 })();

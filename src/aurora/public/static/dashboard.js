@@ -690,7 +690,7 @@
     var groups = [];
     photos.forEach(function (p) {
       var at = map.project([p.lat, p.lon]);
-      var near = groups.filter(function (g) { return g.at.distanceTo(at) < 48; })[0];
+      var near = groups.filter(function (g) { return g.at.distanceTo(at) < 60; })[0];
       if (near) near.photos.push(p); else groups.push({ at: at, photos: [p] });
     });
     groups.forEach(function (g) {
@@ -732,12 +732,6 @@
     var d = $("about");
     if (d.showModal) d.showModal(); else d.setAttribute("open", "");
   });
-  // A click on the dimmed page around a pop-up closes it. A click on the pop-up's
-  // own padding also has the pop-up as its target, hence the edges.
-  function closeOutside(e) {
-    var r = this.getBoundingClientRect();
-    if (e.target === this && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) this.close();
-  }
   $("about").addEventListener("click", closeOutside);
   $("photos").addEventListener("click", closeOutside);
 

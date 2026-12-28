@@ -1176,7 +1176,7 @@ class ShareIn(BaseModel):
 @router.put(
     "/observations/{observation_id}/photo/public",
     status_code=204,
-    summary="Show my photo of that night to everyone, on the public map.",
+    summary="Show my photo of that night to everyone, on the public map and in the gallery.",
 )
 def share_photo(
     observation_id: int,

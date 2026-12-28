@@ -1724,6 +1724,12 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     rules = re.compile(r'<dialog id="share-about".*?</dialog>', re.S)
     table = api.get("/static/observations.html").text
     assert rules.findall(page) == rules.findall(table) != []
+    # The box counts only while it shows, and the button that sends is the one
+    # switched off while it does: the "rules" button comes before it.
+    assert 'share = !$("report-share").hidden && ' in js
+    form = page[page.index('id="report-form"') :]
+    assert form.index('id="share-about-open"') < form.index('type="submit"')
+    assert """ev.target.querySelector('button[type="submit"]')""" in js
     # A new report starts empty, with the place to be chosen again.
     assert '$("report-form").reset();' in js and "ask.defaultSelected = true" in js
     # The token never goes into a URL or a cookie.

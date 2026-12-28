@@ -125,7 +125,7 @@ class Settings(BaseSettings):
     # a folder below the mount point, not the mount point itself.
     photo_dir: str = ""
     # The photos a member shares are listed in public.json in that folder, with
-    # their place blurred, and shown on the public map.
+    # their place blurred, and shown on the public map and in the gallery.
 
     # Map grid: cell centres over this box.  Each cell costs Open-Meteo calls
     # (cloud + AOD) every few hours, so keep it coarse.  The default (North

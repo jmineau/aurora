@@ -79,12 +79,12 @@
     return l;
   }
   // A slider with its value written out beside the label.  `value()` is undefined
-  // until it is moved: a stored value between two steps then stays as it is.
+  // until it is moved: a stored value between two steps stays, and is what shows.
   function slider(label, value, max, step, say) {
     var l = el("label", "", label + " "), i = el("input"), moved = false;
     var out = l.appendChild(el("b"));
     function show() {
-      out.textContent = say(Number(i.value));
+      out.textContent = say(moved ? Number(i.value) : value || 0);
       i.setAttribute("aria-valuetext", out.textContent);
     }
     i.type = "range";
@@ -103,7 +103,7 @@
     form.appendChild(el("h3", "", sub.address));
     var threshold = slider("Alert at a score of", sub.threshold, 100, 1, String);
     var drive = slider("Drive up to", sub.max_drive_minutes, 240, 15, function (minutes) {
-      return minutes ? minutes / 60 + " h" : "0 (off)";
+      return minutes ? Math.round(minutes / 0.6) / 100 + " h" : "0 (off)";
     });
     var active = el("input");
     active.type = "checkbox";
@@ -367,11 +367,11 @@
     // A browser without a date and time picker shows a plain text field.
     if (isNaN(when)) { problem("Enter the date and time like 2026-12-24T22:30."); return; }
     // Two posts at once could both be stored for one logged time.
-    var send = ev.target.querySelector("button");
+    var send = ev.target.querySelector('button[type="submit"]');
     send.disabled = true;
     var place = $("report-place").value;  // "s" or "a" and an id, or "other"
     var id = Number(place.slice(1));
-    var photo = $("report-photo").files[0], share = $("report-public").checked;
+    var photo = $("report-photo").files[0], share = !$("report-share").hidden && $("report-public").checked;
     api("POST", "/api/member/observations", {
       // One of the three: a place of mine, an alert's site, or one I typed.
       subscription_id: place[0] === "s" ? id : undefined,
