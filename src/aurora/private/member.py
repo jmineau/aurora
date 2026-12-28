@@ -115,8 +115,7 @@ _PAGE_HEADERS = {
 # shortcut: in memory, so all of them reset on restart; move to the database if a restart is ever used to get around them.
 _LINK_GAP_S = 3600.0
 _link_sent: dict[str, float] = {}
-_CONFIRMS_PER_MINUTE = 1
-_CONFIRMS_PER_DAY = 10
+_CONFIRMS_PER_DAY = 10  # tries, sent or not
 _confirms_sent: dict[str, Budget] = {}  # by member id
 _code_sent: dict[str, Budget] = {}
 _link_budget = Budget(per_minute=5, per_day=100)
@@ -563,7 +562,7 @@ def observations_page():
 def _confirms(key: str) -> Budget:
     """Return the allowance of the member in the *key* of a confirm link."""
     return _confirms_sent.setdefault(
-        key.split()[0], Budget(_CONFIRMS_PER_MINUTE, _CONFIRMS_PER_DAY)
+        key.split()[0], Budget(_CONFIRMS_PER_DAY, _CONFIRMS_PER_DAY)
     )
 
 
@@ -592,8 +591,6 @@ def _may_mail(key: str, code: bool = False) -> bool:
             raise too_many(wait, "email changes")
     if _link_budget.take() is not None:
         log.warning("Member mail not sent: the server-wide cap is reached.")
-        if not code:
-            _confirms(key)._calls.pop()  # nothing was mailed
         return False
     if not code:
         _link_sent[key] = now
@@ -611,10 +608,9 @@ def _mail(address: str, subject: str, body: str, key: str = "") -> None:
             channels.mask_recipient(address),
             exc,
         )
-        # Let them ask again at once.  A confirm link still counts for the day:
-        # the try came out of the server-wide cap.
-        if _link_sent.pop(key, None) is not None:
-            _confirms(key)._calls[-1] -= 60
+        # Let them ask again; the member's allowance for the day and the
+        # server-wide cap still bound the retries.
+        _link_sent.pop(key, None)
         _code_sent.pop(key, None)
 
 
@@ -1399,7 +1395,6 @@ def request_email_change(
         }
         if not _write(db, member, pending):
             _link_sent.pop(key, None)
-            _confirms(key)._calls.pop()
             raise _signed_out()
         db.commit()
         link = f"{settings.public_base_url}/account#confirm={token}"

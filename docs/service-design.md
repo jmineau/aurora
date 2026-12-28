@@ -240,8 +240,9 @@ How it works, and why:
   for the whole server. A link that no longer works (cancelled, replaced or
   used) does not count, so asking again mails a new one. Its hour is apart from the limit on the address's
   sign-in codes.
-  A member also gets at most one confirm mail a minute and ten a day, to any
-  address, so one sign-in cannot use up the cap and stop everyone's codes.
+  A member also gets at most ten tries a day at a confirm mail, to any
+  address and sent or not, so one sign-in cannot use up the cap and stop
+  everyone's codes.
   Within that the hour is per address as typed, so `name+1@` and `name+2@`
   reach one mailbox; members are people the host added.
 - **The old address can undo the change for 7 days.** Whoever is signed in

@@ -71,8 +71,6 @@ GUARDED = [(m, p) for m, p in ROUTES if p not in OPEN]
 def on(monkeypatch):
     """The member page switched on, with the mail limits forgotten."""
     monkeypatch.setattr(settings, "public_base_url", BASE)
-    # Tests change addresses faster than a member may; the limit has its own.
-    monkeypatch.setattr(member, "_CONFIRMS_PER_MINUTE", 100)
     member.reset()
     yield
     member.reset()
@@ -1522,7 +1520,6 @@ def test_confirm_mails_count_against_the_server_wide_cap(
 def test_one_member_cannot_use_up_the_mails_of_everyone(
     api, on, smtp, people, clock, monkeypatch
 ):
-    monkeypatch.setattr(member, "_CONFIRMS_PER_MINUTE", 1)
     monkeypatch.setattr(member, "_link_budget", common.Budget(100, 11))
     who = people[ME][0]
     # Taking turns, each request ends the link before it.
@@ -1541,40 +1538,6 @@ def test_one_member_cannot_use_up_the_mails_of_everyone(
 
     ask(api, OTHER)
     assert [m["To"] for m in sent()[10:]] == [OTHER]
-
-
-def test_a_member_is_mailed_one_confirm_link_a_minute(
-    api, on, smtp, people, clock, monkeypatch
-):
-    monkeypatch.setattr(member, "_CONFIRMS_PER_MINUTE", 1)
-    who = people[ME][0]
-    # A mail that failed does not hold up the next.
-    FakeSMTP.fail_login = True
-    change(api, who, "a@example.com")
-    FakeSMTP.fail_login = False
-    assert change(api, who, "a@example.com").status_code == 202
-    # Nor does asking again for a link that works, which mails nothing.
-    assert change(api, who, "a@example.com").status_code == 202
-    assert change(api, who, "b@example.com").status_code == 429
-    # Another member's minute is their own.
-    assert change(api, people[OTHER][0], "b@example.com").status_code == 202
-    clock[0] += 61
-    assert change(api, who, "b@example.com").status_code == 202
-    assert [m["To"] for m in sent()] == [f"{x}@example.com" for x in "abb"]
-
-
-def test_a_change_the_server_wide_cap_stopped_is_not_counted(
-    api, on, smtp, people, monkeypatch
-):
-    monkeypatch.setattr(member, "_CONFIRMS_PER_DAY", 1)
-    full = common.Budget(1, 1)
-    full.take()
-    monkeypatch.setattr(member, "_link_budget", full)
-    who = people[ME][0]
-    change(api, who, NEW)
-    monkeypatch.setattr(member, "_link_budget", common.Budget(1, 1))
-    assert change(api, who, NEW).status_code == 202
-    assert [m["To"] for m in sent()] == [NEW]
 
 
 def test_a_failed_confirm_mail_does_not_use_up_the_hour(api, on, smtp, people):
