@@ -45,6 +45,9 @@ Content-Type: application/json
 For inReach, aurora reads Garmin's reply page once to find the conversation and
 stores the conversation as the recipient (see [Channels](channels.md#garmin-inreach)).
 
+An email address that a member moved their alerts away from answers `409`
+while they can still [undo that](alerts.md#changing-your-alerts) (7 days).
+
 ### Unsubscribe
 
 ```text

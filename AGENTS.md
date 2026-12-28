@@ -291,6 +291,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
 - **Nothing the signed-in member does may stop the undo of an email change**
   (`Recipient.undo_*`): it is the old mailbox's way back from a change someone
   else made. "Sign out everywhere else" leaves it, and a second change waits until it expires.
+  Nor may the host by accident: a route that makes a recipient for an email
+  address calls `admin.refuse_undoable` first.
 - **Write a `Recipient` row through `member._write`**, which changes it only if
   the sign-in token is still the one the request read. FastAPI runs the token
   check and the handler as separate steps, and a confirm, an undo or "Sign out

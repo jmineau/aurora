@@ -2283,6 +2283,23 @@ def test_subscribe_gets_or_creates_the_recipient(api, on, memory_db):
     assert who.manage_token not in first.text + second.text
 
 
+def test_subscribe_cannot_take_the_address_an_undo_goes_back_to(
+    api, on, smtp, people, memory_db
+):
+    who = people[ME][0]
+    token = moved(api, who)
+    body = {"channel": "email", "recipient": ME.upper(), "locations": ["41.7,-111.8"]}
+    r = api.post("/subscribe", json=body)
+    assert r.status_code == 409 and "undo" in r.json()["detail"]
+    assert memory_db.query(Recipient).filter_by(address=ME).count() == 0
+    # Any other address is added as before.
+    other = body | {"recipient": "third@example.com"}
+    assert api.post("/subscribe", json=other).status_code == 201
+
+    assert undo(api, token).status_code == 200
+    assert who.address == ME
+
+
 def test_subscribe_writes_nothing_when_a_place_is_not_found(
     api, memory_db, monkeypatch
 ):
