@@ -1718,6 +1718,14 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     assert 'id="report-photo" accept="image/*"' in page
     assert page.index("/static/photo.js") < page.index("/static/account.js")
     assert 'api("PUT", saved.location + "/photo", blob)' in js
+    # It can be shown to everyone from the form too, under the same rules, word for word.
+    assert 'id="report-public"' in page
+    assert 'api("PUT", saved.location + "/photo/public", { agree: true })' in js
+    rules = re.compile(r'<dialog id="share-about".*?</dialog>', re.S)
+    table = api.get("/static/observations.html").text
+    assert rules.findall(page) == rules.findall(table) != []
+    # A new report starts empty, with the place to be chosen again.
+    assert '$("report-form").reset();' in js and "ask.defaultSelected = true" in js
     # The token never goes into a URL or a cookie.
     assert "document.cookie" not in js and "?token" not in js
     # The drive limit the form offers, in hours, is the one the server accepts.

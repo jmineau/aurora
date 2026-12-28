@@ -233,7 +233,7 @@
     pick.textContent = "";
     var ask = pick.appendChild(el("option", "", "Choose"));
     ask.value = "";
-    ask.disabled = ask.selected = true;
+    ask.disabled = ask.defaultSelected = true;  // the default: what reset() goes back to
     function group(label, items) {
       if (!items.length) return;
       var g = pick.appendChild(document.createElement("optgroup"));
@@ -318,6 +318,7 @@
     $(open).addEventListener("click", function () { $(dialog).showModal(); });
     $(cancel).addEventListener("click", function () { $(dialog).close(); });
   }
+  $("share-about-open").addEventListener("click", function () { $("share-about").showModal(); });
   // The new address is asked for in a pop-up.  It closes on any answer, and
   // the answer shows in the message line, which stays in view (style.css).
   popup("email-dialog", "change-email", "email-cancel");
@@ -338,12 +339,14 @@
   function named() {
     var file = $("report-photo").files[0];
     $("report-photo-name").textContent = file ? "Photo: " + file.name : "Add a photo (optional)";
+    $("report-share").hidden = !file;
   }
   $("report-photo").addEventListener("change", named);
-  // "Cancel" is also the way to drop a chosen photo.
+  // Each report starts from an empty form, after a save and after "Cancel".
   $("report-dialog").addEventListener("close", function () {
     problem("");
-    $("report-photo").value = "";
+    $("report-form").reset();
+    elsewhere();
     named();
   });
   $("report-form").addEventListener("submit", function (ev) {
@@ -359,7 +362,7 @@
     send.disabled = true;
     var place = $("report-place").value;  // "s" or "a" and an id, or "other"
     var id = Number(place.slice(1));
-    var photo = $("report-photo").files[0];
+    var photo = $("report-photo").files[0], share = $("report-public").checked;
     api("POST", "/api/member/observations", {
       // One of the three: a place of mine, an alert's site, or one I typed.
       subscription_id: place[0] === "s" ? id : undefined,
@@ -371,8 +374,6 @@
       note: $("report-note").value
     }).then(function (saved) {
       plot();
-      // The place stays: the next report is most often for the same one.
-      ["report-when", "report-saw", "report-note"].forEach(function (id) { $(id).value = ""; });
       $("report-dialog").close();
       if (!photo) { say("Reported. Thank you."); return; }
       // The report is saved whatever happens to its photo, and the form is free again.
@@ -380,7 +381,13 @@
       shrinkPhoto(photo, 0.8).then(function (blob) {
         return api("PUT", saved.location + "/photo", blob);
       }).then(function () {
-        say("Reported, with your photo. Only you can see it; \"Table\" has the box that shows it to everyone.");
+        if (!share) { say("Reported, with your photo. Only you can see it; \"Table\" has the box that shows it to everyone."); return; }
+        // The tick is the agreement to the rules, as the line under the box says.
+        return api("PUT", saved.location + "/photo/public", { agree: true }).then(function () {
+          say("Reported, with your photo. Everyone can see it now; \"Table\" has the box that takes it back.");
+        }, function (e) {
+          say("Your report and its photo are saved, but only you can see the photo. \"Table\" has the box that shows it to everyone. The reason: " + e.message);
+        });
       }, function (e) {
         say("Your report is saved, but the photo is not. You can add it to the report under \"Table\". The reason: " + e.message);
       });

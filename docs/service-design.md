@@ -159,8 +159,8 @@ How it works, and why:
   them. A private photo is served only by
   `GET /api/member/observations/{id}/photo`, to the member whose report it
   is.
-- **A shared photo is on a list, not copied.** Ticking "Show this photo on
-  the public map" puts the photo in `public.json` in the same folder, with
+- **A shared photo is on a list, not copied.** Ticking "Show this photo
+  to everyone" puts the photo in `public.json` in the same folder, with
   the time, what was seen, the Kp of that night and the place as the centre
   of a square of about 50 km (`photos.blur`). The public routes read that
   file and never the database, and they serve a picture only if its name is
