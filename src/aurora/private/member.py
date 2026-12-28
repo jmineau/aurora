@@ -109,10 +109,15 @@ _PAGE_HEADERS = {
 # mails comes out of the allowance the alerts need: a sign-in code once a
 # minute and ten times a day per address, a confirm link once an hour per
 # member and address while the last one still works, and one cap on both for
-# the whole server (5 a minute, 100 a day).
-# shortcut: in memory, so all three reset on restart; move to the database if a restart is ever used to get around them.
+# the whole server (5 a minute, 100 a day).  A member's confirm links have an
+# allowance of their own under that cap, or one sign-in could use it all up
+# and stop everyone's codes.
+# shortcut: in memory, so all of them reset on restart; move to the database if a restart is ever used to get around them.
 _LINK_GAP_S = 3600.0
 _link_sent: dict[str, float] = {}
+_CONFIRMS_PER_MINUTE = 1
+_CONFIRMS_PER_DAY = 10
+_confirms_sent: dict[str, Budget] = {}  # by member id
 _code_sent: dict[str, Budget] = {}
 _link_budget = Budget(per_minute=5, per_day=100)
 # How often the code request says that no alerts go to an address.  Past it
@@ -170,6 +175,7 @@ _ALERT_NIGHT = dt.timedelta(hours=12)
 def reset() -> None:
     """Forget when links and codes were sent (tests)."""
     _link_sent.clear()
+    _confirms_sent.clear()
     _code_sent.clear()
     _link_budget._calls.clear()
     _no_alerts_budget._calls.clear()
@@ -554,12 +560,20 @@ def observations_page():
     return FileResponse(STATIC_DIR / "observations.html", headers=_PAGE_HEADERS)
 
 
+def _confirms(key: str) -> Budget:
+    """Return the allowance of the member in the *key* of a confirm link."""
+    return _confirms_sent.setdefault(
+        key.split()[0], Budget(_CONFIRMS_PER_MINUTE, _CONFIRMS_PER_DAY)
+    )
+
+
 def _may_mail(key: str, code: bool = False) -> bool:
     """
     Take one member mail from the limits; False if it may not go.
 
     *key* names what is limited: an address for a sign-in *code*, a member and
-    an address for a confirm link.
+    an address for a confirm link.  429 past the member's own allowance of
+    confirm links: "on its way" would be untrue, and it says nothing of others.
     """
     now = time.monotonic()
     if code:
@@ -572,8 +586,14 @@ def _may_mail(key: str, code: bool = False) -> bool:
         # Collect-only would write the link or the code to the log; they must only be mailed.
         log.warning("A member mail was asked for, but SMTP is not configured.")
         return False
+    if not code:
+        wait = _confirms(key).take(now)
+        if wait is not None:
+            raise too_many(wait, "email changes")
     if _link_budget.take() is not None:
         log.warning("Member mail not sent: the server-wide cap is reached.")
+        if not code:
+            _confirms(key)._calls.pop()  # nothing was mailed
         return False
     if not code:
         _link_sent[key] = now
@@ -591,8 +611,10 @@ def _mail(address: str, subject: str, body: str, key: str = "") -> None:
             channels.mask_recipient(address),
             exc,
         )
-        # Let them ask again; the server-wide cap still bounds the retries.
-        _link_sent.pop(key, None)
+        # Let them ask again at once.  A confirm link still counts for the day:
+        # the try came out of the server-wide cap.
+        if _link_sent.pop(key, None) is not None:
+            _confirms(key)._calls[-1] -= 60
         _code_sent.pop(key, None)
 
 
@@ -1377,6 +1399,7 @@ def request_email_change(
         }
         if not _write(db, member, pending):
             _link_sent.pop(key, None)
+            _confirms(key)._calls.pop()
             raise _signed_out()
         db.commit()
         link = f"{settings.public_base_url}/account#confirm={token}"

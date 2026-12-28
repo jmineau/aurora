@@ -137,8 +137,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     member can move their alerts to it.
   - [ ] An unsubscribe link in every alert email.
   - [ ] SMS and inReach recipients have no way to be sent a code.
-  - [ ] The limits on sign-in codes and confirm links (per address, and 100 a
-    day for the server) are in memory and reset on restart.
+  - [ ] The limits on sign-in codes and confirm links (per address, per
+    member, and 100 a day for the server) are in memory and reset on restart.
   - [ ] Someone who knows a member's address can keep them from signing in:
     five wrong tries end a code, and ten requests use up the address's codes
     for a day. Browsers already signed in are not affected. Limit
