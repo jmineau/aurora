@@ -1,17 +1,13 @@
 """
-Tests for the Kp-driven auroral-oval reconstruction (aurora.space_weather).
+Tests for the Kp-driven auroral-oval reconstruction (aurora.kp_oval).
 
-Offline: the oval model and the GFZ Kp response parser are pure. The archive
-fetch itself hits the network and is covered by a manual run.
+Offline: the oval model is pure.
 """
-
-import datetime as dt
 
 import pytest
 
 from aurora import geometry
-from aurora.space_weather import (
-    _select_kp,
+from aurora.kp_oval import (
     modeled_poleward_profile,
     oval_probability,
 )
@@ -51,31 +47,3 @@ class TestModeledProfile:
         assert (
             prof[-1][1] > prof[0][1]
         )  # farther poleward -> higher maglat -> more likely
-
-
-class TestSelectKp:
-    def _payload(self):
-        return {
-            "datetime": [
-                "2026-07-04T00:00:00Z",
-                "2026-07-04T03:00:00Z",
-                "2026-07-04T06:00:00Z",
-                "2026-07-04T09:00:00Z",
-            ],
-            "Kp": [5.667, 7.333, 6.333, 4.333],
-        }
-
-    def test_picks_interval_containing_time(self):
-        # 05:00 falls in the 03:00-06:00 interval -> 7.333.
-        when = dt.datetime(2026, 7, 4, 5, 0)
-        assert _select_kp(self._payload(), when) == pytest.approx(7.333)
-
-    def test_before_first_falls_back_to_first(self):
-        when = dt.datetime(2026, 7, 3, 23, 0)
-        assert _select_kp(self._payload(), when) == pytest.approx(5.667)
-
-    def test_empty_payload_returns_none(self):
-        assert (
-            _select_kp({"datetime": [], "Kp": []}, dt.datetime(2026, 7, 4, 5, 0))
-            is None
-        )

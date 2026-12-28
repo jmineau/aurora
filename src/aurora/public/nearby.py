@@ -3,7 +3,7 @@ Fine grid around one point: "where within a 3 h drive is best right now?"
 
 The dashboard's continental grid (grid.py) has cells hundreds of km wide, which
 says whether anything is happening but not where to drive.  This scores the
-~25 km reach lattice (lattice.grid_points) within a 3 h drive of a clicked point,
+~25 km reach lattice (lattice.lattice_points) within a 3 h drive of a clicked point,
 through the same ``AuroraChecker.assemble`` path as alerts and reach sites.
 
 Each lattice cell is represented by its best *viewpoint*, not its node
@@ -12,7 +12,7 @@ the lowest poleward horizon, then the darkest sky.  The rasters are local, so
 this costs no API call; cloud is fetched at the viewpoint instead of the node.
 
 No database: sites are plain lattice points, and what is static is kept in
-memory (public_api's rule is that nothing public opens a session).
+memory (``api.py``'s rule is that nothing public opens a session).
 
 Open-Meteo cost, the reason for the approximations (every coordinate is one
 "call" of the free 10,000/day; a 3 h radius is ~150 sites):
@@ -39,7 +39,7 @@ from typing import cast
 import httpx
 
 from aurora import geometry, lattice
-from aurora.aurora import AuroraChecker
+from aurora.checker import AuroraChecker
 from aurora.config import settings
 from aurora.factors import aod as aod_module
 from aurora.factors import light_pollution
@@ -93,7 +93,7 @@ _CLEAR_HORIZON_DEG = 2.0
 _RASTER_STEP = 0.1
 
 
-def viewpoint(p: lattice.GridPoint) -> tuple[float, float]:
+def viewpoint(p: lattice.LatticePoint) -> tuple[float, float]:
     """
     Return the best place to stand inside lattice cell *p*, from the rasters (no I/O).
 
@@ -112,7 +112,7 @@ def viewpoint(p: lattice.GridPoint) -> tuple[float, float]:
         light_pollution._load_grid() is not None
         or terrain_module.load_horizon_raster() is not None
     ):
-        half_lat = lattice.GRID_KM / 2 / lattice.KM_PER_DEG_LAT
+        half_lat = lattice.LATTICE_KM / 2 / lattice.KM_PER_DEG_LAT
         half_lon = half_lat / math.cos(math.radians(p.lat))
         lat0, lon0 = round(p.lat, 1), round(p.lon, 1)
         n, m = int(half_lat / _RASTER_STEP) + 1, int(half_lon / _RASTER_STEP) + 1
@@ -148,7 +148,7 @@ def viewpoint(p: lattice.GridPoint) -> tuple[float, float]:
 
 
 def _with_poleward(
-    points: list[lattice.GridPoint], overhead: list[WeatherResult]
+    points: list[lattice.LatticePoint], overhead: list[WeatherResult]
 ) -> list[WeatherResult]:
     """
     Each site's weather, with the poleward sample taken from the nearest site poleward.
@@ -189,8 +189,8 @@ async def sites_near(
 ) -> list[Site]:
     """Return the best viewpoint of every lattice cell within DRIVE_MINUTES of (lat, lon), scored for now."""
     now = dt.datetime.now(dt.UTC)
-    nodes = lattice.grid_points(
-        lat, lon, lattice.radius_km(DRIVE_MINUTES), lattice.GRID_KM
+    nodes = lattice.lattice_points(
+        lat, lon, lattice.radius_km(DRIVE_MINUTES), lattice.LATTICE_KM
     )
     if not nodes:
         return []

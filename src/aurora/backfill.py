@@ -13,7 +13,7 @@ It reconstructs the atmospheric/visibility and static factors:
   · Bortle · moon
 
 and the space weather: archived Kp, and a Kp-driven oval model in place of
-OVATION, which isn't archived (``space_weather.py``).  A CSV row whose cloud
+OVATION, which isn't archived (``kp_oval.py``).  A CSV row whose cloud
 or Kp the archives cannot give is not stored: run the import again later.
 
 CSV columns: observed_at_local, lat, lon, place, saw, intensity, notes.  Local
@@ -41,11 +41,11 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from aurora import geometry, photos
-from aurora import space_weather as sw
+from aurora import geometry, kp_oval, photos
 from aurora.config import settings
 from aurora.db import AlertLog, Observation, SessionLocal, init_db
 from aurora.factors.aod import fetch_aod_archive
+from aurora.factors.kp import fetch_kp_archive
 from aurora.factors.light_pollution import fetch_light_pollution
 from aurora.factors.moon import fetch_moon
 from aurora.factors.terrain import fetch_terrain
@@ -164,14 +164,14 @@ async def reconstruct_factors(
     Reconstruct all factors at (lat, lon, when) from reanalysis + Kp archive.
 
     Space weather (ovation_prob, kp_index) comes from the archived-Kp oval model
-    (aurora.space_weather).  ValueError without a Kp: the fit reads a missing one
+    (aurora.kp_oval).  ValueError without a Kp: the fit reads a missing one
     as "the aurora was fully there".
     """
     weather, aod, terrain, kp = await asyncio.gather(
         fetch_weather_archive(client, lat, lon, when),
         fetch_aod_archive(client, lat, lon, when),
         fetch_terrain(client, lat, lon),
-        sw.fetch_kp_archive(client, when),
+        fetch_kp_archive(client, when),
     )
     if kp is None:
         raise ValueError("the Kp archive did not answer")
@@ -181,7 +181,7 @@ async def reconstruct_factors(
     # Space weather: model the oval from Kp and project it through the same
     # geometry the live OVATION sampler uses.
     height_m = settings.aurora_emission_km * 1000.0
-    profile = sw.modeled_poleward_profile(
+    profile = kp_oval.modeled_poleward_profile(
         lat, lon, kp, geometry.sample_distances(height_m)
     )
     ovation_prob, aurora_elev = geometry.visible_aurora(

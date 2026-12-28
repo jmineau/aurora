@@ -61,7 +61,7 @@ factor. The formulas are in [scoring-model.md](docs/scoring-model.md).
 src/aurora/
   main.py            FastAPI app: the routers, the background jobs, /health
   cycle.py           the check cycle: score every subscription, who is alerted, send, log
-  aurora.py          AuroraChecker: check() fetches the factors, assemble() scores fetched ones (no I/O)
+  checker.py         AuroraChecker: check() fetches the factors, assemble() scores fetched ones (no I/O)
   score.py           the score, the f_* conversions, the cloud layer model
   geometry.py        poleward projection, sight-line extinction, visible_aurora()
   factors/           one module per input, each with fetch_*() -> *Result
@@ -69,34 +69,35 @@ src/aurora/
   reach.py           "worth the drive": sites in the database, batched weather, site choice
   lattice.py         the ~25 km site lattice, distances, estimated drive times (pure)
   roads.py           OSRM table lookup: road nearest each reach site, drive time from home
-  calibration.py     load a fitted calibration and apply it to a score; no DB
-  calibration_fit.py fit P(saw | conditions) from Observations; aurora-calibrate
+  calibration/       the fit that turns a score into P(saw aurora)
+    model.py         load a fitted calibration and apply it to a score; no DB
+    fit.py           fit P(saw | conditions) from Observations; aurora-calibrate
   photos.py          members' photos: clean, store, the public list with blurred places; aurora-photos
   backfill.py        reconstruct past conditions for sightings in a CSV and for stored reports without a snapshot; aurora-import
-  space_weather.py   Kp oval model, a stand-in for OVATION where there is none
+  kp_oval.py         Kp oval model, a stand-in for OVATION where there is none
   config.py          Settings, from the environment and .env
   db.py              SQLAlchemy models and the SQLite migrations
-  feedback.py        record Observations and link them to a snapshot; parse Y/N
+  observations.py    record Observations and link them to a snapshot; parse Y/N
   geocoding.py       Nominatim, with an on-disk cache
   messages.py        the alert texts (pure)
   channels/          how alerts go out and replies come in
-    notify.py        channel registry, SMS notifier, deliver(), mask_recipient()
-    notify_base.py   the Notifier protocol
-    sms.py           Twilio wrapper, webhook signature check, STOP/START
-    email_channel.py SMTP notifier
+    __init__.py      channel registry, deliver(), mask_recipient()
+    base.py          the Notifier protocol
+    sms.py           SMS notifier, Twilio wrapper, webhook signature check, STOP/START
+    email.py         SMTP notifier
     inreach.py       Garmin inReach notifier
     inbox.py         IMAP poller: inReach pairing, email and inReach replies
-  public/            what strangers may see; nothing in here imports the database
-    public_api.py    /api/public/* and the dashboard page
+  public/            what strangers may see; nothing in here imports the database or private/
+    api.py           /api/public/* and the dashboard page
     grid.py          dashboard map grid and oval summary, built in the background
     nearby.py        dashboard "best spots within 3 h": the reach lattice around a point
     tonight.py       dashboard hourly outlook at a point
-  web/               the private API, the admin and member pages
+    common.py        what every page shares: security policy, static folder, Budget
+    static/          every page: plain HTML, JS and CSS, no build step
+  private/           the pages and the API that read or write subscribers' data: behind a sign-in, the admin password or a signed webhook
     json_api.py      the private JSON API, /docs, and the Twilio webhook
     admin.py         /admin: the overview, and inviting a person; the admin password or the admin's member sign-in
     member.py        /account, /account/observations and /api/member/*: a subscriber's own places and reports, by a mailed code
-    web_common.py    what the pages share: security policy, static folder, Budget; no DB
-    static/          the pages: plain HTML, JS and CSS, no build step
 data/                scripts that build the rasters, and the CSV template for aurora-import.
                      The rasters (bortle.npy; optional elevation.npy, horizon.npy) are not in git
 docs/                the documentation site
@@ -151,7 +152,7 @@ changing it:
   cap makes it unique per cycle, so
   `AlertLog.alerted` must be True only for the snapshot whose alert was sent (or
   would have been, when collect-only).
-- **One label per recipient and snapshot.** `feedback.record_observation`
+- **One label per recipient and snapshot.** `observations.record_observation`
   replaces the recipient's earlier label on the snapshot it links to, whether
   each came as a reply or as a report, or the fit would count that snapshot
   twice. A Y/N that agrees with the label leaves it as it is, and a report
@@ -184,17 +185,18 @@ enforce the first and third layer rules.
 
 ### Core
 
-`score.py`, `geometry.py`, `factors/`, `AuroraChecker` and `calibration.py` never
+`score.py`, `geometry.py`, `factors/`, `AuroraChecker` and `calibration/model.py` never
 import FastAPI, Twilio or the database, not even through another module; training
-a calibration does, so it is apart in `calibration_fit.py`. Network I/O stays
+a calibration does, so it is apart in `calibration/fit.py`. Network I/O stays
 inside `fetch_*`, conversions to [0, 1] in `score.py`. A new input is one module
 under `factors/` in the same shape.
 
 ### Channels
 
 `cycle._send_alert` is the only call site, through
-`notify.deliver(channel, recipient, subject, body)`. A new channel is one class
-implementing `notify_base.Notifier`, added to `_REGISTRY` in `notify.py`, plus a
+`channels.deliver(channel, recipient, subject, body)`. A new channel is one class
+in its own module implementing `base.Notifier`, added to `_REGISTRY` in
+`channels/__init__.py`, plus a
 way to accept its replies. No Twilio, Garmin or phone-number assumption anywhere
 else.
 
@@ -233,8 +235,8 @@ message costs the owner money:
 
 The design and what is not built yet: [service-design.md](docs/service-design.md).
 
-- **Nothing in `public/` imports `aurora.db`, directly or through another
-  module.** That guarantees no recipient, token or log row can reach a public
+- **Nothing in `public/` imports `aurora.db`, `private/` or `channels/`, directly
+  or through another module.** That guarantees no recipient, token or log row can reach a public
   response. New public data is a new typed field, added on purpose.
 - Public endpoints are cached. Those that can cause upstream calls per request
   take from a server-wide `Budget`.
@@ -242,7 +244,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   router or one of the two member routers, never on `app`.** `legacy` (the
   private JSON API and `/docs`) asks for the admin password when
   `ADMIN_PASSWORD` is set and is open when it is not. `member.router` needs a
-  member's token; `member.open` needs none, so a route there must hold no
+  member's token; `member.unguarded` needs none, so a route there must hold no
   subscriber data and answer the same whoever asks. The exceptions are
   `POST /api/member/code`, which says when no alerts go to an address (a
   member who typed the wrong one must be told) but only a few times a day
@@ -250,8 +252,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   code itself, and
   `POST /api/member/email/confirm` and `/undo`, which check the token mailed
   to the new or the old address themselves. A test lists the only unguarded
-  routes by name: a new one on `member.open` is added there on purpose.
-  `json_api.open` is for the Twilio webhook alone, which checks its signature.
+  routes by name: a new one on `member.unguarded` is added there on purpose.
+  `json_api.unguarded` is for the Twilio webhook alone, which checks its signature.
 - **The member routes** (`member.py`) are 404 unless `PUBLIC_BASE_URL` is set.
   A member is a `Recipient`, found by the bearer token their browser got for
   a mailed code (`POST /api/member/signin`). The token is never mailed: a
@@ -297,8 +299,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   The two writes of `sign_in` are the exception: it has no token to compare,
   so each carries its own condition in the statement (the tries left, then
   the code and the token it read).
-- `member.py` imports the database, so the public modules must not import it
-  (the import-linter contract names it).
+- The modules in `private/` import the database, so the public modules must not
+  import them (the import-linter contract names the folder).
 - The admin page masks recipients and never returns an inReach token.
   **An admin route that changes state takes `admin.require_admin_member`**
   (the admin's member sign-in only), as `POST /api/admin/people` does:
@@ -310,7 +312,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   `admin.page`, which is open when `ADMIN_EMAIL` is a way in: the page must
   stay free of data, and a route that returns data goes on `admin.router`. The
   legacy JSON API takes the password only (`require_admin_if_enabled`).
-- Every page runs under `web_common.CONTENT_SECURITY_POLICY`: no inline script,
+- Every page runs under `public.common.CONTENT_SECURITY_POLICY`: no inline script,
   style or event handler, and a new external host must be added to the policy.
 - Build the DOM with `textContent`, never `innerHTML`: inReach messages and place
   names are untrusted.

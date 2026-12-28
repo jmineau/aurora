@@ -12,7 +12,7 @@ The private JSON API, and Twilio's webhook for SMS replies.
 
 Two routers.  ``legacy`` predates the dashboard and returns recipients and
 inReach tokens: it is open on a private instance, and with ADMIN_PASSWORD set
-every route on it needs admin credentials.  ``open`` holds only the webhook,
+every route on it needs admin credentials.  ``unguarded`` holds only the webhook,
 which checks Twilio's signature instead.
 """
 
@@ -34,19 +34,18 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
-from aurora import lattice
-from aurora.channels import notify
+from aurora import channels, lattice
 from aurora.channels.inreach import find_conversation
 from aurora.channels.sms import sms_keyword, validate_twilio_signature
 from aurora.db import InReachConversation, Subscription, get_db, recipient_for
-from aurora.feedback import parse_reply, record_observation
 from aurora.geocoding import geocode
-from aurora.web import admin
+from aurora.observations import parse_reply, record_observation
+from aurora.private import admin
 
 log = logging.getLogger(__name__)
 
 legacy = APIRouter(dependencies=[Depends(admin.require_admin_if_enabled)])
-open = APIRouter()
+unguarded = APIRouter()
 
 
 # ── Request / response schemas ────────────────────────────────────────────────
@@ -61,7 +60,7 @@ class SubscribeRequest(BaseModel):
     inReach: ``{"channel": "inreach", "recipient": "<token>", ...}``.
     """
 
-    channel: str = notify.DEFAULT_CHANNEL
+    channel: str = channels.DEFAULT_CHANNEL
     """Delivery channel: "sms" (default), "email" or "inreach"."""
 
     recipient: str | None = None
@@ -95,7 +94,7 @@ class SubscribeRequest(BaseModel):
     @classmethod
     def validate_channel(cls, v: str) -> str:
         v = v.strip().lower()
-        notify.get_notifier(v)  # raises ValueError for an unknown channel
+        channels.get_notifier(v)  # raises ValueError for an unknown channel
         return v
 
     @model_validator(mode="after")
@@ -106,7 +105,7 @@ class SubscribeRequest(BaseModel):
             if self.channel != "sms":
                 raise ValueError("phone is only for channel 'sms'; use recipient.")
             self.recipient = self.phone
-        self.recipient = notify.normalize_recipient(self.channel, self.recipient)
+        self.recipient = channels.normalize_recipient(self.channel, self.recipient)
         if self.channel == "sms":
             self.phone = self.recipient
         return self
@@ -220,7 +219,7 @@ def subscribe(req: SubscribeRequest, db: Session = Depends(get_db)):
     # The stored recipient may differ from what was typed: an inReach token is
     # resolved to its (stable) conversation key.
     try:
-        recipient = notify.get_notifier(req.channel).register_recipient(
+        recipient = channels.get_notifier(req.channel).register_recipient(
             db,
             cast(str, req.recipient),  # set by validate_recipient
         )
@@ -266,7 +265,7 @@ def _recipient_key(db: Session, recipient: str) -> str:
     """
     if "@" in recipient:
         return recipient.strip().lower()
-    value = notify.extract_token(recipient) or recipient
+    value = channels.extract_token(recipient) or recipient
     conv = find_conversation(db, value)
     return conv.conversation_key if conv else value
 
@@ -365,7 +364,7 @@ def report_observation(req: ReportRequest, db: Session = Depends(get_db)):
     return obs
 
 
-@open.post(
+@unguarded.post(
     "/sms/inbound",
     summary="Twilio inbound-SMS webhook: capture Y/N replies to alerts as labels.",
     include_in_schema=False,
@@ -458,7 +457,7 @@ def _twiml(message: str | None) -> Response:
 )
 def list_pairings(db: Session = Depends(get_db)):
     subscribed = db.query(Subscription.recipient).filter(
-        Subscription.channel == notify.InReachNotifier.channel,
+        Subscription.channel == channels.InReachNotifier.channel,
         Subscription.active.is_(True),
     )
     return (

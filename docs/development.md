@@ -50,7 +50,7 @@ Each cold start costs about 800 Open-Meteo calls for the map grid.
   conversions never import FastAPI, Twilio or the database. A new data source
   is one module under `factors/` exposing `async fetch_*()`.
 - **One delivery seam.** A new channel is one `Notifier` class registered in
-  `notify.py`; nothing else changes.
+  `channels/__init__.py`; nothing else changes.
 - **Public code never imports the database**, so no subscriber data can reach
   the dashboard. An import-linter contract and the tests enforce it.
 - **Live checks and the historical backfill build the same inputs.** Change

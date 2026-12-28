@@ -14,9 +14,8 @@ from types import SimpleNamespace as NS
 import httpx
 import pytest
 
-from aurora import geocoding, lattice, messages, openmeteo, reach, roads
-from aurora.aurora import AuroraChecker
-from aurora.channels import notify
+from aurora import channels, geocoding, lattice, messages, openmeteo, reach, roads
+from aurora.checker import AuroraChecker
 from aurora.config import settings
 from aurora.db import AlertLog, Observation, ReachSite, Subscription
 from aurora.factors import ovation as ovation_module
@@ -25,7 +24,7 @@ from aurora.factors.kp import KpResult
 from aurora.factors.light_pollution import LightPollutionResult
 from aurora.factors.terrain import TerrainResult
 from aurora.factors.weather import WeatherResult
-from aurora.feedback import record_observation
+from aurora.observations import record_observation
 
 HOME = (41.7, -111.8)  # N Utah
 NIGHT = dt.datetime(2026, 1, 15, 8, 0, tzinfo=dt.UTC)  # 01:00 MST
@@ -66,7 +65,7 @@ class TestDriveRule:
 
 class TestGrid:
     def test_points_are_inside_the_radius_and_about_25_km_apart(self):
-        pts = lattice.grid_points(*HOME, 150.0, 25.0)
+        pts = lattice.lattice_points(*HOME, 150.0, 25.0)
         assert all(lattice.haversine_km(*HOME, p.lat, p.lon) <= 150.0 for p in pts)
         # About one node per 25 km x 25 km of the disc.
         assert len(pts) == pytest.approx(3.14159 * 150**2 / 25**2, rel=0.1)
@@ -82,23 +81,25 @@ class TestGrid:
         assert lats[1] - lats[0] == pytest.approx(25.0 / 111.195, abs=1e-4)
 
     def test_lattice_is_global_so_neighbours_share_sites(self):
-        a = {p.key for p in lattice.grid_points(*HOME, 100.0, 25.0)}
+        a = {p.key for p in lattice.lattice_points(*HOME, 100.0, 25.0)}
         b = {
             p.key
-            for p in lattice.grid_points(HOME[0] + 0.3, HOME[1] + 0.2, 100.0, 25.0)
+            for p in lattice.lattice_points(HOME[0] + 0.3, HOME[1] + 0.2, 100.0, 25.0)
         }
         assert len(a & b) > len(a) / 2
-        assert len({p.key for p in lattice.grid_points(*HOME, 100.0, 25.0)}) == len(a)
+        assert len({p.key for p in lattice.lattice_points(*HOME, 100.0, 25.0)}) == len(
+            a
+        )
 
     def test_keys_differ_by_spacing_and_empty_radius(self):
-        assert not {p.key for p in lattice.grid_points(*HOME, 60.0, 25.0)} & {
-            p.key for p in lattice.grid_points(*HOME, 60.0, 30.0)
+        assert not {p.key for p in lattice.lattice_points(*HOME, 60.0, 25.0)} & {
+            p.key for p in lattice.lattice_points(*HOME, 60.0, 30.0)
         }
-        assert lattice.grid_points(*HOME, 0.0, 25.0) == []
+        assert lattice.lattice_points(*HOME, 0.0, 25.0) == []
 
     def test_southern_hemisphere_and_high_latitude(self):
-        assert lattice.grid_points(-45.0, 170.0, 60.0, 25.0)
-        assert lattice.grid_points(
+        assert lattice.lattice_points(-45.0, 170.0, 60.0, 25.0)
+        assert lattice.lattice_points(
             69.6, 18.9, 60.0, 25.0
         )  # Tromso: wider longitude steps
 
@@ -381,7 +382,7 @@ def world(memory_db, monkeypatch):
 
 class TestSiteData:
     async def test_static_factors_are_fetched_once_in_batches(self, world):
-        points = lattice.grid_points(*HOME, 80.0, 25.0)
+        points = lattice.lattice_points(*HOME, 80.0, 25.0)
         sites = reach.ensure_sites(world.db, points)
         assert len(sites) == len(points) > 20
         assert all(s.bortle == 3.0 and s.elevation_m is None for s in sites)
@@ -403,7 +404,7 @@ class TestSiteData:
     def test_stored_sites_follow_a_rebuilt_light_pollution_raster(
         self, world, monkeypatch
     ):
-        points = lattice.grid_points(*HOME, 40.0, 25.0)
+        points = lattice.lattice_points(*HOME, 40.0, 25.0)
         reach.ensure_sites(world.db, points)
         world.db.commit()
         monkeypatch.setattr(
@@ -414,7 +415,9 @@ class TestSiteData:
         assert all(s.bortle == 6.0 for s in reach.ensure_sites(world.db, points))
 
     async def test_poleward_ridge_raises_the_horizon(self, world):
-        site = reach.ensure_sites(world.db, lattice.grid_points(*HOME, 20.0, 25.0))[0]
+        site = reach.ensure_sites(world.db, lattice.lattice_points(*HOME, 20.0, 25.0))[
+            0
+        ]
         # 350 m higher everywhere but the site itself: atan(350 / 2000 m) = 9.9 deg.
         world.meteo.elevation = lambda lat, lon: (
             1500.0 if abs(lat - site.lat) < 1e-4 else 1850.0
@@ -425,14 +428,14 @@ class TestSiteData:
         assert site.horizon_deg == pytest.approx(9.93, abs=0.05)
 
     async def test_failed_elevation_batch_is_left_for_next_cycle(self, world):
-        sites = reach.ensure_sites(world.db, lattice.grid_points(*HOME, 40.0, 25.0))
+        sites = reach.ensure_sites(world.db, lattice.lattice_points(*HOME, 40.0, 25.0))
         world.meteo.fail.add("elevation")
         async with world.meteo.client() as client:
             await reach.fill_static(client, sites)
         assert all(s.elevation_m is None for s in sites)
 
     async def test_conditions_are_batched_and_cached(self, world, monkeypatch):
-        sites = reach.ensure_sites(world.db, lattice.grid_points(*HOME, 100.0, 25.0))
+        sites = reach.ensure_sites(world.db, lattice.lattice_points(*HOME, 100.0, 25.0))
         clock = {"now": 1000.0}
         monkeypatch.setattr(openmeteo.time, "monotonic", lambda: clock["now"])
         async with world.meteo.client() as client:
@@ -470,14 +473,14 @@ class TestSiteData:
             assert world.meteo.calls[calls:] == [("forecast", 6), ("air-quality", 3)]
 
     async def test_failed_weather_batch_leaves_those_sites_out(self, world):
-        sites = reach.ensure_sites(world.db, lattice.grid_points(*HOME, 40.0, 25.0))
+        sites = reach.ensure_sites(world.db, lattice.lattice_points(*HOME, 40.0, 25.0))
         world.meteo.fail.add("forecast")
         async with world.meteo.client() as client:
             assert await reach.fetch_conditions(client, sites) == {}
         assert world.meteo.count("air-quality") == 0
 
     async def test_failed_fetch_keeps_the_sites_already_cached(self, world):
-        sites = reach.ensure_sites(world.db, lattice.grid_points(*HOME, 40.0, 25.0))
+        sites = reach.ensure_sites(world.db, lattice.lattice_points(*HOME, 40.0, 25.0))
         async with world.meteo.client() as client:
             await reach.fetch_conditions(client, sites[:2])
             world.meteo.fail.add("forecast")
@@ -694,7 +697,9 @@ class TestBestSite:
 
 class TestSiteLabel:
     def _pick(self, world):
-        site = reach.ensure_sites(world.db, lattice.grid_points(*HOME, 20.0, 25.0))[0]
+        site = reach.ensure_sites(world.db, lattice.lattice_points(*HOME, 20.0, 25.0))[
+            0
+        ]
         return reach.ReachPick(
             site=site,
             result=None,
@@ -772,7 +777,7 @@ def cycle(world, monkeypatch):
     from aurora import cycle
 
     rec = _Recorder()
-    monkeypatch.setitem(notify._REGISTRY, "sms", rec)
+    monkeypatch.setitem(channels._REGISTRY, "sms", rec)
     monkeypatch.setattr(cycle, "checker", world.checker)
     monkeypatch.setattr(geocoding, "reverse_place", lambda lat, lon: "Preston ID")
     real_best_site = reach.best_site
@@ -838,7 +843,7 @@ class TestCycle:
         assert f"{site.lat:.3f},{site.lon:.3f}" not in body
 
     async def test_failed_send_logs_no_site_snapshot(self, cycle, monkeypatch):
-        monkeypatch.setattr(notify, "deliver", lambda *a: notify.Delivery(ok=False))
+        monkeypatch.setattr(channels, "deliver", lambda *a: channels.Delivery(ok=False))
         sub = cycle.add_sub()
         await cycle.run()
         (row,) = cycle.db.query(AlertLog).all()

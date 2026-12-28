@@ -105,10 +105,12 @@
     remove.type = "button";
     form.appendChild(remove);
     remove.addEventListener("click", function () {
+      // A second press would find the place gone and say so over the answer.
+      remove.disabled = true;
       api("DELETE", "/api/member/subscriptions/" + sub.id).then(function (me) {
         render(me);
-        say("Removed " + sub.address + ". Add it again to bring it back with its settings.");
-      }).catch(fail);
+        say("Removed " + sub.address + ". Add it again the same way to bring it back with its settings.");
+      }).catch(function (e) { remove.disabled = false; fail(e); });
     });
     form.addEventListener("submit", function (ev) {
       ev.preventDefault();
@@ -284,13 +286,15 @@
   });
   $("place-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
-    var name = $("place-name").value.trim();
+    var name = $("place-name").value.trim(), button = ev.target.querySelector("button");
+    // The lookup can take seconds: a second press would be refused as a duplicate.
+    button.disabled = true;
     say("Looking up the place…");
     api("POST", "/api/member/subscriptions", { place: name }).then(function (me) {
       ev.target.reset();
       render(me);
       say("Added " + name + ". Its alerts are on.");
-    }).catch(fail);
+    }).catch(fail).then(function () { button.disabled = false; });
   });
   $("pause").addEventListener("click", function () {
     api("POST", "/api/member/pause").then(function (me) {

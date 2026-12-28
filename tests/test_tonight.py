@@ -5,11 +5,11 @@ from itertools import pairwise
 
 import pytest
 
-from aurora.aurora import AuroraChecker
+from aurora.checker import AuroraChecker
 from aurora.factors.kp_outlook import KpStep
 from aurora.factors.terrain import TerrainResult
-from aurora.public import public_api, tonight
-from aurora.web import web_common
+from aurora.public import api as public_api
+from aurora.public import common, tonight
 from tests.test_dashboard import point_checker, web  # noqa: F401 - shared fixtures
 
 UTC = dt.UTC
@@ -210,7 +210,7 @@ class TestEndpoint:
 
     def test_shares_the_point_budget(self, web, upstream, monkeypatch):
         monkeypatch.setattr(
-            public_api, "_point_budget", web_common.Budget(per_minute=1, per_day=10)
+            public_api, "_point_budget", common.Budget(per_minute=1, per_day=10)
         )
         assert web.get("/api/public/tonight?lat=41.7&lon=-111.8").status_code == 200
         r = web.get("/api/public/tonight?lat=50&lon=-100")
@@ -219,7 +219,7 @@ class TestEndpoint:
     def test_a_freshly_checked_point_is_not_charged_twice(
         self, web, upstream, point_checker, monkeypatch
     ):
-        budget = web_common.Budget(per_minute=1, per_day=1)
+        budget = common.Budget(per_minute=1, per_day=1)
         monkeypatch.setattr(public_api, "_point_budget", budget)
         assert web.get("/api/public/point?lat=41.7&lon=-111.8").status_code == 200
         assert web.get("/api/public/tonight?lat=41.7&lon=-111.8").status_code == 200

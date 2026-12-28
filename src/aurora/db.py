@@ -8,7 +8,7 @@ Tables:
                  ``recipient`` string on each subscription stays, and the check
                  cycle and the replies still read it.
   Subscription – one row per (channel, recipient, location).  ``channel`` names
-                 the Notifier ("sms" or "inreach", see notify.py) and
+                 the Notifier ("sms" or "inreach", see channels/) and
                  ``recipient`` is its address (an E.164 phone number, or an
                  inReach conversation key).  Elevation and horizon
                  are cached here after the first check so they don't need
@@ -155,7 +155,7 @@ class Subscription(Base):
     __tablename__ = "subscriptions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    # Delivery channel (a key of notify._REGISTRY) and that channel's address.
+    # Delivery channel (a key of channels._REGISTRY) and that channel's address.
     channel: Mapped[str] = mapped_column(String, default="sms", server_default="sms")
     recipient: Mapped[str] = mapped_column(String, index=True)
     # The Recipient with the same (channel, recipient).  The member page finds a
@@ -250,7 +250,7 @@ class ReachSite(Base):
     """
     A candidate viewing site: one node of the global reach grid.
 
-    ``grid_key`` is ``"<spacing km>:<row>:<col>"`` (see ``lattice.grid_points``),
+    ``grid_key`` is ``"<spacing km>:<row>:<col>"`` (see ``lattice.lattice_points``),
     so subscriptions with overlapping radii share rows.  Elevation and poleward
     horizon are fetched once and Bortle follows the raster every cycle; ``name`` is a
     reverse-geocoded place name, looked up the first time the site is alerted.

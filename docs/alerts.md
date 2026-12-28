@@ -41,8 +41,8 @@ If the server's host has turned the member page on (`PUBLIC_BASE_URL`), email
 subscribers can change their own alerts at `/account`. There is no password:
 
 1. Press "My alerts" on the dashboard, or open `/account`, and enter the address
-   your alerts go to.
-   If no alerts go to the address you typed, the page says so.
+   your alerts go to, or the one the host invited.
+   If the server does not know the address you typed, the page says so.
 2. A mail arrives with a code like `K7P-4XM`. Type it into the page. It works
    for 15 minutes; capitals and the hyphen do not matter.
 3. That browser stays signed in, so the email does not need to be kept.
@@ -55,8 +55,8 @@ alerts off or on.
 "Add a place" takes a town or coordinates like `41.92,-112.71`; its alerts
 start at the default threshold. A page holds five places. "Remove" takes a
 place off the page and stops its alerts. The server keeps the sky it logged
-there and your reports from it, and adding the same place again brings it back
-with its settings.
+there and your reports from it, and adding the same place again, typed the
+same way, brings it back with its settings.
 
 Under "My observations", "Report a night" opens a form for a night you
 looked, whether or not an alert came. Choose where you stood: one of your places, a site a

@@ -16,7 +16,7 @@ from pydantic_settings import BaseSettings
 DATA_DIR = Path(__file__).parent.parent.parent / "data"
 
 
-# What email_channel.normalize_address accepts, lower-cased.  That module imports
+# What channels.email.normalize_address accepts, lower-cased.  That module imports
 # this one, so the pattern is repeated here; a test holds the two together.
 _EMAIL = re.compile(r"[a-z0-9._%+\-']+@[a-z0-9\-]+(?:\.[a-z0-9\-]+)+")
 
@@ -226,7 +226,7 @@ class Settings(BaseSettings):
     @field_validator("admin_email")
     @classmethod
     def _admin_email_form(cls, v: str) -> str:
-        # Member addresses are stored lower-cased (email_channel.normalize_address).
+        # Member addresses are stored lower-cased (channels.email.normalize_address).
         v = v.strip().lower()
         if v and not _EMAIL.fullmatch(v):
             raise ValueError(

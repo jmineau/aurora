@@ -26,7 +26,7 @@ dependencies = [
 
 [project.scripts]
 aurora-server = "aurora.main:start"
-aurora-calibrate = "aurora.calibration_fit:main"
+aurora-calibrate = "aurora.calibration.fit:main"
 aurora-import = "aurora.backfill:main"
 aurora-photos = "aurora.photos:main"
 
@@ -87,10 +87,10 @@ source_modules = [
     "aurora.score",
     "aurora.geometry",
     "aurora.factors",
-    "aurora.aurora",
-    "aurora.calibration",
+    "aurora.checker",
+    "aurora.calibration.model",
     "aurora.openmeteo",
-    "aurora.space_weather",
+    "aurora.kp_oval",
 ]
 forbidden_modules = [
     "fastapi",
@@ -99,20 +99,23 @@ forbidden_modules = [
     "aurora.db",
     "aurora.main",
     "aurora.cycle",
-    "aurora.web",
+    "aurora.private",
     "aurora.public",
-    "aurora.calibration_fit",
+    "aurora.calibration.fit",
     "aurora.channels",
 ]
 
 # Indirect imports count too: a public module may not import something that
 # imports the database.  tests/test_dashboard.py checks the public responses
-# themselves.  aurora.web.member reads and writes a signed-in member's rows, so it is kept out too.
+# themselves.  aurora.private holds what reads and writes subscribers' rows (the member and admin
+# pages, the JSON API), so the whole folder is kept out too.  So is aurora.channels: its
+# __init__.py loads every channel, and inReach reads the database; a package's __init__ running
+# is something import-linter does not follow.
 [[tool.importlinter.contracts]]
 name = "Public modules never import the database"
 type = "forbidden"
 source_modules = ["aurora.public", "aurora.factors.kp_outlook"]
-forbidden_modules = ["aurora.db", "aurora.web.member"]
+forbidden_modules = ["aurora.db", "aurora.private", "aurora.channels"]
 
 [tool.pyrefly]
 project-includes = ["src"]

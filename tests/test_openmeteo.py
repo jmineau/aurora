@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from aurora import openmeteo
-from aurora.aurora import AuroraChecker
+from aurora.checker import AuroraChecker
 from aurora.factors import aod, weather
 
 UTC = dt.UTC

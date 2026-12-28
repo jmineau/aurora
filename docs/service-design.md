@@ -208,8 +208,9 @@ How it works, and why:
   kept in memory and reset when the server restarts.
 - **The page says when no alerts go to an address.** A member who types
   another address of theirs would otherwise wait for a mail that never comes.
-  So `POST /api/member/code` does tell whether an address gets alerts here:
-  a `404` for one that gets none (a closed account included). It says so at
+  So `POST /api/member/code` does tell whether an address is a member here
+  (it gets alerts, or the host invited it):
+  a `404` for one that is not (a closed account included). It says so at
   most 5 times a minute and 50 times a day for the whole server; past that an
   unknown address gets the answer a member gets. One thing still differs
   then: an address that gets a code is written to the database before the

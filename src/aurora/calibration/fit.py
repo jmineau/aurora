@@ -53,7 +53,12 @@ import numpy as np
 from scipy.optimize import minimize
 from sqlalchemy.orm import Session
 
-from aurora.calibration import Calibration, _sigmoid, feature_vector, predict_proba
+from aurora.calibration.model import (
+    Calibration,
+    _sigmoid,
+    feature_vector,
+    predict_proba,
+)
 from aurora.config import Settings, settings
 from aurora.db import AlertLog, Observation
 from aurora.score import (

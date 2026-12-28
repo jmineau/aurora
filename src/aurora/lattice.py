@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from aurora import geometry
 
-GRID_KM = 25.0  # spacing of candidate sites
+LATTICE_KM = 25.0  # spacing of candidate sites
 # The estimate used to size the grid, and for drive time when there is no road data.
 DRIVE_FACTOR = 1.4
 SPEED_KMH = 80.0
@@ -67,15 +67,15 @@ def compass(bearing_deg: float) -> str:
 
 
 @dataclass(frozen=True)
-class GridPoint:
+class LatticePoint:
     key: str  # "<spacing km>:<row>:<col>" on the global lattice
     lat: float
     lon: float
 
 
-def grid_points(
+def lattice_points(
     lat: float, lon: float, radius: float, spacing_km: float
-) -> list[GridPoint]:
+) -> list[LatticePoint]:
     """
     Nodes of the global lattice within *radius* km of (lat, lon).
 
@@ -89,7 +89,7 @@ def grid_points(
         return []
     dlat = spacing_km / KM_PER_DEG_LAT
     reach_deg = radius / KM_PER_DEG_LAT
-    points: list[GridPoint] = []
+    points: list[LatticePoint] = []
     for row in range(
         math.floor((lat - reach_deg) / dlat), math.ceil((lat + reach_deg) / dlat) + 1
     ):
@@ -104,7 +104,7 @@ def grid_points(
             col_lon = col * dlon
             if haversine_km(lat, lon, row_lat, col_lon) <= radius:
                 points.append(
-                    GridPoint(
+                    LatticePoint(
                         f"{spacing_km:g}:{row}:{col}",
                         round(row_lat, 5),
                         round(col_lon, 5),

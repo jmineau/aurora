@@ -18,9 +18,9 @@ from dataclasses import dataclass
 
 import httpx
 
-from aurora import calibration as cal_module
 from aurora import geometry, openmeteo
-from aurora.calibration import Calibration
+from aurora.calibration import model as cal_module
+from aurora.calibration.model import Calibration
 from aurora.config import settings
 from aurora.factors import aod as aod_module
 from aurora.factors import weather as weather_module

@@ -100,7 +100,7 @@ def _stub_fetches(monkeypatch, weather, *, kp=7.3, horizon=2.0):
     monkeypatch.setattr(bf, "fetch_weather_archive", _weather)
     monkeypatch.setattr(bf, "fetch_aod_archive", _aod)
     monkeypatch.setattr(bf, "fetch_terrain", _terrain)
-    monkeypatch.setattr(bf.sw, "fetch_kp_archive", _kp)
+    monkeypatch.setattr(bf, "fetch_kp_archive", _kp)
 
 
 UTAH = (41.680567, -112.707793)
@@ -290,9 +290,8 @@ class TestLiveAndBackfillAgree:
     def test_same_cloud_ovation_and_pwv(self, monkeypatch, height_km, kp):
         import asyncio
 
-        import aurora.aurora as live
-        from aurora import geometry
-        from aurora import space_weather as sw
+        import aurora.checker as live
+        from aurora import geometry, kp_oval
         from aurora.cycle import _snapshot
         from aurora.db import Subscription
         from aurora.factors.aod import AODResult
@@ -309,7 +308,7 @@ class TestLiveAndBackfillAgree:
         back = _reconstruct(weather, monkeypatch, kp=kp, horizon=horizon)
 
         distances = geometry.sample_distances(height_km * 1000.0)
-        profile = sw.modeled_poleward_profile(*UTAH, kp, distances)
+        profile = kp_oval.modeled_poleward_profile(*UTAH, kp, distances)
         now = dt.datetime.now(dt.UTC)
 
         async def _ovation(client, lat, lon):

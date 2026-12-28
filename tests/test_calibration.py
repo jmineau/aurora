@@ -1,5 +1,5 @@
 """
-Tests for the calibration: the fit (aurora.calibration_fit) and applying it.
+Tests for the calibration: the fit (aurora.calibration.fit) and applying it.
 
 Offline: the fit/metrics are exercised on synthetic data with a known ground
 truth, and dataset assembly on an in-memory DB.
@@ -13,13 +13,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from aurora.calibration import (
-    Calibration,
-    apply_calibration,
-    predict_proba,
-    probability_from_bundle,
-)
-from aurora.calibration_fit import (
+from aurora.calibration.fit import (
     assemble_dataset,
     calibrate,
     coefficient_bounds,
@@ -30,6 +24,12 @@ from aurora.calibration_fit import (
     hand_weight_prior,
     prior_strength,
     roc_auc,
+)
+from aurora.calibration.model import (
+    Calibration,
+    apply_calibration,
+    predict_proba,
+    probability_from_bundle,
 )
 from aurora.config import Settings
 from aurora.db import AlertLog, Base, Observation, Subscription
@@ -465,6 +465,6 @@ class TestKpDoubleCount:
             Calibration.load(dropped.to_json(tmp_path / "c.json")).coefficients["kp"]
             == 0.0
         )
-        from aurora.calibration_fit import _format_report
+        from aurora.calibration.fit import _format_report
 
         assert "repeats ovation" in _format_report(dropped)

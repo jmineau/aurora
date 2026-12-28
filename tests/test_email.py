@@ -11,8 +11,10 @@ from email.message import EmailMessage
 
 import pytest
 
-from aurora.channels import email_channel, inbox, notify
-from aurora.channels.notify_base import NotifierError
+from aurora import channels
+from aurora.channels import email as email_channel
+from aurora.channels import inbox
+from aurora.channels.base import NotifierError
 from aurora.config import Settings
 from aurora.db import AlertLog, Observation, Subscription, utcnow
 
@@ -24,7 +26,7 @@ ADDR = "friend@example.com"
 
 class TestNormalize:
     def test_lowercases_and_strips(self):
-        assert notify.normalize_recipient("email", "  Friend@Example.COM ") == ADDR
+        assert channels.normalize_recipient("email", "  Friend@Example.COM ") == ADDR
 
     @pytest.mark.parametrize(
         "raw",
@@ -42,10 +44,10 @@ class TestNormalize:
     )
     def test_rejects(self, raw):
         with pytest.raises(ValueError, match="plain address"):
-            notify.normalize_recipient("email", raw)
+            channels.normalize_recipient("email", raw)
 
     def test_mask_keeps_first_letter_and_domain(self):
-        assert notify.mask_recipient(ADDR) == "f...@example.com"
+        assert channels.mask_recipient(ADDR) == "f...@example.com"
 
 
 # ── Sending ───────────────────────────────────────────────────────────────────
@@ -99,7 +101,7 @@ def smtp(monkeypatch):
 
 class TestSend:
     def test_sends_alert_with_reply_to(self, smtp):
-        mid = notify.get_notifier("email").send(
+        mid = channels.get_notifier("email").send(
             ADDR, "Aurora alert", "Aurora alert, N Utah: 72% chance."
         )
         conn = FakeSMTP.instances[0]
@@ -119,25 +121,25 @@ class TestSend:
             "settings",
             smtp.model_copy(update={"smtp_from": "alerts@example.com"}),
         )
-        notify.get_notifier("email").send(ADDR, "s", "b")
+        channels.get_notifier("email").send(ADDR, "s", "b")
         assert FakeSMTP.instances[0].sent[0]["From"] == "alerts@example.com"
 
     def test_port_465_uses_implicit_tls(self, smtp, monkeypatch):
         monkeypatch.setattr(
             email_channel, "settings", smtp.model_copy(update={"smtp_port": 465})
         )
-        notify.get_notifier("email").send(ADDR, "s", "b")
+        channels.get_notifier("email").send(ADDR, "s", "b")
         conn = FakeSMTP.instances[0]
         assert isinstance(conn, FakeSMTPSSL) and not conn.started_tls
 
     def test_smtp_failure_is_a_notifier_error(self, smtp):
         FakeSMTP.fail_login = True
         with pytest.raises(NotifierError, match="SMTP send failed"):
-            notify.get_notifier("email").send(ADDR, "s", "b")
+            channels.get_notifier("email").send(ADDR, "s", "b")
 
     def test_deliver_reports_failure_without_raising(self, smtp):
         FakeSMTP.fail_login = True
-        result = notify.deliver("email", ADDR, "s", "b")
+        result = channels.deliver("email", ADDR, "s", "b")
         assert not result.ok and "SMTP send failed" in result.error
 
     def test_collect_only_logs_and_returns_none(self, monkeypatch, caplog):
@@ -148,9 +150,9 @@ class TestSend:
             lambda *a, **k: pytest.fail("must not connect"),
         )
         with caplog.at_level("INFO"):
-            assert notify.get_notifier("email").send(ADDR, "s", "the body") is None
+            assert channels.get_notifier("email").send(ADDR, "s", "the body") is None
         assert "Would have sent" in caplog.text and "the body" in caplog.text
-        assert notify.deliver("email", ADDR, "s", "b").ok
+        assert channels.deliver("email", ADDR, "s", "b").ok
 
 
 class TestSettings:

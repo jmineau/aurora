@@ -21,8 +21,9 @@ from aurora.db import AlertLog, InReachConversation, Subscription
 from aurora.factors import kp_outlook
 from aurora.factors.ovation import _build_interpolator
 from aurora.factors.weather import WeatherResult
-from aurora.public import grid, nearby, public_api
-from aurora.web import admin, member, web_common
+from aurora.private import admin, member
+from aurora.public import api as public_api
+from aurora.public import common, grid, nearby
 
 NIGHT = dt.datetime(2026, 12, 10, 8, 0, tzinfo=dt.UTC)  # 01:00 MST
 DAY = dt.datetime(2026, 12, 10, 20, 0, tzinfo=dt.UTC)  # 13:00 MST
@@ -679,7 +680,7 @@ class TestPoint:
 
 class TestBudget:
     def test_minute_and_day_caps(self):
-        b = web_common.Budget(per_minute=2, per_day=3)
+        b = common.Budget(per_minute=2, per_day=3)
         assert b.take(0.0) is None and b.take(1.0) is None
         assert b.take(2.0) == 59  # minute cap: wait until the first call ages out
         assert b.take(61.0) is None  # third of the day
@@ -818,13 +819,13 @@ class TestPage:
             and "leaflet@1.9.4" in r.text
             and "integrity=" in r.text
         )
-        assert "/static/app.js" in r.text
+        assert "/static/dashboard.js" in r.text
         # Shared photos: the row is hidden until the server says it has some to
         # show, the default is the last 24 hours, and a patch's number goes in
         # as a node (Leaflet would insert a string as HTML).
         assert 'id="photos-row" hidden' in r.text
         assert r.text.index('<option value="1">') < r.text.index('<option value="7">')
-        js = web.get("/static/app.js").text
+        js = web.get("/static/dashboard.js").text
         assert '"/api/public/photos?days=" + $("photos-range").value' in js
         assert 'html: el("span", "", String(group.length))' in js
         # Loaded with everything else every few minutes, and opened by Enter.
@@ -834,7 +835,7 @@ class TestPage:
         assert r.text.count('<button class="x" aria-label="Close">') == 2
         assert js.count('.addEventListener("click", closeOutside);') == 2
         for path in (
-            "/static/app.js",
+            "/static/dashboard.js",
             "/static/style.css",
             "/static/admin.js",
             "/static/account.js",
@@ -861,7 +862,7 @@ class TestPage:
             and "frame-ancestors 'none'" in csp
         )
         for name in ("index.html", "admin.html", "account.html", "observations.html"):
-            html = (web_common.STATIC_DIR / name).read_text()
+            html = (common.STATIC_DIR / name).read_text()
             assert (
                 "<script>" not in html
                 and "<style" not in html
@@ -874,7 +875,7 @@ class TestPage:
     def test_page_scripts_never_use_innerhtml(self, web):
         """Untrusted text (inReach messages, place names) must go in via textContent."""
         for path in (
-            "/static/app.js",
+            "/static/dashboard.js",
             "/static/admin.js",
             "/static/account.js",
             "/static/observations.js",
@@ -899,7 +900,7 @@ def _keys(obj):
 class TestPublicLeaksNothing:
     PATHS = [
         "/",
-        "/static/app.js",
+        "/static/dashboard.js",
         "/static/style.css",
         "/static/admin.js",
         "/api/public/conditions",
@@ -951,7 +952,7 @@ class TestPublicLeaksNothing:
 import importlib, pkgutil, sys
 import aurora.factors.kp_outlook, aurora.public
 names = [m.name for m in pkgutil.iter_modules(aurora.public.__path__)]
-assert "public_api" in names
+assert "api" in names
 for name in names:
     importlib.import_module(f"aurora.public.{name}")
 assert "aurora.db" not in sys.modules
@@ -1027,9 +1028,7 @@ class TestAdminAuth:
         r = web.get("/admin", auth=("admin", ADMIN_PW))
         assert r.status_code == 200 and "/static/admin.js" in r.text
         assert r.headers["cache-control"] == "no-store"
-        assert (
-            r.headers["content-security-policy"] == web_common.CONTENT_SECURITY_POLICY
-        )
+        assert r.headers["content-security-policy"] == common.CONTENT_SECURITY_POLICY
 
     def test_overview_masks_recipients_and_tokens(self, web, seeded):
         r = web.get("/api/admin/overview", auth=("admin", ADMIN_PW))
@@ -1119,7 +1118,7 @@ LEGACY = [
     ("get", "/docs"),
     ("get", "/openapi.json"),
 ]
-OPEN = ["/", "/static/app.js", "/api/public/kp-outlook", "/health"]
+OPEN = ["/", "/static/dashboard.js", "/api/public/kp-outlook", "/health"]
 
 
 class TestLegacyLocked:
@@ -1155,7 +1154,7 @@ class TestLegacyLocked:
         assert web.get(path).status_code == 200
 
     def test_twilio_webhook_stays_open(self, web, monkeypatch):
-        from aurora.web import json_api
+        from aurora.private import json_api
 
         monkeypatch.setattr(json_api, "validate_twilio_signature", lambda *a: True)
         assert (
@@ -1186,7 +1185,7 @@ class TestLegacyLocked:
             "/",
             "/health",
             "/sms/inbound",
-            # member.open: the pages hold no data, the code request says
+            # member.unguarded: the pages hold no data, the code request says
             # only whether alerts go to an address (a few times a day), the sign-in needs the code that was
             # mailed, and the confirm and the undo of an email change need the
             # token that was mailed to the new and to the old address.
@@ -1333,7 +1332,7 @@ class TestNearby:
         from aurora import lattice
         from aurora.factors.weather import WeatherResult
 
-        points = lattice.grid_points(41.7, -111.8, 100.0, 25.0)
+        points = lattice.lattice_points(41.7, -111.8, 100.0, 25.0)
         overhead = [
             WeatherResult(
                 *([90.0, 90.0] if p.lat < 42.0 else [0.0, 0.0]), 0.0, 0.0, 20.0
@@ -1365,7 +1364,7 @@ class TestNearby:
     def test_searching_an_area_again_is_free_while_its_forecasts_last(
         self, near, monkeypatch
     ):
-        budget = web_common.Budget(per_minute=9, per_day=1)
+        budget = common.Budget(per_minute=9, per_day=1)
         monkeypatch.setattr(public_api, "_nearby_budget", budget)
 
         def search(lat):
@@ -1611,7 +1610,7 @@ class TestViewpoint:
         monkeypatch.setattr(light_pollution, "_grid", bortle)
         monkeypatch.setattr(terrain, "_horizon", horizon)
         monkeypatch.setattr(terrain, "_raster", elevation)
-        node = lattice.grid_points(41.7, -111.8, 13.0, lattice.GRID_KM)[0]
+        node = lattice.lattice_points(41.7, -111.8, 13.0, lattice.LATTICE_KM)[0]
 
         def cell(dlat, dlon):
             """(row, col) of the raster cell offset from the node's own cell."""

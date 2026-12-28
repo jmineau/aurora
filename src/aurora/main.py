@@ -3,11 +3,11 @@ Aurora Alert Server – FastAPI application entry point.
 
 Builds the app from its routers and runs the background jobs:
 
-    json_api.py     the private JSON API, its OpenAPI pages and the Twilio webhook
-    public_api.py   GET / (public dashboard) and the JSON under /api/public/
-    admin.py        GET /admin (off unless ADMIN_PASSWORD or ADMIN_EMAIL is set)
-    member.py       GET /account and /account/observations (off unless PUBLIC_BASE_URL is set)
-    GET /health     scheduler, channel and calibration status (here)
+    private/json_api.py  the private JSON API, its OpenAPI pages and the Twilio webhook
+    public/api.py        GET / (public dashboard) and the JSON under /api/public/
+    private/admin.py     GET /admin (off unless ADMIN_PASSWORD or ADMIN_EMAIL is set)
+    private/member.py    GET /account and /account/observations (off unless PUBLIC_BASE_URL is set)
+    GET /health          scheduler, channel and calibration status (here)
 
 The APScheduler background job fires every CHECK_INTERVAL_MINUTES and runs the
 check cycle (``cycle.py``).  With IMAP configured a second job polls the aurora
@@ -24,13 +24,13 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI
 from fastapi.security import HTTPBasicCredentials
 
-from aurora import backfill, cycle, photos
-from aurora.channels import inbox, notify
+from aurora import backfill, channels, cycle, photos
+from aurora.channels import inbox
 from aurora.config import settings
 from aurora.db import init_db
 from aurora.geocoding import init_cache
-from aurora.public import public_api
-from aurora.web import admin, json_api, member
+from aurora.private import admin, json_api, member
+from aurora.public import api
 
 logging.basicConfig(
     level=logging.INFO,
@@ -98,7 +98,7 @@ async def lifespan(app: FastAPI):
             cal.n_samples,
             cal.n_positive,
         )
-    for channel, enabled in notify.enabled_channels().items():
+    for channel, enabled in channels.enabled_channels().items():
         if not enabled:
             log.warning(
                 "Channel %r not configured – collect-only: alerts are logged, not sent.",
@@ -136,13 +136,13 @@ app = FastAPI(
 # checker and scheduler through app.state rather than importing this module.
 app.state.checker = cycle.checker
 app.state.scheduler = scheduler
-app.include_router(public_api.router)
+app.include_router(api.router)
 app.include_router(admin.router)
 app.include_router(admin.page)
-app.include_router(member.open)
+app.include_router(member.unguarded)
 app.include_router(member.router)
-public_api.mount_static(app)
-app.include_router(json_api.open)
+api.mount_static(app)
+app.include_router(json_api.unguarded)
 app.include_router(json_api.legacy)
 
 
@@ -157,7 +157,7 @@ def health(credentials: HTTPBasicCredentials | None = Depends(admin.basic)):
         "scheduler_running": scheduler.running,
         "check_interval_minutes": settings.check_interval_minutes,
         # {channel: True if it really sends, False if collect-only (logs only)}
-        "channels": notify.enabled_channels(),
+        "channels": channels.enabled_channels(),
         "mailbox_enabled": settings.imap_enabled,
         "ntfy_enabled": bool(settings.ntfy_url),
         "calibration": (

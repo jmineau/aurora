@@ -7,7 +7,7 @@ going out tonight, and when?" with the same scoring path as an alert
 with forecasts instead of current values:
 
 * Aurora: NOAA's 3-hourly Kp forecast (``kp_outlook``) through the Kp oval
-  model the backfill uses (``space_weather.modeled_poleward_profile``).  There
+  model the backfill uses (``kp_oval.modeled_poleward_profile``).  There
   is no forecast of the OVATION grid, so this is the weakest input: a Kp
   forecast is good to about one unit, and the oval model has no local-time
   structure.  The first hour can therefore differ from the live score.
@@ -22,8 +22,8 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 
-from aurora import geometry, space_weather
-from aurora.aurora import AuroraChecker
+from aurora import geometry, kp_oval
+from aurora.checker import AuroraChecker
 from aurora.config import settings
 from aurora.factors import aod as aod_module
 from aurora.factors import weather as weather_module
@@ -93,9 +93,7 @@ def outlook(
             probability=0.0,
             observation_time=now,
             forecast_time=t,
-            poleward_profile=space_weather.modeled_poleward_profile(
-                lat, lon, kp, distances
-            ),
+            poleward_profile=kp_oval.modeled_poleward_profile(lat, lon, kp, distances),
         )
         weather = weather_module._combine(weather_locs, t)
         r = checker.assemble(

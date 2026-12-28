@@ -11,7 +11,7 @@ stable conversation, then:
 * records the newest token and message guid on that ``InReachConversation``
   (always, so the next alert replies to the most recent message);
 * **reply**: a subscription uses the conversation and the first word parses as
-  Y/N (``feedback.parse_reply``) → an ``Observation`` with
+  Y/N (``observations.parse_reply``) → an ``Observation`` with
   ``source="inreach_reply"``, linked to the latest alerted snapshot for the
   conversation, exactly like the SMS webhook does for a phone number;
 * **pairing**: no active subscription uses the conversation → it is listed at
@@ -48,7 +48,8 @@ from typing import cast
 import httpx
 from sqlalchemy.orm import Session
 
-from aurora.channels import notify
+from aurora import channels
+from aurora.channels.base import NotifierError
 from aurora.channels.inreach import (
     InReachNotifier,
     ReplyPage,
@@ -56,10 +57,9 @@ from aurora.channels.inreach import (
     find_conversation,
     record_page,
 )
-from aurora.channels.notify_base import NotifierError
 from aurora.config import settings
 from aurora.db import SessionLocal, Subscription
-from aurora.feedback import parse_reply, record_observation
+from aurora.observations import parse_reply, record_observation
 
 log = logging.getLogger(__name__)
 
@@ -140,7 +140,7 @@ def process_message(
 
     first_line = text.splitlines()[0][:160] if text else ""
     if resolve is None:
-        inreach = cast(InReachNotifier, notify.get_notifier(InReachNotifier.channel))
+        inreach = cast(InReachNotifier, channels.get_notifier(InReachNotifier.channel))
         resolve = inreach.resolve
     try:
         page = resolve(token)

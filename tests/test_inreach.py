@@ -15,8 +15,9 @@ import json
 import httpx
 import pytest
 
-from aurora.channels import inreach, notify
-from aurora.channels.notify_base import NotifierError
+from aurora import channels
+from aurora.channels import inreach
+from aurora.channels.base import NotifierError
 from aurora.config import Settings
 from aurora.db import InReachConversation, utcnow
 
@@ -86,7 +87,7 @@ class TestTokens:
         ],
     )
     def test_normalize_accepts_token_and_links(self, raw):
-        assert notify.normalize_recipient("inreach", raw) == TOKEN
+        assert channels.normalize_recipient("inreach", raw) == TOKEN
 
     def test_legacy_uuid_extid_is_a_token_too(self):
         uuid = "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9"
@@ -109,7 +110,7 @@ class TestTokens:
     )
     def test_normalize_rejects(self, raw):
         with pytest.raises(ValueError, match="token"):
-            notify.normalize_recipient("inreach", raw)
+            channels.normalize_recipient("inreach", raw)
 
     def test_extract_from_plain_email_body(self):
         body = (

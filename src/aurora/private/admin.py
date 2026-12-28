@@ -38,8 +38,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from aurora import messages
-from aurora.channels import notify
+from aurora import channels, messages
 from aurora.config import settings
 from aurora.db import (
     AlertLog,
@@ -51,7 +50,7 @@ from aurora.db import (
     recipient_for,
     utcnow,
 )
-from aurora.web.web_common import (
+from aurora.public.common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     Budget,
@@ -98,7 +97,7 @@ def is_admin_member(member: Recipient | None) -> bool:
     return bool(
         settings.admin_member_enabled
         and member is not None
-        and member.channel == notify.EmailNotifier.channel
+        and member.channel == channels.EmailNotifier.channel
         and member.address == settings.admin_email
     )
 
@@ -269,7 +268,7 @@ def admin_page():
 def _mask_sender(sender: str | None) -> str | None:
     if not sender:
         return None
-    return notify.mask_recipient(sender) if "@" in sender else sender[:40]
+    return channels.mask_recipient(sender) if "@" in sender else sender[:40]
 
 
 @router.get(
@@ -295,7 +294,7 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
     subscribed = {
         s.recipient
         for s in subs
-        if s.active and s.channel == notify.InReachNotifier.channel
+        if s.active and s.channel == channels.InReachNotifier.channel
     }
     pairings = [
         c
@@ -304,7 +303,7 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
         .all()
         if c.conversation_key not in subscribed
     ]
-    enabled = notify.enabled_channels()
+    enabled = channels.enabled_channels()
 
     return AdminOverviewOut(
         generated_at=dt.datetime.now(dt.UTC),
@@ -338,7 +337,7 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
             AdminSubscriptionOut(
                 id=s.id,
                 channel=s.channel,
-                recipient_masked=notify.mask_recipient(s.recipient),
+                recipient_masked=channels.mask_recipient(s.recipient),
                 address=s.address,
                 lat=s.lat,
                 lon=s.lon,
@@ -352,7 +351,7 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
         pairings=[
             AdminPairingOut(
                 id=c.id,
-                conversation_masked=notify.mask_recipient(c.conversation_key),
+                conversation_masked=channels.mask_recipient(c.conversation_key),
                 sender_masked=_mask_sender(c.sender),
                 last_message=(c.last_message or "")[:120] or None,
                 first_seen_at=c.first_seen_at,
@@ -415,7 +414,9 @@ def add_person(req: PersonIn, response: Response, db: Session = Depends(get_db))
             detail="Email is not set up on this server (SMTP_*), so nobody can be invited.",
         )
     try:
-        address = notify.normalize_recipient(notify.EmailNotifier.channel, req.email)
+        address = channels.normalize_recipient(
+            channels.EmailNotifier.channel, req.email
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     moved = (
@@ -430,7 +431,7 @@ def add_person(req: PersonIn, response: Response, db: Session = Depends(get_db))
             detail="A member moved their alerts away from that address and can "
             "still undo it. Invite it once the undo has run out.",
         )
-    who = recipient_for(db, notify.EmailNotifier.channel, address)
+    who = recipient_for(db, channels.EmailNotifier.channel, address)
     refused = None
     if who.barred_at is not None:
         refused = "That address's account is closed (aurora-photos allow opens it)."
@@ -451,10 +452,10 @@ def add_person(req: PersonIn, response: Response, db: Session = Depends(get_db))
         raise too_many(wait, "invites")
     # Before the mail: no write lock is held while the mail server answers.
     db.commit()
-    masked = notify.mask_recipient(address)
+    masked = channels.mask_recipient(address)
     try:
         # Not an alert, so it does not go through deliver(), like the member mails.
-        notify.get_notifier(notify.EmailNotifier.channel).send(
+        channels.get_notifier(channels.EmailNotifier.channel).send(
             address,
             messages.INVITE_SUBJECT,
             messages.format_invite(

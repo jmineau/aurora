@@ -44,9 +44,9 @@ import httpx
 import numpy as np
 from scipy.interpolate import RegularGridInterpolator
 
-from aurora import calibration as cal_module
 from aurora import geometry, openmeteo
-from aurora.calibration import Calibration
+from aurora.calibration import model as cal_module
+from aurora.calibration.model import Calibration
 from aurora.config import DATA_DIR, Settings, settings
 from aurora.factors import aod as aod_module
 from aurora.factors import light_pollution
