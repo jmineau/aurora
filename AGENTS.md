@@ -93,7 +93,7 @@ src/aurora/
     tonight.py       dashboard hourly outlook at a point
   web/               the private API, the admin and member pages
     json_api.py      the private JSON API, /docs, and the Twilio webhook
-    admin.py         /admin, read-only, behind the admin password or the admin's member sign-in
+    admin.py         /admin: the overview, and adding a person; the admin password or the admin's member sign-in
     member.py        /account, /account/observations and /api/member/*: a subscriber's own alerts and reports, by a mailed code
     web_common.py    what the pages share: security policy, static folder, Budget; no DB
     static/          the pages: plain HTML, JS and CSS, no build step
@@ -292,9 +292,12 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   the code and the token it read).
 - `member.py` imports the database, so the public modules must not import it
   (the import-linter contract names it).
-- The admin page is read-only, masks recipients and never returns an inReach
-  token. **Before adding an admin route that changes state**, add the CSRF check
-  from the design page: browsers send Basic credentials on cross-site requests.
+- The admin page masks recipients and never returns an inReach token.
+  **An admin route that changes state takes `admin.require_admin_member`**
+  (the admin's member sign-in only), as `POST /api/admin/people` does:
+  browsers send Basic credentials on cross-site requests, so the password
+  must not be enough. One that has to work with the password needs the CSRF
+  check from the design page first.
 - `admin.require_admin` passes with the password or with the sign-in token of
   the member `ADMIN_EMAIL` names (`X-Member-Token`). The page alone is on
   `admin.page`, which is open when `ADMIN_EMAIL` is a way in: the page must

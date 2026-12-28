@@ -33,7 +33,7 @@ from aurora.db import (
     recipient_for,
     utcnow,
 )
-from aurora.web import json_api, member, web_common
+from aurora.web import admin, json_api, member, web_common
 
 from .test_email_channel import FakeSMTP
 
@@ -2327,3 +2327,101 @@ def test_the_admins_sign_in_opens_nothing_else(
     for headers in (member_token(who), bearer(who)):
         r = api.get(path, headers=headers)
         assert r.status_code == 401 or r.json() == {"status": "ok"}
+
+
+# ── "Add a person" on the admin page ──────────────────────────────────────────
+
+NEW = "new@example.com"
+
+
+def add(api, who, email=NEW, place="64.2,-21.9", **kw):
+    headers = member_token(who) if who else {}
+    return api.post(
+        "/api/admin/people",
+        json={"email": email, "place": place},
+        headers=headers,
+        **kw,
+    )
+
+
+def test_the_admin_adds_a_person_at_a_place(api, admin_is_me, smtp, people, memory_db):
+    r = add(api, people[ME][0], email=f"  {NEW.upper()} ", place=" 64.2,-21.9 ")
+    assert r.status_code == 201 and r.headers["cache-control"] == "no-store"
+    out = r.json()
+    assert out["recipient_masked"] == "n...@example.com" and NEW not in r.text
+    sub = memory_db.get(Subscription, out["subscription_id"])
+    who = memory_db.query(Recipient).filter_by(channel="email", address=NEW).one()
+    assert (sub.channel, sub.recipient, sub.recipient_id) == ("email", NEW, who.id)
+    assert (sub.address, sub.lat, sub.lon) == ("64.2,-21.9", 64.2, -21.9)
+    assert (sub.threshold, sub.active, sub.max_drive_minutes) == (30.0, True, None)
+    # Nothing is mailed to them, and they can sign in like any member.
+    assert sent() == []
+    assert ask(api, NEW).status_code == 202 and [m["To"] for m in sent()] == [NEW]
+
+
+def test_a_member_who_is_added_again_gets_one_more_place(
+    api, admin_is_me, people, memory_db
+):
+    me, other = people[ME][0], people[OTHER][0]
+    assert add(api, me, email=OTHER).status_code == 201
+    assert memory_db.query(Recipient).filter_by(address=OTHER).count() == 1
+    assert memory_db.query(Subscription).filter_by(recipient_id=other.id).count() == 2
+    # The same place twice (a second press of the button) is refused.
+    again = add(api, me, email=OTHER)
+    assert again.status_code == 409 and "already" in again.json()["detail"]
+    assert memory_db.query(Subscription).filter_by(recipient_id=other.id).count() == 2
+
+
+def test_only_the_admins_sign_in_adds_a_person(
+    api, admin_is_me, people, memory_db, monkeypatch
+):
+    """Not the password: a browser sends that with a request another site starts."""
+    monkeypatch.setattr(settings, "admin_password", ADMIN_PW)
+    before = memory_db.query(Subscription).count()
+    with_password = add(api, None, auth=("admin", ADMIN_PW))
+    assert with_password.status_code == 403
+    assert "sign-in" in with_password.json()["detail"]
+    assert add(api, None).status_code == 401
+    assert add(api, people[OTHER][0]).status_code == 401
+    # The member's own header is the wrong place for it.
+    r = api.post(
+        "/api/admin/people",
+        json={"email": NEW, "place": "64.2,-21.9"},
+        headers=bearer(people[ME][0]),
+    )
+    assert r.status_code == 401
+    assert memory_db.query(Subscription).count() == before
+    assert memory_db.query(Recipient).filter_by(address=NEW).count() == 0
+
+
+def test_a_bad_address_or_place_adds_nothing(
+    api, admin_is_me, people, memory_db, monkeypatch
+):
+    def nowhere(text):
+        raise ValueError("Could not geocode address")
+
+    me = people[ME][0]
+    assert add(api, me, email="not an address").status_code == 422
+    assert add(api, me, email=PHONE).status_code == 422
+    assert add(api, me, place="").status_code == 422
+    monkeypatch.setattr(admin, "geocode", nowhere)
+    r = add(api, me, place="Nowhere")
+    assert r.status_code == 422 and "geocode" in r.json()["detail"]
+    assert memory_db.query(Recipient).filter_by(address=NEW).count() == 0
+
+
+def test_a_closed_account_is_not_added_a_place(api, admin_is_me, people, memory_db):
+    other = people[OTHER][0]
+    other.barred_at = utcnow()
+    memory_db.commit()
+    r = add(api, people[ME][0], email=OTHER)
+    assert r.status_code == 409 and "closed" in r.json()["detail"]
+    assert memory_db.query(Subscription).filter_by(recipient_id=other.id).count() == 1
+
+
+def test_the_admin_page_has_the_form_and_sends_only_the_sign_in(api, admin_is_me):
+    page = api.get("/admin").text
+    assert '<section id="add" hidden>' in page and 'id="add-form"' in page
+    script = api.get("/static/admin.js").text
+    assert '$("add").hidden = !token;' in script
+    assert '"X-Member-Token": token' in script and "innerHTML" not in script
