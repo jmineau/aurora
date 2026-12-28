@@ -110,11 +110,17 @@ class TestMoon:
             result = fetch_moon(when)
             assert 0.0 <= result.illumination <= 1.0
 
+    @pytest.mark.parametrize("day", [11, 25])
+    def test_a_quarter_moon_is_half_lit(self, day):
+        """Last quarter was 2026-03-11, first quarter 2026-03-25."""
+        when = dt.datetime(2026, 3, day, 12, 0, tzinfo=dt.UTC)
+        assert fetch_moon(when).illumination == pytest.approx(0.5, abs=0.05)
+
     def test_phase_days_bounded(self):
-        """Phase days must be in [0, 29.53)."""
+        """The phase must be on astral's scale, [0, 28)."""
         when = dt.datetime(2025, 6, 15, 0, 0, tzinfo=dt.UTC)
         result = fetch_moon(when)
-        assert 0.0 <= result.phase_days < 29.53
+        assert 0.0 <= result.phase_days < 28.0
 
     def test_without_location_effective_equals_illumination(self):
         """No lat/lon -> altitude gate skipped, effective == illuminated fraction."""
