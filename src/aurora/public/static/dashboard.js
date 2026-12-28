@@ -662,8 +662,9 @@
   });
 
   // ── Photos that members share ──────────────────────────────────────────────
-  // One soft patch per place.  A place is the centre of a square of about
-  // 50 km (the server blurs it), so the photos of one square share a patch.
+  // One soft patch per place, with the number of photos there.  A place is the
+  // centre of a square of about 50 km (the server blurs it).  Places whose
+  // patches would overlap at this zoom share one, with their sum.
   var photoLayer = L.layerGroup().addTo(map);
   var photos = [];
   // The member page's words for what was seen (observations.js).
@@ -713,16 +714,15 @@
   });
   function drawPhotos() {
     photoLayer.clearLayers();
-    $("photos-note").textContent = photos.length ? "" : "No photos from that time.";
     if (!$("photos-toggle").checked) return;
-    var groups = {}, keys = [];
+    var groups = [];
     photos.forEach(function (p) {
-      var key = p.lat + "," + p.lon;
-      if (!groups[key]) { groups[key] = []; keys.push(key); }
-      groups[key].push(p);
+      var at = map.project([p.lat, p.lon]);
+      var near = groups.filter(function (g) { return g.at.distanceTo(at) < 48; })[0];
+      if (near) near.photos.push(p); else groups.push({ at: at, photos: [p] });
     });
-    keys.forEach(function (key) {
-      var group = groups[key];
+    groups.forEach(function (g) {
+      var group = g.photos;
       var size = 36 + 4 * Math.min(group.length, 6);
       var label = group.length === 1 ? "1 photo" : group.length + " photos";
       var open = function () { showPhotos(group); };
@@ -745,12 +745,14 @@
       if (mine !== photosAsked) return;
       photos = list;
       $("photos-row").hidden = false;
+      $("photos-note").textContent = photos.length ? "" : "No photos from that time.";
       drawPhotos();
     }).catch(function () {
       // 404: this server shows no photos, and the row stays away.
     });
   }
   $("photos-toggle").addEventListener("change", drawPhotos);
+  map.on("zoomend", drawPhotos);
   $("photos-range").addEventListener("change", loadPhotos);
 
   // ── About ──────────────────────────────────────────────────────────────────

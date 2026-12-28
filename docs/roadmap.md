@@ -115,8 +115,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     a browser. A photo is no input to the fit.
   - [ ] Shared photos show at once, with no approval, and the host takes one
     down from the command line (`aurora-photos`), not from the admin page.
-    Sharing is ticked for each photo; there is no "share all mine". Patches
-    of neighbouring areas overlap when the map is zoomed far out.
+    Sharing is ticked for each photo; there is no "share all mine".
   - [ ] A photo file that could not be deleted when it was replaced, or when
     its upload failed, stays on the drive, not public, until someone removes
     it by the name in the log.

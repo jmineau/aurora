@@ -129,7 +129,8 @@ these rules: no more alerts and no way to sign in. On the page, the line under
 the box says that ticking it agrees to the rules, and "rules" opens the same list.
 
 On the dashboard, shared photos are soft patches on the map, one per area,
-with the number of photos there. Click a patch to see them. The list beside
+with the number of photos there; zoomed out, areas close together share one patch
+with their sum. Click a patch to see them. The list beside
 "Photos" chooses how far back: the last 24 hours (the default), week, month,
 year, or all time.
 
