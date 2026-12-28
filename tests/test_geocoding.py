@@ -43,13 +43,19 @@ def test_searches_at_once_reach_nominatim_one_by_one_with_a_gap(
         calls.append((address, time.monotonic()))
         return NS(latitude=41.7, longitude=-111.8)
 
-    monkeypatch.setattr(geocoding, "_geolocator", NS(geocode=_search))
+    def _reverse(point, **kwargs):
+        calls.append(("reverse", time.monotonic()))
+
+    monkeypatch.setattr(geocoding, "_geolocator", NS(geocode=_search, reverse=_reverse))
     monkeypatch.setattr(geocoding._nominatim, "min_delay_seconds", 0.1)
     names = ["Logan", "Preston", "Snowville", "Logan"]
     with ThreadPoolExecutor(len(names)) as pool:
         assert set(pool.map(geocoding.geocode, names)) == {(41.7, -111.8)}
+    # A reverse lookup takes its turn too.
+    assert geocoding.reverse_place(41.7, -111.8) is None
 
-    assert sorted(name for name, _ in calls) == ["Logan", "Preston", "Snowville"]
+    *searches, last = [name for name, _ in calls]
+    assert sorted(searches) == ["Logan", "Preston", "Snowville"] and last == "reverse"
     times = [when for _, when in calls]
     assert all(b - a > 0.09 for a, b in zip(times, times[1:], strict=False))
     assert set(pickle.loads(cache_file.read_bytes())) == set(names)
