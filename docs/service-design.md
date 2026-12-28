@@ -237,7 +237,8 @@ How it works, and why:
   request replaces the first, and "Sign out everywhere else" cancels a change that is waiting.
   The confirm mail goes to an address someone typed, so it is limited like
   the sign-in code: once an hour per member and address, out of the same cap
-  for the whole server. Its hour is apart from the limit on the address's
+  for the whole server. A link that no longer works (cancelled, replaced or
+  used) does not count, so asking again mails a new one. Its hour is apart from the limit on the address's
   sign-in codes.
   A member who wanted to could still use up the day's cap by asking for
   changes, and the hour is per address as typed, so `name+1@` and `name+2@`

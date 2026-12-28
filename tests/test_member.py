@@ -1455,6 +1455,27 @@ def test_a_confirm_mail_goes_once_an_hour_per_member_and_address(api, on, smtp, 
     assert confirm(api, confirm_token(sent()[0])).status_code == 200
 
 
+@pytest.mark.parametrize("ended_by", ["sign-out", "another address", "undo"])
+def test_a_confirm_link_that_no_longer_works_does_not_hold_up_the_next(
+    api, on, smtp, people, ended_by
+):
+    who = people[ME][0]
+    if ended_by == "undo":
+        assert undo(api, moved(api, who)).status_code == 200
+    else:
+        change(api, who, NEW)
+        if ended_by == "sign-out":
+            api.post("/api/member/token", headers=bearer(who))
+        else:
+            change(api, who, "third@example.com")
+    before = len(sent())
+
+    assert change(api, who, NEW).json() == {"detail": member.EMAIL_ANSWER}
+    assert [m["To"] for m in sent()[before:]] == [NEW]
+    assert confirm(api, confirm_token(sent()[-1])).status_code == 200
+    assert who.address == NEW
+
+
 def test_a_change_request_cannot_show_who_is_a_member(
     api, on, smtp, people, monkeypatch
 ):

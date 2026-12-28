@@ -108,8 +108,8 @@ _PAGE_HEADERS = {
 # link of an email change goes to an address a member typed.  Each of those
 # mails comes out of the allowance the alerts need: a sign-in code once a
 # minute and ten times a day per address, a confirm link once an hour per
-# member and address, and one cap on both for the whole server (5 a minute,
-# 100 a day).
+# member and address while the last one still works, and one cap on both for
+# the whole server (5 a minute, 100 a day).
 # shortcut: in memory, so all three reset on restart; move to the database if a restart is ever used to get around them.
 _LINK_GAP_S = 3600.0
 _link_sent: dict[str, float] = {}
@@ -1347,6 +1347,14 @@ def request_email_change(
     # sign-in codes: sharing one would show whether the address is a member's,
     # and let one member hold up another's sign-in.  A space is in no address.
     key = f"{member.id} {address}"
+    # The hour protects a mailed link that still works.  One that was cancelled,
+    # replaced, used or is too old must not hold up the next.
+    if (
+        member.pending_address != address
+        or member.pending_expires_at is None
+        or member.pending_expires_at <= utcnow()
+    ):
+        _link_sent.pop(key, None)
     # Only when the mail goes out: a second request within the hour must not
     # replace the token in the mail that was sent.
     if _may_mail(key):
