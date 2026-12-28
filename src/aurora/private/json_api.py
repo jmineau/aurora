@@ -379,6 +379,7 @@ async def sms_inbound(request: Request, From: str = Form(""), Body: str = Form("
     (YES too, but only when all are stopped, since YES is otherwise a "saw it"
     reply), and HELP gets a one-line description.  Anything else is classified
     as saw/didn't-see and linked to the most recent alert sent to that number.
+    A number with no subscription, active or stopped, gets no answer at all.
     Responds with TwiML so Twilio can relay a confirmation back to the user.
     """
     form = await request.form()
@@ -403,9 +404,11 @@ async def sms_inbound(request: Request, From: str = Form(""), Body: str = Form("
             )
             # Twilio sends its own STOP confirmation; reply with nothing.
             return _twiml(None)
-        if keyword == "start" or (
-            keyword == "yes" and subs and not any(s.active for s in subs)
-        ):
+        if not subs:
+            # A wrong number or a stranger: each answer is a billed SMS to someone
+            # who never opted in, and a "Y" would be nobody's label.
+            return _twiml(None)
+        if keyword == "start" or (keyword == "yes" and not any(s.active for s in subs)):
             for sub in subs:
                 # A place taken off the member page stays off.
                 sub.active = sub.removed_at is None
