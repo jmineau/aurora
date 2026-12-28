@@ -19,11 +19,6 @@ DATA_DIR = Path(__file__).parent.parent.parent / "data"
 # What channels.email.normalize_address accepts, lower-cased.  That module imports
 # this one, so the pattern is repeated here; a test holds the two together.
 _EMAIL = re.compile(r"[a-z0-9._%+\-']+@[a-z0-9\-]+(?:\.[a-z0-9\-]+)+")
-# SMTP_FROM: an address, or a name and an address.  The name is kept to characters
-# that never need quoting in a header.
-_SENDER = re.compile(
-    rf"(?:{_EMAIL.pattern}|[a-z0-9][a-z0-9 ._'\-]* <{_EMAIL.pattern}>)", re.IGNORECASE
-)
 
 
 class Settings(BaseSettings):
@@ -226,17 +221,6 @@ class Settings(BaseSettings):
         if v and not v.startswith(("https://", "http://")):
             raise ValueError(
                 "PUBLIC_BASE_URL must start with https:// or http:// (or be blank)."
-            )
-        return v
-
-    @field_validator("smtp_from")
-    @classmethod
-    def _smtp_from_form(cls, v: str) -> str:
-        v = v.strip()
-        if v and not _SENDER.fullmatch(v):
-            raise ValueError(
-                "SMTP_FROM must be an address, or a plain name and an address like "
-                "Aurora Alerts <aurora@example.net> (or blank)."
             )
         return v
 

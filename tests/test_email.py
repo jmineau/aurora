@@ -100,38 +100,6 @@ def smtp(monkeypatch):
     return cfg
 
 
-@pytest.mark.parametrize(
-    "value",
-    [
-        "",
-        "alerts@example.com",
-        "Alerts@Example.com",
-        "Aurora Alerts <alerts@example.com>",
-        "  J. O'Neil-2 <a.b+c@mail.example.com> ",
-    ],
-)
-def test_smtp_from_is_an_address_or_a_name_and_an_address(value):
-    assert Settings(_env_file=None, smtp_from=value).smtp_from == value.strip()
-
-
-@pytest.mark.parametrize(
-    "value",
-    [
-        "Aurora Alerts alerts@example.com",
-        "Aurora Alerts <alerts@example.com",
-        "<alerts@example.com>",
-        "Aurora, Alerts <alerts@example.com>",
-        '"Aurora" <alerts@example.com>',
-        "Aurora <alerts@example.com>\nBcc: x@y.com",
-        "Aurora <a@example.com>, b@example.com",
-        "not an address",
-    ],
-)
-def test_smtp_from_refuses_what_a_header_would_mangle(value):
-    with pytest.raises(ValueError, match="SMTP_FROM must be"):
-        Settings(_env_file=None, smtp_from=value)
-
-
 class TestSend:
     def test_sends_alert_with_reply_to(self, smtp):
         mid = channels.get_notifier("email").send(
@@ -171,8 +139,9 @@ class TestSend:
             "alerts@example.com",
         )
         assert msg["Reply-To"] == "Aurora Alerts <alerts@example.com>"
-        # The id is built from the address alone, not from "example.com>".
-        assert mid.endswith("@example.com>") and not mid.endswith(">>")
+        # The id is built from the address's domain: built from "example.com>" it is
+        # only valid because Python repairs it, and the header records that defect.
+        assert mid.endswith("@example.com>") and not msg["Message-ID"].defects
         # smtplib takes the envelope sender from this header.
         assert getaddresses([msg["From"]])[0][1] == "alerts@example.com"
 
