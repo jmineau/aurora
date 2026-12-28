@@ -2087,6 +2087,33 @@ def test_a_photo_that_could_not_be_removed_can_be_removed_again(
     assert [f.name for f in tmp_path.iterdir()] == ["public.json"]
 
 
+def test_a_share_that_was_refused_does_not_go_public_later(
+    api, people, shared, memory_db, monkeypatch
+):
+    monkeypatch.setattr(photos, "SessionLocal", lambda: memory_db)
+    monkeypatch.setattr(memory_db, "close", lambda: None)
+    share, me, name = (
+        photo_path(shared) + "/public",
+        bearer(people[ME][0]),
+        shared.photo,
+    )
+
+    def share_on_a_full_disk() -> bool:
+        """Whether the member's page then says that the photo is public."""
+        with monkeypatch.context() as failing:
+            failing.setattr(photos, "write_public", broken)
+            assert api.put(share, headers=me, json={"agree": True}).status_code == 503
+        return api.get("/api/member/observations", headers=me).json()[0]["public"]
+
+    # Shared already: the list still has it, and the page must not say otherwise.
+    assert share_on_a_full_disk() is True and shown(api) == [name]
+
+    assert api.delete(share, headers=me).status_code == 204
+    assert share_on_a_full_disk() is False
+    photos.refresh()  # the next start, or the daily job
+    assert shown(api) == []
+
+
 def test_a_replaced_photo_is_not_public_when_its_files_stay(
     api, people, shared, monkeypatch
 ):

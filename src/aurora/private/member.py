@@ -1174,12 +1174,16 @@ def share_photo(
 
 
 def _share(db: Session, obs: Observation, folder: Path, public: bool) -> None:
+    before = obs.photo_public_at
     try:
         photos.share(db, obs, folder, public)
     except OSError as exc:
-        # The list could not be written.  An unshare is undone with it, so
-        # the photo is still shown and its member is told so.
+        # The list could not be written, so the row goes back to what the list
+        # says.  A share is committed by now: left there, the photo would go
+        # public with the next list, after its member was told it did not.
         db.rollback()
+        obs.photo_public_at = before
+        db.commit()
         log.warning("Could not write the list of shared photos: %s", exc)
         raise _photos_away() from None
 
