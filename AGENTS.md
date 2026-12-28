@@ -147,9 +147,11 @@ changing it:
 - With `data/calibration.json` loaded, `visibility_score` is `100·P(saw)`, still
   gated by darkness, and the weighted product stays in `heuristic_score`.
 - A reply links to the newest `alerted` snapshot over all of that recipient's
-  subscriptions in the 24 h before it was written, or to nothing if a later
-  alert failed before that (a timed-out send may still have arrived). The
-  per-recipient cap makes it unique per cycle, so
+  subscriptions in the 24 h before it was written (or up to 5 minutes after, for
+  a slow clock), or to nothing if a later alert failed before that (a timed-out
+  send may still have arrived). Only the newest attempt is known
+  (`Subscription.last_alerted_at`), so a failed one that another has followed
+  goes unnoticed. The per-recipient cap makes the snapshot unique per cycle, so
   `AlertLog.alerted` must be True only for the snapshot whose alert was sent (or
   would have been, when collect-only).
 - **One label per recipient and snapshot.** `observations.record_observation`

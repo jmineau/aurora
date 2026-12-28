@@ -50,6 +50,8 @@ from aurora.db import AlertLog, Observation, Subscription, utcnow
 _LINK_WINDOW = dt.timedelta(hours=3)
 # How far back from when it was written a reply may reach to find its alert.
 _REPLY_WINDOW = dt.timedelta(hours=24)
+# How far a reply's own time may lie before its alert: a sender's clock can be slow.
+_CLOCK_SLACK = dt.timedelta(minutes=5)
 
 _YES = {"y", "yes", "yeah", "yep", "yup", "saw", "seen", "visible", "1"}
 _NO = {"n", "no", "nope", "nada", "nothing", "clouds", "cloudy", "0"}
@@ -127,17 +129,23 @@ def _replied_alert_snapshot(
     (the per-recipient cap sends, and flags, one per cycle).  None if a later
     alert failed before the reply was written: a send that timed out may still
     have arrived, so the reply could be about either, and must not replace the
-    older alert's label.
+    older alert's label.  Only the newest attempt's time is kept
+    (``Subscription.last_alerted_at``): a failed one that another attempt has
+    followed by the time the reply is read goes unnoticed.
     """
     if not sub_ids:
         return None
+    # A reply written in the last minutes before the next alert (which comes at
+    # least RECIPIENT_ALERT_GAP_HOURS after its own) and read after it goes to
+    # that next one.  Rarer than a slow clock and a quick reply, which look the same.
+    until = replied_at + _CLOCK_SLACK
     snapshot = (
         db.query(AlertLog)
         .filter(
             AlertLog.subscription_id.in_(sub_ids),
             AlertLog.alerted.is_(True),
             # Not the clock: a mailbox can be read days after the reply was written.
-            AlertLog.checked_at.between(replied_at - _REPLY_WINDOW, replied_at),
+            AlertLog.checked_at.between(replied_at - _REPLY_WINDOW, until),
         )
         .order_by(AlertLog.checked_at.desc(), AlertLog.id.desc())
         .first()
@@ -148,7 +156,7 @@ def _replied_alert_snapshot(
         .filter(Subscription.id.in_(sub_ids))
         .scalar()
     )
-    if snapshot and last_attempt and snapshot.checked_at < last_attempt <= replied_at:
+    if snapshot and last_attempt and snapshot.checked_at < last_attempt <= until:
         return None
     return snapshot
 
@@ -185,10 +193,13 @@ def record_observation(
     one snapshot gives one label, and the newest answer wins ("Y", then "N,
     sorry, it was clouds"), whether it came as a reply or as a report.  A
     "nearest" report that names its own place (*lat*, *lon*) is always a new
-    row, linked to nothing yet.  A "later" report replaces the recipient's earlier one at the same
-    coordinates in the same clock hour, which is one reconstructed snapshot.
+    row, linked to nothing yet.  A "later" report replaces the recipient's
+    earlier one at the same coordinates in the same clock hour, which is one
+    reconstructed snapshot.
     """
     observed_at = _naive_utc(observed_at)
+    if link == "reply":  # the sender's clock may be ahead
+        observed_at = min(observed_at, utcnow())
     sub_ids = _subscription_ids(
         db, subscription_id=subscription_id, recipient=recipient
     )

@@ -18,7 +18,12 @@ Legend: `[ ]` to do · `[~]` partly built
     One model for both (OvationPyme) would remove it, but its `aacgmv2`
     C extension did not install on Python 3.14.
   - [ ] A reply sent after a *later* alert at another place is attributed to the
-    later one: replies carry no reference to an alert.
+    later one: replies carry no reference to an alert. The same goes for one
+    written up to 5 minutes before the later alert and read after it.
+  - [ ] Only the time of the newest send attempt is kept. A reply that may be
+    about a failed alert is linked to nothing, but when another attempt has
+    followed before the reply is read, it is linked to the alert before the
+    failed one.
   - [ ] Live rows logged before #33 hold overhead total cloud and the raw moon
     phase, and rows from before 2026-12-09 a constant 20 mm of water vapour.
     Leave them out of a fit if they ever get labels.

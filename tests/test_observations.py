@@ -284,6 +284,26 @@ class TestLinking:
         # Written more than a day after its alert and before the next: neither.
         assert reply(monday + dt.timedelta(hours=30)).alert_log_id is None
 
+    @pytest.mark.parametrize(
+        "clock_error", [dt.timedelta(minutes=-3), dt.timedelta(days=2)]
+    )
+    def test_reply_from_a_wrong_clock_links_to_its_alert(self, db, clock_error):
+        # Written a minute after the alert; three minutes slow is two before it.
+        sub = _sub(db)
+        now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
+        sent_at = now - dt.timedelta(minutes=2)
+        alert = _snapshot(db, sub, checked_at=sent_at, alerted=True)
+        obs = record_observation(
+            db,
+            saw_aurora=True,
+            observed_at=sent_at + dt.timedelta(minutes=1) + clock_error,
+            recipient=sub.recipient,
+            source="email_reply",
+            link="reply",
+        )
+        assert obs.alert_log_id == alert.id
+        assert obs.observed_at <= dt.datetime.now(dt.UTC).replace(tzinfo=None)
+
     def test_unlinked_replies_are_each_kept(self, db):
         for _ in range(2):
             record_observation(
