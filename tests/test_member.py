@@ -2741,7 +2741,7 @@ def test_an_invite_that_was_not_sent_can_be_sent_again(
     me = people[ME][0]
     FakeSMTP.fail_login = True
     r = add(api, me)
-    assert r.status_code == 502 and "Press Add again" in r.json()["detail"]
+    assert r.status_code == 502 and "Press Invite again" in r.json()["detail"]
     assert sent() == []
     FakeSMTP.fail_login = False
     assert add(api, me).status_code == 201

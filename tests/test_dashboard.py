@@ -499,6 +499,9 @@ class TestConditions:
         web.calls["fail"] = True
         r = web.get("/api/public/conditions")
         assert r.status_code == 503 and "NOAA is down" not in r.text
+        # The header's links do not go away with it.
+        assert web.get("/api/public/pages").status_code == 200
+        assert "/api/public/pages" in web.get("/static/nav.js").text
 
     @pytest.mark.parametrize(
         "kp,level",
@@ -1004,6 +1007,7 @@ class TestPage:
         assert js.count("state.fitted = true;") == 3
         # A member's own place opens by itself and stays out of the address bar.
         assert "if (!home) history.replaceState" in js
+        assert "mine.address, true)" in js
 
     def test_page_scripts_never_use_innerhtml(self, web):
         """Untrusted text (inReach messages, place names) must go in via textContent."""

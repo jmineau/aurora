@@ -56,9 +56,11 @@ The map fills the window, with cards on it.
 ## How it is built
 
 The dashboard is plain HTML, CSS and JavaScript in `src/aurora/public/static/`, with
-Leaflet from a CDN and no build step. It reads only the public endpoints under
+Leaflet from a CDN and no build step. It reads the public endpoints under
 `/api/public/` (listed in the [HTTP API](http-api.md#public-endpoints)), which
-never touch the database, so no subscriber data can reach the page. The page
+never touch the database, so a signed-out visitor's page cannot get subscriber
+data. For a signed-in member it also asks for their own places, with their
+sign-in. The page
 is served with a Content-Security-Policy that allows no inline script. A
 browser asks the server about the page and each file in `/static/` before it
 reuses its copy, so an update shows on the next visit.

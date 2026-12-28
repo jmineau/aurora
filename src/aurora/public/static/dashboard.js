@@ -583,19 +583,21 @@
   }
 
   function loadNear(lat, lon, origin) {
+    var token = state.point;
     $("near-sec").hidden = false;
     $("near-title").textContent = "Best within 3 h";
     $("near").textContent = "";
     $("near").appendChild(el("li", "hint", "Scoring the area around " + coord(lat, lon) + "…"));
     $("near-sec").scrollIntoView({ behavior: "smooth", block: "nearest" });
     getJSON("/api/public/nearby?lat=" + lat + "&lon=" + lon).then(function (n) {
-      if (!state.point) return;  // closed while this was on its way
+      if (state.point !== token) { showNear(); return; }  // closed, or another point by now
       state.near = n;
       drawGrid(); drawNear(); showNear(origin);
       $("near-sec").scrollIntoView({ behavior: "smooth", block: "nearest" });
       var b = nearBounds();
       if (b) map.fitBounds(b.pad(0.1), free());
     }).catch(function (err) {
+      if (state.point !== token) { showNear(); return; }
       $("near").textContent = "";
       $("near").appendChild(el("li", "hint", err.status === 429
         ? busy("The nearby search", err) : "Could not score this area: " + err.message));
@@ -614,7 +616,7 @@
   $("point-close").addEventListener("click", clearPoint);
 
   // `home` is the signed-in member's own place, shown without being asked: it
-  // stays out of the address bar, which people copy, and the map does not move.
+  // stays out of the address bar, which people copy.
   function selectPoint(lat, lon, pan, label, home) {
     lat = Math.round(lat * 10) / 10;
     lon = Math.round((((lon + 180) % 360 + 360) % 360 - 180) * 10) / 10;
@@ -631,13 +633,15 @@
     getJSON("/api/public/point?lat=" + lat + "&lon=" + lon).then(function (p) {
       if (state.point !== token) return;
       showPoint(p, label);
-      map.panInside([lat, lon], free());  // from under the card, now at its size
+      // From under the card, now at its size, unless the map was dragged since.
+      if (!token.dragged) map.panInside([lat, lon], free());
     }).catch(function (err) {
       if (state.point !== token) return;
       showMessage(err.status === 429 ? busy("The point check", err) : "Could not check this point: " + err.message);
     });
   }
 
+  map.on("dragstart", function () { if (state.point) state.point.dragged = true; });
   map.on("click", function (e) { var ll = e.latlng.wrap(); selectPoint(ll.lat, ll.lng, false); });
 
   // ── Search and location ────────────────────────────────────────────────────

@@ -260,7 +260,7 @@ class AdminOverviewOut(BaseModel):
 
 class LabelOut(BaseModel):
     score: float
-    """What the model in use gives those conditions, 0 to 100."""
+    """What the model in use gives those conditions in full darkness, 0 to 100."""
     saw_aurora: bool
 
 
@@ -579,7 +579,7 @@ def add_person(req: PersonIn, response: Response, db: Session = Depends(get_db))
         raise HTTPException(
             status_code=502,
             detail="The address is added, but the invite could not be sent. "
-            "Press Add again to send it.",
+            "Press Invite again to send it.",
         ) from exc
     log.info("The admin invited %s.", masked)
     return PersonOut(recipient_masked=masked)

@@ -118,12 +118,12 @@
     var active = el("input");
     active.type = "checkbox";
     active.checked = sub.active;
-    // What is saved, not what is being changed.
-    function brief() {
-      now.textContent = !active.checked ? "alerts off" :
-        (sub.score === null ? "" : "now " + Math.round(sub.score) + ", ") + "alert at " + threshold.box.value;
+    // `s` is the place as the server has it, not what is being changed.
+    function brief(s) {
+      now.textContent = !s.active ? "alerts off" :
+        (s.score === null ? "" : "now " + Math.round(s.score) + ", ") + "alert at " + Math.round(s.threshold * 100) / 100;
     }
-    brief();
+    brief(sub);
     form.appendChild(threshold.row);
     form.appendChild(drive.row);
     var foot = form.appendChild(el("div", "actions"));
@@ -146,11 +146,13 @@
     });
     form.addEventListener("submit", function (ev) {
       ev.preventDefault();
+      save.className = "btn";  // now, so that an edit made while this is sent fills it again
       api("PATCH", "/api/member/subscriptions/" + sub.id, {
         threshold: threshold.value(),
         max_drive_minutes: drive.value(),
         active: active.checked
-      }).then(function () { save.className = "btn"; brief(); say("Saved " + sub.address + "."); }).catch(fail);
+      }).then(function (s) { brief(s); say("Saved " + sub.address + "."); })
+        .catch(function (e) { save.className = "btn main"; fail(e); });
     });
     return item;
   }
