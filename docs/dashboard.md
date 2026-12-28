@@ -29,6 +29,8 @@ no account and no configuration.
 - Light-pollution, elevation and terrain-horizon layers drawn from rasters
   (about 10 km per pixel), if the server has built them.
 - A chart of Kp over the last three days with NOAA's three-day forecast.
+- **Photos** that members chose to share, on the map and in a gallery at
+  `/gallery`, where the host keeps photos ([sharing one](alerts.md#a-photo-of-the-night)).
 - One dark theme, to be read at night; it works on a phone.
 
 ## Things to know

@@ -1,0 +1,35 @@
+/* Shows the photos members share: for dashboard.js and gallery.js. */
+function coord(lat, lon) {
+  return Math.abs(lat).toFixed(1) + "°" + (lat >= 0 ? "N" : "S") + ", " +
+         Math.abs(lon).toFixed(1) + "°" + (lon >= 0 ? "E" : "W");
+}
+// The member page's words for what was seen (observations.js).
+var SAW = ["Saw nothing", "Only the camera saw it", "Faint, by eye", "Plain glow, easy to see", "Rays, pillars or movement"];
+function photoCaption(p) {
+  // As on the member page: a Y reply has no strength and counts as faint.
+  var step = !p.saw_aurora ? (p.intensity === 1 ? 1 : 0) : (p.intensity || 1) + 1;
+  return new Date(p.observed_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) +
+    ", near " + coord(p.lat, p.lon) + ". " + SAW[step] + (p.kp === null ? "." : ". Kp " + p.kp.toFixed(1) + ".");
+}
+// Fill `grid` with small pictures; `open` gets the photo that was pressed.
+function photoThumbs(grid, photos, open) {
+  grid.textContent = "";
+  photos.forEach(function (p) {
+    var button = grid.appendChild(document.createElement("button"));
+    button.type = "button";
+    button.className = "photo-thumb";
+    var img = button.appendChild(document.createElement("img"));
+    img.loading = "lazy";
+    img.alt = "Photo of the sky. " + photoCaption(p);
+    img.src = "/api/public/photos/" + p.name + "_s.jpg";
+    button.addEventListener("click", function () { open(p); });
+  });
+}
+// Put one photo in the page's #photo-big, with its caption.
+function showPhoto(p) {
+  var big = document.getElementById("photo-big");
+  // Emptied first: the last picture must not stand under the new caption.
+  big.removeAttribute("src");
+  big.src = "/api/public/photos/" + p.name + ".jpg";
+  document.getElementById("photo-caption").textContent = photoCaption(p);
+}

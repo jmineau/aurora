@@ -92,10 +92,6 @@
     for (var k in attrs) n.setAttribute(k, attrs[k]);
     return n;
   }
-  function coord(lat, lon) {
-    return Math.abs(lat).toFixed(1) + "°" + (lat >= 0 ? "N" : "S") + ", " +
-           Math.abs(lon).toFixed(1) + "°" + (lon >= 0 ? "E" : "W");
-  }
   function clock(iso) { return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
   function ago(iso) {
     var m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -667,44 +663,20 @@
   // patches would overlap at this zoom share one, with their sum.
   var photoLayer = L.layerGroup().addTo(map);
   var photos = [];
-  // The member page's words for what was seen (observations.js).
-  var SAW = ["Saw nothing", "Only the camera saw it", "Faint, by eye", "Plain glow, easy to see", "Rays, pillars or movement"];
-  function caption(p) {
-    // As on the member page: a Y reply has no strength and counts as faint.
-    var step = !p.saw_aurora ? (p.intensity === 1 ? 1 : 0) : (p.intensity || 1) + 1;
-    return new Date(p.observed_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) +
-      ". " + SAW[step] + (p.kp === null ? "." : ". Kp " + p.kp.toFixed(1) + ".");
-  }
-  function source(p, small) { return "/api/public/photos/" + p.name + (small ? "_s.jpg" : ".jpg"); }
   function showOne(p, alone) {
     $("photos-grid").hidden = true;
     $("photo-one").hidden = false;
     $("photo-back").hidden = alone;
-    // Emptied first: the last picture must not stand under the new caption.
-    $("photo-big").removeAttribute("src");
-    $("photo-big").src = source(p, false);
-    $("photo-caption").textContent = caption(p);
+    showPhoto(p);
     if (!alone) $("photo-back").focus();
   }
   function showPhotos(group) {
-    var grid = $("photos-grid");
-    grid.textContent = "";
-    grid.hidden = false;
+    $("photos-grid").hidden = false;
     $("photo-one").hidden = true;
     $("photo-big").removeAttribute("src");
-    var at = group[0];
-    $("photos-title").textContent = (group.length === 1 ? "1 photo near " : group.length + " photos near ") + coord(at.lat, at.lon);
-    group.forEach(function (p) {
-      var open = el("button", "photo-thumb");
-      open.type = "button";
-      var img = open.appendChild(el("img"));
-      img.loading = "lazy";
-      img.alt = "Photo of the sky. " + caption(p);
-      img.src = source(p, true);
-      open.addEventListener("click", function () { showOne(p, false); });
-      grid.appendChild(open);
-    });
-    if (group.length === 1) showOne(at, true);
+    $("photos-title").textContent = group.length === 1 ? "1 photo" : group.length + " photos";
+    photoThumbs($("photos-grid"), group, function (p) { showOne(p, false); });
+    if (group.length === 1) showOne(group[0], true);
     var d = $("photos");
     if (d.showModal) d.showModal(); else d.setAttribute("open", "");
   }
@@ -744,7 +716,7 @@
       // A slower answer for a range chosen earlier.
       if (mine !== photosAsked) return;
       photos = list;
-      $("photos-row").hidden = false;
+      $("photos-row").hidden = $("gallery-link").hidden = false;
       $("photos-note").textContent = photos.length ? "" : "No photos from that time.";
       drawPhotos();
     }).catch(function () {

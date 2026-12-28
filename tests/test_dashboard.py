@@ -943,7 +943,13 @@ class TestPage:
             and "unsafe" not in csp
             and "frame-ancestors 'none'" in csp
         )
-        for name in ("index.html", "admin.html", "account.html", "observations.html"):
+        for name in (
+            "index.html",
+            "gallery.html",
+            "admin.html",
+            "account.html",
+            "observations.html",
+        ):
             html = (common.STATIC_DIR / name).read_text()
             assert (
                 "<script>" not in html
@@ -952,6 +958,16 @@ class TestPage:
             )
             assert not re.search(r"\son\w+=", html)
 
+    def test_gallery_is_served_like_the_dashboard(self, web):
+        r = web.get("/gallery")
+        assert r.status_code == 200
+        assert r.headers["content-security-policy"] == common.CONTENT_SECURITY_POLICY
+        assert '"/api/public/photos?days=0"' in web.get("/static/gallery.js").text
+        # Both pages load the script that draws the photos before their own.
+        for page, own in ((r.text, "gallery.js"), (web.get("/").text, "dashboard.js")):
+            assert page.index("/static/photo_view.js") < page.index(f"/static/{own}")
+        assert 'id="gallery-link" href="/gallery" hidden' in web.get("/").text
+
     def test_page_scripts_never_use_innerhtml(self, web):
         """Untrusted text (inReach messages, place names) must go in via textContent."""
         for path in (
@@ -959,6 +975,8 @@ class TestPage:
             "/static/admin.js",
             "/static/account.js",
             "/static/observations.js",
+            "/static/photo_view.js",
+            "/static/gallery.js",
         ):
             js = web.get(path).text
             assert "innerHTML" not in js and "document.write" not in js

@@ -88,7 +88,7 @@ src/aurora/
     inreach.py       Garmin inReach notifier
     inbox.py         IMAP poller: inReach pairing, email and inReach replies
   public/            what strangers may see; nothing in here imports the database or private/
-    api.py           /api/public/* and the dashboard page
+    api.py           /api/public/*, the dashboard page and the gallery
     grid.py          dashboard map grid and oval summary, built in the background
     nearby.py        dashboard "best spots within 3 h": the reach lattice around a point
     tonight.py       dashboard hourly outlook at a point

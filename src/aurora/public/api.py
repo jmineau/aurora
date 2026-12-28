@@ -878,16 +878,25 @@ router.include_router(api)
 # ── The page ──────────────────────────────────────────────────────────────────
 
 
-@router.get("/", include_in_schema=False)
-def dashboard():
+def _page(name: str) -> FileResponse:
     return FileResponse(
-        STATIC_DIR / "index.html",
+        STATIC_DIR / name,
         headers={
             "Cache-Control": "no-cache",
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": CONTENT_SECURITY_POLICY,
         },
     )
+
+
+@router.get("/", include_in_schema=False)
+def dashboard():
+    return _page("index.html")
+
+
+@router.get("/gallery", include_in_schema=False)
+def gallery():
+    return _page("gallery.html")
 
 
 class _RecheckedStaticFiles(StaticFiles):

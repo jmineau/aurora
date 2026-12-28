@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Aurora photos</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="admin-page">
+<header class="bar">
+  <h1>Aurora photos</h1>
+  <div class="bar-end">
+    <a class="btn" href="/">Dashboard</a>
+  </div>
+</header>
+<div class="admin">
+  <p class="hint">Shared by people who get alerts here, newest first. A place is shown only to about 50 km.</p>
+  <p class="notice" id="message" role="status">Loading…</p>
+  <noscript><p>This page needs JavaScript.</p></noscript>
+  <div class="photo-grid large" id="photos-grid"></div>
+</div>
+<dialog class="photo-dialog" id="photo" aria-labelledby="photo-caption">
+  <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
+  <figure class="photo-one">
+    <img id="photo-big" alt="Photo of the sky">
+    <figcaption id="photo-caption"></figcaption>
+  </figure>
+  <form method="dialog"><button class="btn">Close</button></form>
+</dialog>
+<script src="/static/photo_view.js"></script>
+<script src="/static/gallery.js"></script>
+</body>
+</html>

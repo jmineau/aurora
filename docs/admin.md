@@ -94,7 +94,7 @@ These are always open, password or not:
 
 | Path | What it is |
 |---|---|
-| `/`, `/static/` | The dashboard |
+| `/`, `/gallery`, `/static/` | The dashboard and the photo gallery |
 | `/api/public/` | The dashboard's data (no subscriber data) |
 | `/sms/inbound` | The Twilio webhook (refuses requests Twilio did not sign) |
 | `/health` | `{"status": "ok"}` |

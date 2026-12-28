@@ -120,8 +120,9 @@ main { flex: 1; min-height: 0; display: flex; }
 }
 .photo-patch:focus-visible { outline: 2px solid var(--accent); }
 .swatch.photo { width: 14px; height: 14px; }
-#photos { width: 720px; max-width: calc(100vw - 24px); }
+.photo-dialog { width: 720px; max-width: calc(100vw - 24px); }
 .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; margin-bottom: 12px; }
+.photo-grid.large { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 .photo-grid[hidden] { display: none; }
 .photo-thumb { padding: 0; border: 0; background: none; cursor: pointer; border-radius: 6px; }
 .photo-thumb img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: var(--surface-2); }

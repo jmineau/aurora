@@ -33,6 +33,7 @@
   <div class="bar-end">
     <span class="updated" id="updated">Loading…</span>
     <a class="btn" id="member-link" href="/account" hidden>My alerts</a>
+    <a class="btn" id="gallery-link" href="/gallery" hidden>Photos</a>
     <button type="button" id="about-open" class="btn">About</button>
   </div>
 </header>
@@ -134,7 +135,7 @@
   <form method="dialog"><button class="btn">Close</button></form>
 </dialog>
 
-<dialog id="photos" aria-labelledby="photos-title">
+<dialog class="photo-dialog" id="photos" aria-labelledby="photos-title">
   <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
   <h2 id="photos-title"></h2>
   <p class="hint">Shared by people who get alerts here. A place is shown only to about 50 km.</p>
@@ -156,6 +157,7 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="/static/photo_view.js"></script>
 <script src="/static/dashboard.js"></script>
 </body>
 </html>

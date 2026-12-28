@@ -104,7 +104,7 @@ ADMIN_PASSWORD=<what that printed>
 This turns on the admin page at `/admin` (user name `admin`) and puts the JSON
 API that creates and lists subscriptions, and `/docs`, behind the same
 password. Without it, anyone who can reach the port can read every
-subscriber's address. The dashboard (`/`, `/static/`, `/api/public/`) and the
+subscriber's address. The dashboard (`/`, `/gallery`, `/static/`, `/api/public/`) and the
 Twilio webhook (`/sms/inbound`) stay open.
 
 Subscribe someone (with the password set):
@@ -128,7 +128,7 @@ The server speaks plain HTTP on one port. The ways to reach it, compared in [Ser
 
 Whichever you choose:
 
-- Publish only `/`, `/static/`, `/api/public/` and `/sms/inbound`. Reach
+- Publish only `/`, `/gallery`, `/static/`, `/api/public/` and `/sms/inbound`. Reach
   `/admin` over your private network, or publish it too if it opens with your
   own sign-in ([Admin](admin.md#putting-it-on-the-internet)).
 - Set `ADMIN_PASSWORD` first (step 4). The proxy's path rules are the second
