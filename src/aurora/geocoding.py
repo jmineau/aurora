@@ -10,9 +10,11 @@ don't hit the API.
 import logging
 import pickle
 import re
+import threading
 from pathlib import Path
 from typing import cast
 
+from geopy.extra.rate_limiter import RateLimiter
 from geopy.geocoders import Nominatim
 from geopy.location import Location
 
@@ -21,6 +23,16 @@ log = logging.getLogger(__name__)
 _CACHE_FILE = Path("geocode_cache.pkl")
 _cache: dict[str, tuple[float, float]] = {}
 _geolocator = Nominatim(user_agent="aurora-alert-server/1.0")
+# Nominatim's usage policy allows one request a second, searches and reverse
+# lookups together.  Every call goes through this: _nominatim(method, *args).
+_nominatim = RateLimiter(
+    lambda method, *args, **kwargs: method(*args, **kwargs),
+    min_delay_seconds=1,
+    max_retries=0,
+    swallow_exceptions=False,
+)
+# One search at a time, so two never write the cache file together.
+_search_lock = threading.Lock()
 
 
 def init_cache() -> None:
@@ -73,14 +85,17 @@ def geocode(address: str) -> tuple[float, float]:
     if address in _cache:
         return _cache[address]
 
-    location = cast("Location | None", _geolocator.geocode(address))
-    if location is None:
-        raise ValueError(f"Could not geocode address: {address!r}")
+    with _search_lock:
+        if address in _cache:  # found while this call waited
+            return _cache[address]
+        location = cast("Location | None", _nominatim(_geolocator.geocode, address))
+        if location is None:
+            raise ValueError(f"Could not geocode address: {address!r}")
 
-    coords: tuple[float, float] = (location.latitude, location.longitude)
-    _cache[address] = coords
-    _save_cache()
-    return coords
+        coords: tuple[float, float] = (location.latitude, location.longitude)
+        _cache[address] = coords
+        _save_cache()
+        return coords
 
 
 _PLACE_KEYS = ("city", "town", "village", "hamlet", "municipality", "county")
@@ -96,7 +111,13 @@ def reverse_place(lat: float, lon: float) -> str | None:
     """
     location = cast(
         "Location | None",
-        _geolocator.reverse((lat, lon), zoom=10, language="en", addressdetails=True),
+        _nominatim(
+            _geolocator.reverse,
+            (lat, lon),
+            zoom=10,
+            language="en",
+            addressdetails=True,
+        ),
     )
     if location is None:
         return None
