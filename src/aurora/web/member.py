@@ -80,13 +80,14 @@ from aurora.db import (
     new_token,
     utcnow,
 )
-from aurora.geocoding import geocode, parse_latlon
+from aurora.geocoding import parse_latlon
 from aurora.score import _darkness
 from aurora.web import admin
 from aurora.web.web_common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     Budget,
+    locate,
     too_many,
 )
 
@@ -509,25 +510,7 @@ def _locate(place: str) -> tuple[float, float]:
         wait = _place_budget.take()
         if wait is not None:
             raise too_many(wait, "place searches")
-    not_found = HTTPException(
-        status_code=422,
-        detail="That place was not found. Try a town nearby, or coordinates "
-        "like 41.92,-112.71.",
-    )
-    try:
-        lat, lon = geocode(place)
-    except ValueError:
-        raise not_found from None
-    except Exception as exc:
-        log.warning("Member geocode failed: %s", exc)
-        raise HTTPException(
-            status_code=502,
-            detail="The place search is unavailable right now. Coordinates "
-            "like 41.92,-112.71 still work.",
-        ) from exc
-    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-        raise not_found
-    return lat, lon
+    return locate(place)
 
 
 def _own_subscription(

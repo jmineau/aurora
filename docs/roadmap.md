@@ -80,9 +80,9 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   Cloudflare Tunnel with a path allowlist, an edge cache rule for
   `/api/public/*`, `--proxy-headers`, and in the live `.env` an
   `ADMIN_PASSWORD` and no `TWILIO_VALIDATE_SIGNATURE=false`.
-- [ ] **Phase 2: admin actions** (create/deactivate subscriptions, finish inReach
-  pairing by row id, test send, reload calibration) with a CSRF header check and
-  an audit log; `AlertLog` gets `delivery_status`/`delivery_error` so the admin
+- [ ] **Phase 2: admin actions** (deactivate subscriptions, finish inReach
+  pairing by row id, test send, reload calibration; adding a person is done)
+  with the admin's member sign-in and an audit log; `AlertLog` gets `delivery_status`/`delivery_error` so the admin
   page can show failed sends (today a failed send shows only in the server log).
 - [~] **Member page.** An email subscriber signs in by a mailed code, changes
   or pauses their own places, moves their alerts to another address and

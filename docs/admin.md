@@ -63,8 +63,9 @@ gets one more place.
   can then sign in at `/account` with that address, if they can reach it.
 - The form takes your sign-in, not the password, so it is not there when the
   page was opened with the password alone.
-- A closed account (`aurora-photos bar`) is refused, and so is a place the
-  address already has.
+- Refused: a place that is not found, a closed account (`aurora-photos bar`),
+  a place the address already has, and an address a member moved their alerts
+  away from while they can still undo that.
 
 Phone and inReach recipients are still added with `POST /subscribe`.
 

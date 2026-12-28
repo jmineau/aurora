@@ -433,7 +433,8 @@ Proposed, in the order needed:
    are only deactivated (which is right for SMS STOP/START, and should stay
    for admin-created SMS).
 5. **Admin audit log** (phase 2): `id, at, action, detail`, written by every
-   state-changing admin action.
+   state-changing admin action. Not built: adding a person writes one line to
+   the server log, with the address masked.
 
 Tokens are not hashed; [Member sign-in](#member-sign-in) has the reason.
 

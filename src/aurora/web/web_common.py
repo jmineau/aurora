@@ -7,11 +7,14 @@ The public pages import this, so it never imports the database.
 from __future__ import annotations
 
 import collections
+import logging
 import time
 from pathlib import Path
 
 from fastapi import HTTPException, Request
 from pydantic import BaseModel
+
+from aurora.geocoding import geocode
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -88,3 +91,28 @@ def too_many(wait: int, what: str) -> HTTPException:
         detail=f"Too many {what} right now. Try again later.",
         headers={"Retry-After": str(wait)},
     )
+
+
+def locate(place: str) -> tuple[float, float]:
+    """Coordinates of a place someone typed; 422 when there is no such place."""
+    not_found = HTTPException(
+        status_code=422,
+        detail="That place was not found. Try a town nearby, or coordinates "
+        "like 41.92,-112.71.",
+    )
+    if not place.strip():
+        raise not_found
+    try:
+        lat, lon = geocode(place)
+    except ValueError:
+        raise not_found from None
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Place search failed: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail="The place search is unavailable right now. Coordinates "
+            "like 41.92,-112.71 still work.",
+        ) from exc
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise not_found
+    return lat, lon

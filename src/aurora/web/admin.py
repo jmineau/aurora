@@ -48,13 +48,14 @@ from aurora.db import (
     Subscription,
     get_db,
     recipient_for,
+    utcnow,
 )
-from aurora.geocoding import geocode
 from aurora.web.web_common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     CalibrationOut,
     calibration_out,
+    locate,
 )
 
 log = logging.getLogger(__name__)
@@ -105,7 +106,12 @@ def _is_admin_token(db: Session, member_token: str | None) -> bool:
         settings.admin_member_enabled
         and member_token
         and is_admin_member(
-            db.query(Recipient).filter(Recipient.manage_token == member_token).first()
+            # A closed account (aurora-photos bar) opens nothing, as on the member page.
+            db.query(Recipient)
+            .filter(
+                Recipient.manage_token == member_token, Recipient.barred_at.is_(None)
+            )
+            .first()
         )
     )
 
@@ -399,24 +405,38 @@ def add_person(req: PersonIn, response: Response, db: Session = Depends(get_db))
     place = req.place.strip()
     try:
         address = notify.normalize_recipient(notify.EmailNotifier.channel, req.email)
-        # Before any write: no write lock is held during a slow lookup.
-        lat, lon = geocode(place)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # Before any write: no write lock is held during a slow lookup.
+    lat, lon = locate(place)
+    moved = (
+        db.query(Recipient)
+        .filter(Recipient.undo_address == address, Recipient.undo_expires_at > utcnow())
+        .first()
+    )
+    if moved is not None:
+        # A new recipient at this address would stop that undo: the address is taken.
+        raise HTTPException(
+            status_code=409,
+            detail="A member moved their alerts away from that address and can "
+            "still undo it. Add it once the undo has run out.",
+        )
     who = recipient_for(db, notify.EmailNotifier.channel, address)
-    refused = None
+    # Both refusals are of a recipient that was there before: nothing to roll back.
     if who.barred_at is not None:
         # The check cycle skips a closed account, so the place would do nothing.
-        refused = "That address's account is closed (aurora-photos allow opens it)."
-    elif (
+        raise HTTPException(
+            status_code=409,
+            detail="That address's account is closed (aurora-photos allow opens it).",
+        )
+    if (
         db.query(Subscription)
         .filter_by(recipient_id=who.id, lat=lat, lon=lon, active=True)
         .first()
     ):
-        refused = "That address already gets alerts for that place."
-    if refused:
-        db.rollback()
-        raise HTTPException(status_code=409, detail=refused)
+        raise HTTPException(
+            status_code=409, detail="That address already gets alerts for that place."
+        )
     sub = Subscription(
         channel=who.channel,
         recipient=address,
