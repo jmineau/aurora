@@ -37,6 +37,8 @@ The map fills the window, with cards on it.
   the data sources.
 - **Photos** that members chose to share, on the map and in a gallery at
   `/gallery`, where the host keeps photos ([sharing one](alerts.md#a-photo-of-the-night)).
+- A link to the dashboard or the gallery shows a card with a picture where it is
+  shared. A self-hosted copy loads that picture from opennight.app.
 - One dark theme, to be read at night. On a phone the cards are a sheet at the
   bottom, or on the left when the phone is on its side.
 
