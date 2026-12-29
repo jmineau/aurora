@@ -12,8 +12,7 @@
 OpenNight is a Python server that alerts you when there's a good chance of
 seeing the aurora borealis at one or more locations.  Conditions are evaluated
 on a configurable schedule using a physics-motivated composite visibility model
-that goes well beyond simple geomagnetic indices.  (The repository, the Python
-package and the commands are called `aurora`.)
+that goes well beyond simple geomagnetic indices.  (The Python package and the commands are called `aurora`.)
 
 Alerts go out by **SMS** (Twilio, the everyday channel), by **email** (SMTP,
 free), or to a **Garmin inReach** satellite messenger (for trips out of cell

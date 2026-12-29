@@ -29,7 +29,7 @@ Output: data/bortle.npy
 
 Usage::
 
-    cd /path/to/aurora
+    cd /path/to/opennight
     python data/download_bortle.py
 
 Requires: numpy, pillow, httpx (all in project dependencies).

@@ -57,7 +57,7 @@ Restart the server after changing `.env`.
 |---|---|---|
 | `HOST` | `0.0.0.0` | Bind address when running from source |
 | `PORT` | `8000` | Port when running from source |
-| `DATABASE_URL` | `sqlite:///aurora.db` | SQLAlchemy database URL. Use an absolute path for a long-running service (`sqlite:////home/pi/aurora/aurora.db`, four slashes) |
+| `DATABASE_URL` | `sqlite:///aurora.db` | SQLAlchemy database URL. Use an absolute path for a long-running service (`sqlite:////home/pi/opennight/aurora.db`, four slashes) |
 | `ADMIN_PASSWORD` | _(blank)_ | Turns on the [admin page](admin.md) and puts the private JSON API behind the same password. At least 12 characters |
 | `ADMIN_EMAIL` | _(blank)_ | The email address of the member who hosts this instance. With `PUBLIC_BASE_URL` set, that member's sign-in [opens the admin page](admin.md#opening-it-with-your-own-sign-in) too. It does not open the private JSON API |
 | `PUBLIC_BASE_URL` | _(blank)_ | The address people open this server at, e.g. `https://aurora.example.net`, with no path. Turns on the [member page](alerts.md#changing-your-alerts) at `/account`; the links it mails start with this, and the dashboard opened at this address links to the page. Blank = `/account` and `/api/member/` answer 404 |
