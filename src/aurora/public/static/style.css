@@ -44,6 +44,7 @@ input { accent-color: var(--accent); }
   display: flex; align-items: center; gap: 10px; margin: 0 10px 0 6px;
   color: var(--text); font: 300 23px/1 Outfit, system-ui, sans-serif; letter-spacing: -.015em; text-decoration: none;
   filter: drop-shadow(0 1px 3px #000);
+  text-shadow: 0 0 3px #000, 0 0 8px #000, 0 0 14px #000;  /* thin letters, over a bright oval on the map */
 }
 .brand b { color: var(--oval); font-weight: 600; }
 .tabs { display: flex; margin-left: auto; padding: 4px; border-radius: 12px; background: var(--surface); }

@@ -1,4 +1,4 @@
-# Run your own Aurora server: see docs/self-hosting.md.
+# Run your own OpenNight server: see docs/self-hosting.md.
 #
 #   cp .env.example .env      # then edit it; blank lines mean "off"
 #   docker compose up -d --build

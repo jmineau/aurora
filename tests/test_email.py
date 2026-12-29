@@ -109,7 +109,7 @@ def smtp(monkeypatch):
 class TestSend:
     def test_sends_alert_with_reply_to(self, smtp):
         mid = channels.get_notifier("email").send(
-            ADDR, "Aurora alert", "Aurora alert, N Utah: 72% chance."
+            ADDR, "Aurora alert", "OpenNight aurora alert, N Utah: 72% chance."
         )
         conn = FakeSMTP.instances[0]
         assert (conn.host, conn.port) == ("smtp.example.com", 587)
@@ -119,7 +119,9 @@ class TestSend:
         assert (
             msg["Reply-To"] == "aurora@example.com" and msg["Subject"] == "Aurora alert"
         )
-        assert msg.get_content().strip() == "Aurora alert, N Utah: 72% chance."
+        assert (
+            msg.get_content().strip() == "OpenNight aurora alert, N Utah: 72% chance."
+        )
         assert mid == msg["Message-ID"] and mid.endswith("@example.com>")
 
     def test_smtp_from_overrides_user(self, smtp, monkeypatch):
@@ -247,7 +249,7 @@ def reply(text: str, sender: str = ADDR, date: str | None = None) -> EmailMessag
     if date:
         msg["Date"] = date
     msg.set_content(
-        f"{text}\n\nOn Sat, Aurora wrote:\n> Aurora alert, N Utah: 72% chance."
+        f"{text}\n\nOn Sat, Aurora wrote:\n> OpenNight aurora alert, N Utah: 72% chance."
     )
     return msg
 

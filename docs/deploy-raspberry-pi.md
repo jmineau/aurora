@@ -57,7 +57,7 @@ Create `/etc/systemd/system/aurora.service`:
 
 ```ini
 [Unit]
-Description=Aurora alert server
+Description=OpenNight aurora alert server
 After=network-online.target tailscaled.service
 Wants=network-online.target
 
@@ -82,7 +82,7 @@ sudo systemctl enable --now aurora
 journalctl -u aurora -f          # watch it start and run check cycles
 ```
 
-You should see "Aurora alert server started" and, each cycle, one log line per
+You should see "OpenNight started" and, each cycle, one log line per
 active subscription with its score.
 
 ## 5. Access it over Tailscale

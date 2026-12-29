@@ -35,7 +35,7 @@ The service is called **OpenNight** in every text a person reads
 (`messages.NAME`), and `opennight` only in the header of the pages, where weight
 and colour split the two words. The repository, the package, the commands and
 the systemd unit are still `aurora`. Alerts keep the word "aurora" after the
-name, which does not say it by itself.
+name, because the name alone does not say what the alert is about.
 
 ## Physics the code must respect
 

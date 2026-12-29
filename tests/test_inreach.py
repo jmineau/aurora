@@ -261,7 +261,7 @@ class TestSend:
         self, inreach_on, garmin, notifier, memory_db
     ):
         notifier.register_recipient(memory_db, TOKEN)
-        text = "Aurora alert, x: 70% chance. Saw it? Reply Y or N"
+        text = "OpenNight aurora alert, x: 70% chance. Saw it? Reply Y or N"
         assert notifier.send(KEY, "Aurora alert", text) == "garmin-accepted"
         assert len(garmin.gets) == 1  # only the pairing GET; the cache was fresh
         (post,) = garmin.posts

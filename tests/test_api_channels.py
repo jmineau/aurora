@@ -274,7 +274,7 @@ class TestSmsInbound:
     def test_help(self, api, memory_db):
         _sms_subs(memory_db)
         resp = _inbound(api, "help")
-        assert "STOP" in resp.text and "Reply Y/N" in resp.text
+        assert all(s in resp.text for s in ("OpenNight", "STOP", "Reply Y/N"))
         assert memory_db.query(Observation).count() == 0
 
     def test_stop_inside_a_sentence_is_not_a_keyword(self, api, memory_db):

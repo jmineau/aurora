@@ -63,7 +63,7 @@ from aurora.public.common import (
 
 log = logging.getLogger(__name__)
 
-basic = HTTPBasic(auto_error=False, realm="aurora admin")
+basic = HTTPBasic(auto_error=False, realm="OpenNight admin")
 _NO_STORE = {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
@@ -90,7 +90,9 @@ def _require_credentials(credentials: HTTPBasicCredentials | None) -> None:
         raise HTTPException(
             status_code=401,
             detail="Admin credentials required.",
-            headers={"WWW-Authenticate": 'Basic realm="aurora admin", charset="UTF-8"'},
+            headers={
+                "WWW-Authenticate": 'Basic realm="OpenNight admin", charset="UTF-8"'
+            },
         )
 
 
