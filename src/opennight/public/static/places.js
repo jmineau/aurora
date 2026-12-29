@@ -1,5 +1,6 @@
 /* Suggests places while someone types in an input marked data-places.  A pick
-   fills the input and fires a "place" event on it, with { lat, lon, label }.
+   fills the input, is its `picked` ({ lat, lon, label }) until the text is
+   changed, and fires a "place" event on it with the same.
    Without an answer from the server the input works as before. */
 (function () {
   "use strict";
@@ -52,12 +53,14 @@
     function pick(i) {
       var place = places[i];
       input.value = place.label;
+      input.picked = place;
       close();
       input.dispatchEvent(new CustomEvent("place", { detail: place }));
     }
 
     input.addEventListener("input", function () {
       clearTimeout(timer);
+      input.picked = null;
       var q = input.value.trim(), mine = ++asked;
       if (q.length < 3 || /^[-\d.,\s]+$/.test(q)) { show([]); return; }   // too short, or coordinates
       timer = setTimeout(function () {
