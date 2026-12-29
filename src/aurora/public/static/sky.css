@@ -1,0 +1,56 @@
+/* The sky chart page, on top of style.css. */
+.sky { max-width: 1300px; }
+.sky-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 28px; }
+@media (min-width: 900px) { .sky-layout { grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); align-items: start; } }
+.sky-chart { margin: 0; }
+/* The whole chart stays in the window, so that the slider under it is in reach. */
+#chart { display: block; width: 100%; max-height: calc(100vh - 150px); max-height: calc(100dvh - 150px); touch-action: manipulation; cursor: pointer; }
+.sky-chart p { margin: 6px 0 0; }
+#pick { min-height: 1.4em; }
+.sky-side h2 { margin: 0 0 10px; font-size: 20px; overflow-wrap: anywhere; }
+.sky-side ul { margin: 0; padding-left: 20px; }
+.sky-side li { margin-bottom: 4px; }
+.sky-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 12px; font-size: 14px; }
+.sky-controls .check { display: flex; align-items: center; gap: 6px; min-height: 34px; }
+.sky-controls input[type="date"] {
+  margin-left: 6px; font: inherit; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; min-height: 40px;
+}
+.sky-time { flex-basis: 100%; }
+#clock { margin-left: 6px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The slider is drawn as on the member page: beside a light accent colour, browsers paint the empty track white. */
+#time { display: block; width: 100%; height: 28px; margin: 4px 0 0; padding: 0; border: 0; background: none; appearance: none; }
+#time::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) var(--at), var(--fill) var(--at)); }
+#time::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) var(--at), var(--fill) var(--at)); }
+#time::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; margin-top: -7px; border-radius: 50%; background: var(--accent); }
+#time::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: var(--accent); }
+@media (pointer: coarse) {
+  #time { height: 44px; }
+  #time::-webkit-slider-thumb { width: 28px; height: 28px; margin-top: -11px; }
+  #time::-moz-range-thumb { width: 28px; height: 28px; }
+}
+.sky details p { margin: 10px 0 0; }
+.sky summary { cursor: pointer; }
+@media (max-width: 800px) { .sky-controls input[type="date"] { font-size: 16px; } }  /* as .search input */
+
+/* The chart.  Its units are its own: the horizon is a circle of radius 100. */
+#chart .dome { fill: #0b0d11; stroke: var(--border); stroke-width: 1; }
+#chart .ring { fill: none; stroke: var(--border); stroke-width: .4; stroke-dasharray: 1.5 3; }
+#chart text { font-family: inherit; fill: var(--text-2); pointer-events: none; }
+#chart .point { font-size: 9px; font-weight: 600; text-anchor: middle; dominant-baseline: central; fill: var(--text); }
+#chart .star { fill: var(--text); }
+#chart .faint { opacity: .16; }
+#chart .figure { stroke: var(--accent); stroke-width: .5; stroke-opacity: .5; }
+#chart .figure-name { font-size: 4.6px; text-anchor: middle; letter-spacing: .08em; text-transform: uppercase; fill: var(--accent); fill-opacity: .75; }
+#chart .name { font-size: 5.2px; fill: var(--text); }
+#chart .name.body { font-weight: 600; }
+#chart .aurora { fill: none; stroke: var(--oval); stroke-width: 3; stroke-opacity: .6; stroke-linecap: round; }
+#chart .picked { fill: none; stroke: var(--text); stroke-width: .8; }
+#chart .moon-dark { fill: #3a414d; }
+#chart .moon-lit { fill: #f4f1e4; }
+#chart .planet { stroke: #0b0d11; stroke-width: .5; }
+#chart .mercury { fill: #b9c0cc; }
+#chart .venus { fill: #fff4c2; }
+#chart .mars { fill: #ff8a65; }
+#chart .jupiter { fill: #f0d6a8; }
+#chart .saturn { fill: #e3c873; }

@@ -68,6 +68,25 @@ Legend: `[ ]` to do · `[~]` partly built
     and 3 hours, and the oval model has no local-time structure. Log outlook
     against the later nowcast before any "tonight" *alert* is built on it.
 
+## The night sky
+
+- [~] **Sky chart.** A first draft is built ([what it shows](sky-chart.md)).
+  - [ ] **A full star catalogue.** The chart has stars to magnitude 3 and the
+    figures' stars, so a city sky and a dark sky draw the same stars. With
+    every star to magnitude 6.5 the chart itself would show what light
+    pollution and the moon take away.
+  - [ ] The constellation figures are this project's own, for 56 of the 88
+    constellations, and were checked by eye on four charts only.
+  - [ ] Twilight is a rule of thumb. A measured twilight sky brightness would
+    replace it.
+  - [ ] One limiting magnitude for the whole sky: no extinction toward the
+    horizon, no glare near the moon, no haze, and the forecast cloud is a
+    number beside the chart, not drawn on it.
+  - [ ] No refraction, and Saturn's rings are left out of its brightness.
+  - [ ] The date is not in the page's address, and the page starts empty for a
+    visitor without a place.
+  - [ ] Names on the chart can overlap.
+
 ## Channels
 
 - [ ] **Unknowns in Garmin's reply flow** (from two live messages, Nov 2026):

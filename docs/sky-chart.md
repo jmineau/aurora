@@ -1,0 +1,85 @@
+# The sky chart
+
+Open `/sky` on any server running aurora, or "Sky chart" at the top of a page.
+It draws the sky over a place for one night: the stars, the constellations,
+the moon with its phase and the five planets the eye can see. It is a first
+draft.
+
+## What it shows
+
+- **The sky as you see it looking up.** North is at the top and east on the
+  left, the edge is the horizon and the middle is overhead.
+- **A place and a night.** Search for a place, type `lat, lon` or use your
+  location; the place is in the address as `#lat,lon`, as on the map. The page
+  opens at the present time, or at dusk if it is still day. Pick another night
+  with the date, and move through it with the slider, in 15-minute steps from
+  sunset to sunrise.
+- **What that sky lets you see.** The page gives the faintest star the eye can
+  see there at that time and about how many stars are in reach, and the same
+  for a place without light pollution. Stars the sky is too bright for are
+  drawn faint. "As from a dark place" draws the chart for the dark place.
+- **Where aurora would show**: a green arc low toward the magnetic pole, with a
+  link to the map, which says whether there is any. It is left out at high
+  magnetic latitudes, where aurora can be anywhere in the sky.
+- **Cloud** for the hour, from the map's outlook for the coming night. Other
+  nights have none.
+- **The same in words** under "Up at this time": the moon, each planet, the
+  bright stars and the constellations, with how high and in which direction.
+  Tap a star or a planet for its name.
+
+## How good it is
+
+| What | How it is worked out | Error |
+|---|---|---|
+| Stars | About 430 stars: every star to magnitude 3.0 and those the figures join, from the Bright Star Catalogue (5th edition), turned from 2000 to the date | Proper motion since 2000 is left out |
+| Planets | [JPL's approximate elements](https://ssd.jpl.nasa.gov/planets/approx_pos.html) for 1800 to 2050 | Within 0.15° of JPL Horizons on four test dates from 1990 to 2045 |
+| Moon and sun | The series in `astral`, with the moon's parallax | Within 0.03° of JPL Horizons on the same dates |
+| Height above the horizon | No refraction | The air lifts a body on the horizon by about 0.6°, so things rise a few minutes before the chart says |
+| Planet brightness | Mallama and Hilton (2018) | Within 0.1 magnitude of JPL Horizons; Saturn's rings are left out, so it reads up to 0.7 too faint |
+
+The chart is for the naked eye. Dates outside 1800 to 2050 are refused,
+because the planet elements were fitted to those years.
+
+## The faintest star
+
+1. The light pollution map gives a Bortle class, and the table that made the
+   map gives the brightness of the moonless sky overhead for it (22.0
+   mag/arcsec² for class 1, 17.5 for class 9). Without the map the server
+   assumes class 4 and the page says so.
+2. Moonlight is added with the model of Krisciunas and Schaefer (1991, PASP
+   103, 1033), for the sky overhead, with 0.2 magnitudes of extinction per air
+   mass. The authors give its error as 8 to 23 %.
+3. The brightness becomes the faintest star a typical observer sees with
+   Crumey's approximations (2014, MNRAS 442, 2600): 5.0 at 18.5 mag/arcsec²,
+   6.0 at 21.5.
+4. In twilight there is no model. The limit follows straight lines through
+   magnitude −2.5 at sunset, 1.5 at the end of civil twilight and 4.5 at the
+   end of nautical twilight.
+
+It is one number for the whole sky. Near the moon, near the horizon and
+through haze or thin cloud you see less.
+
+The number of stars in reach is half of the stars that bright in the Bright
+Star Catalogue. The catalogue ends near magnitude 6.5, so the count stops at
+about 4,300.
+
+Because the chart has stars to magnitude 3 only, a city sky and a dark sky
+draw the same stars at night: the difference is in the numbers. With a full
+catalogue the chart would show it.
+
+## How it is built
+
+`GET /api/public/sky` ([HTTP API](http-api.md#public-endpoints)) works out
+the night on the server, in `src/aurora/public/sky.py`. The page places the
+stars of `static/sky_stars.json` itself with the sidereal time of each step.
+Nothing is fetched from another service except the cloud, which is the
+map's own outlook.
+
+`data/build_sky_stars.py` wrote the star table from two saved web pages and
+downloads nothing. The constellation figures are this project's own, written
+in that script as chains of Bayer letters.
+
+Sources: Bright Star Catalogue, 5th revised edition (Hoffleit and Warren
+1991), through VizieR (CDS, Strasbourg), which states no licence for it; star
+names from the IAU Catalog of Star Names (IAU WGSN, CC BY); planet elements
+from JPL Solar System Dynamics.

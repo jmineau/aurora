@@ -210,6 +210,7 @@ the query.
 | `GET /api/public/point?lat=&lon=` | A full check at one point (rounded to 0.1°) |
 | `GET /api/public/tonight?lat=&lon=` | Hourly outlook for the coming night at a point |
 | `GET /api/public/nearby?lat=&lon=` | Sites on a ~25 km grid within a 3 h drive, scored with local cloud |
+| `GET /api/public/sky?lat=&lon=&date=` | [The sky chart](sky-chart.md)'s night at a point (rounded to 0.1°): for each 15 minutes from noon to noon, the sidereal time, the sun's height, the height and direction of the moon and five planets, and the faintest star the sky shows with and without light pollution. `date` is the local date the night begins on, 1800 to 2050; today's if left out. Needs no upstream data |
 | `GET /api/public/kp-outlook` | Observed and predicted 3-hourly Kp |
 | `GET /api/public/locate?q=` | Coordinates of a place name |
 | `GET /api/public/photos?days=` | The photos members share, newest first, at most 500: `name`, `observed_at`, `lat` and `lon` (the centre of a square of about 50 km, not the place), `saw_aurora`, `intensity`, `kp`. `days` is how far back (default 1; 0 for all). 404 when `PHOTO_DIR` is unset |
@@ -223,3 +224,5 @@ the query.
 share per-minute and per-day budgets across the whole server and answer 429
 when one runs out, with the seconds to wait in `Retry-After`. Repeating a
 `/nearby` search of one of the last ten areas within 50 minutes takes no turn.
+`/sky` costs processor time for a night it has not worked out yet, so new
+nights have a budget too; the last 100 are kept.

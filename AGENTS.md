@@ -100,13 +100,14 @@ src/aurora/
     grid.py          dashboard map grid and oval summary, built in the background
     nearby.py        dashboard "best spots within 3 h": the reach lattice around a point
     tonight.py       dashboard hourly outlook at a point
+    sky.py           the sky chart: moon and planet positions, the faintest visible star, /api/public/sky
     common.py        what every page shares: security policy, static folder, Budget
     static/          every page: plain HTML, JS and CSS, no build step; nav.js is the header's links
   private/           the pages and the API that read or write subscribers' data: behind a sign-in, the admin password or a signed webhook
     json_api.py      the private JSON API, /docs, and the Twilio webhook
     admin.py         /admin: the overview, the calibration so far, and inviting a person; the admin password or the admin's member sign-in
     member.py        /account, /account/observations and /api/member/*: a subscriber's own places and reports, by a mailed code
-data/                scripts that build the rasters, and the CSV template for aurora-import.
+data/                scripts that build the rasters and the sky chart's star table, and the CSV template for aurora-import.
                      The rasters (bortle.npy; optional elevation.npy, horizon.npy) are not in git
 docs/                the documentation site
 tests/               one file per module or feature; conftest.py has the shared fixtures
@@ -331,6 +332,11 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   style or event handler, and a new external host must be added to the policy.
 - Build the DOM with `textContent`, never `innerHTML`: inReach messages and place
   names are untrusted.
+- **The sky chart has one formula in two places**: `sky.altaz` and
+  `sky.of_date` in Python, for the moon and planets, and the same in
+  `static/sky_math.js`, for the stars. A test runs both where `node` is
+  installed. Each number in `sky.py` and each row of `sky_stars.json` was read
+  from the source named beside it: change one only from a source, and name it.
 
 ## Upstream data
 

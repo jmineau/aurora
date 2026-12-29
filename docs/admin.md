@@ -113,7 +113,7 @@ These are always open, password or not:
 
 | Path | What it is |
 |---|---|
-| `/`, `/gallery`, `/static/` | The dashboard and the photo gallery |
+| `/`, `/sky`, `/gallery`, `/static/` | The dashboard, the sky chart and the photo gallery |
 | `/api/public/` | The dashboard's data (no subscriber data) |
 | `/sms/inbound` | The Twilio webhook (refuses requests Twilio did not sign) |
 | `/health` | `{"status": "ok"}` |

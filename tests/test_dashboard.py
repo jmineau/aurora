@@ -470,10 +470,12 @@ class TestConditions:
 
     def test_every_page_has_the_same_links(self, web, monkeypatch):
         """Each link is hidden until nav.js knows that its page is there for this visitor."""
-        links = {"/": "Map", "/gallery": "Gallery", "/account": "My alerts"}
+        links = {"/": "Map", "/sky": "Sky chart", "/gallery": "Gallery"}
+        links["/account"] = "My alerts"
         links["/admin"] = "Admin"
         for name, current in (
             ("index", "Map"),
+            ("sky", "Sky chart"),
             ("gallery", "Gallery"),
             ("account", "My alerts"),
             ("observations", "My alerts"),
@@ -487,7 +489,8 @@ class TestConditions:
             assert {href: text for href, _, text in found} == links, name
             for href, rest, text in found:
                 shown = ' aria-current="page"' if text == current else " hidden"
-                assert rest == ("" if href == "/" and text != current else shown), name
+                always = href in ("/", "/sky")  # pages every server has
+                assert rest == ("" if always and text != current else shown), name
             assert html.index("/static/nav.js") < html.index(
                 f"/static/{'dashboard' if name == 'index' else name}.js"
             )
@@ -1006,6 +1009,7 @@ class TestPage:
         )
         for name in (
             "index.html",
+            "sky.html",
             "gallery.html",
             "admin.html",
             "account.html",
@@ -1043,7 +1047,7 @@ class TestPage:
             in js
         )
 
-    @pytest.mark.parametrize("path", ["/", "/gallery"])
+    @pytest.mark.parametrize("path", ["/", "/sky", "/gallery"])
     def test_a_shared_link_shows_a_picture_that_exists(self, web, path):
         page = web.get(path).text
         url = page.split('property="og:image" content="')[1].split('"')[0]
@@ -1060,6 +1064,8 @@ class TestPage:
             "/static/observations.js",
             "/static/photo_view.js",
             "/static/gallery.js",
+            "/static/sky.js",
+            "/static/sky_math.js",
         ):
             js = web.get(path).text
             assert "innerHTML" not in js and "document.write" not in js
@@ -1436,6 +1442,7 @@ class TestLegacyLocked:
         }
         assert {p for p in bare if not p.startswith("/api/public/")} == {
             "/",
+            "/sky",
             "/gallery",
             "/health",
             "/sms/inbound",

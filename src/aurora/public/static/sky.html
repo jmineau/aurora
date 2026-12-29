@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Sky chart - OpenNight</title>
+<meta name="description" content="The stars, planets and moon over any place tonight, and how many of them its sky lets you see.">
+<!-- The card shown when the link is shared. The picture needs a full address. -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OpenNight">
+<meta property="og:title" content="Sky chart - OpenNight">
+<meta property="og:description" content="The stars, planets and moon over any place tonight, and how many of them its sky lets you see.">
+<meta property="og:image" content="https://opennight.app/static/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="OpenNight: know when to look up. The logo in a starry sky with a shooting star and Cassiopeia.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/static/logo.svg">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/sky.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/" aria-label="OpenNight, the map"><img src="/static/logo.svg" width="30" height="30" alt=""><span>open<b>night</b></span></a>
+  <form class="search" id="search" role="search">
+    <input id="q" type="search" enterkeyhint="search" autocomplete="off" maxlength="80"
+           placeholder="Find a place" aria-label="Find a place: a name, or latitude and longitude">
+    <button type="button" class="btn icon" id="locate-me" title="Use my location" aria-label="Use my location"><svg
+      viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle
+      cx="10" cy="10" r="5"/><path d="M10 1v4M10 15v4M1 10h4M15 10h4"/></svg></button>
+    <div id="search-msg" role="status"></div>
+  </form>
+  <nav class="tabs" aria-label="Pages">
+    <a href="/">Map</a>
+    <a href="/sky" aria-current="page">Sky chart</a>
+    <a id="gallery-link" href="/gallery" hidden>Gallery</a>
+    <a id="member-link" href="/account" hidden>My alerts</a>
+    <a id="admin-link" href="/admin" hidden>Admin</a>
+  </nav>
+</header>
+<main class="admin sky">
+  <h1 class="sr">Sky chart</h1>
+  <p class="notice" id="message" role="status">Find a place or use your location to see its sky.</p>
+  <noscript><p>This page needs JavaScript.</p></noscript>
+  <div class="sky-layout" id="sky" hidden>
+    <figure class="sky-chart">
+      <svg id="chart" viewBox="-112 -112 224 224" role="img" aria-labelledby="chart-title chart-desc">
+        <title id="chart-title">The sky as you see it looking up: north at the top, east on the left</title>
+        <desc id="chart-desc">What is up is listed in words under "Up at this time".</desc>
+      </svg>
+      <figcaption>
+        <p id="pick" role="status">Tap a star or a planet for its name.</p>
+        <p class="fine">You are looking up: north is at the top and east on the left. The edge is the horizon, the
+        middle is overhead. <span id="aurora-key" hidden>The green arc is where aurora shows first, low in the sky,
+        when there is any: the <a id="aurora-map" href="/">map</a> says whether there is.</span></p>
+      </figcaption>
+    </figure>
+    <section class="sky-side" aria-labelledby="place">
+      <h2 id="place"></h2>
+      <div class="sky-controls">
+        <label>The night of <input type="date" id="date" min="1800-01-01" max="2050-12-31" required></label>
+        <button type="button" class="btn" id="now">Now</button>
+        <label class="sky-time">Time <output id="clock" for="time"></output>
+          <input type="range" id="time" min="0" max="96" step="1" value="48"></label>
+        <label class="check"><input type="checkbox" id="lines" checked> Constellations</label>
+        <label class="check"><input type="checkbox" id="dark"> As from a dark place</label>
+      </div>
+      <p id="seeing"></p>
+      <p class="fine" id="cloud"></p>
+      <h3 class="sec">Up at this time</h3>
+      <ul id="up"></ul>
+    </section>
+  </div>
+  <details class="box">
+    <summary>How this chart is made</summary>
+    <p>The chart has about 430 stars: every star of magnitude 3.0 or brighter and those that the constellation
+    figures join. Stars the sky is too bright for are drawn faint. Fainter stars that this sky would show are
+    counted, not drawn.</p>
+    <p><b>Faintest star.</b> The light pollution map gives the brightness of a moonless sky overhead. Moonlight
+    is added with the model of Krisciunas and Schaefer (1991), and the brightness is turned into the faintest
+    star a typical eye sees with Crumey's formula (2014). It is one number for the whole sky: near the moon, near
+    the horizon and through haze you see less. In twilight it is a rule of thumb, not a model. The star counts
+    are half of the Bright Star Catalogue's stars that bright, which ends near magnitude 6.5.</p>
+    <p><b>Positions.</b> Planets are from JPL's approximate elements for 1800 to 2050 and were within 0.15° of
+    JPL Horizons on four test dates; the moon and sun within 0.03°. Stars and planets are turned from their
+    2000 positions to the date. The air's bending of light is left out, so anything on the horizon is drawn
+    about half a degree too low. Saturn's rings are left out of its brightness.</p>
+    <p><b>Cloud</b> is the forecast for the coming night only, the same one the map uses.</p>
+    <p class="fine">Data: star positions and magnitudes from the Bright Star Catalogue, 5th revised edition
+    (Hoffleit and Warren 1991), through VizieR (CDS, Strasbourg); star names from the IAU Catalog of Star Names
+    (IAU WGSN, CC BY); planet elements from JPL Solar System Dynamics; cloud from Open-Meteo (CC BY 4.0). The
+    constellation figures are OpenNight's own. <a href="https://github.com/opennight/opennight" rel="noopener">Source on GitHub</a></p>
+  </details>
+</main>
+<script src="/static/nav.js"></script>
+<script src="/static/sky_math.js"></script>
+<script src="/static/sky.js"></script>
+</body>
+</html>
