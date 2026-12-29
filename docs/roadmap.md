@@ -92,9 +92,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   layout, the sliders and the share box, and the console for anything the
   Content-Security-Policy blocks.
 - [~] **Phase 1: go public read-only.** The app side is done. Left for the owner:
-  Cloudflare Tunnel with a path allowlist, an edge cache rule for
-  `/api/public/*`, and in the live `.env` an
-  `ADMIN_PASSWORD` and no `TWILIO_VALIDATE_SIGNATURE=false`.
+  the DNS record to the Cloudflare Tunnel, and an edge cache rule for
+  `/api/public/*`.
 - [ ] **Phase 2: admin actions** (deactivate subscriptions, finish inReach
   pairing by row id, test send, reload calibration; adding a person is done)
   with the admin's member sign-in and an audit log; `AlertLog` gets `delivery_status`/`delivery_error` so the admin

@@ -374,7 +374,7 @@ webhook URL for Twilio) and for a self-hoster who is happy with a `ts.net`
 address. The VPS route is the choice for a self-hoster who will not use
 Cloudflare; the app does not care which is in front of it.
 
-Ingress sketch (`cloudflared` config, not applied anywhere yet):
+The tunnel's rules (`cloudflared` config):
 
 ```yaml
 ingress:
@@ -384,9 +384,12 @@ ingress:
   - service: http_status:404
 ```
 
-Rate-limit `/api/member/code` and `/api/member/signin` per visitor at the edge:
-the app's own limits on them are for the whole server, so one visitor could use
-up the sign-in codes for everyone. Add `sms/inbound$` to the path only when
+The app's own limits keep the sign-in routes safe without a rule at the edge: an
+address gets a code once a minute and ten times a day, and a request for an
+address with no alerts uses up none of the codes. The budgets for point checks and best spots are
+for the whole server, so one visitor can use up a day's worth. Cloudflare's
+free plan does not prevent that: its one rate limit rule counts over 10 seconds
+and blocks for 10 seconds. Add `sms/inbound$` to the path only when
 Twilio should reach the server by this name.
 
 The path rule is the second lock. The first must be in the app (next section),
