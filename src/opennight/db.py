@@ -68,7 +68,7 @@ from sqlalchemy.orm import (
 )
 from sqlalchemy.schema import CreateTable
 
-from aurora.config import settings
+from opennight.config import settings
 
 engine = create_engine(
     settings.database_url,
@@ -159,8 +159,8 @@ class Recipient(Base):
     signin_expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
     signin_tries: Mapped[int | None] = mapped_column(Integer)
     # When the member first agreed to the photo rules, and when the host
-    # closed the account for breaking them (aurora-photos bar): no alerts, no
-    # sign-in, no public photos, until aurora-photos allow.
+    # closed the account for breaking them (opennight photos bar): no alerts, no
+    # sign-in, no public photos, until opennight photos allow.
     photo_terms_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
     barred_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 

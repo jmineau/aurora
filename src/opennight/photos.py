@@ -11,12 +11,12 @@ the database.  The list gives the place as the centre of a square of about
 
 The host looks after the public ones from the command line:
 
-    aurora-photos list              the public photos, newest first
-    aurora-photos remove NAME       stop showing one (it stays its member's); the name
+    opennight photos list           the public photos, newest first
+    opennight photos remove NAME    stop showing one (it stays its member's); the name
                                     is in its address, /api/public/photos/NAME.jpg
-    aurora-photos bar ADDRESS       close an address's account: its photos come down, its
+    opennight photos bar ADDRESS    close an address's account: its photos come down, its
                                     alerts stop, its browsers are signed out and no sign-in code is mailed
-    aurora-photos allow ADDRESS     open it again: it can ask for a sign-in code, and
+    opennight photos allow ADDRESS  open it again: it can ask for a sign-in code, and
                                     turns its alerts back on itself
 """
 
@@ -35,8 +35,8 @@ from pathlib import Path
 from PIL import Image, ImageOps
 from sqlalchemy.orm import Session
 
-from aurora.config import settings
-from aurora.db import (
+from opennight.config import settings
+from opennight.db import (
     AlertLog,
     Observation,
     Recipient,
@@ -248,7 +248,9 @@ def _close(db: Session, member: Recipient) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Look after the public photos.")
+    parser = argparse.ArgumentParser(
+        prog="opennight photos", description="Look after the public photos."
+    )
     parser.add_argument("action", choices=("list", "remove", "bar", "allow"))
     parser.add_argument("what", nargs="?", help="a photo's name, or an address")
     args = parser.parse_args(argv)

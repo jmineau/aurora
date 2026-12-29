@@ -43,10 +43,10 @@ from typing import ClassVar
 import httpx
 from sqlalchemy.orm import Session
 
-from aurora import messages
-from aurora.channels.base import NotifierError
-from aurora.config import settings
-from aurora.db import InReachConversation, SessionLocal, utcnow
+from opennight import messages
+from opennight.channels.base import NotifierError
+from opennight.config import settings
+from opennight.db import InReachConversation, SessionLocal, utcnow
 
 log = logging.getLogger(__name__)
 
@@ -268,7 +268,7 @@ class InReachNotifier:
                 timeout=settings.inreach_timeout_seconds,
                 transport=self._transport,
                 follow_redirects=True,  # inreach.garmin.com now 301s to explore.garmin.com
-                headers={"User-Agent": "Mozilla/5.0 (compatible; aurora-alert/1.0)"},
+                headers={"User-Agent": "Mozilla/5.0 (compatible; opennight/1.0)"},
             )
         return self._client
 

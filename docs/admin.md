@@ -25,10 +25,10 @@ it is read-only.
 
 The section shows how far the labels have come and what they say about the
 [model](calibration.md). It fits the labels anew each time the page loads and
-changes nothing: `aurora-calibrate` is still what writes a fit.
+changes nothing: `opennight calibrate` is still what writes a fit.
 
 - **Saw aurora, Saw nothing**: labels so far, out of the ten of each kind that
-  `aurora-calibrate` needs. "Waiting" counts reports with a
+  `opennight calibrate` needs. "Waiting" counts reports with a
   place but no conditions yet, which the fit skips. A report made in daylight waits for good.
 - **Score on the nights people reported**: one dot per label, at the score the
   model in use gives that night's conditions, as if it was fully dark. With a good model the two rows sit
@@ -85,7 +85,7 @@ They get no alerts before that.
   when you add it again. One that has places is refused.
 - The form takes your sign-in, not the password, so it is not there when the
   page was opened with the password alone.
-- Also refused: a closed account (`aurora-photos bar`), an address a member
+- Also refused: a closed account (`opennight photos bar`), an address a member
   moved their alerts away from while they can still undo that, and any
   address when the server has no SMTP settings. At most 10 invites go out a
   minute and 100 a day.

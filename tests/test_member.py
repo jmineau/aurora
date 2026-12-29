@@ -20,12 +20,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
-import aurora.main as main
-from aurora import lattice, messages, photos
-from aurora.channels import email as email_channel
-from aurora.channels import inbox
-from aurora.config import Settings, settings
-from aurora.db import (
+import opennight.main as main
+from opennight import lattice, messages, photos
+from opennight.channels import email as email_channel
+from opennight.channels import inbox
+from opennight.config import Settings, settings
+from opennight.db import (
     AlertLog,
     Base,
     Observation,
@@ -35,9 +35,9 @@ from aurora.db import (
     recipient_for,
     utcnow,
 )
-from aurora.private import admin, json_api, member
-from aurora.public import common
-from aurora.public.common import Budget
+from opennight.private import admin, json_api, member
+from opennight.public import common
+from opennight.public.common import Budget
 
 from .test_email import FakeSMTP
 

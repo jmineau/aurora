@@ -27,8 +27,8 @@ one once the archives hold that night.  The server does that once a day
 
 Usage::
 
-    uv run aurora-import [path/to/observations.csv]
-    uv run aurora-import --pending
+    uv run opennight import [path/to/observations.csv]
+    uv run opennight import --pending
 """
 
 import argparse
@@ -42,17 +42,17 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from aurora import geometry, kp_oval, photos
-from aurora.config import settings
-from aurora.db import AlertLog, Observation, SessionLocal, init_db
-from aurora.factors.aod import fetch_aod_archive
-from aurora.factors.kp import fetch_kp_archive
-from aurora.factors.light_pollution import fetch_light_pollution
-from aurora.factors.moon import fetch_moon
-from aurora.factors.terrain import fetch_terrain
-from aurora.factors.weather import fetch_weather_archive
-from aurora.geocoding import geocode
-from aurora.score import _darkness, sightline_cloud_cover
+from opennight import geometry, kp_oval, photos
+from opennight.config import settings
+from opennight.db import AlertLog, Observation, SessionLocal, init_db
+from opennight.factors.aod import fetch_aod_archive
+from opennight.factors.kp import fetch_kp_archive
+from opennight.factors.light_pollution import fetch_light_pollution
+from opennight.factors.moon import fetch_moon
+from opennight.factors.terrain import fetch_terrain
+from opennight.factors.weather import fetch_weather_archive
+from opennight.geocoding import geocode
+from opennight.score import _darkness, sightline_cloud_cover
 
 log = logging.getLogger(__name__)
 
@@ -165,7 +165,7 @@ async def reconstruct_factors(
     Reconstruct all factors at (lat, lon, when) from reanalysis + Kp archive.
 
     Space weather (ovation_prob, kp_index) comes from the archived-Kp oval model
-    (aurora.kp_oval).  ValueError without a Kp: the fit reads a missing one
+    (opennight.kp_oval).  ValueError without a Kp: the fit reads a missing one
     as "the aurora was fully there".
     """
     weather, aod, terrain, kp = await asyncio.gather(
@@ -369,8 +369,10 @@ async def run_pending() -> None:
     print(f"Done. {linked} of {len(lines)} waiting report(s) linked.")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Backfill observations from a CSV.")
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        prog="opennight import", description="Backfill observations from a CSV."
+    )
     parser.add_argument(
         "csv",
         nargs="?",
@@ -383,7 +385,7 @@ def main() -> None:
         help="Instead of a CSV: reconstruct the conditions of the stored reports "
         "that have a place but no snapshot yet.",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     asyncio.run(run_pending() if args.pending else run(Path(args.csv)))
 
 

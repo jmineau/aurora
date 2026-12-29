@@ -1,5 +1,5 @@
 [project]
-name = "aurora"
+name = "opennight"
 version = "0.1.0"
 description = "Aurora borealis alert server – texts users when viewing conditions are favorable"
 readme = "README.md"
@@ -25,10 +25,7 @@ dependencies = [
 ]
 
 [project.scripts]
-aurora-server = "aurora.main:start"
-aurora-calibrate = "aurora.calibration.fit:main"
-aurora-import = "aurora.backfill:main"
-aurora-photos = "aurora.photos:main"
+opennight = "opennight.cli:main"
 
 [dependency-groups]
 # Dev tools; `uv sync` installs them by default, `uv sync --no-dev` (the Docker
@@ -59,10 +56,10 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/aurora"]
+packages = ["src/opennight"]
 
 [tool.coverage.run]
-source = ["aurora"]
+source = ["opennight"]
 branch = true
 
 [tool.coverage.report]
@@ -76,7 +73,7 @@ exclude_also = [
 
 # The layer rules from AGENTS.md ("Layers"), checked by `just imports`.
 [tool.importlinter]
-root_package = "aurora"
+root_package = "opennight"
 include_external_packages = true  # so a contract can name fastapi, twilio, ...
 exclude_type_checking_imports = true
 
@@ -84,38 +81,38 @@ exclude_type_checking_imports = true
 name = "The scoring core does no delivery, web or database work"
 type = "forbidden"
 source_modules = [
-    "aurora.score",
-    "aurora.geometry",
-    "aurora.factors",
-    "aurora.checker",
-    "aurora.calibration.model",
-    "aurora.openmeteo",
-    "aurora.kp_oval",
+    "opennight.score",
+    "opennight.geometry",
+    "opennight.factors",
+    "opennight.checker",
+    "opennight.calibration.model",
+    "opennight.openmeteo",
+    "opennight.kp_oval",
 ]
 forbidden_modules = [
     "fastapi",
     "twilio",
     "sqlalchemy",
-    "aurora.db",
-    "aurora.main",
-    "aurora.cycle",
-    "aurora.private",
-    "aurora.public",
-    "aurora.calibration.fit",
-    "aurora.channels",
+    "opennight.db",
+    "opennight.main",
+    "opennight.cycle",
+    "opennight.private",
+    "opennight.public",
+    "opennight.calibration.fit",
+    "opennight.channels",
 ]
 
 # Indirect imports count too: a public module may not import something that
 # imports the database.  tests/test_dashboard.py checks the public responses
-# themselves.  aurora.private holds what reads and writes subscribers' rows (the member and admin
-# pages, the JSON API), so the whole folder is kept out too.  So is aurora.channels: its
+# themselves.  opennight.private holds what reads and writes subscribers' rows (the member and admin
+# pages, the JSON API), so the whole folder is kept out too.  So is opennight.channels: its
 # __init__.py loads every channel, and inReach reads the database; a package's __init__ running
 # is something import-linter does not follow.
 [[tool.importlinter.contracts]]
 name = "Public modules never import the database"
 type = "forbidden"
-source_modules = ["aurora.public", "aurora.factors.kp_outlook"]
-forbidden_modules = ["aurora.db", "aurora.private", "aurora.channels"]
+source_modules = ["opennight.public", "opennight.factors.kp_outlook"]
+forbidden_modules = ["opennight.db", "opennight.private", "opennight.channels"]
 
 [tool.pyrefly]
 project-includes = ["src"]
@@ -186,7 +183,7 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Form", "f
 convention = "numpy"
 
 [tool.ruff.lint.isort]
-known-first-party = ["aurora"]
+known-first-party = ["opennight"]
 
 [tool.uv]
 required-version = ">=0.12"

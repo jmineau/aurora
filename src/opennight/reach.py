@@ -52,18 +52,21 @@ from dataclasses import dataclass
 import httpx
 from sqlalchemy.orm import Session
 
-from aurora import geocoding, geometry, lattice, openmeteo, roads
-from aurora.checker import AuroraChecker, CheckResult
-from aurora.config import settings
-from aurora.db import ReachSite, Subscription
-from aurora.factors import aod as aod_module
-from aurora.factors import terrain as terrain_module
-from aurora.factors import weather as weather_module
-from aurora.factors.aod import AODResult
-from aurora.factors.light_pollution import LightPollutionResult, fetch_light_pollution
-from aurora.factors.ovation import fetch_ovation
-from aurora.factors.terrain import TerrainResult
-from aurora.factors.weather import WeatherResult
+from opennight import geocoding, geometry, lattice, openmeteo, roads
+from opennight.checker import AuroraChecker, CheckResult
+from opennight.config import settings
+from opennight.db import ReachSite, Subscription
+from opennight.factors import aod as aod_module
+from opennight.factors import terrain as terrain_module
+from opennight.factors import weather as weather_module
+from opennight.factors.aod import AODResult
+from opennight.factors.light_pollution import (
+    LightPollutionResult,
+    fetch_light_pollution,
+)
+from opennight.factors.ovation import fetch_ovation
+from opennight.factors.terrain import TerrainResult
+from opennight.factors.weather import WeatherResult
 
 log = logging.getLogger(__name__)
 

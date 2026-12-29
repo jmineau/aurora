@@ -40,9 +40,9 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from aurora import channels, messages
-from aurora.config import settings
-from aurora.db import (
+from opennight import channels, messages
+from opennight.config import settings
+from opennight.db import (
     AlertLog,
     InReachConversation,
     Observation,
@@ -52,7 +52,7 @@ from aurora.db import (
     recipient_for,
     utcnow,
 )
-from aurora.public.common import (
+from opennight.public.common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     Budget,
@@ -111,7 +111,7 @@ def _is_admin_token(db: Session, member_token: str | None) -> bool:
         settings.admin_member_enabled
         and member_token
         and is_admin_member(
-            # A closed account (aurora-photos bar) opens nothing, as on the member page.
+            # A closed account (opennight photos bar) opens nothing, as on the member page.
             db.query(Recipient)
             .filter(
                 Recipient.manage_token == member_token, Recipient.barred_at.is_(None)
@@ -293,7 +293,7 @@ class SkillOut(BaseModel):
 class AdminCalibrationOut(BaseModel):
     in_use: CalibrationOut
     needed: int
-    """Sightings, and blank nights, that aurora-calibrate wants before it writes a fit."""
+    """Sightings, and blank nights, that opennight calibrate wants before it writes a fit."""
     seen: int
     blank: int
     waiting: int
@@ -326,7 +326,7 @@ def _mask_sender(sender: str | None) -> str | None:
 )
 def calibration(request: Request, response: Response, db: Session = Depends(get_db)):
     # Here, not at the top: it loads scipy.stats, some 30 MB nothing else needs.
-    from aurora.calibration import fit
+    from opennight.calibration import fit
 
     response.headers.update(_NO_STORE)
     cal = fit.calibrate(db)
@@ -548,7 +548,7 @@ def add_person(req: PersonIn, response: Response, db: Session = Depends(get_db))
     who = recipient_for(db, channels.EmailNotifier.channel, address)
     refused = None
     if who.barred_at is not None:
-        refused = "That address's account is closed (aurora-photos allow opens it)."
+        refused = "That address's account is closed (opennight photos allow opens it)."
     elif (
         db.query(Subscription)
         .filter(Subscription.recipient_id == who.id, Subscription.removed_at.is_(None))

@@ -1,7 +1,7 @@
 """
 Recording and linking ground-truth aurora observations for calibration.
 
-An :class:`~aurora.db.Observation` is a labelled data point: did a user actually
+An :class:`~opennight.db.Observation` is a labelled data point: did a user actually
 see the aurora at a place and time?  To be useful for the calibration fit, each
 label needs the *factor vector* that was present when it was made.  We don't
 re-fetch that (conditions drift); instead we link the observation to the nearest
@@ -25,7 +25,7 @@ Three linking strategies:
   that names its own place is not about that snapshot, and waits like "later".
 * **later** – a report at a place the server does not check has no snapshot.
   It is stored with its coordinates, and ``backfill.link_pending`` (the
-  server's daily job, or ``aurora-import --pending``) reconstructs the
+  server's daily job, or ``opennight import --pending``) reconstructs the
   conditions and links it.
 
 A caller that knows which alert an answer is about (the member page, for the
@@ -43,7 +43,7 @@ import datetime as dt
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from aurora.db import AlertLog, Observation, Subscription, utcnow
+from opennight.db import AlertLog, Observation, Subscription, utcnow
 
 # How far from observed_at a snapshot may be and still be considered the same
 # night's conditions.

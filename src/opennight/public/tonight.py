@@ -22,17 +22,17 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 
-from aurora import geometry, kp_oval
-from aurora.checker import AuroraChecker
-from aurora.config import settings
-from aurora.factors import aod as aod_module
-from aurora.factors import weather as weather_module
-from aurora.factors.kp import KpResult
-from aurora.factors.kp_outlook import KpStep
-from aurora.factors.light_pollution import LightPollutionResult
-from aurora.factors.ovation import OVATIONResult
-from aurora.factors.terrain import TerrainResult
-from aurora.score import _darkness
+from opennight import geometry, kp_oval
+from opennight.checker import AuroraChecker
+from opennight.config import settings
+from opennight.factors import aod as aod_module
+from opennight.factors import weather as weather_module
+from opennight.factors.kp import KpResult
+from opennight.factors.kp_outlook import KpStep
+from opennight.factors.light_pollution import LightPollutionResult
+from opennight.factors.ovation import OVATIONResult
+from opennight.factors.terrain import TerrainResult
+from opennight.score import _darkness
 
 _HOURS_AHEAD = 24
 

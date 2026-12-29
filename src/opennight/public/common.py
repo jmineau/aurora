@@ -14,7 +14,7 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 from pydantic import BaseModel
 
-from aurora.geocoding import geocode
+from opennight.geocoding import geocode
 
 STATIC_DIR = Path(__file__).parent / "static"
 

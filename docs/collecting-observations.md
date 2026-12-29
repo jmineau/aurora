@@ -42,7 +42,7 @@ time someone actually looked at the sky. Delete the three EXAMPLE rows first.
 Run the importer:
 
 ```bash
-uv run aurora-import data/observations.csv
+uv run opennight import data/observations.csv
 ```
 
 For each row it resolves the local time to UTC (from the coordinate's time zone),

@@ -51,19 +51,19 @@ Texting groups of people in the US needs Twilio's A2P 10DLC registration.
 
 For trips out of cell range. Garmin gives an inReach no phone number or email
 address, but every email from the device or the Garmin Messenger app carries a
-reply link, `https://inreachlink.com/<token>`, and aurora replies through
+reply link, `https://inreachlink.com/<token>`, and OpenNight replies through
 Garmin's reply page for that link. The token changes with every message; the
-conversation behind it (device ↔ aurora mailbox) does not, so aurora stores the
+conversation behind it (device ↔ aurora mailbox) does not, so OpenNight stores the
 conversation and keeps its newest token up to date.
 
 Setup, once:
 
-1. Create a mailbox for aurora (any IMAP account; a dedicated one is best). Set
+1. Create a mailbox for OpenNight (any IMAP account; a dedicated one is best). Set
    `INREACH_REPLY_ADDRESS` to its address and the `IMAP_*` variables to its
    login. Restart the server.
 2. From the inReach or the Garmin Messenger app, send any message (e.g.
    "pair") to that address.
-3. Within `IMAP_POLL_SECONDS` aurora reads the link, finds the conversation on
+3. Within `IMAP_POLL_SECONDS` OpenNight reads the link, finds the conversation on
    Garmin's reply page, logs `inReach pairing request: conversation ...` and
    lists it at [`GET /pairings`](http-api.md#pending-inreach-pairings). (Without
    IMAP, open the email yourself and copy the `inreachlink.com` link.)
@@ -71,11 +71,11 @@ Setup, once:
 
 Keep the mailbox polled while you travel: every message you send from the
 device refreshes the conversation's newest token, and alerts reply to the most
-recent message. While Garmin's page is down, a message aurora cannot place stays
+recent message. While Garmin's page is down, a message OpenNight cannot place stays
 unread and is tried again at the next polls, for up to a week if the page
 answers with an error.
 
-Each message an inReach receives counts against its Garmin plan, so aurora
+Each message an inReach receives counts against its Garmin plan, so OpenNight
 sends at most one alert per subscription per `ALERT_COOLDOWN_HOURS` and one per
 recipient per `RECIPIENT_ALERT_GAP_HOURS`, never sends confirmations back, and
 retries a send at most once, only when it cannot have been delivered. Reply

@@ -20,8 +20,8 @@ from typing import ClassVar
 
 from sqlalchemy.orm import Session
 
-from aurora.channels.base import NotifierError
-from aurora.config import settings
+from opennight.channels.base import NotifierError
+from opennight.config import settings
 
 log = logging.getLogger(__name__)
 

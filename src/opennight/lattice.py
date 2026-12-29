@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from aurora import geometry
+from opennight import geometry
 
 LATTICE_KM = 25.0  # spacing of candidate sites
 # The estimate used to size the grid, and for drive time when there is no road data.

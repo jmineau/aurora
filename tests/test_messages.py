@@ -7,7 +7,7 @@ message), Y/N prompt always kept.
 
 import pytest
 
-from aurora import messages
+from opennight import messages
 
 D = {
     "lat": 41.7,

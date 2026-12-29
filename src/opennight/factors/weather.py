@@ -24,7 +24,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from aurora import geometry, openmeteo
+from opennight import geometry, openmeteo
 
 _URL = "https://api.open-meteo.com/v1/forecast"
 _ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"

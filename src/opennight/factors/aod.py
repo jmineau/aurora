@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from aurora import openmeteo
+from opennight import openmeteo
 
 _URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
 

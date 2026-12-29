@@ -38,20 +38,23 @@ from typing import cast
 
 import httpx
 
-from aurora import geometry, lattice
-from aurora.checker import AuroraChecker
-from aurora.config import settings
-from aurora.factors import aod as aod_module
-from aurora.factors import light_pollution
-from aurora.factors import ovation as ovation_module
-from aurora.factors import terrain as terrain_module
-from aurora.factors import weather as weather_module
-from aurora.factors.kp import KpResult
-from aurora.factors.light_pollution import LightPollutionResult, fetch_light_pollution
-from aurora.factors.ovation import OVATIONResult
-from aurora.factors.terrain import TerrainResult
-from aurora.factors.weather import WeatherResult
-from aurora.public import grid
+from opennight import geometry, lattice
+from opennight.checker import AuroraChecker
+from opennight.config import settings
+from opennight.factors import aod as aod_module
+from opennight.factors import light_pollution
+from opennight.factors import ovation as ovation_module
+from opennight.factors import terrain as terrain_module
+from opennight.factors import weather as weather_module
+from opennight.factors.kp import KpResult
+from opennight.factors.light_pollution import (
+    LightPollutionResult,
+    fetch_light_pollution,
+)
+from opennight.factors.ovation import OVATIONResult
+from opennight.factors.terrain import TerrainResult
+from opennight.factors.weather import WeatherResult
+from opennight.public import grid
 
 DRIVE_MINUTES = 180
 

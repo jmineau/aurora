@@ -17,16 +17,16 @@ import time
 import httpx
 import pytest
 
-from aurora import openmeteo
-from aurora.calibration.model import Calibration
-from aurora.config import Settings, settings
-from aurora.db import AlertLog, InReachConversation, Observation, Subscription
-from aurora.factors import kp_outlook
-from aurora.factors.ovation import _build_interpolator
-from aurora.factors.weather import WeatherResult
-from aurora.private import admin, member
-from aurora.public import api as public_api
-from aurora.public import common, grid, nearby
+from opennight import openmeteo
+from opennight.calibration.model import Calibration
+from opennight.config import Settings, settings
+from opennight.db import AlertLog, InReachConversation, Observation, Subscription
+from opennight.factors import kp_outlook
+from opennight.factors.ovation import _build_interpolator
+from opennight.factors.weather import WeatherResult
+from opennight.private import admin, member
+from opennight.public import api as public_api
+from opennight.public import common, grid, nearby
 
 NIGHT = dt.datetime(2026, 12, 10, 8, 0, tzinfo=dt.UTC)  # 01:00 MST
 DAY = dt.datetime(2026, 12, 10, 20, 0, tzinfo=dt.UTC)  # 13:00 MST
@@ -262,10 +262,10 @@ class TestComputeGrid:
 
     def test_matches_the_alert_scorer(self):
         """A cell is scored by compute_score itself, not a re-implementation."""
-        from aurora import geometry
-        from aurora.factors import ovation
-        from aurora.factors.moon import fetch_moon
-        from aurora.score import FactorBundle, compute_score
+        from opennight import geometry
+        from opennight.factors import ovation
+        from opennight.factors.moon import fetch_moon
+        from opennight.score import FactorBundle, compute_score
 
         g = self._grid()
         lat, lon = g.lats[1], g.lons[0]
@@ -391,7 +391,7 @@ class TestBatchedFetch:
 
     async def test_requests_are_paced_under_the_per_minute_limit(self, monkeypatch):
         """A burst that would pass Open-Meteo's limit waits instead (the alert checks share it)."""
-        from aurora import openmeteo
+        from opennight import openmeteo
 
         clock = {"t": 1000.0}
         sleeps = []
@@ -416,7 +416,7 @@ class TestBatchedFetch:
     def test_the_real_limit_leaves_headroom(self):
         import inspect
 
-        from aurora import openmeteo
+        from opennight import openmeteo
 
         # conftest lifts the cap for tests, so read the shipped value from the source.
         assert (
@@ -670,7 +670,7 @@ class FakeResult:
 
 @pytest.fixture
 def point_checker(web, monkeypatch):
-    import aurora.main as main
+    import opennight.main as main
 
     seen = []
 
@@ -744,7 +744,7 @@ class TestPoint:
         assert web.get("/api/public/point", params=params).status_code == 200
 
     def test_upstream_error_is_502_without_detail(self, web, monkeypatch):
-        import aurora.main as main
+        import opennight.main as main
 
         async def boom(lat, lon, **kw):
             raise RuntimeError("secret upstream url http://internal")
@@ -1131,12 +1131,12 @@ class TestPublicLeaksNothing:
         """
         code = """
 import importlib, pkgutil, sys
-import aurora.factors.kp_outlook, aurora.public
-names = [m.name for m in pkgutil.iter_modules(aurora.public.__path__)]
+import opennight.factors.kp_outlook, opennight.public
+names = [m.name for m in pkgutil.iter_modules(opennight.public.__path__)]
 assert "api" in names
 for name in names:
-    importlib.import_module(f"aurora.public.{name}")
-assert "aurora.db" not in sys.modules
+    importlib.import_module(f"opennight.public.{name}")
+assert "opennight.db" not in sys.modules
 """
         subprocess.run([sys.executable, "-c", code], check=True)
 
@@ -1407,7 +1407,7 @@ class TestLegacyLocked:
         assert web.get(path).status_code == 200
 
     def test_twilio_webhook_stays_open(self, web, monkeypatch):
-        from aurora.private import json_api
+        from opennight.private import json_api
 
         monkeypatch.setattr(json_api, "validate_twilio_signature", lambda *a: True)
         assert (
@@ -1421,7 +1421,7 @@ class TestLegacyLocked:
 
     def test_every_route_is_public_admin_or_legacy(self):
         """A new route on the app itself is unguarded: make that a decision, not an accident."""
-        import aurora.main as main
+        import opennight.main as main
 
         guards = (
             admin.require_admin,
@@ -1503,7 +1503,7 @@ class TestSettings:
 @pytest.fixture
 def near(web, monkeypatch):
     """Upstreams for /nearby: a low cloud deck south of 42N, clear north of it."""
-    from aurora.factors import terrain
+    from opennight.factors import terrain
 
     # No elevation raster unless a test installs one: elevation comes from the (fake) API.
     monkeypatch.setattr(terrain, "_raster", None)
@@ -1583,8 +1583,8 @@ class TestNearby:
         assert near.near_calls == {"weather": len(sites), "aod": 1}
 
     def test_poleward_cloud_comes_from_the_neighbouring_site(self):
-        from aurora import lattice
-        from aurora.factors.weather import WeatherResult
+        from opennight import lattice
+        from opennight.factors.weather import WeatherResult
 
         points = lattice.lattice_points(41.7, -111.8, 100.0, 25.0)
         overhead = [
@@ -1699,7 +1699,7 @@ class TestLightPollutionOverlay:
         import numpy as np
         from PIL import Image
 
-        from aurora.factors import light_pollution
+        from opennight.factors import light_pollution
 
         raster = np.full((1800, 3600), 1.0, dtype=np.float32)
         raster[480:500, 680:700] = 8.0  # a city near 41N, 111W
@@ -1720,7 +1720,7 @@ class TestLightPollutionOverlay:
         assert (px == 0).mean() > 0.99  # dark sky is transparent
 
     def test_no_raster_is_404(self, web, monkeypatch):
-        from aurora.factors import light_pollution
+        from opennight.factors import light_pollution
 
         monkeypatch.setattr(light_pollution, "_grid", None)
         monkeypatch.setattr(
@@ -1737,7 +1737,7 @@ class TestElevationRaster:
     def test_overlay_and_lookup(self, web, monkeypatch):
         import numpy as np
 
-        from aurora.factors import terrain
+        from opennight.factors import terrain
 
         raster = np.zeros((1800, 3600), dtype=np.int16)
         raster[480:500, 680:700] = 3000
@@ -1754,7 +1754,7 @@ class TestElevationRaster:
     def test_nearby_reads_elevation_from_the_raster(self, near, monkeypatch):
         import numpy as np
 
-        from aurora.factors import terrain
+        from opennight.factors import terrain
 
         monkeypatch.setattr(
             terrain, "_raster", np.full((1800, 3600), 2100, dtype=np.int16)
@@ -1824,7 +1824,7 @@ class TestHorizonRaster:
     def test_lookup_overlay_and_nearby_scores_use_it(self, near, monkeypatch):
         import numpy as np
 
-        from aurora.factors import terrain
+        from opennight.factors import terrain
 
         raster = np.full((1800, 3600), -0.1, dtype=np.float32)
         raster[300:700, 500:900] = 30.0  # a 30 degree horizon across the area
@@ -1864,8 +1864,8 @@ class TestViewpoint:
     def rasters(self, monkeypatch):
         import numpy as np
 
-        from aurora import lattice
-        from aurora.factors import light_pollution, terrain
+        from opennight import lattice
+        from opennight.factors import light_pollution, terrain
 
         nearby.reset_caches()
         bortle = np.full((1800, 3600), 6.0, dtype=np.float32)
@@ -1932,7 +1932,7 @@ class TestViewpoint:
         )
 
     def test_node_itself_without_rasters(self, near, monkeypatch):
-        from aurora.factors import light_pollution
+        from opennight.factors import light_pollution
 
         monkeypatch.setattr(light_pollution, "_grid", None)
         monkeypatch.setattr(

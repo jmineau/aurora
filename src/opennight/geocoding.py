@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 
 _CACHE_FILE = Path("geocode_cache.pkl")
 _cache: dict[str, tuple[float, float]] = {}
-_geolocator = Nominatim(user_agent="aurora-alert-server/1.0")
+_geolocator = Nominatim(user_agent="opennight/1.0")
 # Nominatim's usage policy allows one request a second, searches and reverse
 # lookups together.  Every call goes through this: _nominatim(method, *args).
 _nominatim = RateLimiter(

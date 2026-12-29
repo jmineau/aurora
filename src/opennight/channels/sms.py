@@ -15,7 +15,7 @@ from twilio.http.http_client import TwilioHttpClient
 from twilio.request_validator import RequestValidator
 from twilio.rest import Client
 
-from aurora.config import settings
+from opennight.config import settings
 
 log = logging.getLogger(__name__)
 

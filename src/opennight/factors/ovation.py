@@ -7,8 +7,8 @@ global grid of aurora probability (0–100) updated every ~30 minutes.
 Rather than sampling the probability directly overhead the observer (which
 under-predicts what mid-latitude viewers see), we sample a *poleward profile* —
 the probability at a series of ground points marching toward the pole — and let
-aurora.geometry decide which of those are geometrically above the observer's
-horizon given the emission altitude.  See aurora.geometry for the reasoning.
+opennight.geometry decide which of those are geometrically above the observer's
+horizon given the emission altitude.  See opennight.geometry for the reasoning.
 
 The fitted interpolator (not just the raw JSON) is cached for CACHE_TTL_SECONDS,
 so repeated location checks in a cycle reuse one download *and* one grid build.
@@ -24,8 +24,8 @@ import httpx
 import numpy as np
 from scipy.interpolate import RegularGridInterpolator
 
-from aurora import geometry
-from aurora.config import settings
+from opennight import geometry
+from opennight.config import settings
 
 log = logging.getLogger(__name__)
 

@@ -15,8 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
-from aurora.config import DATA_DIR
-from aurora.score import FACTOR_NAMES, transmittances
+from opennight.config import DATA_DIR
+from opennight.score import FACTOR_NAMES, transmittances
 
 # Transmittances of 0 would send log() to -inf; floor them.
 _FLOOR = 1e-3

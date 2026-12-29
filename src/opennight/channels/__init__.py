@@ -33,11 +33,12 @@ from dataclasses import dataclass
 
 import httpx
 
-from aurora.channels.base import Notifier, NotifierError
-from aurora.channels.email import EmailNotifier
-from aurora.channels.inreach import InReachNotifier, extract_token, normalize_token
-from aurora.channels.sms import TwilioSmsNotifier
-from aurora.config import settings
+from opennight.channels.base import Notifier, NotifierError
+from opennight.channels.email import EmailNotifier
+from opennight.channels.inreach import InReachNotifier, extract_token, normalize_token
+from opennight.channels.sms import TwilioSmsNotifier
+from opennight.config import settings
+from opennight.messages import NAME
 
 __all__ = [
     "CHANNELS",
@@ -135,7 +136,7 @@ def deliver(channel: str, recipient: str, subject: str, body: str) -> Delivery:
         # The provider's own text often names the recipient too.
         reason = str(exc).replace(recipient, who)
         notify_failure(
-            f"aurora: {channel} alert to {who} failed: {reason}. Check the server log."
+            f"{NAME}: {channel} alert to {who} failed: {reason}. Check the server log."
         )
         return Delivery(ok=False, error=str(exc))
 

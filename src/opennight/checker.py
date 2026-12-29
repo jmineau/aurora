@@ -18,20 +18,23 @@ from dataclasses import dataclass
 
 import httpx
 
-from aurora import geometry, openmeteo
-from aurora.calibration import model as cal_module
-from aurora.calibration.model import Calibration
-from aurora.config import settings
-from aurora.factors import aod as aod_module
-from aurora.factors import weather as weather_module
-from aurora.factors.aod import AODResult, fetch_aod
-from aurora.factors.kp import KpResult, fetch_kp
-from aurora.factors.light_pollution import LightPollutionResult, fetch_light_pollution
-from aurora.factors.moon import MoonResult, fetch_moon
-from aurora.factors.ovation import OVATIONResult, fetch_ovation
-from aurora.factors.terrain import TerrainResult, fetch_terrain
-from aurora.factors.weather import WeatherResult, fetch_weather
-from aurora.score import (
+from opennight import geometry, openmeteo
+from opennight.calibration import model as cal_module
+from opennight.calibration.model import Calibration
+from opennight.config import settings
+from opennight.factors import aod as aod_module
+from opennight.factors import weather as weather_module
+from opennight.factors.aod import AODResult, fetch_aod
+from opennight.factors.kp import KpResult, fetch_kp
+from opennight.factors.light_pollution import (
+    LightPollutionResult,
+    fetch_light_pollution,
+)
+from opennight.factors.moon import MoonResult, fetch_moon
+from opennight.factors.ovation import OVATIONResult, fetch_ovation
+from opennight.factors.terrain import TerrainResult, fetch_terrain
+from opennight.factors.weather import WeatherResult, fetch_weather
+from opennight.score import (
     FactorBundle,
     ScoreBreakdown,
     compute_score,
@@ -140,7 +143,7 @@ class AuroraChecker:
         self.calibration: Calibration | None = Calibration.load()
 
     def reload_calibration(self) -> None:
-        """Re-read data/calibration.json (e.g. after running aurora-calibrate)."""
+        """Re-read data/calibration.json (e.g. after running opennight calibrate)."""
         self.calibration = Calibration.load()
 
     async def prefetch(self, points: list[tuple[float, float]]) -> None:

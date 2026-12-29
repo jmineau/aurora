@@ -1,5 +1,5 @@
 """
-Tests for the calibration: the fit (aurora.calibration.fit) and applying it.
+Tests for the calibration: the fit (opennight.calibration.fit) and applying it.
 
 Offline: the fit/metrics are exercised on synthetic data with a known ground
 truth, and dataset assembly on an in-memory DB.
@@ -13,7 +13,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from aurora.calibration.fit import (
+from opennight.calibration.fit import (
     assemble_dataset,
     calibrate,
     coefficient_bounds,
@@ -25,15 +25,15 @@ from aurora.calibration.fit import (
     prior_strength,
     roc_auc,
 )
-from aurora.calibration.model import (
+from opennight.calibration.model import (
     Calibration,
     apply_calibration,
     predict_proba,
     probability_from_bundle,
 )
-from aurora.config import Settings
-from aurora.db import AlertLog, Base, Observation, Subscription
-from aurora.score import FACTOR_NAMES, REDUNDANT_FACTORS, FactorBundle, compute_score
+from opennight.config import Settings
+from opennight.db import AlertLog, Base, Observation, Subscription
+from opennight.score import FACTOR_NAMES, REDUNDANT_FACTORS, FactorBundle, compute_score
 
 
 @pytest.fixture()
@@ -360,21 +360,20 @@ class TestAssembleAndCalibrate:
     def test_the_command_writes_only_with_enough_of_both_labels(
         self, db, monkeypatch, capsys, saw, blank, writes, earlier
     ):
-        import aurora.db
-        from aurora.calibration.fit import main
+        import opennight.db
+        from opennight.calibration.fit import main
 
         self._seed(db, [(0.0, True)] * saw + [(100.0, False)] * blank)
         written = []
-        monkeypatch.setattr(aurora.db, "init_db", lambda: None)
-        monkeypatch.setattr(aurora.db, "SessionLocal", lambda: db)
+        monkeypatch.setattr(opennight.db, "init_db", lambda: None)
+        monkeypatch.setattr(opennight.db, "SessionLocal", lambda: db)
         monkeypatch.setattr(Calibration, "to_json", lambda self: written.append(self))
         monkeypatch.setattr(Calibration, "load", lambda: earlier)
-        monkeypatch.setattr("sys.argv", ["aurora-calibrate"])
         if writes:
-            main()
+            main([])
         else:
             with pytest.raises(SystemExit, match=f"there are {saw} and {blank}") as e:
-                main()
+                main([])
             # An earlier file may be a bad one: the refusal says it is still in use.
             assert ("still in use" in str(e.value)) == (earlier is not None)
         assert len(written) == writes
@@ -504,6 +503,6 @@ class TestKpDoubleCount:
             Calibration.load(dropped.to_json(tmp_path / "c.json")).coefficients["kp"]
             == 0.0
         )
-        from aurora.calibration.fit import _format_report
+        from opennight.calibration.fit import _format_report
 
         assert "repeats ovation" in _format_report(dropped)

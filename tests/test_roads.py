@@ -9,8 +9,8 @@ import time
 import httpx
 import pytest
 
-from aurora import roads
-from aurora.config import settings
+from opennight import roads
+from opennight.config import settings
 
 HOME = (40.76, -111.89)
 
@@ -105,7 +105,7 @@ async def test_failed_request_keeps_earlier_answers_and_waits(caplog):
     (warning,) = (
         r.getMessage()
         for r in caplog.records
-        if r.name == "aurora.roads" and r.levelname == "WARNING"
+        if r.name == "opennight.roads" and r.levelname == "WARNING"
     )
     assert "HTTP 503" in warning and "85 site(s)" in warning
     assert "40.0" not in warning

@@ -1,5 +1,5 @@
 """
-Tests for calibration ground-truth capture (aurora.observations + db.Observation).
+Tests for calibration ground-truth capture (opennight.observations + db.Observation).
 
 All offline: an in-memory SQLite DB is built per test and the linking logic and
 SMS reply parser are exercised directly.  The /report endpoint is covered with a
@@ -14,8 +14,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from aurora.db import AlertLog, Base, Observation, Subscription, get_db
-from aurora.observations import parse_reply, record_observation
+from opennight.db import AlertLog, Base, Observation, Subscription, get_db
+from opennight.observations import parse_reply, record_observation
 
 
 @pytest.fixture()
@@ -386,7 +386,7 @@ class TestReportEndpoint:
     def test_report_creates_observation(self, db, monkeypatch):
         from fastapi.testclient import TestClient
 
-        import aurora.main as main
+        import opennight.main as main
 
         # Point the app's DB dependency at the in-memory session and disable the
         # scheduler/geocode-cache side effects of the lifespan.
@@ -424,7 +424,7 @@ class TestReportEndpoint:
     ):
         from fastapi.testclient import TestClient
 
-        import aurora.main as main
+        import opennight.main as main
 
         monkeypatch.setattr(main, "init_db", lambda: None)
         monkeypatch.setattr(main, "init_cache", lambda: None)

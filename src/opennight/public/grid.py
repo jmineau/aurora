@@ -45,20 +45,20 @@ import httpx
 import numpy as np
 from scipy.interpolate import RegularGridInterpolator
 
-from aurora import geometry, openmeteo
-from aurora.calibration import model as cal_module
-from aurora.calibration.model import Calibration
-from aurora.config import DATA_DIR, Settings, settings
-from aurora.factors import aod as aod_module
-from aurora.factors import light_pollution
-from aurora.factors import ovation as ovation_module
-from aurora.factors import terrain as terrain_module
-from aurora.factors import weather as weather_module
-from aurora.factors.kp import fetch_kp
-from aurora.factors.light_pollution import fetch_light_pollution
-from aurora.factors.moon import fetch_moon
-from aurora.factors.weather import WeatherResult
-from aurora.score import FactorBundle, compute_score, sightline_cloud_cover
+from opennight import geometry, openmeteo
+from opennight.calibration import model as cal_module
+from opennight.calibration.model import Calibration
+from opennight.config import DATA_DIR, Settings, settings
+from opennight.factors import aod as aod_module
+from opennight.factors import light_pollution
+from opennight.factors import ovation as ovation_module
+from opennight.factors import terrain as terrain_module
+from opennight.factors import weather as weather_module
+from opennight.factors.kp import fetch_kp
+from opennight.factors.light_pollution import fetch_light_pollution
+from opennight.factors.moon import fetch_moon
+from opennight.factors.weather import WeatherResult
+from opennight.score import FactorBundle, compute_score, sightline_cloud_cover
 
 log = logging.getLogger(__name__)
 

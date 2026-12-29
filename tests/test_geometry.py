@@ -1,5 +1,5 @@
 """
-Tests for the aurora viewing geometry (aurora.geometry).
+Tests for the aurora viewing geometry (opennight.geometry).
 
 Pure math — the scientific core of the poleward-sampling model.  Also covers the
 OVATION poleward-profile sampler using a synthetic interpolator (no network).
@@ -12,8 +12,8 @@ import numpy as np
 import pytest
 from scipy.interpolate import RegularGridInterpolator
 
-from aurora import geometry
-from aurora.factors.ovation import sample_poleward_profile
+from opennight import geometry
+from opennight.factors.ovation import sample_poleward_profile
 
 
 class TestElevationAngle:
@@ -245,8 +245,8 @@ class TestPolewardSampling:
     async def test_live_profile_reaches_the_configured_horizon(self, monkeypatch):
         import datetime as dt
 
-        from aurora.config import settings
-        from aurora.factors import ovation
+        from opennight.config import settings
+        from opennight.factors import ovation
 
         monkeypatch.setattr(settings, "aurora_emission_km", 200.0)
         now = dt.datetime.now(dt.UTC)

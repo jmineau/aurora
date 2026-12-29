@@ -44,16 +44,16 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from aurora import lattice, openmeteo
-from aurora.config import settings
-from aurora.factors import aod, light_pollution, terrain, weather
-from aurora.factors.kp_outlook import fetch_kp_outlook
-from aurora.geocoding import geocode
-from aurora.messages import site_timezone
-from aurora.public import grid as grid_module
-from aurora.public import nearby as nearby_module
-from aurora.public import tonight as tonight_module
-from aurora.public.common import (
+from opennight import lattice, openmeteo
+from opennight.config import settings
+from opennight.factors import aod, light_pollution, terrain, weather
+from opennight.factors.kp_outlook import fetch_kp_outlook
+from opennight.geocoding import geocode
+from opennight.messages import site_timezone
+from opennight.public import grid as grid_module
+from opennight.public import nearby as nearby_module
+from opennight.public import tonight as tonight_module
+from opennight.public.common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     Budget,
@@ -61,7 +61,7 @@ from aurora.public.common import (
     calibration_out,
     too_many,
 )
-from aurora.score import FACTOR_NAMES
+from opennight.score import FACTOR_NAMES
 
 log = logging.getLogger(__name__)
 
@@ -948,5 +948,5 @@ class _RecheckedStaticFiles(StaticFiles):
 
 
 def mount_static(app: FastAPI) -> None:
-    """Serve src/aurora/public/static at /static (CSS and JS for the pages; no secrets)."""
+    """Serve src/opennight/public/static at /static (CSS and JS for the pages; no secrets)."""
     app.mount("/static", _RecheckedStaticFiles(directory=STATIC_DIR), name="static")

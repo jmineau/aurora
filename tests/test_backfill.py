@@ -1,5 +1,5 @@
 """
-Tests for the observation backfill importer (aurora.backfill).
+Tests for the observation backfill importer (opennight.backfill).
 
 Offline: CSV parsing and timezone->UTC resolution (timezonefinder is local data,
 no network). The reconstruction fetchers hit the network and are covered by a
@@ -10,8 +10,8 @@ import datetime as dt
 
 import pytest
 
-from aurora.backfill import ObsRow, import_row, link_pending, parse_csv, resolve_utc
-from aurora.db import AlertLog, Observation
+from opennight.backfill import ObsRow, import_row, link_pending, parse_csv, resolve_utc
+from opennight.db import AlertLog, Observation
 
 
 def _write(tmp_path, text):
@@ -81,9 +81,9 @@ class TestResolveUtc:
 
 
 def _stub_fetches(monkeypatch, weather, *, kp=7.3, horizon=2.0):
-    import aurora.backfill as bf
-    from aurora.factors.aod import AODResult
-    from aurora.factors.terrain import TerrainResult
+    import opennight.backfill as bf
+    from opennight.factors.aod import AODResult
+    from opennight.factors.terrain import TerrainResult
 
     async def _weather(client, lat, lon, when):
         return weather
@@ -110,7 +110,7 @@ JULY3 = dt.datetime(2026, 7, 4, 6, 0)
 def _reconstruct(weather, monkeypatch, **kw):
     import asyncio
 
-    from aurora.backfill import reconstruct_factors
+    from opennight.backfill import reconstruct_factors
 
     _stub_fetches(monkeypatch, weather, **kw)
     return asyncio.run(reconstruct_factors(None, *UTAH, JULY3))
@@ -118,7 +118,7 @@ def _reconstruct(weather, monkeypatch, **kw):
 
 class TestReconstructFactors:
     def test_cirrus_counts_less_than_stratus(self, monkeypatch):
-        from aurora.factors.weather import WeatherResult
+        from opennight.factors.weather import WeatherResult
 
         cirrus = WeatherResult(80, 0, 0, 80, 12.0, 80, 0, 0, 80)
         stratus = WeatherResult(80, 80, 0, 0, 12.0, 80, 80, 0, 0)
@@ -128,7 +128,7 @@ class TestReconstructFactors:
         assert f_stratus["cloud_cover"] == pytest.approx(80.0, abs=0.1)
 
     def test_storm_is_visible_from_utah(self, monkeypatch):
-        from aurora.factors.weather import WeatherResult
+        from opennight.factors.weather import WeatherResult
 
         f = _reconstruct(WeatherResult(0, 0, 0, 0, 12.0, 0, 0, 0, 0), monkeypatch)
         assert f["kp_index"] == 7.3
@@ -142,7 +142,7 @@ class TestImportRow:
     ):
         import asyncio
 
-        from aurora.factors.weather import WeatherResult
+        from opennight.factors.weather import WeatherResult
 
         row = ObsRow("2026-07-04 00:00", *UTAH, None, True, 3, None)
         clear = WeatherResult(0, 0, 0, 0, 6.0, 0, 0, 0, 0)
@@ -160,7 +160,7 @@ class TestImportRow:
     def test_a_row_made_in_daylight_is_refused(self, memory_db, monkeypatch):
         import asyncio
 
-        from aurora.factors.weather import WeatherResult
+        from opennight.factors.weather import WeatherResult
 
         _stub_fetches(monkeypatch, WeatherResult(0, 0, 0, 0, 6.0, 0, 0, 0, 0))
         row = ObsRow("2026-07-04 19:00", *UTAH, None, False, 0, None)
@@ -171,12 +171,12 @@ class TestImportRow:
 
 
 class TestLinkPending:
-    """``aurora-import --pending``: reports stored without a snapshot get one."""
+    """``opennight import --pending``: reports stored without a snapshot get one."""
 
     def test_links_what_has_a_place_and_leaves_the_rest(self, memory_db, monkeypatch):
         import asyncio
 
-        from aurora.factors.weather import WeatherResult
+        from opennight.factors.weather import WeatherResult
 
         _stub_fetches(monkeypatch, WeatherResult(0, 0, 0, 0, 6.0, 0, 0, 0, 0))
         logged = AlertLog(checked_at=JULY3, cloud_cover=80.0)
@@ -212,7 +212,7 @@ class TestLinkPending:
     ):
         import asyncio
 
-        import aurora.backfill as bf
+        import opennight.backfill as bf
 
         _stub_fetches(monkeypatch, None)
 
@@ -233,7 +233,7 @@ class TestLinkPending:
     ):
         import asyncio
 
-        from aurora.factors.weather import WeatherResult
+        from opennight.factors.weather import WeatherResult
 
         # The Kp archive answers None when it is down or does not hold the night.
         _stub_fetches(monkeypatch, WeatherResult(0, 0, 0, 0, 6.0, 0, 0, 0, 0), kp=None)
@@ -257,8 +257,8 @@ class TestLinkPending:
     ):
         import asyncio
 
-        import aurora.backfill as bf
-        from aurora.factors.weather import WeatherResult
+        import opennight.backfill as bf
+        from opennight.factors.weather import WeatherResult
 
         _stub_fetches(monkeypatch, WeatherResult(0, 0, 0, 0, 6.0, 0, 0, 0, 0))
         monkeypatch.setattr(bf, "SessionLocal", lambda: memory_db)
@@ -274,11 +274,11 @@ class TestLinkPending:
             )
         memory_db.commit()
 
-        with caplog.at_level("INFO", logger="aurora.backfill"):
+        with caplog.at_level("INFO", logger="opennight.backfill"):
             asyncio.run(bf.pending_job())
         # The two oldest; the third waits for tomorrow's run.
         # Only this module's lines: another one may warn once per process.
-        mine = [r for r in caplog.records if r.name == "aurora.backfill"]
+        mine = [r for r in caplog.records if r.name == "opennight.backfill"]
         assert [r.getMessage()[:43] for r in mine] == [
             "Waiting report linked: 2026-07-04 04:00 UTC",
             "Waiting report linked: 2026-07-04 05:00 UTC",
@@ -302,16 +302,16 @@ class TestLiveAndBackfillAgree:
     def test_same_cloud_ovation_and_pwv(self, monkeypatch, height_km, kp):
         import asyncio
 
-        import aurora.checker as live
-        from aurora import geometry, kp_oval
-        from aurora.cycle import _snapshot
-        from aurora.db import Subscription
-        from aurora.factors.aod import AODResult
-        from aurora.factors.kp import KpResult
-        from aurora.factors.ovation import OVATIONResult
-        from aurora.factors.terrain import TerrainResult
-        from aurora.factors.weather import WeatherResult
-        from aurora.score import f_cloud, f_ovation, f_pwv
+        import opennight.checker as live
+        from opennight import geometry, kp_oval
+        from opennight.cycle import _snapshot
+        from opennight.db import Subscription
+        from opennight.factors.aod import AODResult
+        from opennight.factors.kp import KpResult
+        from opennight.factors.ovation import OVATIONResult
+        from opennight.factors.terrain import TerrainResult
+        from opennight.factors.weather import WeatherResult
+        from opennight.score import f_cloud, f_ovation, f_pwv
 
         monkeypatch.setattr(live.settings, "aurora_emission_km", height_km)
         horizon = 4.0

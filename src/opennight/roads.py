@@ -19,14 +19,14 @@ from dataclasses import dataclass
 
 import httpx
 
-from aurora.config import settings
+from opennight.config import settings
 
 log = logging.getLogger(__name__)
 
 SITES_PER_REQUEST = 75  # the demo server's limit is not documented; 75 works
 _PAUSE_S = 1.1  # between requests: the demo server's limit is one a second
 _RETRY_S = 3600.0
-_USER_AGENT = "aurora-alert-server/1.0"
+_USER_AGENT = "opennight/1.0"
 
 _known: dict[tuple[float, float], dict[str, "Road"]] = {}  # home -> site key -> Road
 # time.monotonic() before which no request is sent (pacing), and before which a

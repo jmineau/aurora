@@ -5,9 +5,9 @@ import datetime as dt
 import httpx
 import pytest
 
-from aurora import openmeteo
-from aurora.checker import AuroraChecker
-from aurora.factors import aod, weather
+from opennight import openmeteo
+from opennight.checker import AuroraChecker
+from opennight.factors import aod, weather
 
 UTC = dt.UTC
 
@@ -215,8 +215,8 @@ class TestCycleBatches:
     async def test_cycle_prefetches_every_subscription_once(
         self, memory_db, monkeypatch
     ):
-        from aurora import cycle
-        from aurora.db import Subscription
+        from opennight import cycle
+        from opennight.db import Subscription
         from tests.test_check_cycle import FakeResult
 
         seen = []
@@ -252,7 +252,7 @@ class TestCycleBatches:
         monkeypatch.setattr(memory_db, "close", lambda: None)
         await cycle.check_all_subscriptions()
         assert seen == [[(40.0, -111.0), (41.0, -111.0)]]
-        from aurora.db import AlertLog
+        from opennight.db import AlertLog
 
         assert memory_db.query(AlertLog).count() == 2
 

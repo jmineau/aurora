@@ -70,7 +70,7 @@ jobs:
           persist-credentials: false
 
       - name: Build
-        run: docker build --tag aurora .
+        run: docker build --tag opennight .
 
       - name: Smoke test
-        run: docker run --rm aurora python -c "import aurora.main"
+        run: docker run --rm opennight python -c "import opennight.main"

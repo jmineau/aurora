@@ -67,10 +67,10 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.query import RowReturningQuery
 from starlette.requests import ClientDisconnect
 
-from aurora import channels, lattice, messages, observations, photos
-from aurora.channels.email import normalize_address
-from aurora.config import settings
-from aurora.db import (
+from opennight import channels, lattice, messages, observations, photos
+from opennight.channels.email import normalize_address
+from opennight.config import settings
+from opennight.db import (
     AlertLog,
     Observation,
     ReachSite,
@@ -80,17 +80,17 @@ from aurora.db import (
     new_token,
     utcnow,
 )
-from aurora.factors.weather import ARCHIVE_START
-from aurora.geocoding import parse_latlon
-from aurora.private import admin
-from aurora.public.common import (
+from opennight.factors.weather import ARCHIVE_START
+from opennight.geocoding import parse_latlon
+from opennight.private import admin
+from opennight.public.common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     Budget,
     locate,
     too_many,
 )
-from aurora.score import _darkness
+from opennight.score import _darkness
 
 log = logging.getLogger(__name__)
 
@@ -663,7 +663,7 @@ def request_code(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     member = db.query(Recipient).filter_by(channel="email", address=address).first()
-    # A closed account (aurora-photos bar) gets no way back in.
+    # A closed account (opennight photos bar) gets no way back in.
     if member is None or member.barred_at is not None:
         if _no_alerts_budget.take() is None:
             raise HTTPException(status_code=404, detail=NO_ALERTS, headers=_NO_STORE)

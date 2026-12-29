@@ -5,11 +5,11 @@ from itertools import pairwise
 
 import pytest
 
-from aurora.checker import AuroraChecker
-from aurora.factors.kp_outlook import KpStep
-from aurora.factors.terrain import TerrainResult
-from aurora.public import api as public_api
-from aurora.public import common, tonight
+from opennight.checker import AuroraChecker
+from opennight.factors.kp_outlook import KpStep
+from opennight.factors.terrain import TerrainResult
+from opennight.public import api as public_api
+from opennight.public import common, tonight
 from tests.test_dashboard import point_checker, web  # noqa: F401 - shared fixtures
 
 UTC = dt.UTC

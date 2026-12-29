@@ -20,8 +20,8 @@ from dataclasses import dataclass
 import httpx
 import numpy as np
 
-from aurora import geometry, openmeteo
-from aurora.config import DATA_DIR
+from opennight import geometry, openmeteo
+from opennight.config import DATA_DIR
 
 _URL = "https://api.open-meteo.com/v1/elevation"
 # Poleward horizon sample distances — a near ridge blocks more sky than a far one.

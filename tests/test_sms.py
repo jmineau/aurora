@@ -8,9 +8,9 @@ import pytest
 import requests
 from pydantic import ValidationError
 
-from aurora import channels
-from aurora.channels import sms
-from aurora.config import Settings
+from opennight import channels
+from opennight.channels import sms
+from opennight.config import Settings
 
 TWILIO_VARS = ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER")
 

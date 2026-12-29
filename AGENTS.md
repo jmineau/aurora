@@ -35,9 +35,12 @@ The service is called **OpenNight** in every text a person reads
 (`messages.NAME`), and `opennight` only in the header of the pages and in the
 picture for shared links (`static/social.png`; give a changed one a new file
 name, since apps keep the old), where weight and colour split the two words.
-The repository is `opennight/opennight`; the package, the commands and the
-systemd unit are still `aurora`. Alerts keep the word "aurora" after the name,
-because the name alone does not say what the alert is about.
+The repository is `opennight/opennight`; the package, the command and the systemd
+unit in the guide are `opennight`. What an install already has keeps its old name:
+the database file (`aurora.db`), the member's sign-in in the browser
+(`aurora-member-token`) and the compose variables (`AURORA_PORT` and the others).
+Alerts keep the word "aurora" after the name, because the name alone does not say
+what the alert is about.
 
 ## Physics the code must respect
 
@@ -66,7 +69,8 @@ factor. The formulas are in [scoring-model.md](docs/scoring-model.md).
 ## Layout
 
 ```
-src/aurora/
+src/opennight/
+  cli.py             the opennight command: serve, calibrate, import, photos; each imports its own module
   main.py            FastAPI app: the routers, the background jobs, /health
   cycle.py           the check cycle: score every subscription, who is alerted, send, log
   checker.py         AuroraChecker: check() fetches the factors, assemble() scores fetched ones (no I/O)
@@ -79,9 +83,9 @@ src/aurora/
   roads.py           OSRM table lookup: road nearest each reach site, drive time from home
   calibration/       the fit that turns a score into P(saw aurora)
     model.py         load a fitted calibration and apply it to a score; no DB
-    fit.py           fit P(saw | conditions) from Observations; aurora-calibrate
-  photos.py          members' photos: clean, store, the public list with blurred places; aurora-photos
-  backfill.py        reconstruct past conditions for sightings in a CSV and for stored reports without a snapshot; aurora-import
+    fit.py           fit P(saw | conditions) from Observations; opennight calibrate
+  photos.py          members' photos: clean, store, the public list with blurred places; opennight photos
+  backfill.py        reconstruct past conditions for sightings in a CSV and for stored reports without a snapshot; opennight import
   kp_oval.py         Kp oval model, a stand-in for OVATION where there is none
   config.py          Settings, from the environment and .env
   db.py              SQLAlchemy models and the SQLite migrations
@@ -106,7 +110,7 @@ src/aurora/
     json_api.py      the private JSON API, /docs, and the Twilio webhook
     admin.py         /admin: the overview, the calibration so far, and inviting a person; the admin password or the admin's member sign-in
     member.py        /account, /account/observations and /api/member/*: a subscriber's own places and reports, by a mailed code
-data/                scripts that build the rasters, and the CSV template for aurora-import.
+data/                scripts that build the rasters, and the CSV template for opennight import.
                      The rasters (bortle.npy; optional elevation.npy, horizon.npy) are not in git
 docs/                the documentation site
 tests/               one file per module or feature; conftest.py has the shared fixtures
@@ -177,7 +181,7 @@ changing it:
   `record_observation(alert=...)`.
 - A report at a typed place has no snapshot: `record_observation(link="later")`
   stores it with its coordinates, and `backfill.link_pending` (the server's
-  daily `link_pending` job, and `aurora-import --pending`) gives it a
+  daily `link_pending` job, and `opennight import --pending`) gives it a
   reconstructed one. It may be of any night since `weather.ARCHIVE_START`; a
   report at one of the member's places only of the last 7 days. `POST /report`
   with a `location` waits the same way but goes through `"nearest"`, which
@@ -247,7 +251,7 @@ message costs the owner money:
 
 The design and what is not built yet: [service-design.md](docs/service-design.md).
 
-- **Nothing in `public/` imports `aurora.db`, `private/` or `channels/`, directly
+- **Nothing in `public/` imports `opennight.db`, `private/` or `channels/`, directly
   or through another module.** That guarantees no recipient, token or log row can reach a public
   response. New public data is a new typed field, added on purpose.
 - Public endpoints are cached. Those that can cause upstream calls per request
@@ -287,7 +291,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   routes read that file, never the database, serve only names on it, and get
   the place only as `photos.blur` gives it (about 50 km). Nothing else about a
   member may go into that file.
-- **A closed account** (`Recipient.barred_at`, set by `aurora-photos bar`) gets
+- **A closed account** (`Recipient.barred_at`, set by `opennight photos bar`) gets
   nothing: the check cycle skips its subscriptions, `require_member` refuses
   its token and `request_code` mails it no code. A new way to get alerts or a
   token must check it too.

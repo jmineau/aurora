@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from aurora.config import DATA_DIR
+from opennight.config import DATA_DIR
 
 log = logging.getLogger(__name__)
 

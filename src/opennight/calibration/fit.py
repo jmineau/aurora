@@ -35,12 +35,12 @@ twice.  The fit handles that in three ways:
   park a large positive weight on one and a negative weight on the other; "more
   geomagnetic activity makes aurora less likely" is never physical, so β_kp is
   bounded at 0 — where Kp is simply out of the model.
-* **Explicit drop.**  ``calibrate(db, drop=("kp",))`` / ``aurora-calibrate --drop
+* **Explicit drop.**  ``calibrate(db, drop=("kp",))`` / ``opennight calibrate --drop
   kp`` fixes the coefficient at 0 and fits the rest.  Compare the cross-validated
   Brier score with and without to decide.
 
 This module is pure/offline: assembly reads the DB, everything else is numpy +
-scipy.  Run ``aurora-calibrate`` to fit and inspect a report; the checker loads
+scipy.  Run ``opennight calibrate`` to fit and inspect a report; the checker loads
 the result (``calibration.apply_calibration``).
 """
 
@@ -55,15 +55,15 @@ from scipy.optimize import minimize
 from scipy.stats import rankdata
 from sqlalchemy.orm import Session
 
-from aurora.calibration.model import (
+from opennight.calibration.model import (
     Calibration,
     _sigmoid,
     feature_vector,
     predict_proba,
 )
-from aurora.config import Settings, settings
-from aurora.db import AlertLog, Observation
-from aurora.score import (
+from opennight.config import Settings, settings
+from opennight.db import AlertLog, Observation
+from opennight.score import (
     FACTOR_NAMES,
     REDUNDANT_FACTORS,
     f_aod,
@@ -418,15 +418,16 @@ def _format_report(cal: Calibration) -> str:
     return "\n".join(lines)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     """
-    Console entry point (``aurora-calibrate``): fit from the DB and report.
+    Fit from the DB and report (``opennight calibrate``).
 
     The fit is saved only with ``MIN_PER_KIND`` labels of each kind; otherwise
     the exit status is 1.
     """
     parser = argparse.ArgumentParser(
-        description="Fit the visibility model to logged observations."
+        prog="opennight calibrate",
+        description="Fit the visibility model to logged observations.",
     )
     parser.add_argument(
         "--drop",
@@ -437,9 +438,9 @@ def main() -> None:
         help="leave a factor out of the model (coefficient fixed at 0); e.g. "
         "--drop kp, since Kp repeats OVATION. Repeatable.",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-    from aurora.db import SessionLocal, init_db
+    from opennight.db import SessionLocal, init_db
 
     init_db()
     db = SessionLocal()

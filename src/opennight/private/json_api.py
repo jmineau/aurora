@@ -34,14 +34,14 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
-from aurora import channels, lattice
-from aurora.channels.inreach import find_conversation
-from aurora.channels.sms import sms_keyword, validate_twilio_signature
-from aurora.db import InReachConversation, Subscription, get_db, recipient_for
-from aurora.geocoding import geocode
-from aurora.messages import NAME
-from aurora.observations import parse_reply, record_observation
-from aurora.private import admin
+from opennight import channels, lattice
+from opennight.channels.inreach import find_conversation
+from opennight.channels.sms import sms_keyword, validate_twilio_signature
+from opennight.db import InReachConversation, Subscription, get_db, recipient_for
+from opennight.geocoding import geocode
+from opennight.messages import NAME
+from opennight.observations import parse_reply, record_observation
+from opennight.private import admin
 
 log = logging.getLogger(__name__)
 

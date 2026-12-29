@@ -96,7 +96,7 @@ class Settings(BaseSettings):
     twilio_validate_signature: bool = True
 
     # ── Server ────────────────────────────────────────────────────────────────
-    # Bind address for `aurora-server`.  Change the port if 8000 is taken
+    # Bind address for `opennight serve`.  Change the port if 8000 is taken
     # (e.g. by Pi-hole's web UI on a home server).
     host: str = "0.0.0.0"
     port: int = 8000

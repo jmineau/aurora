@@ -15,6 +15,7 @@ mailbox (``inbox.py``).  Once a day another gives reports made away from any
 subscription their conditions (``backfill.pending_job``).
 """
 
+import argparse
 import datetime as dt
 import logging
 from contextlib import asynccontextmanager
@@ -24,13 +25,13 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI
 from fastapi.security import HTTPBasicCredentials
 
-from aurora import backfill, channels, cycle, photos
-from aurora.channels import inbox
-from aurora.config import settings
-from aurora.db import init_db
-from aurora.geocoding import init_cache
-from aurora.private import admin, json_api, member
-from aurora.public import api
+from opennight import backfill, channels, cycle, photos
+from opennight.channels import inbox
+from opennight.config import settings
+from opennight.db import init_db
+from opennight.geocoding import init_cache
+from opennight.private import admin, json_api, member
+from opennight.public import api
 
 logging.basicConfig(
     level=logging.INFO,
@@ -176,9 +177,15 @@ def health(credentials: HTTPBasicCredentials | None = Depends(admin.basic)):
 # ── CLI entry point ────────────────────────────────────────────────────────────
 
 
-def start() -> None:
-    """Entry point for the `aurora-server` console script."""
-    uvicorn.run("aurora.main:app", host=settings.host, port=settings.port, reload=False)
+def start(argv: list[str] | None = None) -> None:
+    """Run the server (``opennight serve``)."""
+    argparse.ArgumentParser(
+        prog="opennight serve",
+        description="Run the server. Its settings are environment variables or lines in .env.",
+    ).parse_args(argv)
+    uvicorn.run(
+        "opennight.main:app", host=settings.host, port=settings.port, reload=False
+    )
 
 
 if __name__ == "__main__":

@@ -25,7 +25,7 @@ remove that entirely is to drive *both* live and historical from one reconstruct
 
 import math
 
-from aurora import geometry
+from opennight import geometry
 
 # Auroral-oval equatorward boundary (geomagnetic latitude) vs Kp.  ~66° at Kp 0,
 # moving ~2.5° equatorward per Kp step.  Approximate; refine/calibrate later.

@@ -114,12 +114,12 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     table page. Shrinking and sending it have not run in
     a browser. A photo is no input to the fit.
   - [ ] Shared photos show at once, with no approval, and the host takes one
-    down from the command line (`aurora-photos`), not from the admin page.
+    down from the command line (`opennight photos`), not from the admin page.
     Sharing is ticked for each photo; there is no "share all mine".
   - [ ] A photo file that could not be deleted when it was replaced, or when
     its upload failed, stays on the drive, not public, until someone removes
     it by the name in the log.
-  - [ ] An account closed for breaking the photo rules (`aurora-photos bar`)
+  - [ ] An account closed for breaking the photo rules (`opennight photos bar`)
     is not told: its link stops working and no new one arrives. Closing
     deletes nothing, the photo's files included.
   - [ ] A report's time is read in the device's time zone, not the place's.
@@ -184,7 +184,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - [~] **Count the daily Open-Meteo allowance.** The calls of the last
   24 hours are counted, and the public searches stop at 7,000, or at 3,500 in an
   hour. The count starts again at a restart, look-ups in the archives (old
-  reports, `aurora-import`) are not in it, and the alerts and the map have no
+  reports, `opennight import`) are not in it, and the alerts and the map have no
   stop of their own. Left: show it on the admin page, before raising the
   subscription count. If it gets
   tight, raise `openmeteo.FORECAST_TTL_S`.
@@ -293,6 +293,6 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   recent, and all of them in a table with each report's sky (#46).
 - Admin page: a calibration section, with the labels so far and the weights a
   fit to them gives (#87).
-- `aurora-calibrate` writes a file only with ten labels of each kind; the
+- `opennight calibrate` writes a file only with ten labels of each kind; the
   moon's lit fraction on astral's scale; a NOAA feed that stopped updating is a
   failed refresh; one retry a minute after a failed refresh (#82).

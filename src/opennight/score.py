@@ -19,7 +19,7 @@ PRESENCE_FACTORS / VISIBILITY_FACTORS.
 
 Numerically this is still one weighted product of nine factors (the grouping
 only brackets it), so log(score/100) stays linear in the log-factors and the
-calibration fit (aurora.calibration.fit) is unchanged.
+calibration fit (opennight.calibration.fit) is unchanged.
 
 f_dark is a hard gate (0 in daylight, 0–1 through twilight, 1 at night) and
 is never raised to an exponent – if the sun is above the horizon the score is
@@ -59,8 +59,8 @@ import numpy as np
 from astral import Observer
 from astral.sun import elevation as solar_elevation
 
-from aurora import geometry
-from aurora.config import Settings
+from opennight import geometry
+from opennight.config import Settings
 
 
 @dataclass
@@ -138,7 +138,7 @@ def _darkness(lat: float, lon: float, when: dt.datetime) -> float:
 # Each maps a raw factor value to a [0, 1] transmittance.  They are exposed as
 # standalone functions (not inlined in compute_score) so the calibration code can
 # reuse exactly the same conversions when building the log-transmittance feature
-# vector x_i = log(f_i).  See aurora.calibration.fit and AGENTS.md (Calibration).
+# vector x_i = log(f_i).  See opennight.calibration.fit and AGENTS.md (Calibration).
 
 
 def f_ovation(ovation_prob: float) -> float:
@@ -295,7 +295,7 @@ def transmittances(bundle: FactorBundle) -> dict[str, float]:
 # there is aurora above the observer's horizon; the second whether a person can
 # see it through the atmosphere and sky background.  Together they are exactly
 # FACTOR_NAMES.  (kp sits with ovation because both measure the geomagnetic
-# driver — see the double-count note in aurora.calibration.fit.)
+# driver — see the double-count note in opennight.calibration.fit.)
 PRESENCE_FACTORS: tuple[str, ...] = ("ovation", "kp")
 
 # Known double-count: factor -> the factor it largely repeats.  OVATION Prime is
@@ -303,7 +303,7 @@ PRESENCE_FACTORS: tuple[str, ...] = ("ovation", "kp")
 # geomagnetic driver twice.  The hand weights keep Kp at a reduced exponent
 # (WEIGHT_KP = 0.5; set it to 0 to drop Kp from the heuristic).  The calibration
 # fit reads this map: it holds these coefficients to the prior more loosely, never
-# lets them go negative, and can drop them outright (aurora-calibrate --drop kp).
+# lets them go negative, and can drop them outright (opennight calibrate --drop kp).
 REDUNDANT_FACTORS: dict[str, str] = {"kp": "ovation"}
 VISIBILITY_FACTORS: tuple[str, ...] = tuple(
     n for n in FACTOR_NAMES if n not in PRESENCE_FACTORS

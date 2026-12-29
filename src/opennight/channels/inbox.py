@@ -52,9 +52,9 @@ from typing import cast
 import httpx
 from sqlalchemy.orm import Session
 
-from aurora import channels
-from aurora.channels.base import NotifierError
-from aurora.channels.inreach import (
+from opennight import channels
+from opennight.channels.base import NotifierError
+from opennight.channels.inreach import (
     GarminUnavailable,
     InReachNotifier,
     ReplyPage,
@@ -62,9 +62,9 @@ from aurora.channels.inreach import (
     find_conversation,
     record_page,
 )
-from aurora.config import settings
-from aurora.db import SessionLocal, Subscription, utcnow
-from aurora.observations import _naive_utc, parse_reply, record_observation
+from opennight.config import settings
+from opennight.db import SessionLocal, Subscription, utcnow
+from opennight.observations import _naive_utc, parse_reply, record_observation
 
 log = logging.getLogger(__name__)
 
