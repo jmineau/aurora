@@ -64,7 +64,7 @@ from opennight.public.common import (
     calibration_out,
     too_many,
 )
-from opennight.score import FACTOR_NAMES
+from opennight.score import FACTOR_NAMES, effective_cloud_cover
 
 log = logging.getLogger(__name__)
 
@@ -456,6 +456,7 @@ def reset_caches() -> None:
     _point_cache.clear()
     _tonight_cache.clear()
     _meteors_cache.clear()
+    _meteors_clear_cache.clear()
     _locate_cache.clear()
     _nearby_cache.clear()
     _nearby_paid.clear()
@@ -617,6 +618,30 @@ class MeteorsOut(meteors_module.Report):
 
 
 _meteors_cache: PointCache[MeteorsOut] = PointCache(_TONIGHT_TTL_S, _POINT_CACHE_MAX)
+# Answers made without a cloud forecast, kept only until it is tried again.
+_NO_FORECAST_TTL_S = 60
+_meteors_clear_cache: PointCache[MeteorsOut] = PointCache(
+    _NO_FORECAST_TTL_S, _POINT_CACHE_MAX
+)
+
+
+def _cloud_by_hour(hourly: dict) -> dict[str, float]:
+    """
+    Effective opaque cover (percent) by Open-Meteo's hour; an hour without data is left out.
+
+    Straight up, where the limiting magnitude is taken: overcast cirrus then takes
+    a third of the light, and about a third of the meteors (r is near 2.5).
+    """
+    layers = (hourly[f"cloud_cover_{name}"] for name in ("low", "mid", "high"))
+    return {
+        t: effective_cloud_cover(
+            *(weather._cover(c) for c in covers), total=total, elevation_deg=90.0
+        )
+        for t, total, *covers in zip(
+            hourly["time"], hourly["cloud_cover"], *layers, strict=False
+        )
+        if total is not None
+    }
 
 
 @api.get(
@@ -630,20 +655,20 @@ async def meteors(
     lon: float = Query(ge=-180, le=180),
 ):
     key = (round(lat, 1), round(lon, 1))
-    hit = _meteors_cache.get(key)
+    hit = _meteors_cache.get(key) or _meteors_clear_cache.get(key)
     if hit is not None:
-        _cache(response, 600)
+        _cache(response, 600 if hit.cloud_forecast else _NO_FORECAST_TTL_S)
         return hit
     wait = _point_budget.take()
     if wait is not None:
         raise too_many(wait, "point checks")
 
-    cloud: dict[str, float | None] = {}
+    cloud: dict[str, float] = {}
     if _allowance_wait() is None:
         try:
             async with httpx.AsyncClient() as client:
                 hourly = (await weather.fetch_forecast(client, *key))[0]["hourly"]
-            cloud = dict(zip(hourly["time"], hourly["cloud_cover"], strict=False))
+            cloud = _cloud_by_hour(hourly)
         except Exception as exc:
             log.warning("No cloud forecast for the meteors at %s: %s", key, exc)
     now = dt.datetime.now(dt.UTC)
@@ -664,8 +689,12 @@ async def meteors(
         bortle=round(bortle, 1),
         cloud_forecast=bool(cloud),
     )
-    _meteors_cache.put(key, out)
-    _cache(response, 600)
+    if out.cloud_forecast:
+        _meteors_cache.put(key, out)
+        _cache(response, 600)
+    else:
+        _meteors_clear_cache.put(key, out)
+        _cache(response, _NO_FORECAST_TTL_S)
     return out
 
 

@@ -2,9 +2,12 @@
 
 import datetime as dt
 import re
+import time
 
+import numpy as np
 import pytest
 
+from opennight.factors import light_pollution
 from opennight.public import api as public_api
 from opennight.public import common, meteors
 from tests.test_dashboard import web  # noqa: F401 - shared fixture
@@ -45,6 +48,31 @@ def overhead(shower, when):
         key=lambda x: meteors.radiant_position(shower, shower.dec, x, when)[0],
     )
     return shower.dec, lon
+
+
+def test_the_shower_table_is_the_imo_working_list():
+    """IMO 2026 Meteor Shower Calendar, table 5, copied a second time."""
+    assert [
+        (s.code, s.start, s.end, s.peak_lon, s.ra, s.dec, s.speed, s.r, s.zhr)
+        for s in meteors.SHOWERS
+    ] == [
+        ("QUA", (12, 28), (1, 12), 283.15, 230, 49, 41, 2.1, 80),
+        ("LYR", (4, 14), (4, 30), 32.32, 271, 34, 49, 2.1, 18),
+        ("ETA", (4, 19), (5, 28), 45.5, 338, -1, 66, 2.4, 50),
+        ("SDA", (7, 12), (8, 23), 128, 340, -16, 41, 2.5, 25),
+        ("PER", (7, 17), (8, 24), 140.0, 48, 58, 59, 2.2, 100),
+        ("ORI", (10, 2), (11, 7), 208, 95, 16, 66, 2.5, 20),
+        ("STA", (9, 20), (11, 20), 223, 52, 15, 27, 2.3, 7),
+        ("NTA", (10, 20), (12, 10), 230, 58, 22, 29, 2.3, 5),
+        ("LEO", (11, 6), (11, 30), 235.27, 152, 22, 71, 2.5, 15),
+        ("GEM", (12, 4), (12, 20), 262.2, 112, 33, 35, 2.6, 150),
+        ("URS", (12, 17), (12, 26), 270.7, 217, 76, 33, 2.8, 10),
+    ]
+    # The calendar gives these maxima as a whole degree and a date, with no hour.
+    to_the_day = {s.code for s in meteors.SHOWERS if not s.peak_to_hour}
+    assert to_the_day == {"SDA", "ORI", "STA", "NTA"}
+    for shower in meteors.SHOWERS:
+        assert sum(share for share, _, _ in shower.profile) == pytest.approx(1.0)
 
 
 # ── When: the peak is a solar longitude, not a date ───────────────────────────
@@ -230,6 +258,7 @@ class TestReport:
         rep = report(SLC, dt.datetime(2026, 8, 12, 18, tzinfo=UTC))
         per = of(rep, "PER")
         assert rep.main == "PER" and per.active and per.peak_reason is None
+        assert 0.8 < rep.main_share < 1.0  # the Delta Aquariids add a few
         best = per.peak_night
         assert 55 < best.rate < 100 and not best.moon_up and best.cloud is None
         assert 9 <= best.time.hour <= 12  # the hours before dawn, radiant high
@@ -260,7 +289,7 @@ class TestReport:
         """The Perseids (declination +58°) from 45° south."""
         rep = report((-45.0, 170.0), dt.datetime(2026, 8, 12, 3, tzinfo=UTC))
         per = of(rep, "PER")
-        assert per.radiant_max_alt < 0 and per.peak_reason == "radiant"
+        assert per.peak_reason == "radiant"
         assert per.peak_night is None and per.tonight is None
         assert rep.main != "PER"
 
@@ -280,7 +309,7 @@ class TestReport:
         now = dt.datetime(2026, 12, 13, 3, tzinfo=UTC)
         south, north = (of(report(p, now), "GEM") for p in (SYDNEY, (33.9, 151.2)))
         # The Geminids' radiant stays low in the north of Sydney's sky.
-        assert south.radiant_max_alt == pytest.approx(23.1)
+        assert 15 < south.peak_night.radiant_alt < 23.2  # 90° - (33.9° + 33°)
         assert 0 < south.peak_night.rate < 0.5 * north.peak_night.rate
         assert south.peak_night.limit == "radiant"
         assert south.peak_night.radiant_az < 60 or south.peak_night.radiant_az > 300
@@ -303,13 +332,81 @@ class TestReport:
         later = of(cloudy, "ORI").peak_night
         assert later.cloud is None and later.rate == of(clear, "ORI").peak_night.rate
 
+    def test_a_night_past_the_forecast_does_not_count_as_clear(self):
+        """The best hour stays on the peak night when only that night's 70% cloud is known."""
+        now = dt.datetime(2026, 12, 13, 18, tzinfo=UTC)
+        clear = of(report(SLC, now), "GEM").peak_night
+        ends = dt.datetime(2026, 12, 14, 18, tzinfo=UTC)
+        assert clear.time < ends
+        seen = of(
+            report(SLC, now, cloud=lambda t: 70.0 if t < ends else None), "GEM"
+        ).peak_night
+        assert (seen.time, seen.cloud) == (clear.time, 70)
+        # An hour known to be clear wins over the unknown night too.
+        gap = clear.time - dt.timedelta(hours=2)
+        seen = of(
+            report(
+                SLC,
+                now,
+                cloud=lambda t: None if t >= ends else 0.0 if t == gap else 100.0,
+            ),
+            "GEM",
+        ).peak_night
+        assert (seen.time, seen.cloud) == (gap, 0)
+
+    def test_the_moons_phase_counts_not_only_its_height(self):
+        """The first quarter moon of 19 October 2026 costs less than the full one of the 26th."""
+        quarter, full = (
+            max(
+                report(SLC, dt.datetime(2026, 10, day, 20, tzinfo=UTC)).hours,
+                key=lambda h: h.moon_alt if h.sun_alt < -16 else -90.0,
+            )
+            for day in (18, 25)
+        )
+        assert 40 < quarter.moon < 70 and full.moon > 95
+        assert quarter.moon_alt > 15 and full.moon_alt > 15
+        assert full.limiting_magnitude < 5.7 < quarter.limiting_magnitude < 6.4
+
+    def test_twilight_lowers_the_first_dark_hours(self):
+        """Edinburgh in August: the first dark hour has the sun 8° down, midnight 19°."""
+        rep = report((56.0, -3.2), dt.datetime(2026, 8, 12, 12, tzinfo=UTC))
+        dusk = next(h for h in rep.hours if h.sun_alt <= meteors.DARK_SUN_ALT)
+        deep = min(rep.hours, key=lambda h: h.sun_alt)
+        assert dusk.sun_alt > -12 and dusk.moon_alt < 0
+        assert dusk.limiting_magnitude < deep.limiting_magnitude - 0.5
+        assert 0 < dusk.rate < deep.rate
+
+    def test_showers_out_of_season_add_nothing(self):
+        """No shower is active in the middle of March."""
+        rep = report(SLC, dt.datetime(2026, 3, 15, 18, tzinfo=UTC))
+        assert not any(s.active or s.tonight for s in rep.showers)
+        assert rep.hours and all(h.rate == 0 for h in rep.hours)
+        assert rep.main is None and rep.main_share == 0
+        assert all(h.radiant_alt is None for h in rep.hours)
+
+    def test_the_peak_nights_best_hour_is_still_to_come(self):
+        """Once the best hour has passed, the next best one is named."""
+        first = of(report(SLC, dt.datetime(2026, 8, 12, 18, tzinfo=UTC)), "PER")
+        now = first.peak_night.time + dt.timedelta(hours=1, minutes=20)
+        later = of(report(SLC, now), "PER").peak_night
+        assert later.time >= now.replace(minute=0)
+        assert later.rate <= first.peak_night.rate
+
+    def test_the_main_shower_is_the_strongest_of_the_best_hour(self):
+        """14 November: the Leonids and both Taurids, none of them half of it."""
+        rep = report(SLC, dt.datetime(2026, 11, 14, 20, tzinfo=UTC))
+        best = max(rep.hours, key=lambda h: h.rate)
+        assert rep.main in {"NTA", "LEO"} and 0.33 < rep.main_share <= 0.5
+        main = of(rep, rep.main).tonight.rate
+        assert rep.main_share * best.rate <= main + 0.1
+
 
 # ── The endpoint and the page ─────────────────────────────────────────────────
 
 
 @pytest.fixture
 def forecast(monkeypatch):
-    """Open-Meteo's cloud forecast: 40% for three days from yesterday."""
+    """Open-Meteo's cloud forecast: 40% low cloud for three days from yesterday."""
     calls = []
     day = dt.datetime.now(UTC).replace(hour=0, minute=0) - dt.timedelta(days=1)
     times = [
@@ -318,20 +415,39 @@ def forecast(monkeypatch):
 
     async def fake(client, lat, lon):
         calls.append((lat, lon))
-        return [{"hourly": {"time": times, "cloud_cover": [40] * 96}}] * 2
+        return [{"hourly": hourly(times, low=40)}] * 2
 
     monkeypatch.setattr(public_api.weather, "fetch_forecast", fake)
     return calls
 
 
+def hourly(times, low=0, mid=0, high=0):
+    """Open-Meteo's cloud series with the same cover in every hour."""
+    n = len(times)
+    return {
+        "time": times,
+        "cloud_cover": [max(low, mid, high)] * n,
+        "cloud_cover_low": [low] * n,
+        "cloud_cover_mid": [mid] * n,
+        "cloud_cover_high": [high] * n,
+    }
+
+
 class TestEndpoint:
+    @pytest.fixture(autouse=True)
+    def class_4_sky(self, monkeypatch):
+        """The same sky glow whether or not the raster is installed."""
+        monkeypatch.setattr(
+            light_pollution, "_grid", np.full((1800, 3600), 4.0, dtype=np.float32)
+        )
+
     def test_rounds_caches_and_types(self, web, forecast):
         r = web.get("/api/public/meteors?lat=40.76&lon=-111.89")
         assert r.status_code == 200 and "max-age" in r.headers["cache-control"]
         d = r.json()
         assert (d["lat"], d["lon"]) == (40.8, -111.9)
         assert d["timezone"] == "America/Denver" and d["cloud_forecast"] is True
-        assert d["bortle"] == 4.0 and d["limiting_magnitude"] == 6.2  # no raster here
+        assert d["bortle"] == 4.0 and d["limiting_magnitude"] == 6.2
         peaks = [s["peak"] for s in d["showers"]]
         assert peaks == sorted(peaks) and len(peaks) == 11
         assert all(h["cloud"] == 40 for h in d["hours"])
@@ -357,6 +473,33 @@ class TestEndpoint:
         d = r.json()
         assert d["cloud_forecast"] is False and len(d["showers"]) == 11
         assert all(h["cloud"] is None for h in d["hours"])
+
+    def test_an_answer_without_a_forecast_is_kept_a_minute(
+        self, web, forecast, monkeypatch
+    ):
+        later, real = [0.0], time.monotonic
+        monkeypatch.setattr(time, "monotonic", lambda: real() + later[0])
+        with monkeypatch.context() as down:
+            down.setattr(public_api, "_allowance_wait", lambda: 60)
+            for _ in range(2):  # computed, then from the cache
+                r = web.get("/api/public/meteors?lat=40.8&lon=-111.9")
+                assert r.json()["cloud_forecast"] is False
+                assert "max-age=60" in r.headers["cache-control"]
+        later[0] += 61
+        r = web.get("/api/public/meteors?lat=40.8&lon=-111.9")
+        assert r.json()["cloud_forecast"] is True and len(forecast) == 1
+        assert "max-age=600" in r.headers["cache-control"]
+        later[0] += 1700  # one with a forecast stays for half an hour
+        web.get("/api/public/meteors?lat=40.8&lon=-111.9")
+        assert len(forecast) == 1
+
+    def test_cirrus_only_dims(self):
+        when = ["2026-08-12T03:00"]
+        cover = lambda **layers: public_api._cloud_by_hour(hourly(when, **layers))  # noqa: E731
+        assert cover(low=100)[when[0]] == pytest.approx(100, abs=1)
+        assert cover(high=100)[when[0]] == pytest.approx(33, abs=1)
+        # An hour the forecast has no value for is unknown, not clear.
+        assert public_api._cloud_by_hour(hourly(when) | {"cloud_cover": [None]}) == {}
 
     def test_spares_the_weather_allowance(self, web, forecast, monkeypatch):
         monkeypatch.setattr(public_api, "_allowance_wait", lambda: 60)

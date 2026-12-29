@@ -29,12 +29,16 @@
 
   // ── Words ──────────────────────────────────────────────────────────────────
   var zone = null;   // the place's time zone: its nights are told in its own clock
-  function when(iso, opts) {
+  function when(iso, opts, locale) {
     if (zone) opts.timeZone = zone;
-    try { return new Date(iso).toLocaleString([], opts); }
-    catch (e) { delete opts.timeZone; return new Date(iso).toLocaleString([], opts); }
+    try { return new Date(iso).toLocaleString(locale || [], opts); }
+    catch (e) { delete opts.timeZone; return new Date(iso).toLocaleString(locale || [], opts); }
   }
-  function hour(iso) { return when(iso, { hour: "numeric" }); }
+  // The server's hours are whole in UTC: half past in a zone like India's.
+  function hour(iso) {
+    var past = +when(iso, { minute: "numeric" }, "en");
+    return when(iso, past ? { hour: "numeric", minute: "2-digit" } : { hour: "numeric" });
+  }
   function day(iso) { return when(iso, { day: "numeric", month: "short" }); }
   // An activity date is a calendar day, the same everywhere.
   function plainDay(date) { return new Date(date + "T12:00:00Z").toLocaleDateString([], { day: "numeric", month: "short", timeZone: "UTC" }); }
@@ -46,10 +50,8 @@
   }
   function about(rate) { return rate < 1 ? "fewer than 1 an hour" : "about " + rounded(rate) + " an hour"; }
   function compass(az) { return ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][Math.round(az / 45) % 8]; }
-  function inDays(iso) {
-    var d = Math.round((new Date(iso) - Date.now()) / 86400000);
-    return d < 1 ? "peak within a day" : d === 1 ? "peak tomorrow" : "peak in " + d + " days";
-  }
+  // Said only before a shower starts, which is days before its peak.
+  function inDays(iso) { return "peak in " + Math.round((new Date(iso) - Date.now()) / 86400000) + " days"; }
 
   var LIMITS = {
     radiant: "a low radiant", lp: "light pollution", moon: "moonlight",
@@ -60,7 +62,7 @@
     if (look.radiant_alt <= 0) return "The radiant is below the horizon while it is dark.";
     if (look.factors[look.limit] >= 0.7) return "";
     if (look.limit === "activity") {
-      return atPeak ? "The peak itself falls in daylight here, or with the radiant down."
+      return atPeak ? "The best hour here is well away from the peak."
         : "The shower is far from its peak.";
     }
     return "Held down most by " + LIMITS[look.limit] + ".";
@@ -155,7 +157,8 @@
       text = "Not worth going out for: fewer than 1 shower meteor an hour all night. Active now: " +
         active.map(function (s) { return s.name; }).join(", ") + ".";
     } else {
-      text = "Best around " + hour(best.time) + ": " + about(best.rate) + ", most of them " + main.name + ". " +
+      text = "Best around " + hour(best.time) + ": " + about(best.rate) +
+        (d.main_share > 0.5 ? ", mainly " : "; the strongest is the ") + main.name + ". " +
         (main.tonight ? limit(main.tonight, false) : "");
     }
     text = text.trim();
@@ -207,8 +210,9 @@
     head.appendChild(el("h3", null, s.name));
     head.appendChild(el("span", "pill" + (s.active ? " good" : " off"), s.active ? "Active now" : inDays(s.peak)));
     card.appendChild(head);
-    card.appendChild(el("p", "hint", "Active " + plainDay(s.start) + " to " + plainDay(s.end) + ". Peak " +
-      when(s.peak, { day: "numeric", month: "short", hour: "numeric" }) + " at this place's clock, give or take some hours."));
+    card.appendChild(el("p", "hint", "Active " + plainDay(s.start) + " to " + plainDay(s.end) + ". Peak " + (s.peak_to_hour
+      ? when(s.peak, { day: "numeric", month: "short", hour: "numeric" }) + " at this place's clock, give or take some hours."
+      : day(s.peak) + ", give or take a day.")));
 
     var look = s.peak_night, gap = el("div", "gap");
     gap.appendChild(gapBar("Headline (ZHR)", String(s.zhr), 1, "zhr"));

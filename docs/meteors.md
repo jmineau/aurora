@@ -20,12 +20,17 @@ takes the most away.
 - **Each shower**: its activity dates, the peak at the place's clock, the ZHR
   and the rate in the best hour within a day of the peak, where the radiant
   stands then, the moon, and a factor for each thing that lowers the rate. For
-  a shower that is active, tonight's best hour too.
+  a shower that is active, tonight's best hour too. The Southern Delta
+  Aquariids, the Orionids and the Taurids show only the date of their peak,
+  because the calendar gives no hour for them.
 
 It says so when a shower cannot be seen from the place (the radiant never
 rises), when it does not get dark enough around the peak, and when there is no
 cloud forecast for a night (the forecast reaches about three days; further
-ahead the rate assumes a clear sky).
+ahead the rate assumes a clear sky). When the forecast ends in the middle of
+the nights around a peak, the best hour is picked as if the hours past its end
+had the average cloud of those before, so that an unknown night does not beat a
+cloudy one by counting as clear.
 
 ## The model
 
@@ -43,7 +48,7 @@ turn their counts into a ZHR with it.
 | Radiant altitude | From the radiant's position at the peak and the sidereal time. Below the horizon the rate is 0 | IMO working list |
 | `r` | The shower's population index: the ratio of meteor numbers from one magnitude to the next | IMO working list |
 | `LM` | The faintest star visible at the zenith. The sky's brightness is the sum of three lights: the sky glow of the place, moonlight and twilight. That brightness gives the limiting magnitude | below |
-| Cloud | Total cloud cover of the hour, from the forecast the aurora check uses | Open-Meteo |
+| Cloud | The effective opaque cover of the hour, straight up, from the forecast the aurora check uses and with its [cloud layers](scoring-model.md): low and mid cloud block, an overcast of cirrus counts as a third | Open-Meteo |
 
 The sky's brightness:
 
@@ -57,11 +62,9 @@ The sky's brightness:
   A&A 455, 385) for the sun 5° to 15° below the horizon, less its own night
   level. With the sun higher than 6° below the horizon no meteors are counted.
 - **Limiting magnitude** from brightness is Crumey's (2014, MNRAS 442, 2600)
-  model in the two straight-line forms that Wikipedia's "Limiting magnitude"
-  article gives after him (taken from there, not from the paper). Its observer
-  factor is set to 1.56 so
-  that a natural sky (22.0 mag/arcsec²) gives 6.5, the magnitude ZHR is defined
-  for; Crumey gives 1.4 to 2.4 for people.
+  pair of straight-line approximations, his equations 90 and 91. The observer
+  factor is set to 1.56 so that a natural sky (22.0 mag/arcsec²) gives 6.5, the
+  magnitude ZHR is defined for; Crumey gives 1.4 to 2.4 for people.
 
 The showers are the Quadrantids, Lyrids, Eta Aquariids, Southern Delta
 Aquariids, Perseids, Orionids, Southern and Northern Taurids, Leonids, Geminids

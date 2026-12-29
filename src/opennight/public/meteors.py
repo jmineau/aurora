@@ -17,7 +17,8 @@ radiant overhead (IMO Meteor Shower Calendar).  What a person sees is less::
   the zenith.  LM comes from the brightness of the sky: the light pollution
   under the place, moonlight and twilight, added as light and turned into a
   magnitude (``limiting_magnitudes``).
-* The clear-sky fraction is 1 - total cloud cover, where a forecast exists.
+* The clear-sky fraction is 1 - effective opaque cloud cover, where a forecast
+  exists (``score.effective_cloud_cover``): thin cirrus only dims.
 
 Not in the model: sporadic meteors, the radiant's daily drift, the zenith
 attraction of slow meteors, haze, terrain, and the observer.  ZHR assumes an
@@ -61,6 +62,7 @@ class Shower:
     # degree of solar longitude.  Two parts are a narrow peak on a broad background.
     profile: tuple[tuple[float, float, float], ...]
     note: str = ""
+    peak_to_hour: bool = True  # False: the calendar gives the longitude to 1°, a day
 
 
 # Shower facts: IMO 2026 Meteor Shower Calendar (ed. J. Rendtel), Table 5, "Working
@@ -90,7 +92,7 @@ SHOWERS = (
     ),
     Shower(
         "SDA", "Southern Delta Aquariids", (7, 12), (8, 23), 128.0, 340, -16, 41, 2.5, 25,
-        "P/2008 Y12 (SOHO)", ((1.0, 0.091, 0.091),),
+        "P/2008 Y12 (SOHO)", ((1.0, 0.091, 0.091),), peak_to_hour=False,
     ),
     Shower(
         "PER", "Perseids", (7, 17), (8, 24), 140.0, 48, 58, 59, 2.2, 100,
@@ -99,17 +101,17 @@ SHOWERS = (
     Shower(
         "ORI", "Orionids", (10, 2), (11, 7), 208.0, 95, 16, 66, 2.5, 20,
         "1P/Halley", ((1.0, 0.12, 0.12),),
-        "Some years are stronger.",
+        "Some years are stronger.", peak_to_hour=False,
     ),
     Shower(
         "STA", "Southern Taurids", (9, 20), (11, 20), 223.0, 52, 15, 27, 2.3, 7,
         "2P/Encke", ((1.0, 0.026, 0.026),),
-        "Few meteors, but slow, and some are very bright.",
+        "Few meteors, but slow, and some are very bright.", peak_to_hour=False,
     ),
     Shower(
         "NTA", "Northern Taurids", (10, 20), (12, 10), 230.0, 58, 22, 29, 2.3, 5,
         "2P/Encke", ((1.0, 0.026, 0.026),),
-        "Few meteors, but slow, and some are very bright.",
+        "Few meteors, but slow, and some are very bright.", peak_to_hour=False,
     ),
     Shower(
         "LEO", "Leonids", (11, 6), (11, 30), 235.27, 152, 22, 71, 2.5, 15,
@@ -289,10 +291,9 @@ def _limiting_magnitude(nanolamberts: float) -> float:
     """
     Faintest star seen at the zenith under a sky this bright.
 
-    Crumey (2014), MNRAS 442, 2600, in the two straight-line forms for 20 to 22
-    and 18 to 20 mag/arcsec² that Wikipedia's "Limiting magnitude" gives after
-    him (the second is also used for brighter skies, where it is an
-    extrapolation).  A sky darker than natural counts as natural.
+    Crumey (2014), MNRAS 442, 2600, eq. 91 (19.5 to 22 mag/arcsec²) and eq. 90
+    (18 to 20), which is also used for brighter skies, where it is an
+    extrapolation.  A sky darker than natural counts as natural.
     """
     sqm = min(_sqm(nanolamberts), _NATURAL_SQM)
     return (0.383 * sqm - 1.44 if sqm >= 20.0 else 0.27 * sqm + 0.8) - _FIELD
@@ -322,7 +323,7 @@ class Sky:
     sun_alt: float
     moon_alt: float
     moon_lit: float  # illuminated fraction, 0 to 1
-    cloud: float | None  # total cover in percent; None without a forecast
+    cloud: float | None  # effective opaque cover, percent; None without a forecast
     sun_lon: float
     lm_site: float
     lm_moon: float
@@ -339,17 +340,14 @@ class Look(BaseModel):
     time: dt.datetime
     rate: float
     """Meteors an hour."""
-    zhr: float
-    """The shower's ZHR at that time."""
     radiant_alt: float
     radiant_az: float
     """Degrees from north through east."""
-    limiting_magnitude: float
     moon: int
     """Illuminated part of the moon, percent."""
     moon_up: bool
     cloud: int | None
-    """Total cloud cover, percent; None without a forecast (the rate then assumes a clear sky)."""
+    """Effective opaque cover, percent; None without a forecast (the rate then assumes a clear sky)."""
     factors: dict[str, float]
     """Each 0 to 1; their product times the shower's peak ZHR is the rate."""
     limit: str
@@ -364,14 +362,12 @@ class ShowerReport(BaseModel):
     zhr: int
     r: float
     note: str
-    radiant_ra: float
-    radiant_dec: float
     start: dt.date
     peak: dt.datetime
+    peak_to_hour: bool
+    """False: the peak is known only to about a day."""
     end: dt.date
     active: bool
-    radiant_max_alt: float
-    """The radiant's highest altitude at this latitude; negative: it never rises."""
     peak_night: Look | None
     """The best hour within a day of the peak, from now on."""
     peak_reason: str | None
@@ -397,7 +393,9 @@ class Report(BaseModel):
     limiting_magnitude: float
     """With no moon and no twilight: what the light pollution here allows."""
     main: str | None
-    """Code of the shower with the most meteors tonight."""
+    """Code of the shower with the most meteors in tonight's best hour."""
+    main_share: float
+    """Its part of that hour's meteors, 0 to 1."""
     hours: list[NightHour]
     showers: list[ShowerReport]
 
@@ -428,9 +426,8 @@ def _percent(value: float | None) -> int | None:
 def look(shower: Shower, lat: float, lon: float, sky: Sky) -> Look:
     """Return what the shower gives under *sky*: the rate and what holds it down."""
     alt, az = radiant_position(shower, lat, lon, sky.time)
-    zhr = zhr_at(shower, sky.sun_lon)
     factors = {
-        "activity": zhr / shower.zhr,
+        "activity": zhr_at(shower, sky.sun_lon) / shower.zhr,
         "radiant": max(0.0, math.sin(math.radians(alt))),
         "lp": shower.r ** (sky.lm_site - 6.5),
         "moon": shower.r ** (sky.lm_moon - sky.lm_site),
@@ -440,10 +437,8 @@ def look(shower: Shower, lat: float, lon: float, sky: Sky) -> Look:
     return Look(
         time=sky.time,
         rate=round(shower.zhr * math.prod(factors.values()), 1),
-        zhr=round(zhr, 1),
         radiant_alt=round(alt, 1),
         radiant_az=round(az, 1),
-        limiting_magnitude=round(sky.lm, 1),
         moon=int(round(sky.moon_lit * 100)),
         moon_up=sky.moon_alt > 0.0,
         cloud=_percent(sky.cloud),
@@ -453,8 +448,22 @@ def look(shower: Shower, lat: float, lon: float, sky: Sky) -> Look:
 
 
 def _best(looks: list[Look]) -> Look | None:
-    """Return the hour with the highest rate; with no meteors at all, the radiant's highest."""
-    return max(looks, key=lambda x: (x.rate, x.radiant_alt), default=None)
+    """
+    Return the hour with the highest rate; with no meteors at all, the radiant's highest.
+
+    To rank them, hours past the end of the forecast get the average cloud of the
+    hours it covers: an unknown sky must not beat a cloudy one by counting as clear.
+    """
+    known = [x.factors["cloud"] for x in looks if x.cloud is not None]
+    assumed = sum(known) / len(known) if known else 1.0
+    return max(
+        looks,
+        key=lambda x: (
+            x.rate * (assumed if x.cloud is None else 1.0),
+            x.radiant_alt,
+        ),
+        default=None,
+    )
 
 
 def report(
@@ -467,8 +476,8 @@ def report(
     """
     Tonight's hours and every shower's next return at a place.  No I/O.
 
-    *cloud* gives the total cloud cover in percent at a time, or None where
-    there is no forecast.
+    *cloud* gives the effective opaque cloud cover in percent at a time, or None
+    where there is no forecast.
     """
     this_hour = now.replace(minute=0, second=0, microsecond=0)
     skies: dict[dt.datetime, Sky] = {}
@@ -507,13 +516,11 @@ def report(
                 zhr=shower.zhr,
                 r=shower.r,
                 note=shower.note,
-                radiant_ra=shower.ra,
-                radiant_dec=shower.dec,
                 start=start.date(),
                 peak=peak,
+                peak_to_hour=shower.peak_to_hour,
                 end=(end - _HOUR).date(),
                 active=active,
-                radiant_max_alt=round(radiant_max, 1),
                 peak_night=None
                 if reason
                 else _best([look(shower, lat, lon, s) for s in dark]),
@@ -523,29 +530,39 @@ def report(
         )
     showers.sort(key=lambda s: s.peak)
 
-    totals = {code: sum(x.rate for x in looks) for code, looks in tonight_looks.items()}
-    main = max(totals, key=totals.__getitem__)
     by_time = {
-        t: sum(x.rate for looks in tonight_looks.values() for x in looks if x.time == t)
+        t: round(
+            sum(
+                x.rate for looks in tonight_looks.values() for x in looks if x.time == t
+            ),
+            1,
+        )
         for t in (s.time for s in night)
     }
+    best_time = max(by_time, key=by_time.__getitem__, default=None)
+    in_best = {
+        code: sum(x.rate for x in looks if x.time == best_time)
+        for code, looks in tonight_looks.items()
+    }
+    main = max(in_best, key=in_best.__getitem__)
     main_shower = next(s for s in SHOWERS if s.code == main)
     return Report(
         limiting_magnitude=round(
             limiting_magnitudes(bortle, -90.0, -90.0, 180.0)[0], 1
         ),
-        main=main if totals[main] > 0.0 else None,
+        main=main if in_best[main] > 0.0 else None,
+        main_share=round(in_best[main] / (sum(in_best.values()) or 1.0), 2),
         hours=[
             NightHour(
                 time=s.time,
-                rate=round(by_time[s.time], 1),
+                rate=by_time[s.time],
                 sun_alt=round(s.sun_alt, 1),
                 moon_alt=round(s.moon_alt, 1),
                 moon=int(round(s.moon_lit * 100)),
                 cloud=_percent(s.cloud),
                 limiting_magnitude=round(s.lm, 1),
                 radiant_alt=round(radiant_position(main_shower, lat, lon, s.time)[0], 1)
-                if totals[main] > 0.0
+                if in_best[main] > 0.0
                 else None,
             )
             for s in night
