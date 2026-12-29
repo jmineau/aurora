@@ -1719,6 +1719,18 @@ def test_the_page_of_all_observations_is_served_like_the_member_page(api, on, pe
         "Rays, pillars or movement",
     ):
         assert f'"{label}"' in js and f">{label}</option>" in form
+    for value, label in (
+        ("clear", "Clear"),
+        ("partly", "Partly cloudy"),
+        ("cloudy", "Cloudy"),
+    ):
+        assert f'{value}: "{label}"' in js
+        assert f'<option value="{value}">{label}</option>' in form
+    assert "CLOUDS[o.clouds]" in js
+    sent = api.get("/static/account.js").text
+    assert 'clouds: sky === "unsure" ? undefined : sky,' in sent
+    assert 'var sky = $("report-clouds").value;' in sent
+    assert 'value="unsure"' in form
     assert 'href="/account/observations"' in form
     # A dot on the member page's map links to its rows here, by the same key.
     key = 'o.lat.toFixed(3) + "," + o.lon.toFixed(3)'

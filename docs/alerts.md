@@ -62,8 +62,9 @@ Beside "My places", "Report a night" opens a form for a night you
 looked, whether or not an alert came. Choose where you stood: one of your places, a site a
 ["worth the drive"](#worth-the-drive) alert sent you to in the last 7 days (the newest five are listed), or
 "Somewhere else" and type the place (a town, or coordinates like
-`41.92,-112.71`). Then give the time you looked (in your device's time zone)
-what you saw, and whether the sky was clear, partly cloudy or cloudy. The time must be within the last 7 days, except for
+`41.92,-112.71`). Then give the time you looked (in your device's time zone),
+what you saw, and whether the sky where you looked was clear, partly cloudy or cloudy
+("Not sure" stores no answer). The time must be within the last 7 days, except for
 "Somewhere else", which takes any night since 1940. Nights you saw nothing
 count as much as sightings. A report is refused when the sun was up at the
 place. If the server's host keeps photos, the form takes
