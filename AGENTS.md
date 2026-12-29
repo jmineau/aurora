@@ -90,7 +90,7 @@ src/opennight/
   config.py          Settings, from the environment and .env
   db.py              SQLAlchemy models and the SQLite migrations
   observations.py    record Observations and link them to a snapshot; parse Y/N
-  geocoding.py       Nominatim, with an on-disk cache
+  geocoding.py       Nominatim, with an on-disk cache; Photon for suggestions while typing
   messages.py        the alert texts (pure)
   channels/          how alerts go out and replies come in
     __init__.py      channel registry, deliver(), mask_recipient()
@@ -364,6 +364,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
 - **Reach** pre-screens sites with a clear-sky score and fetches weather only for
   those that could still win, so a quiet night costs nothing. A new factor must
   be set to its clearest value in that screen, or good sites are dropped.
+- **A name that is still being typed goes to Photon** (`geocoding.suggest`),
+  never to Nominatim, whose usage policy forbids autocomplete.
 - **Every Nominatim request goes through `geocoding._nominatim`**, which spaces
   them a second apart, as its usage policy asks.
 - Per-site elevation and horizon are fetched once and stored on `Subscription`

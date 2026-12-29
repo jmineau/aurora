@@ -1,6 +1,9 @@
 """
 Geocoding helper with on-disk pickle cache.
 
+``suggest`` finds places for a name that is still being typed.  It asks Photon,
+because Nominatim's usage policy forbids that use.
+
 Accepts plain addresses, "lat,lon" strings, or (lat, lon) tuples.
 ``reverse_place`` names a coordinate (for reach alerts; cached by the caller).
 Nominatim results are cached to disk so repeated lookups across restarts
@@ -14,6 +17,7 @@ import threading
 from pathlib import Path
 from typing import cast
 
+import httpx
 from geopy.extra.rate_limiter import RateLimiter
 from geopy.geocoders import Nominatim
 from geopy.location import Location
@@ -96,6 +100,42 @@ def geocode(address: str) -> tuple[float, float]:
         _cache[address] = coords
         _save_cache()
         return coords
+
+
+# komoot's free search-as-you-type service on OpenStreetMap data: "please be
+# fair", no promise that it is up.  Only the kinds of place someone watches the
+# sky from; a county's name is mostly also a town's.
+_PHOTON_URL = "https://photon.komoot.io/api/"
+_PHOTON_TAGS = [
+    "place",
+    "!place:county",
+    "natural",
+    "boundary:national_park",
+    "boundary:protected_area",
+    "leisure:nature_reserve",
+    "leisure:park",
+    "tourism:camp_site",
+]
+
+
+async def suggest(text: str) -> list[tuple[str, float, float]]:
+    """Up to 5 places whose name starts like *text*: (label, lat, lon).  Raises httpx.HTTPError."""
+    async with httpx.AsyncClient(timeout=5) as client:
+        r = await client.get(
+            _PHOTON_URL,
+            params={"q": text, "limit": 10, "lang": "en", "osm_tag": _PHOTON_TAGS},
+            headers={"User-Agent": "opennight/1.0"},
+        )
+        r.raise_for_status()
+    found: dict[str, tuple[float, float]] = {}  # the same name twice: the first
+    for feature in r.json()["features"]:
+        about = feature["properties"]
+        parts = (about.get("name"), about.get("state"), about.get("country"))
+        lon, lat = feature["geometry"]["coordinates"]
+        if about.get("name"):
+            label = ", ".join(dict.fromkeys(p for p in parts if p))
+            found.setdefault(label, (lat, lon))
+    return [(label, *at) for label, at in found.items()][:5]
 
 
 _PLACE_KEYS = ("city", "town", "village", "hamlet", "municipality", "county")

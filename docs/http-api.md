@@ -212,6 +212,7 @@ the query.
 | `GET /api/public/nearby?lat=&lon=` | Sites on a ~25 km grid within a 3 h drive, scored with local cloud |
 | `GET /api/public/kp-outlook` | Observed and predicted 3-hourly Kp |
 | `GET /api/public/locate?q=` | Coordinates of a place name |
+| `GET /api/public/places?q=` | Up to five places whose name starts like `q` (3 characters or more), each with `label`, `lat` and `lon`: the suggestions under a search box. 429 past the server-wide limit, 502 when Photon does not answer |
 | `GET /api/public/photos?days=` | The photos members share, newest first, at most 500: `name`, `observed_at`, `lat` and `lon` (the centre of a square of about 50 km, not the place), `saw_aurora`, `intensity`, `kp`. `days` is how far back (default 1; 0 for all). 404 when `PHOTO_DIR` is unset |
 | `GET /api/public/photos/{name}.jpg` | A shared photo; `{name}_s.jpg` is a small one (480 px). 404 for a photo that is not shared |
 | `GET /api/public/lightpollution.png` | The Bortle raster as a map overlay |

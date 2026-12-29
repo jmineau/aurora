@@ -677,6 +677,12 @@
     });
   });
 
+  $("q").addEventListener("place", function (e) {
+    searchMsg("");
+    $("q").blur();   // a phone's keyboard would cover the answer
+    selectPoint(e.detail.lat, e.detail.lon, true, e.detail.label);
+  });
+
   $("locate-me").addEventListener("click", function () {
     if (!navigator.geolocation) { searchMsg("This browser cannot share a location."); return; }
     searchMsg("Asking your device for its location…");

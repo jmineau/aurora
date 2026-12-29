@@ -26,7 +26,7 @@
   <h1 class="sr">Aurora visibility</h1>
   <a class="brand" href="/" aria-label="OpenNight, the map"><img src="/static/logo.svg" width="30" height="30" alt=""><span>open<b>night</b></span></a>
   <form class="search" id="search" role="search">
-    <input id="q" type="search" enterkeyhint="search" autocomplete="off" maxlength="80"
+    <input id="q" type="search" data-places enterkeyhint="search" autocomplete="off" maxlength="80"
            placeholder="Find a place" aria-label="Find a place: a name, or latitude and longitude">
     <button type="button" class="btn icon" id="locate-me" title="Use my location" aria-label="Use my location"><svg
       viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle
@@ -120,7 +120,7 @@
   <p>The hours of tonight are a forecast, and rougher than the score now.</p>
   <p><b id="legend-title"></b>. <span id="legend-note"></span></p>
   <p class="fine">Data: NOAA SWPC (OVATION, Kp); Open-Meteo (cloud, aerosol and elevation, CC BY 4.0); elevation map
-  from Mapzen terrain tiles (SRTM, GMTED2010, ETOPO1 and others); place search by OpenStreetMap Nominatim; map ©
+  from Mapzen terrain tiles (SRTM, GMTED2010, ETOPO1 and others); place search by OpenStreetMap Nominatim and komoot's Photon; map ©
   OpenStreetMap contributors. <a href="https://github.com/opennight/opennight" rel="noopener">Source on GitHub</a></p>
   <form method="dialog"><button class="btn">Close</button></form>
 </dialog>
@@ -141,6 +141,7 @@
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="/static/nav.js"></script>
 <script src="/static/photo_view.js"></script>
+<script src="/static/places.js"></script>
 <script src="/static/dashboard.js"></script>
 </body>
 </html>

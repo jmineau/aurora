@@ -13,6 +13,7 @@ Public, read-only JSON for the dashboard, plus the page itself.
     GET /api/public/horizon.png          the poleward-horizon raster as a map overlay
     GET /api/public/kp-outlook    observed + predicted 3-hourly Kp (chart)
     GET /api/public/locate        place name → coordinates (search box)
+    GET /api/public/places        places for a name still being typed (search box)
 
 Rules for this module, because it is the part of the server meant for the open
 internet (see docs/service-design.md):
@@ -21,8 +22,8 @@ internet (see docs/service-design.md):
   token or log row, because nothing here opens a session.
 * Every response is a Pydantic model; add fields deliberately.
 * Every endpoint is cached, and those that can trigger upstream calls per request
-  (``/point``, ``/tonight``, ``/nearby``, ``/locate``) take from server-wide
-  budgets.
+  (``/point``, ``/tonight``, ``/nearby``, ``/locate``, ``/places``) take from
+  server-wide budgets.
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ from opennight import lattice, openmeteo
 from opennight.config import settings
 from opennight.factors import aod, light_pollution, terrain, weather
 from opennight.factors.kp_outlook import fetch_kp_outlook
-from opennight.geocoding import geocode
+from opennight.geocoding import geocode, suggest
 from opennight.messages import site_timezone
 from opennight.public import grid as grid_module
 from opennight.public import nearby as nearby_module
@@ -235,6 +236,16 @@ class KpOutlookOut(BaseModel):
 class LocateOut(BaseModel):
     lat: float
     lon: float
+
+
+class PlaceOut(BaseModel):
+    label: str
+    lat: float
+    lon: float
+
+
+class PlacesOut(BaseModel):
+    places: list[PlaceOut]
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -439,6 +450,8 @@ _point_budget = Budget(per_minute=10, per_day=500)
 _nearby_budget = Budget(per_minute=2, per_day=30)
 # Nominatim allows one request a second.
 _locate_budget = Budget(per_minute=10, per_day=500)
+# Photon asks for fair use and names no number.  A typed name takes one to three.
+_places_budget = Budget(per_minute=60, per_day=3000)
 
 
 def _allowance_wait() -> int | None:
@@ -453,10 +466,11 @@ def reset_caches() -> None:
     _point_cache.clear()
     _tonight_cache.clear()
     _locate_cache.clear()
+    _places_cache.clear()
     _nearby_cache.clear()
     _nearby_paid.clear()
     nearby_module.reset_caches()
-    for budget in (_point_budget, _locate_budget, _nearby_budget):
+    for budget in (_point_budget, _locate_budget, _places_budget, _nearby_budget):
         budget._calls.clear()
 
 
@@ -899,6 +913,41 @@ async def locate(response: Response, q: str = Query(min_length=2, max_length=80)
                 status_code=502, detail="The place search is unavailable right now."
             ) from exc
         hit = _locate_cache[query] = LocateOut(lat=lat, lon=lon)
+    _cache(response, 3600)
+    return hit
+
+
+_places_cache: dict[str, PlacesOut] = {}
+_PLACES_CACHE_MAX = 2000
+
+
+@api.get(
+    "/places",
+    response_model=PlacesOut,
+    summary="Places whose name starts like the text typed so far.",
+)
+async def places(response: Response, q: str = Query(min_length=3, max_length=200)):
+    query = " ".join(q.split()).lower()
+    hit = _places_cache.get(query)
+    if hit is None:
+        wait = _places_budget.take()
+        if wait is not None:
+            raise too_many(wait, "place searches")
+        try:
+            found = await suggest(query)
+        except (httpx.HTTPError, ValueError, LookupError, TypeError) as exc:
+            log.warning("Place suggestions failed: %s", type(exc).__name__)
+            raise HTTPException(
+                status_code=502, detail="No suggestions right now."
+            ) from exc
+        hit = PlacesOut(
+            places=[
+                PlaceOut(label=label, lat=lat, lon=lon) for label, lat, lon in found
+            ]
+        )
+        if len(_places_cache) >= _PLACES_CACHE_MAX:
+            del _places_cache[next(iter(_places_cache))]
+        _places_cache[query] = hit
     _cache(response, 3600)
     return hit
 
