@@ -654,6 +654,8 @@ def test_a_request_waits_longer_for_the_write_lock_than_the_event_loop(tmp_path)
     # The hook is on the server's engine; it runs here on a scratch one.
     hook = aurora_db._set_lock_wait
     assert event.contains(aurora_db.engine, "checkout", hook)
+    # 40 request threads, up to 32 in the executor and the loop: none waits for another's.
+    assert aurora_db.engine.pool.size() + aurora_db.engine.pool._max_overflow >= 73
     engine = create_engine(f"sqlite:///{tmp_path / 'lock.db'}")
     event.listen(engine, "checkout", hook)
 

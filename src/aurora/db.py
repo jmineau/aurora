@@ -73,6 +73,10 @@ from aurora.config import settings
 engine = create_engine(
     settings.database_url,
     connect_args={"check_same_thread": False},
+    # A connection for each thread that can ask for one (40 for requests, the
+    # executor's, the event loop): with too few, the loop would wait for a
+    # connection while the requests that hold them wait for the write lock.
+    max_overflow=70,
     # A failed statement is logged with its text.  Its values would put a
     # member's token or sign-in code in the log.
     hide_parameters=True,

@@ -390,6 +390,9 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   `_migrate_subscription_channel` does.
 - SQLite runs in WAL mode: a backup needs `aurora.db`, `-wal` and `-shm`
   together, or `sqlite3 .backup`.
+- A write waits for SQLite's lock 30 s in a worker thread (a sync route) and 5 s
+  on the event loop, where the wait stops the whole server
+  (`db._set_lock_wait`). Keep a new route that writes sync.
 - To try a change beside a running service, start
   [a second copy](docs/development.md#running-a-second-copy), and stop it by the
   PID you started: a `pkill` by name also matches the live service.
