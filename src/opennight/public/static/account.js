@@ -425,6 +425,7 @@
       observed_at: when.toISOString(),
       saw_aurora: saw[0] === "y",
       intensity: Number(saw[1]),
+      clouds: $("report-clouds").value,
       note: $("report-note").value
     }).then(function (saved) {
       plot();

@@ -171,6 +171,7 @@ def record_observation(
     lat: float | None = None,
     lon: float | None = None,
     intensity: int | None = None,
+    clouds: str | None = None,
     source: str = "report_api",
     note: str | None = None,
     place: str | None = None,
@@ -235,6 +236,7 @@ def record_observation(
         if link != "reply" or saw_aurora != earlier.saw_aurora:
             earlier.saw_aurora, earlier.observed_at = saw_aurora, observed_at
             earlier.intensity, earlier.note = intensity, note
+            earlier.clouds = clouds
             earlier.source = source
             db.commit()
         return earlier
@@ -249,6 +251,7 @@ def record_observation(
         observed_at=observed_at,
         saw_aurora=saw_aurora,
         intensity=intensity,
+        clouds=clouds,
         source=source,
         note=note,
         recipient=recipient,

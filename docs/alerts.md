@@ -63,7 +63,7 @@ looked, whether or not an alert came. Choose where you stood: one of your places
 ["worth the drive"](#worth-the-drive) alert sent you to in the last 7 days (the newest five are listed), or
 "Somewhere else" and type the place (a town, or coordinates like
 `41.92,-112.71`). Then give the time you looked (in your device's time zone)
-and what you saw. The time must be within the last 7 days, except for
+what you saw, and whether the sky was clear, partly cloudy or cloudy. The time must be within the last 7 days, except for
 "Somewhere else", which takes any night since 1940. Nights you saw nothing
 count as much as sightings. A report is refused when the sun was up at the
 place. If the server's host keeps photos, the form takes
@@ -102,7 +102,7 @@ a link to them. The map's tiles come from OpenStreetMap, as on the dashboard.
 
 "Table" opens a page with all of them: when, where, what you saw, the score
 the server gave at that time, and your note. Click a report's time for its
-detail: the place and its coordinates, your note, and the sky the server has
+detail: the place and its coordinates, the clouds you saw, your note, and the sky the server has
 for it (score, cloud toward the aurora, Kp, moonlight, and whether it was
 logged that night or looked up later).
 
