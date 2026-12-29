@@ -42,7 +42,7 @@ The server starts without them, but light pollution is then a constant and the
 map has no fine layers. Run each once; they write into `data/`.
 
 ```bash
-docker compose run --rm aurora python data/download_bortle.py
+docker compose run --rm opennight python data/download_bortle.py
 ```
 
 Light pollution (Bortle class) from NASA's night-lights image, spread into
@@ -52,14 +52,14 @@ sky glow was modelled reads fields beside a city as dark: run the script again
 and restart.
 
 ```bash
-docker compose run --rm aurora python data/download_elevation.py
+docker compose run --rm opennight python data/download_elevation.py
 ```
 
 Ground elevation for the map's Elevation layer and for "Best spots within 3 h".
 About 250 small downloads, 13 MB on disk.
 
 ```bash
-docker compose run --rm aurora python data/download_horizon.py
+docker compose run --rm opennight python data/download_horizon.py
 ```
 
 How much the terrain blocks the view toward the pole, for the Terrain layer and
@@ -177,7 +177,7 @@ ingress:
   US. Email is free. inReach messages count against the device owner's plan.
 - **The score is uncalibrated** until you collect at least ten sightings and ten
   reports of nothing seen, run
-  `docker compose run --rm aurora aurora-calibrate` and restart the server. See
+  `docker compose run --rm opennight opennight calibrate` and restart the server. See
   [Collecting observations](collecting-observations.md).
 
 ## 7. Look after it
@@ -187,11 +187,26 @@ docker compose logs -f                 # what it is doing
 git pull && docker compose up -d --build   # update
 ```
 
+**Updating from before the rename.** The compose service was called `aurora`.
+Stop it, or its container keeps the port and the new one cannot start. Stay in
+the folder you have, since a new clone has an empty `data/`:
+
+```bash
+docker compose down --remove-orphans   # also stops it if you pulled first
+git pull && docker compose up -d --build
+```
+
+Nothing in `.env` or `data/` changes: the database is still `aurora.db` and the
+variables for compose still start with `AURORA_`. In your own scripts, `aurora`
+becomes `opennight` after `docker compose exec` or `run` and in a
+`docker-compose.override.yml`, and the commands are
+`opennight calibrate`, `opennight import` and `opennight photos`.
+
 Back up the `data/` folder. Copy the database with SQLite's own backup so a
 write in progress cannot spoil the copy:
 
 ```bash
-docker compose exec aurora python -c "import sqlite3; s = sqlite3.connect('/app/data/aurora.db'); d = sqlite3.connect('/app/data/backup.db'); s.backup(d)"
+docker compose exec opennight python -c "import sqlite3; s = sqlite3.connect('/app/data/aurora.db'); d = sqlite3.connect('/app/data/backup.db'); s.backup(d)"
 ```
 
 Then keep `data/backup.db` somewhere else. The rasters can always be rebuilt
@@ -203,4 +218,4 @@ the pictures; the reports, and which of them had a photo, are in the database.
 After a loss, make the folder again (the server never does). Each member can
 then put a new photo in the place of a lost one. A photo that was shared keeps
 its patch on the map, with no picture, until its member replaces or removes it
-or you run `aurora-photos remove NAME`.
+or you run `opennight photos remove NAME`.

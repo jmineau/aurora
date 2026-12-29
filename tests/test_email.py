@@ -13,12 +13,12 @@ from email.utils import getaddresses
 
 import pytest
 
-from aurora import channels
-from aurora.channels import email as email_channel
-from aurora.channels import inbox
-from aurora.channels.base import NotifierError
-from aurora.config import Settings
-from aurora.db import AlertLog, Observation, Subscription, utcnow
+from opennight import channels
+from opennight.channels import email as email_channel
+from opennight.channels import inbox
+from opennight.channels.base import NotifierError
+from opennight.config import Settings
+from opennight.db import AlertLog, Observation, Subscription, utcnow
 
 ADDR = "friend@example.com"
 

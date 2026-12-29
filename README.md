@@ -12,8 +12,7 @@
 OpenNight is a Python server that alerts you when there's a good chance of
 seeing the aurora borealis at one or more locations.  Conditions are evaluated
 on a configurable schedule using a physics-motivated composite visibility model
-that goes well beyond simple geomagnetic indices.  (The Python package and the
-commands are called `aurora`.)
+that goes well beyond simple geomagnetic indices.
 
 Alerts go out by **SMS** (Twilio, the everyday channel), by **email** (SMTP,
 free), or to a **Garmin inReach** satellite messenger (for trips out of cell
@@ -62,7 +61,7 @@ git clone https://github.com/opennight/opennight
 cd opennight
 cp .env.example .env
 docker compose up -d --build
-docker compose run --rm aurora python data/download_bortle.py   # light-pollution raster, once
+docker compose run --rm opennight python data/download_bortle.py   # light-pollution raster, once
 ```
 
 Then open `http://<this machine>:8000/`. With an unedited `.env` it is
@@ -79,7 +78,7 @@ cp .env.example .env
 uv run python data/download_bortle.py      # once
 uv run python data/download_elevation.py   # once, optional: the map's elevation layer
 uv run python data/download_horizon.py     # once, optional: the terrain layer and best spots
-uv run aurora-server
+uv run opennight serve
 ```
 
 To run it as a service, see the

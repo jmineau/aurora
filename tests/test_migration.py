@@ -11,8 +11,8 @@ import pytest
 import sqlalchemy
 from sqlalchemy import event, inspect, text
 
-from aurora import db as aurora_db
-from aurora.db import Subscription, init_db
+from opennight import db as opennight_db
+from opennight.db import Subscription, init_db
 
 _engines = []
 
@@ -142,7 +142,7 @@ def test_migration_is_idempotent_and_orm_works(tmp_path):
 
     from sqlalchemy.orm import sessionmaker
 
-    from aurora.db import Subscription
+    from opennight.db import Subscription
 
     db = sessionmaker(bind=engine)()
     sub = db.get(Subscription, 3)
@@ -271,7 +271,7 @@ def test_reach_columns_are_added_in_place(tmp_path):
 def test_reach_rows_work_through_the_orm_after_migration(tmp_path):
     from sqlalchemy.orm import sessionmaker
 
-    from aurora.db import AlertLog, ReachSite, Subscription
+    from opennight.db import AlertLog, ReachSite, Subscription
 
     engine = _pre_reach_db(tmp_path)
     init_db(engine)
@@ -298,7 +298,7 @@ def test_reach_rows_work_through_the_orm_after_migration(tmp_path):
 def test_observations_gets_the_place_column(tmp_path):
     from sqlalchemy.orm import sessionmaker
 
-    from aurora.db import Observation
+    from opennight.db import Observation
 
     engine = _pre_reach_db(tmp_path)
     assert "place" not in {
@@ -320,7 +320,7 @@ def test_observations_gets_the_place_column(tmp_path):
 def test_observations_gets_the_photo_column(tmp_path):
     from sqlalchemy.orm import sessionmaker
 
-    from aurora.db import Observation
+    from opennight.db import Observation
 
     engine = _pre_reach_db(tmp_path)
     assert "photo" not in {
@@ -427,7 +427,7 @@ def test_each_distinct_recipient_gets_one_row_and_every_subscription_is_linked(
 def test_a_subscription_without_a_recipient_is_linked_at_the_next_start(tmp_path):
     from sqlalchemy.orm import sessionmaker
 
-    from aurora.db import Recipient, Subscription
+    from opennight.db import Recipient, Subscription
 
     engine = _pre_reach_db(tmp_path)
     init_db(engine)
@@ -515,7 +515,7 @@ def test_recipients_gets_the_email_change_columns(tmp_path):
     # The model can write them.
     from sqlalchemy.orm import sessionmaker
 
-    from aurora.db import Recipient, utcnow
+    from opennight.db import Recipient, utcnow
 
     db = sessionmaker(bind=engine)()
     row = db.get(Recipient, 7)
@@ -575,7 +575,7 @@ def test_a_failed_sign_in_code_step_changes_nothing_and_runs_again(
     tmp_path, monkeypatch
 ):
     """Half of it would leave the columns there and the mailed tokens working for good."""
-    import aurora.db as db
+    import opennight.db as db
 
     engine = _pre_reach_db(tmp_path)
     with engine.begin() as conn:
@@ -609,7 +609,7 @@ def test_a_failed_sign_in_code_step_changes_nothing_and_runs_again(
 
 def test_a_failed_statement_is_logged_without_its_values():
     """They can be a member's token or sign-in code."""
-    import aurora.db as db
+    import opennight.db as db
 
     with (
         pytest.raises(sqlalchemy.exc.OperationalError) as failed,
@@ -652,10 +652,12 @@ def test_init_db_switches_a_file_database_to_wal(tmp_path):
 
 def test_a_request_waits_longer_for_the_write_lock_than_the_event_loop(tmp_path):
     # The hook is on the server's engine; it runs here on a scratch one.
-    hook = aurora_db._set_lock_wait
-    assert event.contains(aurora_db.engine, "checkout", hook)
+    hook = opennight_db._set_lock_wait
+    assert event.contains(opennight_db.engine, "checkout", hook)
     # 40 request threads, up to 32 in the executor and the loop: none waits for another's.
-    assert aurora_db.engine.pool.size() + aurora_db.engine.pool._max_overflow >= 73
+    assert (
+        opennight_db.engine.pool.size() + opennight_db.engine.pool._max_overflow >= 73
+    )
     engine = create_engine(f"sqlite:///{tmp_path / 'lock.db'}")
     event.listen(engine, "checkout", hook)
 

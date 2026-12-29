@@ -1,6 +1,6 @@
 # The sky chart
 
-Open `/sky` on any server running aurora, or "Sky chart" at the top of a page.
+Open `/sky` on any server running OpenNight, or "Sky chart" at the top of a page.
 It draws the sky over a place for one night: the stars, the constellations,
 the moon with its phase and the five planets the eye can see. It is a first
 draft.
@@ -70,7 +70,7 @@ catalogue the chart would show it.
 ## How it is built
 
 `GET /api/public/sky` ([HTTP API](http-api.md#public-endpoints)) works out
-the night on the server, in `src/aurora/public/sky.py`. The page places the
+the night on the server, in `src/opennight/public/sky.py`. The page places the
 stars of `static/sky_stars.json` itself with the sidereal time of each step.
 Nothing is fetched from another service except the cloud, which is the
 map's own outlook.

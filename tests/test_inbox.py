@@ -14,10 +14,16 @@ from email.utils import format_datetime
 import httpx
 import pytest
 
-from aurora.channels import inbox, inreach
-from aurora.channels.base import NotifierError
-from aurora.config import Settings
-from aurora.db import AlertLog, InReachConversation, Observation, Subscription, utcnow
+from opennight.channels import inbox, inreach
+from opennight.channels.base import NotifierError
+from opennight.config import Settings
+from opennight.db import (
+    AlertLog,
+    InReachConversation,
+    Observation,
+    Subscription,
+    utcnow,
+)
 
 from .garmin_fake import (
     BASE,

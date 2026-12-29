@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from astral.sidereal import lmst
 
-from aurora.public import common, sky
+from opennight.public import common, sky
 
 UTC = dt.UTC
 TIMES = (

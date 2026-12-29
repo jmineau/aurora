@@ -37,9 +37,9 @@ import httpx
 import numpy as np
 from PIL import Image
 
-from aurora import geometry
-from aurora.config import settings
-from aurora.factors.terrain import _SAMPLE_DISTANCES_M
+from opennight import geometry
+from opennight.config import settings
+from opennight.factors.terrain import _SAMPLE_DISTANCES_M
 
 _URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 _OUTPUT = Path(__file__).parent / "horizon.npy"

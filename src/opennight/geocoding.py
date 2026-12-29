@@ -1,0 +1,129 @@
+"""
+Geocoding helper with on-disk pickle cache.
+
+Accepts plain addresses, "lat,lon" strings, or (lat, lon) tuples.
+``reverse_place`` names a coordinate (for reach alerts; cached by the caller).
+Nominatim results are cached to disk so repeated lookups across restarts
+don't hit the API.
+"""
+
+import logging
+import pickle
+import re
+import threading
+from pathlib import Path
+from typing import cast
+
+from geopy.extra.rate_limiter import RateLimiter
+from geopy.geocoders import Nominatim
+from geopy.location import Location
+
+log = logging.getLogger(__name__)
+
+_CACHE_FILE = Path("geocode_cache.pkl")
+_cache: dict[str, tuple[float, float]] = {}
+_geolocator = Nominatim(user_agent="opennight/1.0")
+# Nominatim's usage policy allows one request a second, searches and reverse
+# lookups together.  Every call goes through this: _nominatim(method, *args).
+_nominatim = RateLimiter(
+    lambda method, *args, **kwargs: method(*args, **kwargs),
+    min_delay_seconds=1,
+    max_retries=0,
+    swallow_exceptions=False,
+)
+# One search at a time, so two never write the cache file together.
+_search_lock = threading.Lock()
+
+
+def init_cache() -> None:
+    """
+    Load the geocode cache from disk (call once at server startup).
+
+    An unreadable file (a power cut during a save) is ignored: its places are
+    looked up again, and the next save replaces it.
+    """
+    global _cache
+    if _CACHE_FILE.exists():
+        try:
+            with _CACHE_FILE.open("rb") as fh:
+                _cache = pickle.load(fh)
+        except Exception as exc:  # pickle raises almost anything on a damaged file
+            log.warning("Ignoring the unreadable %s: %s", _CACHE_FILE, exc)
+
+
+def _save_cache() -> None:
+    with _CACHE_FILE.open("wb") as fh:
+        pickle.dump(_cache, fh)
+
+
+def parse_latlon(text: str) -> tuple[float, float] | None:
+    """Return the coordinates of a bare "lat,lon" string; None for anything else."""
+    match = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*", text)
+    return (float(match.group(1)), float(match.group(2))) if match else None
+
+
+def geocode(address: str) -> tuple[float, float]:
+    """
+    Resolve *address* to (lat, lon).
+
+    Accepts:
+      - "lat,lon" strings          e.g. "64.2,-21.9"
+      - Plain addresses            e.g. "Fairbanks, AK"
+
+    Raises ValueError if the address cannot be geocoded or is off the globe.
+    """
+    # Bare "lat,lon" string – no API call needed.
+    bare = parse_latlon(address)
+    if bare:
+        lat, lon = bare
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise ValueError(
+                f"Not a latitude (-90 to 90) and a longitude (-180 to 180): {address!r}"
+            )
+        return bare
+
+    if address in _cache:
+        return _cache[address]
+
+    with _search_lock:
+        if address in _cache:  # found while this call waited
+            return _cache[address]
+        location = cast("Location | None", _nominatim(_geolocator.geocode, address))
+        if location is None:
+            raise ValueError(f"Could not geocode address: {address!r}")
+
+        coords: tuple[float, float] = (location.latitude, location.longitude)
+        _cache[address] = coords
+        _save_cache()
+        return coords
+
+
+_PLACE_KEYS = ("city", "town", "village", "hamlet", "municipality", "county")
+
+
+def reverse_place(lat: float, lon: float) -> str | None:
+    """
+    Return a short place name for a coordinate, e.g. "Logan UT"; None if unknown.
+
+    The town-level place containing the point (Nominatim zoom 10) plus the
+    region code where OpenStreetMap has one ("US-UT" -> "UT").  One network
+    call; not cached here (reach.py stores it on the ReachSite row).
+    """
+    location = cast(
+        "Location | None",
+        _nominatim(
+            _geolocator.reverse,
+            (lat, lon),
+            zoom=10,
+            language="en",
+            addressdetails=True,
+        ),
+    )
+    if location is None:
+        return None
+    address = location.raw.get("address", {})
+    place = next((address[k] for k in _PLACE_KEYS if address.get(k)), None)
+    if not place:
+        return None
+    region = (address.get("ISO3166-2-lvl4") or "").rpartition("-")[2]
+    return f"{place} {region}".strip()

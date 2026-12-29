@@ -1,5 +1,5 @@
 """
-Unit tests for the aurora visibility scoring model (aurora.score).
+Unit tests for the aurora visibility scoring model (opennight.score).
 
 Tests focus on the mathematical properties of the model:
   - boundary conditions (full overcast, clear sky, daylight, darkness)
@@ -14,8 +14,8 @@ import math
 
 import pytest
 
-from aurora.config import Settings
-from aurora.score import (
+from opennight.config import Settings
+from opennight.score import (
     CLOUD_LAYER_TAU,
     CLOUD_MAX_AIRMASS,
     FACTOR_NAMES,
@@ -400,7 +400,7 @@ class TestHorizonNotDoubleCounted:
 
     def test_ridge_still_lowers_the_score_through_geometry(self):
         """Same oval, flat vs 12° poleward ridge: the loss comes via f_ovation."""
-        from aurora import geometry
+        from opennight import geometry
 
         s = Settings(_env_file=None)
         distances = geometry.sample_distances(geometry.DEFAULT_EMISSION_M)

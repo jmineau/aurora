@@ -167,7 +167,7 @@ host.
   across all of that person's subscriptions. When several places qualify in the
   same cycle, only the best-scoring one is sent.
 - **Only when it is dark** at the place, and only on the current conditions:
-  aurora is a nowcast, so the lead time is short. Look when the alert arrives.
+  OpenNight is a nowcast, so the lead time is short. Look when the alert arrives.
 
 A failed send still starts the cooldown, so a broken channel is not retried
 every cycle. If `NTFY_URL` is set, each failure posts a one-line notice there.

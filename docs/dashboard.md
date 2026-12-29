@@ -1,6 +1,6 @@
 # The dashboard
 
-Open `http://<host>:<port>/` on any server running aurora. The dashboard needs
+Open `http://<host>:<port>/` on any server running OpenNight. The dashboard needs
 no account and no configuration.
 
 ## What it shows
@@ -59,7 +59,7 @@ The map fills the window, with cards on it.
 
 ## How it is built
 
-The dashboard is plain HTML, CSS and JavaScript in `src/aurora/public/static/`, with
+The dashboard is plain HTML, CSS and JavaScript in `src/opennight/public/static/`, with
 Leaflet from a CDN and no build step. It reads the public endpoints under
 `/api/public/` (listed in the [HTTP API](http-api.md#public-endpoints)), which
 never touch the database, so a signed-out visitor's page cannot get subscriber
