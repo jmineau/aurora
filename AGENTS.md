@@ -58,6 +58,13 @@ factor. The formulas are in [scoring-model.md](docs/scoring-model.md).
   cloud input is an effective opaque cover per layer, not total cover.
 - **Water vapour does not absorb at the auroral lines.** `f_pwv` is a humidity
   proxy: keep its weight small.
+- **A meteor shower's ZHR is not what a person sees.** `public/meteors.py`
+  multiplies it by the sine of the radiant's altitude, by `r^(LM - 6.5)` and by
+  the clear part of the sky, with the limiting magnitude LM from the summed
+  brightness of sky glow, moonlight and twilight
+  ([meteors.md](docs/meteors.md)). The shower table is the IMO's working list:
+  change a value only from a source, and name it. A peak is a solar longitude,
+  never a stored date.
 - **It is a nowcast.** Alerts score conditions *now*, only where it is dark now.
   The one forecast is the dashboard's hourly outlook (`tonight.py`), which has no
   OVATION forecast and drives the Kp oval model with NOAA's Kp forecast. Alerts
@@ -100,6 +107,7 @@ src/aurora/
     grid.py          dashboard map grid and oval summary, built in the background
     nearby.py        dashboard "best spots within 3 h": the reach lattice around a point
     tonight.py       dashboard hourly outlook at a point
+    meteors.py       meteor showers at a point: the shower table, peak times, the expected rate (pure)
     common.py        what every page shares: security policy, static folder, Budget
     static/          every page: plain HTML, JS and CSS, no build step; nav.js is the header's links
   private/           the pages and the API that read or write subscribers' data: behind a sign-in, the admin password or a signed webhook

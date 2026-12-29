@@ -471,9 +471,11 @@ class TestConditions:
     def test_every_page_has_the_same_links(self, web, monkeypatch):
         """Each link is hidden until nav.js knows that its page is there for this visitor."""
         links = {"/": "Map", "/gallery": "Gallery", "/account": "My alerts"}
-        links["/admin"] = "Admin"
+        links |= {"/admin": "Admin", "/meteors": "Meteors"}
+        always = ("/", "/meteors")  # pages every server has
         for name, current in (
             ("index", "Map"),
+            ("meteors", "Meteors"),
             ("gallery", "Gallery"),
             ("account", "My alerts"),
             ("observations", "My alerts"),
@@ -487,7 +489,9 @@ class TestConditions:
             assert {href: text for href, _, text in found} == links, name
             for href, rest, text in found:
                 shown = ' aria-current="page"' if text == current else " hidden"
-                assert rest == ("" if href == "/" and text != current else shown), name
+                assert rest == ("" if href in always and text != current else shown), (
+                    name
+                )
             assert html.index("/static/nav.js") < html.index(
                 f"/static/{'dashboard' if name == 'index' else name}.js"
             )
@@ -987,7 +991,14 @@ class TestPage:
         assert again.headers["cache-control"] == "no-cache"
 
     @pytest.mark.parametrize(
-        "name", ["index.html", "account.html", "observations.html", "admin.html"]
+        "name",
+        [
+            "index.html",
+            "meteors.html",
+            "account.html",
+            "observations.html",
+            "admin.html",
+        ],
     )
     def test_the_pages_have_their_policy_under_static_too(self, web, name):
         r = web.get(f"/static/{name}")
@@ -1007,6 +1018,7 @@ class TestPage:
         for name in (
             "index.html",
             "gallery.html",
+            "meteors.html",
             "admin.html",
             "account.html",
             "observations.html",
@@ -1043,7 +1055,7 @@ class TestPage:
             in js
         )
 
-    @pytest.mark.parametrize("path", ["/", "/gallery"])
+    @pytest.mark.parametrize("path", ["/", "/gallery", "/meteors"])
     def test_a_shared_link_shows_a_picture_that_exists(self, web, path):
         page = web.get(path).text
         url = page.split('property="og:image" content="')[1].split('"')[0]
@@ -1060,6 +1072,7 @@ class TestPage:
             "/static/observations.js",
             "/static/photo_view.js",
             "/static/gallery.js",
+            "/static/meteors.js",
         ):
             js = web.get(path).text
             assert "innerHTML" not in js and "document.write" not in js
@@ -1437,6 +1450,7 @@ class TestLegacyLocked:
         assert {p for p in bare if not p.startswith("/api/public/")} == {
             "/",
             "/gallery",
+            "/meteors",
             "/health",
             "/sms/inbound",
             # member.unguarded: the pages hold no data, the code request says

@@ -68,6 +68,28 @@ Legend: `[ ]` to do · `[~]` partly built
     and 3 hours, and the oval model has no local-time structure. Log outlook
     against the later nowcast before any "tonight" *alert* is built on it.
 
+## Meteor showers
+
+The page and its model: [Meteor showers](meteors.md).
+
+- [ ] **Alerts** for a shower's peak night at a subscriber's place. The alert
+  text says "aurora" today and the threshold is an aurora score, so this needs
+  its own text and its own setting.
+- [ ] **Browser check.** The page was written without a browser: the chart, the
+  phone layout and a screen reader are untried.
+- [ ] **No check against counts.** The rates were never compared with what
+  observers reported for a place and night (the IMO's visual database has
+  such counts).
+- [ ] **City skies.** The limiting-magnitude formula is extrapolated below
+  18 mag/arcsec², and gives a milder loss than Bortle's own magnitudes.
+- [ ] **Shower table is the 2026 working list.** The IMO revises it each year;
+  nothing reminds anyone to update `SHOWERS`. Outbursts the calendar
+  predicts for single years are not in it.
+- [ ] **Leonid and Lyrid activity slopes** are not from Jenniskens's table.
+- [ ] Left out of the model: sporadic meteors, radiant drift, zenith
+  attraction, haze, terrain, twilight at low elevation (the fit is from a
+  2600 m site, where twilight is about 30% fainter).
+
 ## Channels
 
 - [ ] **Unknowns in Garmin's reply flow** (from two live messages, Nov 2026):

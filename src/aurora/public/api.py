@@ -8,6 +8,8 @@ Public, read-only JSON for the dashboard, plus the page itself.
     GET /api/public/point         full score at one point (click readout)
     GET /api/public/tonight       hourly outlook for the coming night at one point
     GET /api/public/nearby        ~25 km grid within a 3 h drive of a point
+    GET /meteors                  the meteor shower page (static HTML)
+    GET /api/public/meteors       meteor showers at one point: tonight and each next peak
     GET /api/public/lightpollution.png   the Bortle raster as a map overlay
     GET /api/public/elevation.png        the elevation raster as a map overlay
     GET /api/public/horizon.png          the poleward-horizon raster as a map overlay
@@ -21,7 +23,7 @@ internet (see docs/service-design.md):
   token or log row, because nothing here opens a session.
 * Every response is a Pydantic model; add fields deliberately.
 * Every endpoint is cached, and those that can trigger upstream calls per request
-  (``/point``, ``/tonight``, ``/nearby``, ``/locate``) take from server-wide
+  (``/point``, ``/tonight``, ``/meteors``, ``/nearby``, ``/locate``) take from server-wide
   budgets.
 """
 
@@ -51,6 +53,7 @@ from aurora.factors.kp_outlook import fetch_kp_outlook
 from aurora.geocoding import geocode
 from aurora.messages import site_timezone
 from aurora.public import grid as grid_module
+from aurora.public import meteors as meteors_module
 from aurora.public import nearby as nearby_module
 from aurora.public import tonight as tonight_module
 from aurora.public.common import (
@@ -452,6 +455,7 @@ def reset_caches() -> None:
     """Forget cached responses and the budgets (tests)."""
     _point_cache.clear()
     _tonight_cache.clear()
+    _meteors_cache.clear()
     _locate_cache.clear()
     _nearby_cache.clear()
     _nearby_paid.clear()
@@ -591,6 +595,76 @@ async def tonight(
         best=top.time if top is not None and top.score >= 1 else None,
     )
     _tonight_cache.put(key, out)
+    _cache(response, 600)
+    return out
+
+
+# ── Meteors: the showers at one point ─────────────────────────────────────────
+# Sun, moon and radiant are computed here, about half a second on a small
+# server, so an answer not in the cache draws on the point budget.  The cloud
+# forecast is the point check's (two coordinates, shared cache); without it
+# the page still works, and says that its rates assume a clear sky.
+
+
+class MeteorsOut(meteors_module.Report):
+    lat: float
+    lon: float
+    computed_at: dt.datetime
+    timezone: str | None
+    bortle: float
+    cloud_forecast: bool
+    """False when no cloud forecast could be had: every rate then assumes a clear sky."""
+
+
+_meteors_cache: PointCache[MeteorsOut] = PointCache(_TONIGHT_TTL_S, _POINT_CACHE_MAX)
+
+
+@api.get(
+    "/meteors",
+    response_model=MeteorsOut,
+    summary="Meteor showers at one point (rounded to 0.1°): tonight's hours and each shower's next peak.",
+)
+async def meteors(
+    response: Response,
+    lat: float = Query(ge=-90, le=90),
+    lon: float = Query(ge=-180, le=180),
+):
+    key = (round(lat, 1), round(lon, 1))
+    hit = _meteors_cache.get(key)
+    if hit is not None:
+        _cache(response, 600)
+        return hit
+    wait = _point_budget.take()
+    if wait is not None:
+        raise too_many(wait, "point checks")
+
+    cloud: dict[str, float | None] = {}
+    if _allowance_wait() is None:
+        try:
+            async with httpx.AsyncClient() as client:
+                hourly = (await weather.fetch_forecast(client, *key))[0]["hourly"]
+            cloud = dict(zip(hourly["time"], hourly["cloud_cover"], strict=False))
+        except Exception as exc:
+            log.warning("No cloud forecast for the meteors at %s: %s", key, exc)
+    now = dt.datetime.now(dt.UTC)
+    bortle = light_pollution.fetch_light_pollution(*key).bortle
+    report = await asyncio.to_thread(
+        meteors_module.report,
+        *key,
+        now,
+        bortle,
+        lambda when: cloud.get(when.strftime("%Y-%m-%dT%H:00")),
+    )
+    out = MeteorsOut(
+        **report.model_dump(),
+        lat=key[0],
+        lon=key[1],
+        computed_at=now,
+        timezone=site_timezone(*key),
+        bortle=round(bortle, 1),
+        cloud_forecast=bool(cloud),
+    )
+    _meteors_cache.put(key, out)
     _cache(response, 600)
     return out
 
@@ -928,6 +1002,11 @@ def dashboard():
 @router.get("/gallery", include_in_schema=False)
 def gallery():
     return _page("gallery.html")
+
+
+@router.get("/meteors", include_in_schema=False)
+def meteors_page():
+    return _page("meteors.html")
 
 
 class _RecheckedStaticFiles(StaticFiles):

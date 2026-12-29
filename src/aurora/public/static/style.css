@@ -426,3 +426,37 @@ dialog dd { margin: 0; overflow-wrap: anywhere; }
   :root .member .leaflet-top { top: 0; }
   .place input:not([type="checkbox"]), .place select { font-size: 16px; }  /* as .search input */
 }
+
+/* ── Meteor showers page ──────────────────────────────────────────────────── */
+.meteors-page #search { background: var(--surface-2); box-shadow: none; }
+.meteors { max-width: 1000px; }
+.meteors h1 { display: flex; align-items: center; gap: 8px; }
+.meteors h2 { margin: 0 0 8px; font-size: 16px; }
+.meteors > section > .hint { margin-bottom: 12px; }
+.meteors li { margin-bottom: 4px; }
+.meteors details { margin-top: 10px; font-size: 13px; }
+.meteors summary { cursor: pointer; color: var(--accent); }
+#night-chart { max-width: 760px; }
+#night-chart .bar.on { stroke: none; fill: var(--ramp-5); }
+#night-chart .twilight { fill: #33415e; }
+#night-chart .cloud { fill: var(--text-2); }
+#night-chart .line { stroke-width: 1.5; stroke-linejoin: round; }
+#night-chart .radiant, .k-radiant { stroke: var(--oval); background: var(--oval); }
+#night-chart .moon, .k-moon { stroke: var(--warn); background: var(--warn); }
+.key { padding: 0; list-style: none; }
+.key i { display: inline-block; width: 14px; height: 3px; margin: 0 6px 3px 0; border-radius: 2px; }
+.key .k-rate { height: 10px; margin-bottom: -1px; background: var(--accent); }
+.key .k-cloud { height: 6px; margin-bottom: 1px; background: var(--text-2); }
+.key .k-twilight { height: 10px; margin-bottom: -1px; background: #33415e; }
+.shower h3 { margin: 0; font-size: 16px; }
+.shower .page-head { margin-bottom: 4px; }
+/* The gap the page is about: the headline rate over what this place allows. */
+.gap { display: grid; gap: 5px; margin: 12px 0; }
+.gap-row { display: grid; grid-template-columns: 8.5em minmax(0, 1fr) 5em; gap: 10px; align-items: center; font-size: 13px; color: var(--text-2); }
+.gap-row b { color: var(--text); font-variant-numeric: tabular-nums; }
+.gap .meter { height: 10px; border-radius: 5px; background: var(--fill); }
+.gap .meter i { border-radius: 5px; }
+.gap .zhr { background: var(--text-2); }
+.chips.small { gap: 6px; margin-bottom: 10px; }
+.chips.small li { margin: 0; padding: 2px 9px; font-size: 12px; color: var(--text-2); }
+.chips.small li.low { color: var(--warn); }

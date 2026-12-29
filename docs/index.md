@@ -23,6 +23,9 @@ What it does:
 - **A public dashboard**: a map of the visibility score with the auroral oval,
   a full check at any point you click, the best spots within three hours, and an
   hour-by-hour outlook for tonight.
+- **Meteor showers**: for any place, how many meteors to expect tonight and
+  at each shower's peak, after the moon, light pollution, cloud and the
+  radiant's height.
 - **Ground truth**: every alert asks "Saw it?". Replies, and sightings you log
   yourself, are used to fit the model.
 

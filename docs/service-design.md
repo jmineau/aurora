@@ -46,7 +46,7 @@ The split is by **who the data belongs to**:
 
 | Surface | Audience | Contents | Auth |
 |---|---|---|---|
-| `/`, `/gallery`, `/static/*`, `/api/public/*` | anyone | Space weather and model output, and whether the member page is at this address. Never a recipient, token, address of a subscription or log row. | none |
+| `/`, `/gallery`, `/meteors`, `/static/*`, `/api/public/*` | anyone | Space weather and model output, and whether the member page is at this address. Never a recipient, token, address of a subscription or log row. | none |
 | `/account`, `/account/observations`, `/api/member/*` | a subscriber | Only that person's own subscriptions and observations. The page itself holds no data. | the token from a link mailed to their address, sent as a header |
 | sign-up, `/confirm/<token>`, `/unsubscribe/<token>` (not built) | a subscriber | Confirming a sign-up; stopping the alerts. | possession of the link |
 | `/sms/inbound` | Twilio | Inbound SMS webhook. | Twilio signature |
@@ -380,7 +380,7 @@ The tunnel's rules (`cloudflared` config):
 ```yaml
 ingress:
   - hostname: opennight.app
-    path: ^/($|gallery$|account$|account/observations$|admin$|static/|api/(public|member|admin)/)
+    path: ^/($|gallery$|meteors$|account$|account/observations$|admin$|static/|api/(public|member|admin)/)
     service: http://localhost:8002
   - service: http_status:404
 ```
