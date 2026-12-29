@@ -318,3 +318,6 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - `aurora-calibrate` writes a file only with ten labels of each kind; the
   moon's lit fraction on astral's scale; a NOAA feed that stopped updating is a
   failed refresh; one retry a minute after a failed refresh (#82).
+- Meteor shower page at `/meteors`: the expected meteors an hour at a place,
+  tonight and at each shower's peak, from the ZHR, the radiant's height, the
+  sky's brightness and cloud (#97).
