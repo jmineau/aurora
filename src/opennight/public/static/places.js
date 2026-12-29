@@ -6,14 +6,14 @@
   var WAIT_MS = 300;   // the server's place service is a free one: ask when the typing pauses
 
   document.querySelectorAll("input[data-places]").forEach(function (input) {
-    var list = document.createElement("ul"), label = input.closest("label");
+    var list = document.createElement("ul");
     var places = [], at = -1, timer = null, asked = 0;
     list.className = "suggestions";
     list.id = input.id + "-places";
     list.hidden = true;
     list.setAttribute("role", "listbox");
     list.setAttribute("aria-label", "Places");
-    if (label) label.after(list); else input.parentNode.appendChild(list);
+    input.parentNode.appendChild(list);
     input.setAttribute("role", "combobox");
     input.setAttribute("aria-autocomplete", "list");
     input.setAttribute("aria-controls", list.id);
@@ -33,12 +33,16 @@
       list.hidden = !places.length;
       input.setAttribute("aria-expanded", String(!list.hidden));
       mark(-1);
+      if (!list.hidden) list.scrollIntoView({ block: "nearest" });
     }
     function mark(i) {
       at = i;
       for (var k = 0; k < list.children.length; k++) list.children[k].setAttribute("aria-selected", String(k === i));
       if (i < 0) input.removeAttribute("aria-activedescendant");
-      else input.setAttribute("aria-activedescendant", list.id + "-" + i);
+      else {
+        input.setAttribute("aria-activedescendant", list.id + "-" + i);
+        list.children[i].scrollIntoView({ block: "nearest" });
+      }
     }
     function close() {
       clearTimeout(timer);

@@ -936,10 +936,13 @@ class TestPlaces:
         """Photon's answer to any search, and what was asked."""
         asked = []
 
-        def place(name, state, lat, lon):
-            about = {"name": name, "state": state, "country": "United States"}
+        def place(name, county, state, lat, lon):
+            about = {"name": name, "county": county, "state": state}
             at = {"type": "Point", "coordinates": [lon, lat]}
-            return {"type": "Feature", "properties": about, "geometry": at}
+            return {
+                "properties": {**about, "country": "United States"},
+                "geometry": at,
+            }
 
         async def answer(self, request):
             asked.append(request.url)
@@ -948,32 +951,25 @@ class TestPlaces:
             if "down" in str(request.url):
                 return httpx.Response(503)
             found = [
-                place("Snowville", "Utah", 41.97, -112.71),
-                place("Snowville", "Virginia", 37.04, -80.56),
-                place("Snowville", "Virginia", 37.03, -80.58),
-                place(None, "Utah", 1.0, 1.0),
+                place("Snowville", "Box Elder", "Utah", 41.97, -112.71),
+                place("Snowville", "Pulaski", "Virginia", 37.04, -80.56),
+                place("Snowville", "Pulaski", "Virginia", 37.03, -80.58),
+                place("Snowville", "Wise", "Virginia", 36.9, -82.6),
+                place(None, "Cache", "Utah", 1.0, 1.0),
             ]
             return httpx.Response(200, json={"features": found})
 
         monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", answer)
         return asked
 
-    def test_names_places_once_and_keeps_the_answer(self, web, photon):
+    def test_names_each_town_once_and_keeps_the_answer(self, web, photon):
+        """Two towns of one name in a state are told apart by the county."""
         r = web.get("/api/public/places", params={"q": " Snowv  "})
-        assert r.json() == {
-            "places": [
-                {
-                    "label": "Snowville, Utah, United States",
-                    "lat": 41.97,
-                    "lon": -112.71,
-                },
-                {
-                    "label": "Snowville, Virginia, United States",
-                    "lat": 37.04,
-                    "lon": -80.56,
-                },
-            ]
-        }
+        assert [tuple(p.values()) for p in r.json()["places"]] == [
+            ("Snowville, Utah, United States", 41.97, -112.71),
+            ("Snowville, Virginia, United States", 37.04, -80.56),
+            ("Snowville, Wise, Virginia, United States", 36.9, -82.6),
+        ]
         web.get("/api/public/places", params={"q": "snowv"})
         assert len(photon) == 1 and photon[0].params["q"] == "snowv"
 

@@ -127,14 +127,21 @@ async def suggest(text: str) -> list[tuple[str, float, float]]:
             headers={"User-Agent": "opennight/1.0"},
         )
         r.raise_for_status()
-    found: dict[str, tuple[float, float]] = {}  # the same name twice: the first
+    found: dict[str, tuple[float, float]] = {}
+    counties: dict[str, str | None] = {}
     for feature in r.json()["features"]:
         about = feature["properties"]
-        parts = (about.get("name"), about.get("state"), about.get("country"))
+        name, county = about.get("name"), about.get("county")
+        region = [about.get("state"), about.get("country")]
         lon, lat = feature["geometry"]["coordinates"]
-        if about.get("name"):
-            label = ", ".join(dict.fromkeys(p for p in parts if p))
-            found.setdefault(label, (lat, lon))
+        if not name:
+            continue
+        label = ", ".join(dict.fromkeys(p for p in (name, *region) if p))
+        first = counties.setdefault(label, county)
+        # The same name twice in a state: another county's is another town, else the first stands.
+        if first and county and county != first:
+            label = ", ".join(p for p in (name, county, *region) if p)
+        found.setdefault(label, (lat, lon))
     return [(label, *at) for label, at in found.items()][:5]
 
 
