@@ -430,7 +430,6 @@ dialog dd { margin: 0; overflow-wrap: anywhere; }
 /* ── Meteor showers page ──────────────────────────────────────────────────── */
 .meteors-page #search { background: var(--surface-2); box-shadow: none; }
 .meteors { max-width: 1000px; }
-.meteors h1 { display: flex; align-items: center; gap: 8px; }
 .meteors h2 { margin: 0 0 8px; font-size: 16px; }
 .meteors > section > .hint { margin-bottom: 12px; }
 .meteors li { margin-bottom: 4px; }

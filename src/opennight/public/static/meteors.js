@@ -256,8 +256,6 @@
       list.textContent = "";
       d.showers.forEach(function (s) { list.appendChild(showerCard(s)); });
       $("showers-sec").hidden = false;
-      $("on-map").href = "/#" + d.lat + "," + d.lon;
-      $("on-map").hidden = false;
     }).catch(function (err) {
       if (mine !== asked) return;
       $("message").textContent = err.status === 429

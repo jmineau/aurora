@@ -530,8 +530,10 @@ class TestPage:
         assert r.text.index("/static/nav.js") < r.text.index("/static/meteors.js")
         js = web.get("/static/meteors.js").text
         assert '"/api/public/meteors?lat="' in js and "innerHTML" not in js
-        # The page and the map name a place the same way.
-        assert '"/#" + d.lat + "," + d.lon' in js
+        assert (
+            r.text.count("/static/logo_meteors.svg") == 2
+        )  # the corner and the tab's icon
+        assert web.get("/static/logo_meteors.svg").status_code == 200
 
     def test_names_every_source_it_uses(self, web):
         page = web.get("/meteors").text
