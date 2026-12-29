@@ -1,7 +1,7 @@
 # Development
 
-The code is at [github.com/jmineau/aurora](https://github.com/jmineau/aurora).
-[`AGENTS.md`](https://github.com/jmineau/aurora/blob/main/AGENTS.md) in the
+The code is at [github.com/opennight/opennight](https://github.com/opennight/opennight).
+[`AGENTS.md`](https://github.com/opennight/opennight/blob/main/AGENTS.md) in the
 repository is the detailed map: the module layout, the layer rules, the
 conventions, and how each channel and the scoring core fit together. Read it
 before changing the code.
@@ -12,8 +12,8 @@ If you use a coding agent, point its own local instruction file at `AGENTS.md`
 ## Set up
 
 ```bash
-git clone https://github.com/jmineau/aurora
-cd aurora
+git clone https://github.com/opennight/opennight
+cd opennight
 uv sync                    # the server and the dev tools
 uv run pre-commit install  # once: lint and format on every commit
 ```

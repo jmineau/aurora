@@ -15,8 +15,8 @@ see [Know the limits](#6-know-the-limits).
 ## 1. Start it
 
 ```bash
-git clone https://github.com/jmineau/aurora
-cd aurora
+git clone https://github.com/opennight/opennight
+cd opennight
 cp .env.example .env
 docker compose up -d --build
 ```

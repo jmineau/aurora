@@ -3,7 +3,7 @@
 Guidance for AI coding agents (and humans) working in this repository. It holds
 what the code cannot tell you: the rules, the reasons, and what is easy to get
 wrong. What the server does and how to run it is in [`docs/`](docs/index.md),
-published at https://jmineau.github.io/aurora/.
+published at https://docs.opennight.app/.
 
 ## Keep the docs current
 
@@ -33,9 +33,10 @@ factors.
 
 The service is called **OpenNight** in every text a person reads
 (`messages.NAME`), and `opennight` only in the header of the pages, where weight
-and colour split the two words. The repository, the package, the commands and
-the systemd unit are still `aurora`. Alerts keep the word "aurora" after the
-name, because the name alone does not say what the alert is about.
+and colour split the two words. The repository is `opennight/opennight`; the
+package, the commands and the systemd unit are still `aurora`. Alerts keep the
+word "aurora" after the name, because the name alone does not say what the alert
+is about.
 
 ## Physics the code must respect
 

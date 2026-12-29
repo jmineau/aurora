@@ -1,9 +1,9 @@
 # OpenNight
 
-[![Tests](https://github.com/jmineau/aurora/actions/workflows/tests.yml/badge.svg)](https://github.com/jmineau/aurora/actions/workflows/tests.yml)
-[![Code Quality](https://github.com/jmineau/aurora/actions/workflows/quality.yml/badge.svg)](https://github.com/jmineau/aurora/actions/workflows/quality.yml)
-[![Docs](https://github.com/jmineau/aurora/actions/workflows/docs.yml/badge.svg)](https://jmineau.github.io/aurora/)
-[![codecov](https://codecov.io/gh/jmineau/aurora/branch/main/graph/badge.svg)](https://codecov.io/gh/jmineau/aurora)
+[![Tests](https://github.com/opennight/opennight/actions/workflows/tests.yml/badge.svg)](https://github.com/opennight/opennight/actions/workflows/tests.yml)
+[![Code Quality](https://github.com/opennight/opennight/actions/workflows/quality.yml/badge.svg)](https://github.com/opennight/opennight/actions/workflows/quality.yml)
+[![Docs](https://github.com/opennight/opennight/actions/workflows/docs.yml/badge.svg)](https://docs.opennight.app/)
+[![codecov](https://codecov.io/gh/opennight/opennight/branch/main/graph/badge.svg)](https://codecov.io/gh/opennight/opennight)
 [![Python 3.11–3.14](https://img.shields.io/badge/python-3.11%E2%80%933.14-blue.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -29,7 +29,7 @@ Y/N replies on any channel are stored as ground truth to calibrate the model.
 The server also serves a **public dashboard** at `/` (a map of where the aurora
 can be seen right now) and an optional **admin page** at `/admin`.
 
-**Documentation: <https://jmineau.github.io/aurora/>** (the dashboard, alerts,
+**Documentation: <https://docs.opennight.app/>** (the dashboard, alerts,
 running your own, configuration, the model and the HTTP API).
 
 ## How the scoring model works
@@ -50,16 +50,16 @@ raster. OVATION is sampled along the sight line toward the pole, not overhead,
 because the aurora at 100–400 km is seen from hundreds of kilometres away. Y/N
 replies to alerts fit the weights by logistic regression, so the score becomes
 a calibrated percent chance. Details:
-[The visibility model](https://jmineau.github.io/aurora/scoring-model.html) and
-[Calibration](https://jmineau.github.io/aurora/calibration.html).
+[The visibility model](https://docs.opennight.app/scoring-model.html) and
+[Calibration](https://docs.opennight.app/calibration.html).
 
 ## Quick start
 
 **With Docker** (any machine, including a Raspberry Pi):
 
 ```bash
-git clone https://github.com/jmineau/aurora
-cd aurora
+git clone https://github.com/opennight/opennight
+cd opennight
 cp .env.example .env
 docker compose up -d --build
 docker compose run --rm aurora python data/download_bortle.py   # light-pollution raster, once
@@ -68,7 +68,7 @@ docker compose run --rm aurora python data/download_bortle.py   # light-pollutio
 Then open `http://<this machine>:8000/`. With an unedited `.env` it is
 collect-only: it serves the dashboard and logs conditions but sends nothing.
 The full guide, with the other two rasters, locking the API and the ways to
-expose it, is [Run your own](https://jmineau.github.io/aurora/self-hosting.html)
+expose it, is [Run your own](https://docs.opennight.app/self-hosting.html)
 ([docs/self-hosting.md](docs/self-hosting.md)).
 
 **From source** (Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/)):
@@ -83,10 +83,10 @@ uv run aurora-server
 ```
 
 To run it as a service, see the
-[Raspberry Pi guide](https://jmineau.github.io/aurora/deploy-raspberry-pi.html).
+[Raspberry Pi guide](https://docs.opennight.app/deploy-raspberry-pi.html).
 Each channel (email, SMS, inReach) switches on when its lines in `.env` are
-filled in: see [Channels](https://jmineau.github.io/aurora/channels.html) and
-[Configuration](https://jmineau.github.io/aurora/configuration.html).
+filled in: see [Channels](https://docs.opennight.app/channels.html) and
+[Configuration](https://docs.opennight.app/configuration.html).
 
 Elevation data: Mapzen terrain tiles on the AWS Open Data registry (SRTM,
 GMTED2010, ETOPO1 and others; see <https://github.com/tilezen/joerd/blob/master/docs/attribution.md>).
@@ -107,4 +107,4 @@ uv run just docs           # build the documentation site into docs/_build/html
 
 MIT, see [LICENSE](LICENSE). You are welcome to run your own copy. If you
 host it publicly, please credit the project with a link back to
-https://github.com/jmineau/aurora.
+https://github.com/opennight/opennight.

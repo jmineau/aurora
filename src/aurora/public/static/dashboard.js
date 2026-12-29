@@ -108,7 +108,7 @@
     maxZoom: 10,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, ' +
       '<a href="https://www.swpc.noaa.gov/products/aurora-30-minute-forecast">NOAA SWPC</a>, ' +
-      '<a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0), <a href="https://github.com/jmineau/aurora">source</a>'
+      '<a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0), <a href="https://github.com/opennight/opennight">source</a>'
   }).addTo(map);
   L.control.zoom({ position: "bottomright" }).addTo(map);
 

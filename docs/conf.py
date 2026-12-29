@@ -17,9 +17,10 @@ myst_heading_anchors = 3  # so [text](page.md#a-heading) links resolve
 
 html_theme = "pydata_sphinx_theme"
 html_title = project
+html_baseurl = "https://docs.opennight.app/"
 html_static_path = []
 html_theme_options = {
-    "github_url": "https://github.com/jmineau/aurora",
+    "github_url": "https://github.com/opennight/opennight",
     "logo": {"text": project},
     "navbar_align": "left",
     "show_toc_level": 2,
@@ -28,8 +29,8 @@ html_theme_options = {
     "footer_end": [],
 }
 html_context = {
-    "github_user": "jmineau",
-    "github_repo": "aurora",
+    "github_user": "opennight",
+    "github_repo": "opennight",
     "github_version": "main",
     "doc_path": "docs",
 }

@@ -15,8 +15,8 @@ path differs.
 # uv (installs to ~/.local/bin)
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
-git clone https://github.com/jmineau/aurora
-cd aurora
+git clone https://github.com/opennight/opennight
+cd opennight
 uv sync --no-dev             # numpy/scipy/pillow have ARM wheels — no compiling
 ```
 
@@ -33,7 +33,7 @@ to run **collect-only**: the server still logs a conditions snapshot every cycle
 only some of them is an error. Recommended settings for a long-running Pi service:
 
 ```ini
-DATABASE_URL=sqlite:////home/pi/aurora/aurora.db   # absolute path (note 4 slashes)
+DATABASE_URL=sqlite:////home/pi/opennight/aurora.db   # absolute path (note 4 slashes)
 CHECK_INTERVAL_MINUTES=15                            # OVATION updates ~every 30 min
 TWILIO_VALIDATE_SIGNATURE=true                       # the default: refuse unsigned webhook calls
 PORT=8000                                            # change if taken (Pi-hole's web UI often uses 8000)
@@ -64,7 +64,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=pi
-WorkingDirectory=/home/pi/aurora
+WorkingDirectory=/home/pi/opennight
 ExecStart=/home/pi/.local/bin/uv run --no-dev aurora-server
 Restart=on-failure
 RestartSec=10
@@ -134,7 +134,7 @@ sudo systemctl status aurora
 journalctl -u aurora --since "1 hour ago"
 
 # update to latest code
-cd /home/pi/aurora && git pull && uv sync --no-dev && sudo systemctl restart aurora
+cd /home/pi/opennight && git pull && uv sync --no-dev && sudo systemctl restart aurora
 
 # fit a calibration and restart to load it; without ten sightings and ten blank
 # nights nothing is written and the server is not restarted

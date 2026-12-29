@@ -11,7 +11,7 @@ one of their places or at a site an alert sent them to, and one of any age at a
 place they type in. The spreadsheet is for many nights at once and for people
 who are not subscribers.
 
-Fill in [`data/observations_template.csv`](https://github.com/jmineau/aurora/blob/main/data/observations_template.csv) — one row per
+Fill in [`data/observations_template.csv`](https://github.com/opennight/opennight/blob/main/data/observations_template.csv) — one row per
 time someone actually looked at the sky. Delete the three EXAMPLE rows first.
 
 ## Columns
