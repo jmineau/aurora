@@ -75,19 +75,24 @@ async def pace(host: str, cost: int) -> None:
         await asyncio.sleep(60.0 - (now - window[0][0]) + 0.05)
 
 
-def day_wait(limit: int) -> int | None:
-    """Seconds until fewer than *limit* calls were made in 24 hours; None if that is so now."""
+def wait_below(limit: int, window_s: float) -> int | None:
+    """
+    Seconds until the last *window_s* (a day at most) hold fewer than *limit* calls.
+
+    None if that is so now.
+    """
     now = time.monotonic()
     while _day and now - _day[0][0] >= 86_400:
         _day.popleft()
-    spent = sum(c for _, c in _day)
+    recent = [(t, c) for t, c in _day if now - t < window_s]
+    spent = sum(c for _, c in recent)
     if spent < limit:
         return None
-    for t, c in _day:
+    for t, c in recent:
         spent -= c
         if spent < limit:
-            return int(86_400 - (now - t)) + 1
-    return 86_400
+            return int(window_s - (now - t)) + 1
+    return int(window_s)
 
 
 async def get(

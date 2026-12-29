@@ -159,11 +159,12 @@ ingress:
   uses about 72 a day, the default map about 3,200 while people are looking at
   it, each new point someone clicks 8, and each "Best
   spots within 3 h" search about 150 (twice that in a new area without the
-  elevation raster). Point checks and searches stop once the server has made
-  7,000 calls in 24 hours, so that visitors cannot use up what the alerts need.
+  elevation raster). Visitors together get at most 500 point checks and 30
+  searches a day, and none once the server has made 7,000 calls in 24 hours or
+  3,500 in an hour, so that they cannot use up what the alerts need.
   With a busy dashboard about 40 subscribers fit; with a quiet one, about 100.
-  A subscription with a drive limit can use several hundred an hour on a night
-  with a strong aurora.
+  A subscription with a drive limit uses about 150 an hour more on a night when
+  the aurora could be seen from its area.
 - **Drive times and the road check** for subscriptions with a drive limit come
   from the [OSRM](https://project-osrm.org/) project's public demo server: for
   non-commercial use, at most one request a second, with no promise that it is

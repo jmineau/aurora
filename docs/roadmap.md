@@ -182,17 +182,18 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     where that needs no credentials.
 - [ ] **Phase 3: public email sign-up**: double opt-in, caps, privacy page.
   Needs a sending domain with SPF/DKIM.
-- [~] **Count the daily Open-Meteo allowance.** The last 24 hours are counted, and
-  the public searches stop at 7,000 calls. The count starts again at a restart,
-  the 5,000 an hour are not counted, and the alerts and the map have no stop of
-  their own. Left: show it on the admin page, before raising the subscription
-  count. If it gets
+- [~] **Count the daily Open-Meteo allowance.** The calls of the last
+  24 hours are counted, and the public searches stop at 7,000, or at 3,500 in an
+  hour. The count starts again at a restart, look-ups in the archives (old
+  reports, `aurora-import`) are not in it, and the alerts and the map have no
+  stop of their own. Left: show it on the admin page, before raising the
+  subscription count. If it gets
   tight, raise `openmeteo.FORECAST_TTL_S`.
 - [ ] **Nearby search budget.** About 150 Open-Meteo calls per uncached search,
-  and searches stop once the server has made 7,000 calls in 24 hours (repeating
-  one within 50 minutes is free). That is about 25 a day beside a busy map. A
-  popular site needs a paid Open-Meteo plan, a coarser lattice, or a shared tile
-  cache.
+  capped at 30 searches a day for the whole server, or fewer when its weather
+  allowance runs low: about 25 beside a busy map (repeating one of the last ten
+  areas within 50 minutes is free). A popular site needs a paid Open-Meteo plan,
+  a coarser lattice, or a shared tile cache.
 - [ ] **Viewpoint limits.** "Best spots" sees only the three rasters: no lakes,
   roads, land ownership or closures. A dark flat lake wins (it puts spots on the
   Great Salt Lake), and it favours summits. Needs a land/water mask and a

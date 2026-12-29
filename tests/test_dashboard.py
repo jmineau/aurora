@@ -726,13 +726,14 @@ class TestPoint:
             == 200
         )
 
+    @pytest.mark.parametrize("ceiling", ["_SEARCH_CEILING", "_SEARCH_CEILING_HOUR"])
     def test_stops_when_the_server_has_used_its_weather_allowance(
-        self, web, point_checker, monkeypatch
+        self, web, point_checker, ceiling
     ):
         """Whatever made the calls: the rest of the day's is for the alerts."""
         params = {"lat": 40, "lon": -100}
         assert web.get("/api/public/point", params=params).status_code == 200
-        openmeteo._day.append((time.monotonic(), public_api._SEARCH_CEILING))
+        openmeteo._day.append((time.monotonic(), getattr(public_api, ceiling)))
         for path in ("point", "tonight", "nearby"):
             r = web.get(f"/api/public/{path}", params={"lat": 50, "lon": -100})
             assert r.status_code == 429, path
@@ -1623,6 +1624,22 @@ class TestNearby:
         assert search(45.0) == 429  # another area costs
         monkeypatch.setattr(public_api._nearby_paid, "ttl_s", 0.0)
         assert search(41.7) == 429
+
+    def test_free_repeats_cannot_pass_the_weather_allowance(self, near, monkeypatch):
+        def search(lat):
+            public_api._nearby_cache.clear()  # its ten minutes are over
+            params = {"lat": lat, "lon": -111.8}
+            return near.get("/api/public/nearby", params=params).status_code
+
+        monkeypatch.setattr(
+            public_api, "_nearby_budget", common.Budget(per_minute=99, per_day=11)
+        )
+        lats = [30.0 + i for i in range(11)]
+        assert [search(lat) for lat in lats] == [200] * 11
+        assert search(lats[0]) == 429  # ten areas are free to repeat, not eleven
+        assert search(lats[-1]) == 200
+        openmeteo._day.append((time.monotonic(), public_api._SEARCH_CEILING))
+        assert search(lats[-1]) == 429  # nor any once the allowance is used
 
     async def test_simultaneous_free_searches_fetch_an_area_once(
         self, near, monkeypatch

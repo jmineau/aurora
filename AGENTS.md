@@ -341,7 +341,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   cost)`**, cost being the number of coordinates. The free tier counts each
   coordinate as a call (600 a minute, 10,000 a day per IP), so all callers share
   one limiter. It also counts the last 24 hours: the public searches stop at
-  `api._SEARCH_CEILING`, which keeps the rest for the alerts and the map.
+  `public/api.py`'s `_SEARCH_CEILING` and `_SEARCH_CEILING_HOUR`, which keeps the rest for the alerts and the map.
 - **Cloud, water vapour and AOD come from a shared `HourlyCache`**: three days of
   hourly forecast per coordinate, reused for an hour. The cycle calls
   `checker.prefetch(locations)` first, so each `check` reads the cache; a

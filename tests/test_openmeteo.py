@@ -285,14 +285,22 @@ async def test_the_day_counts_every_host_and_forgets_after_24_hours(monkeypatch)
     client = httpx.AsyncClient(
         transport=httpx.MockTransport(lambda request: httpx.Response(200, json={}))
     )
-    assert openmeteo.day_wait(1) is None
+    day = 86_400
+    assert openmeteo.wait_below(1, day) is None
     await openmeteo.get(client, "https://api.test/v1/forecast", {}, 60)
     now += 3600
     await openmeteo.get(client, "https://air.test/v1/air-quality", {}, 40)
-    assert openmeteo.day_wait(101) is None
-    assert openmeteo.day_wait(100) == 86_400 - 3600 + 1  # until the first is a day old
-    assert openmeteo.day_wait(40) == 86_400 + 1  # both have to go
+    assert openmeteo.wait_below(101, day) is None
+    assert (
+        openmeteo.wait_below(100, day) == 86_400 - 3600 + 1
+    )  # until the first is a day old
+    assert openmeteo.wait_below(40, day) == 86_400 + 1  # both have to go
+    assert openmeteo.wait_below(41, 3600) is None  # the last hour holds the 40 only
+    assert openmeteo.wait_below(40, 3600) == 3601
     now += 86_400 - 3600
-    assert openmeteo.day_wait(100) is None and openmeteo.day_wait(40) is not None
+    assert (
+        openmeteo.wait_below(100, day) is None
+        and openmeteo.wait_below(40, day) is not None
+    )
     now += 3600
-    assert openmeteo.day_wait(1) is None and not openmeteo._day
+    assert openmeteo.wait_below(1, day) is None and not openmeteo._day
