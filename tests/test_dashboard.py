@@ -468,6 +468,13 @@ class TestConditions:
         assert member_page("public.example.org") is False
         assert 'id="member-link" href="/account" hidden' in web.get("/").text
 
+    @pytest.mark.parametrize("name", ["dashboard", "meteors", "sky"])
+    def test_a_slow_lookup_does_not_replace_a_newer_place(self, web, name):
+        """Found or failed, a name search and a location each check that nothing newer was asked for."""
+        js = web.get(f"/static/{name}.js").text
+        assert js.count("var mine = ++choice;") == 2
+        assert js.count("if (mine !== choice) return;") == 4
+
     def test_every_page_has_the_same_links(self, web, monkeypatch):
         """Each link is hidden until nav.js knows that its page is there for this visitor."""
         links = {"/": "Aurora", "/meteors": "Meteors", "/sky": "Sky chart"}

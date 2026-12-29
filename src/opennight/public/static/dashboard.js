@@ -625,7 +625,9 @@
 
   // `home` is the signed-in member's own place, shown without being asked: it
   // stays out of the address bar, which people copy.
+  var choice = 0;   // counts the places asked for: a slow lookup must not replace a newer one
   function selectPoint(lat, lon, pan, label, home) {
+    choice++;
     lat = Math.round(lat * 10) / 10;
     lon = Math.round((((lon + 180) % 360 + 360) % 360 - 180) * 10) / 10;
     state.point = { lat: lat, lon: lon };
@@ -671,10 +673,13 @@
       return;
     }
     searchMsg("Searching…");
+    var mine = ++choice;
     getJSON("/api/public/locate?q=" + encodeURIComponent(q)).then(function (r) {
+      if (mine !== choice) return;
       searchMsg("");
       selectPoint(r.lat, r.lon, true, q);
     }).catch(function (err) {
+      if (mine !== choice) return;
       searchMsg(err.status === 429 ? busy("The place search", err) + " You can still enter lat, lon." : err.message);
     });
   });
@@ -688,11 +693,14 @@
   $("locate-me").addEventListener("click", function () {
     if (!navigator.geolocation) { searchMsg("This browser cannot share a location."); return; }
     searchMsg("Asking your device for its location…");
+    var mine = ++choice;
     navigator.geolocation.getCurrentPosition(function (pos) {
+      if (mine !== choice) return;
       searchMsg("");
       // Rounded to 0.1° (about 10 km) before it leaves the browser.
       selectPoint(pos.coords.latitude, pos.coords.longitude, true, "Your location");
     }, function () {
+      if (mine !== choice) return;
       searchMsg("Location was not shared. Search for a place or click the map instead.");
     }, { maximumAge: 600000, timeout: 15000 });
   });
@@ -790,7 +798,7 @@
     // A signed-in member starts at their own first place.
     navMember.then(function (me) {
       var mine = me && me.subscriptions.filter(function (s) { return s.active; })[0];
-      if (mine && !state.point) selectPoint(mine.lat, mine.lon, false, mine.address, true);
+      if (mine && !choice) selectPoint(mine.lat, mine.lon, false, mine.address, true);
     });
   }
   refresh();
