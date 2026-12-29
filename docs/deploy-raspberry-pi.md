@@ -153,17 +153,20 @@ line by
 ExecStart=/home/pi/.local/bin/uv run --no-dev opennight serve
 ```
 
-Then update and restart:
+Then update and restart, in the folder you already have (`/home/pi/aurora` in the
+older guide). Don't clone again: a new folder has no `.env` and starts an empty
+database, and your alerts stop.
 
 ```bash
 sudo systemctl daemon-reload      # the running server is not touched yet
-cd /home/pi/opennight && git pull && uv sync --no-dev && sudo systemctl restart aurora
+cd /home/pi/aurora && git pull && uv sync --no-dev && sudo systemctl restart aurora
 ```
 
 - Your scripts and cron jobs that call the old commands need the new ones:
   `opennight calibrate`, `opennight import`, `opennight photos`.
-- The unit can keep its name: use `aurora` where this guide says `opennight` in
-  a `systemctl` or `journalctl` command.
+- Keep the unit's name, and its `WorkingDirectory` as it is: use `aurora` where
+  this guide says `opennight` in a `systemctl` or `journalctl` command. Don't add
+  an `opennight.service` beside it, or two servers use one database.
 - `.env`, the database (still `aurora.db`) and everything in `data/` stay as they
   are, and members stay signed in.
 

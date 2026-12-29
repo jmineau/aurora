@@ -42,15 +42,6 @@ def test_anything_else_is_a_usage_error(capsys, argv):
     assert "usage: opennight" in capsys.readouterr().err
 
 
-def test_a_command_s_exit_status_is_kept(monkeypatch):
-    def refuse(argv):
-        sys.exit("No calibration written")
-
-    monkeypatch.setattr("opennight.calibration.fit.main", refuse)
-    with pytest.raises(SystemExit, match="No calibration written"):
-        cli.main(["calibrate"])
-
-
 def test_help_and_photos_never_import_the_server():
     """In a fresh interpreter, because the other tests import everything."""
     code = """

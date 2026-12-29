@@ -1,10 +1,5 @@
 """
-The ``opennight`` command.
-
-    opennight serve       run the server
-    opennight calibrate   fit the model to the logged observations
-    opennight import      give past sightings and waiting reports their conditions
-    opennight photos      list the public photos, or take one down
+The ``opennight`` command: ``serve``, ``calibrate``, ``import`` and ``photos``.
 
 Each job has its own module and parser.  Only the one asked for is imported, so
 ``opennight --help`` is quick and the other commands never load the server.

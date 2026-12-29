@@ -188,17 +188,18 @@ git pull && docker compose up -d --build   # update
 ```
 
 **Updating from before the rename.** The compose service was called `aurora`.
-Stop it before you pull, or its container keeps the port and the new one cannot
-start:
+Stop it, or its container keeps the port and the new one cannot start. Stay in
+the folder you have, since a new clone has an empty `data/`:
 
 ```bash
-docker compose down
+docker compose down --remove-orphans   # also stops it if you pulled first
 git pull && docker compose up -d --build
 ```
 
 Nothing in `.env` or `data/` changes: the database is still `aurora.db` and the
 variables for compose still start with `AURORA_`. In your own scripts, `aurora`
-becomes `opennight` after `docker compose exec` or `run`, and the commands are
+becomes `opennight` after `docker compose exec` or `run` and in a
+`docker-compose.override.yml`, and the commands are
 `opennight calibrate`, `opennight import` and `opennight photos`.
 
 Back up the `data/` folder. Copy the database with SQLite's own backup so a
