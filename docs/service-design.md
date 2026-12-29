@@ -1,4 +1,4 @@
-# Service design: from one server to aurora.mineau.net
+# Service design: from one server to opennight.app
 
 How OpenNight becomes a hosted service with a public dashboard, self-service
 alerts and an admin page, while staying something another person can run on
@@ -8,7 +8,7 @@ The dashboard, its public API, an admin page and a member page, where
 an email subscriber signs in by a mailed code, changes their own alerts and
 reports what they saw, exist. Public sign-up, the unsubscribe link, most admin actions and the public
 address do not yet: those sections are proposals.
-What is left to build is in the [roadmap](roadmap.md#web-service-auroramineaunet);
+What is left to build is in the [roadmap](roadmap.md#web-service-opennightapp);
 choices that are the owner's are in
 [Decisions for the owner](#decisions-for-the-owner).
 
@@ -17,7 +17,7 @@ choices that are the owner's are in
 | Question | Recommendation |
 |---|---|
 | How is the Pi exposed? | **Cloudflare Tunnel**, with only the public paths routed. |
-| Admin authentication | **HTTP Basic auth with one password** (`ADMIN_PASSWORD`), or **the owner's own member sign-in** (`ADMIN_EMAIL`); off unless one is set. `/admin` is best left off the public tunnel and reached over Tailscale; with the member sign-in it can be published. |
+| Admin authentication | **HTTP Basic auth with one password** (`ADMIN_PASSWORD`), or **the owner's own member sign-in** (`ADMIN_EMAIL`); off unless one is set. With the member sign-in `/admin` can be published; with the password alone, leave it off the public tunnel and reach it over Tailscale. |
 | Member sign-in | **A short code mailed to the subscriber** and typed into `/account`, no passwords. Built: see [Member sign-in](#member-sign-in). |
 | Public sign-up | **Email only, double opt-in**, with an unsubscribe link in every alert. SMS and inReach stay admin-created. |
 | Abuse limits | Edge rate limits per visitor, plus server-wide budgets in the app for anything that costs an upstream call or sends a message. |
@@ -266,7 +266,7 @@ How it works, and why:
 
 What it does not cover yet: SMS and inReach recipients have a `Recipient` row
 and a token but no way to be sent a code, and a member cannot add or remove a
-place ([roadmap](roadmap.md#web-service-auroramineaunet)).
+place ([roadmap](roadmap.md#web-service-opennightapp)).
 Two email recipients cannot be merged into one from the page. Not tested: that
 every mail client keeps the `#` part of the confirm and undo links.
 
@@ -342,7 +342,7 @@ without opening the home network.
 
 | | Tailscale Funnel | Cloudflare Tunnel | Small VPS reverse proxy |
 |---|---|---|---|
-| Custom domain (aurora.mineau.net) | **No.** Funnel serves only the `*.ts.net` name; a CNAME to it fails TLS. | Yes | Yes |
+| Custom domain (opennight.app) | **No.** Funnel serves only the `*.ts.net` name; a CNAME to it fails TLS. | Yes | Yes |
 | Cost | Free | Free | ~$4–6 a month |
 | Inbound ports on the home router | None | None | None (the Pi dials out to the VPS over WireGuard or Tailscale) |
 | Hides the home IP | Yes | Yes | Yes |
@@ -350,7 +350,7 @@ without opening the home network.
 | Edge caching and rate limiting | No | Yes, free tier | Do it yourself |
 | DDoS absorption | Limited, bandwidth-capped | Yes | The VPS takes it |
 | Extra thing to run | Nothing (Tailscale is already on the Pi) | `cloudflared` on the Pi (arm64 package) | A server to patch, plus a tunnel |
-| Dependency | Tailscale | Cloudflare terminates TLS and sees the traffic; mineau.net's DNS must be on Cloudflare | A VPS provider |
+| Dependency | Tailscale | Cloudflare terminates TLS and sees the traffic; the domain's DNS must be on Cloudflare | A VPS provider |
 
 **Recommendation: Cloudflare Tunnel.**
 
@@ -362,29 +362,32 @@ without opening the home network.
   for `/api/public/*`, a popular night is served mostly from Cloudflare's edge
   and the Pi sees a trickle.
 - The cost is a dependency on Cloudflare, which must run DNS for the whole zone
-  (the free plan cannot take over one subdomain). mineau.net's already is there.
+  (the free plan cannot take over one subdomain). opennight.app's is there.
 
-Keep **Tailscale for the admin**: `/admin` stays off the tunnel and is opened
-over the tailnet, as the private JSON API is.
+The private JSON API stays off the tunnel and is reached over Tailscale. The
+admin page is on it for opennight.app, where the owner opens it with the member
+sign-in. A host who opens it with the password alone should leave `admin$` and
+`api/admin/` out of the path rule below.
 
 Tailscale Funnel remains fine for what the deploy guide already uses it for (a
 webhook URL for Twilio) and for a self-hoster who is happy with a `ts.net`
 address. The VPS route is the choice for a self-hoster who will not use
 Cloudflare; the app does not care which is in front of it.
 
-Ingress sketch (phase 1; `cloudflared` config, not applied anywhere yet):
+Ingress sketch (`cloudflared` config, not applied anywhere yet):
 
 ```yaml
 ingress:
-  - hostname: aurora.mineau.net
-    path: ^/($|static/|api/public/|sms/inbound$)
+  - hostname: opennight.app
+    path: ^/($|gallery$|account$|account/observations$|admin$|static/|api/(public|member|admin)/)
     service: http://localhost:8002
   - service: http_status:404
 ```
 
-The member page is not in this list. To let members in from the public name,
-add `account$` and `api/member/` to the path rule and rate-limit
-`/api/member/code` and `/api/member/signin` per visitor at the edge.
+Rate-limit `/api/member/code` and `/api/member/signin` per visitor at the edge:
+the app's own limits on them are for the whole server, so one visitor could use
+up the sign-in codes for everyone. Add `sms/inbound$` to the path only when
+Twilio should reach the server by this name.
 
 The path rule is the second lock. The first must be in the app (next section),
 because anything that can reach `localhost:8002` bypasses the tunnel's rules.
@@ -398,8 +401,9 @@ mode. **Required before exposure**:
 1. Set `ADMIN_PASSWORD`.
 2. Do not set `TWILIO_VALIDATE_SIGNATURE=false`, and check that signatures are
    verified against the public `https://` URL, not the tunnel's internal one.
-3. Run uvicorn with `--proxy-headers` and trust only the tunnel, so logs show
-   real client addresses.
+3. Run the tunnel on the same machine as the server. uvicorn takes the visitor's
+   address from a proxy on 127.0.0.1 only, which is its default, so the log then
+   shows real client addresses.
 4. Open every page in a browser and look for anything the policy blocks.
 5. Decide the map tile source (see decisions): OpenStreetMap's own tile servers
    are for light use.
@@ -454,7 +458,7 @@ database never holds anyone's house.
 ## Build order
 
 The phases, each shippable on its own, are in the
-[roadmap](roadmap.md#web-service-auroramineaunet): go public read-only, then
+[roadmap](roadmap.md#web-service-opennightapp): go public read-only, then
 admin actions, then public email sign-up. The last two can swap if public
 sign-up matters more than admin comfort. Sign-up needs working SMTP with a
 sending domain that has SPF and DKIM: confirmation emails from a personal Gmail
@@ -462,12 +466,14 @@ would land in spam and risk the account.
 
 ## Decisions for the owner
 
-1. **Is the admin page reachable only over Tailscale** (recommended), or also
-   at aurora.mineau.net/admin behind Cloudflare Access?
-2. **Public sign-up: open to anyone, or invite-only?** And is email-only
-   acceptable for the public, with SMS and inReach admin-created?
+1. **Is the admin page reachable only over Tailscale**, or also on the public
+   name? Decided for opennight.app: on the public name, with the member sign-in.
+2. **Public sign-up: open to anyone, or invite-only?** Decided for the start:
+   anyone can look, and only people the owner invites get alerts. Still open: is
+   email-only acceptable for the public later, with SMS and inReach
+   admin-created?
 3. **Which mailbox sends public email?** Confirmation and alert emails to
-   strangers want an address at mineau.net with SPF and DKIM, not a personal
+   strangers want an address at the service's own domain with SPF and DKIM, not a personal
    Gmail.
 4. **Caps to start with**: active subscriptions (at most what the
    [Open-Meteo allowance](self-hosting.md#6-know-the-limits) carries), locations
