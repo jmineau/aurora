@@ -628,6 +628,7 @@
   var choice = 0;   // counts the places asked for: a slow lookup must not replace a newer one
   function selectPoint(lat, lon, pan, label, home) {
     choice++;
+    searchMsg("");
     lat = Math.round(lat * 10) / 10;
     lon = Math.round((((lon + 180) % 360 + 360) % 360 - 180) * 10) / 10;
     state.point = { lat: lat, lon: lon };
@@ -664,11 +665,10 @@
     var q = $("q").value.trim();
     if (q.length < 2) return;
     var picked = $("q").picked;   // Enter again on a suggestion: no lookup needed
-    if (picked) { searchMsg(""); selectPoint(picked.lat, picked.lon, true, picked.label); return; }
+    if (picked) { selectPoint(picked.lat, picked.lon, true, picked.label); return; }
     var ll = /^(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)$/.exec(q);   // "lat, lon": no lookup needed
     if (ll) {
       if (Math.abs(+ll[1]) > 90 || Math.abs(+ll[2]) > 180) { searchMsg("Latitude is ±90, longitude ±180."); return; }
-      searchMsg("");
       selectPoint(+ll[1], +ll[2], true);
       return;
     }
@@ -676,7 +676,6 @@
     var mine = ++choice;
     getJSON("/api/public/locate?q=" + encodeURIComponent(q)).then(function (r) {
       if (mine !== choice) return;
-      searchMsg("");
       selectPoint(r.lat, r.lon, true, q);
     }).catch(function (err) {
       if (mine !== choice) return;
@@ -685,7 +684,6 @@
   });
 
   $("q").addEventListener("place", function (e) {
-    searchMsg("");
     $("q").blur();   // a phone's keyboard would cover the answer
     selectPoint(e.detail.lat, e.detail.lon, true, e.detail.label);
   });
@@ -696,7 +694,6 @@
     var mine = ++choice;
     navigator.geolocation.getCurrentPosition(function (pos) {
       if (mine !== choice) return;
-      searchMsg("");
       // Rounded to 0.1° (about 10 km) before it leaves the browser.
       selectPoint(pos.coords.latitude, pos.coords.longitude, true, "Your location");
     }, function () {

@@ -472,6 +472,7 @@ class TestConditions:
     def test_a_slow_lookup_does_not_replace_a_newer_place(self, web, name):
         """Found or failed, a name search and a location each check that nothing newer was asked for."""
         js = web.get(f"/static/{name}.js").text
+        assert js.count("    choice++;\n") == 1  # whatever else picks a place
         assert js.count("var mine = ++choice;") == 2
         assert js.count("if (mine !== choice) return;") == 4
 
