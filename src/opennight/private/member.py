@@ -1,0 +1,1461 @@
+"""
+The member page: a subscriber signs in with a mailed code and changes their own alerts.
+
+    GET   /account                         the page (static HTML)
+    GET   /account/observations            the page of all my reports (static HTML)
+    POST  /api/member/code                 mail me a sign-in code
+    POST  /api/member/signin               trade the code for my sign-in token
+    GET   /api/member/me                   my address, subscriptions and last reports
+    PATCH /api/member/subscriptions/{id}   threshold, drive limit, on or off
+    POST  /api/member/observations         I looked, at one of my places or elsewhere: saw it or not
+    GET   /api/member/observations         all my reports, for the map and the table
+    PUT   /api/member/observations/{id}/photo     my photo of that night (JPEG); also GET, DELETE
+    PUT   /api/member/observations/{id}/photo/public   show it to everyone; DELETE stops
+    POST  /api/member/pause                turn all my subscriptions off
+    POST  /api/member/token                new token; every other browser is signed out
+    POST  /api/member/email                mail a confirm link to a new address
+    POST  /api/member/email/confirm        the new address agrees: change it
+    POST  /api/member/email/undo           the old address takes the change back
+
+**Off by default.**  With ``PUBLIC_BASE_URL`` unset every route here answers 404.
+
+There are no passwords.  The page mails a short code to the address and trades
+it for the member's token.  The code works for a few minutes and a few tries;
+the token is never mailed.  The page's script keeps the token in the browser
+and sends it as ``Authorization: Bearer``; no cookie, so another site cannot
+act as the member.  Why is in docs/service-design.md.
+
+Two routers.  ``router`` needs a valid token and every query on it filters on
+that member's ``Recipient.id`` (observations, which have none, on the member's
+address).  ``unguarded`` needs none: the page itself, which
+holds no data, the code request, which holds none either (it says when no
+alerts go to an address, a few times a day), the
+sign-in, which needs the code, and the confirmation and the undo of an email
+change, which need the token mailed to the new and to the old address.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import datetime as dt
+import logging
+import secrets
+import time
+from pathlib import Path
+
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Request,
+    Response,
+)
+from fastapi.responses import FileResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    Field,
+    field_validator,
+    model_validator,
+)
+from sqlalchemy import or_, update
+from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.orm import Session
+from sqlalchemy.orm.query import RowReturningQuery
+from starlette.requests import ClientDisconnect
+
+from opennight import channels, lattice, messages, observations, photos
+from opennight.channels.email import normalize_address
+from opennight.config import settings
+from opennight.db import (
+    AlertLog,
+    Observation,
+    ReachSite,
+    Recipient,
+    Subscription,
+    get_db,
+    new_token,
+    utcnow,
+)
+from opennight.factors.weather import ARCHIVE_START
+from opennight.geocoding import parse_latlon
+from opennight.private import admin
+from opennight.public.common import (
+    CONTENT_SECURITY_POLICY,
+    STATIC_DIR,
+    Budget,
+    locate,
+    too_many,
+)
+from opennight.score import _darkness
+
+log = logging.getLogger(__name__)
+
+_bearer = HTTPBearer(auto_error=False)
+_NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+_PAGE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    # The token of an email-change link is in the fragment, which is never sent; this covers the rest.
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+}
+
+# The code request is open to anyone who can reach the server, and the confirm
+# link of an email change goes to an address a member typed.  Each of those
+# mails comes out of the allowance the alerts need: a sign-in code once a
+# minute and ten times a day per address, a confirm link once an hour per
+# member and address while the last one still works, and one cap on both for
+# the whole server (5 a minute, 100 a day).  A member's confirm links have an
+# allowance of their own under that cap, or one sign-in could use it all up
+# and stop everyone's codes.
+# shortcut: in memory, so all of them reset on restart; move to the database if a restart is ever used to get around them.
+_LINK_GAP_S = 3600.0
+_link_sent: dict[str, float] = {}
+_CONFIRMS_PER_DAY = 10  # tries, sent or not
+_confirms_sent: dict[str, Budget] = {}  # by member id
+_code_sent: dict[str, Budget] = {}
+_link_budget = Budget(per_minute=5, per_day=100)
+# How often the code request says that no alerts go to an address.  Past it
+# the answer is the one a member gets, so it no longer tells them apart.
+_no_alerts_budget = Budget(per_minute=5, per_day=50)
+# A sign-in code: six of the letters and digits that are not read as each
+# other (no 0 O, 1 I L), so about 9e8 of them.  With five tries a code and the
+# limits above, guessing one is out of reach.
+_CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+_CODE_TTL = dt.timedelta(minutes=15)
+_CODE_TRIES = 5
+CODE_ANSWER = (
+    "If this server knows that address, a sign-in code is on its way. "
+    f"It works for {_CODE_TTL.seconds // 60} minutes. A new one can be sent after a minute."
+)
+NO_ALERTS = (
+    "No alerts go to that address, so no code was sent. "
+    "Use the address your alerts or your invite came to."
+)
+_BAD_CODE = "That code is wrong or too old. Ask for a new one."
+EMAIL_ANSWER = (
+    "A confirmation link is on its way to that address. It is sent at most "
+    "once an hour. Your alerts keep going to the old address until the link "
+    "is opened and confirmed."
+)
+_CONFIRM_TTL = dt.timedelta(hours=24)
+# How long the old address can take a change back.  No second change in that
+# time, or whoever made the first could put the undo out of reach.
+_UNDO_TTL = dt.timedelta(days=7)
+_DEAD_LINK = "That link has been used or is too old."
+# How far back a night can be reported where the server logged the sky; a place
+# typed in goes back to ARCHIVE_START.
+_REPORT_WINDOW = dt.timedelta(days=7)
+# A phone's clock may be a little ahead of the server's.
+_CLOCK_SLACK = dt.timedelta(minutes=5)
+# Place names typed into a report go to Nominatim, which allows one request a second.
+_place_budget = Budget(per_minute=10, per_day=200)
+# How many reports the page lists.
+_LAST_REPORTS = 10
+# How many the page of all reports gets.
+_ALL_REPORTS = 1000
+# A photo: what the page's 2400 px JPEG comes to, with room.  photo.js has
+# the same number.
+_PHOTO_BYTES = 3_000_000
+# 600 MB a member at most.
+_PHOTOS_PER_MEMBER = 200
+# How long a photo's body may take to arrive.
+_PHOTO_SECONDS = 60
+# How many places a member's page may hold.
+_MAX_PLACES = 5
+# How many "worth the drive" alerts the page offers as places to report at.
+_LAST_SITES = 5
+# How long after its alert a report at the alert's site may be: that night.
+_ALERT_NIGHT = dt.timedelta(hours=12)
+
+
+def reset() -> None:
+    """Forget when links and codes were sent (tests)."""
+    _link_sent.clear()
+    _confirms_sent.clear()
+    _code_sent.clear()
+    _link_budget._calls.clear()
+    _no_alerts_budget._calls.clear()
+    _place_budget._calls.clear()
+
+
+# ── Who is asking ─────────────────────────────────────────────────────────────
+
+
+def require_enabled() -> None:
+    """404 when the member page is not configured."""
+    if not settings.member_enabled:
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
+def require_member(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    db: Session = Depends(get_db),
+) -> Recipient:
+    """404 when the member page is not configured, 401 without a valid token."""
+    require_enabled()
+    member = (
+        db.query(Recipient)
+        .filter(
+            Recipient.manage_token == credentials.credentials,
+            # A closed account has no valid token, whatever route gave it one.
+            Recipient.barred_at.is_(None),
+        )
+        .first()
+        if credentials
+        else None
+    )
+    if member is None:
+        raise _signed_out()
+    return member
+
+
+def _signed_out() -> HTTPException:
+    return HTTPException(
+        status_code=401,
+        detail="Sign in with a code from your email.",
+        headers=_NO_STORE | {"WWW-Authenticate": "Bearer"},
+    )
+
+
+_NO_PENDING = {
+    Recipient.pending_address: None,
+    Recipient.pending_token: None,
+    Recipient.pending_expires_at: None,
+}
+_NO_UNDO = {
+    Recipient.undo_address: None,
+    Recipient.undo_token: None,
+    Recipient.undo_expires_at: None,
+}
+_NO_CODE: dict = {
+    Recipient.signin_code: None,
+    Recipient.signin_expires_at: None,
+    Recipient.signin_tries: None,
+}
+
+
+def _write(db: Session, member: Recipient, values: dict) -> bool:
+    """
+    Change *member*'s row, but only if its sign-in token is still the one read.
+
+    A request reads the row and writes it in separate steps, and another
+    request can finish in between.  A confirm, an undo and "Sign out everywhere else" each
+    replace the token, so a write that was decided before one of them does
+    nothing after it, and the caller refuses.  Call it before this request
+    commits anything: a commit makes ``member`` read the row again.
+    """
+    return bool(
+        db.query(Recipient)
+        .filter(
+            Recipient.id == member.id,
+            Recipient.manage_token == member.manage_token,
+        )
+        .update(values)
+    )
+
+
+def _no_store(response: Response) -> None:
+    response.headers.update(_NO_STORE)
+
+
+unguarded = APIRouter(dependencies=[Depends(require_enabled)])
+router = APIRouter(
+    prefix="/api/member",
+    tags=["member"],
+    dependencies=[Depends(require_member), Depends(_no_store)],
+)
+
+
+# ── Schemas ───────────────────────────────────────────────────────────────────
+
+
+class EmailIn(BaseModel):
+    email: str = Field(max_length=254)
+
+
+class SignInRequest(EmailIn):
+    code: str = Field(max_length=40)
+    """As mailed; case, spaces and the hyphen do not matter."""
+
+
+class MailedOut(BaseModel):
+    detail: str
+
+
+class ConfirmRequest(BaseModel):
+    token: str = Field(max_length=100)
+
+
+class SubscriptionOut(BaseModel):
+    id: int
+    address: str
+    """The place as it was typed when subscribing."""
+    lat: float
+    lon: float
+    threshold: float
+    max_drive_minutes: int | None
+    active: bool
+    score: float | None
+    """The last check's score there; None when that was over an hour ago."""
+
+
+class ObservationIn(BaseModel):
+    model_config = {"str_strip_whitespace": True}
+
+    subscription_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
+    """The place: one of the member's own subscriptions, or"""
+    alert_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
+    """the site one of their "worth the drive" alerts sent them to, or"""
+    location: str | None = Field(default=None, min_length=2, max_length=200)
+    """a place name or "lat,lon" anywhere else."""
+    observed_at: AwareDatetime
+    """When they looked.  A time without a UTC offset is refused: it would link to the wrong hour."""
+    saw_aurora: bool
+    intensity: int | None = Field(default=None, ge=0, le=3)
+    """0 nothing, 1 faint or camera only, 2 visible glow, 3 bright."""
+    note: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def _one_place(self) -> ObservationIn:
+        places = (self.subscription_id, self.alert_id, self.location)
+        if sum(p is not None for p in places) != 1:
+            raise ValueError("Give subscription_id, alert_id or location: one of them.")
+        return self
+
+
+class SkyOut(BaseModel):
+    """What the snapshot an observation is linked to says about the sky."""
+
+    score: float | None
+    """The visibility score, 0 to 100; none for a reconstructed snapshot."""
+    cloud_cover: float | None
+    """Percent."""
+    kp_index: float | None
+    moon_illumination: float | None
+    """0 to 1, and 0 while the moon is down."""
+    reconstructed: bool
+    """True when it was looked up later in the archives, not logged that night."""
+
+
+class ObservationOut(BaseModel):
+    observed_at: dt.datetime
+    """UTC, with its offset."""
+    place: str
+    """The place as the member typed it, in the report or when subscribing, or the site an alert sent them to."""
+    saw_aurora: bool
+    intensity: int | None
+    note: str | None
+    linked: bool
+    """False while a report away from a subscription waits for its conditions."""
+    lat: float | None
+    lon: float | None
+    """Where they stood: the report's own place, else the subscription's."""
+    sky: SkyOut | None
+    """None while not linked."""
+    id: int
+    photo: bool | None
+    """Whether the report has a photo; None when this server keeps no photos."""
+    public: bool
+    """Whether the member shows that photo to everyone."""
+
+
+class AlertedSiteOut(BaseModel):
+    id: int
+    """The ``alert_id`` to report with."""
+    place: str
+    sent_at: dt.datetime
+    """UTC, with its offset."""
+
+
+class MemberOut(BaseModel):
+    channel: str
+    address: str
+    subscriptions: list[SubscriptionOut]
+    alerted_sites: list[AlertedSiteOut]
+    """Where the member's "worth the drive" alerts of the last 7 days sent them, newest first."""
+    observations: list[ObservationOut]
+    """The member's last reports and replies that the fit can use, newest first."""
+    photos: bool
+    """Whether this server keeps photos: the report form then takes one."""
+    is_admin: bool = False
+    """True for the member ADMIN_EMAIL names: the page then links to /admin."""
+
+
+class SubscriptionPatch(BaseModel):
+    """Only the fields that are sent change.  The defaults are never applied."""
+
+    threshold: float = Field(default=30.0, ge=0, le=100)
+    max_drive_minutes: int | None = Field(
+        default=None, ge=0, le=lattice.MAX_DRIVE_MINUTES
+    )
+    """Reach radius in minutes of driving; null or 0 turns reach off."""
+    active: bool = True
+
+    @field_validator("max_drive_minutes")
+    @classmethod
+    def _zero_is_off(cls, v: int | None) -> int | None:
+        return v or None
+
+
+class PlaceIn(BaseModel):
+    place: str = Field(min_length=1, max_length=200)
+    """A town, an address, or "lat,lon"."""
+
+
+class TokenOut(BaseModel):
+    token: str
+
+
+def _subscription_out(db: Session, sub: Subscription) -> SubscriptionOut:
+    last = (
+        db.query(AlertLog)
+        .filter(
+            AlertLog.subscription_id == sub.id,
+            AlertLog.site_id.is_(None),
+            AlertLog.checked_at >= utcnow() - dt.timedelta(hours=1),
+        )
+        .order_by(AlertLog.checked_at.desc())
+        .first()
+    )
+    return SubscriptionOut(
+        id=sub.id,
+        address=sub.address,
+        lat=sub.lat,
+        lon=sub.lon,
+        score=last.visibility_score if last else None,
+        threshold=sub.threshold,
+        max_drive_minutes=sub.max_drive_minutes,
+        active=bool(sub.active),
+    )
+
+
+def _member_out(db: Session, member: Recipient) -> MemberOut:
+    subs = (
+        db.query(Subscription)
+        .filter(
+            Subscription.recipient_id == member.id, Subscription.removed_at.is_(None)
+        )
+        .order_by(Subscription.id)
+    )
+    return MemberOut(
+        channel=member.channel,
+        address=member.address,
+        subscriptions=[_subscription_out(db, s) for s in subs],
+        alerted_sites=[
+            AlertedSiteOut(
+                id=alert.id,
+                place=_site_name(site),
+                sent_at=alert.checked_at.replace(tzinfo=dt.UTC),
+            )
+            for alert, site in _site_alerts(db, member).limit(_LAST_SITES)
+        ],
+        observations=_observations_out(db, member),
+        photos=bool(settings.photo_dir),
+        is_admin=admin.is_admin_member(member),
+    )
+
+
+def _site_name(site: ReachSite) -> str:
+    return site.name or f"{site.lat:.2f}, {site.lon:.2f}"
+
+
+def _site_alerts(
+    db: Session, member: Recipient
+) -> RowReturningQuery[tuple[AlertLog, ReachSite]]:
+    """Select the member's "worth the drive" alerts of the last 7 days, newest first."""
+    return (
+        db.query(AlertLog, ReachSite)
+        .join(Subscription, AlertLog.subscription_id == Subscription.id)
+        .join(ReachSite, AlertLog.site_id == ReachSite.id)
+        .filter(
+            Subscription.recipient_id == member.id,
+            AlertLog.alerted.is_(True),
+            AlertLog.checked_at >= utcnow() - _REPORT_WINDOW,
+        )
+        .order_by(AlertLog.checked_at.desc(), AlertLog.id.desc())
+    )
+
+
+def _observations_out(
+    db: Session, member: Recipient, limit: int = _LAST_REPORTS
+) -> list[ObservationOut]:
+    # An observation has no recipient_id: a member's own are the ones under
+    # their address, which _move keeps in step with the Recipient row.
+    rows = (
+        db.query(Observation, Subscription, AlertLog, ReachSite)
+        .outerjoin(Subscription, Observation.subscription_id == Subscription.id)
+        # An answer to a "worth the drive" alert is about the site, not home.
+        .outerjoin(AlertLog, Observation.alert_log_id == AlertLog.id)
+        .outerjoin(ReachSite, AlertLog.site_id == ReachSite.id)
+        .filter(
+            Observation.recipient == member.address,
+            # A reply that found no alert has neither, and never will.
+            or_(Observation.alert_log_id.is_not(None), Observation.lat.is_not(None)),
+        )
+        .order_by(Observation.observed_at.desc(), Observation.id.desc())
+        .limit(limit)
+    )
+    out = []
+    for obs, home, logged, site in rows:
+        # A report elsewhere, and an answer about a site, carry their own place.
+        lat, lon = obs.lat, obs.lon
+        if lat is None and home is not None:
+            lat, lon = home.lat, home.lon
+        out.append(
+            ObservationOut(
+                observed_at=obs.observed_at.replace(tzinfo=dt.UTC),
+                # "?": a row put in by hand with a snapshot and no place.
+                # Its own coordinates before home's name: POST /report with a
+                # place links to home's sky, and the dot is not at home.
+                place=obs.place
+                or (site and _site_name(site))
+                or (f"{obs.lat:.2f}, {obs.lon:.2f}" if obs.lat is not None else None)
+                or (home and home.address)
+                or "?",
+                saw_aurora=obs.saw_aurora,
+                intensity=obs.intensity,
+                note=obs.note,
+                linked=logged is not None,
+                lat=lat,
+                lon=lon,
+                id=obs.id,
+                photo=obs.photo is not None if settings.photo_dir else None,
+                public=obs.photo_public_at is not None,
+                sky=logged
+                and SkyOut(
+                    score=logged.visibility_score,
+                    cloud_cover=logged.cloud_cover,
+                    kp_index=logged.kp_index,
+                    moon_illumination=logged.moon_illumination,
+                    reconstructed=bool(logged.backfilled),
+                ),
+            )
+        )
+    return out
+
+
+def _locate(place: str) -> tuple[float, float]:
+    """Coordinates of a place a member typed; 422 when there is no such place."""
+    # Coordinates are not searched for, so they are never held up.
+    if parse_latlon(place) is None:
+        wait = _place_budget.take()
+        if wait is not None:
+            raise too_many(wait, "place searches")
+    return locate(place)
+
+
+def _own_subscription(
+    db: Session, member: Recipient, subscription_id: int
+) -> Subscription:
+    """Return the member's subscription with that id, or raise the 404."""
+    sub = (
+        db.query(Subscription)
+        .filter(
+            Subscription.id == subscription_id,
+            Subscription.recipient_id == member.id,
+            Subscription.removed_at.is_(None),
+        )
+        .first()
+    )
+    if sub is None:
+        # The same for an id that does not exist, a removed place and someone else's.
+        raise HTTPException(status_code=404, detail="No such subscription.")
+    return sub
+
+
+# ── Unguarded: the pages and signing in ───────────────────────────────────────
+
+
+@unguarded.get("/account", include_in_schema=False)
+def account_page():
+    return FileResponse(STATIC_DIR / "account.html", headers=_PAGE_HEADERS)
+
+
+@unguarded.get("/account/observations", include_in_schema=False)
+def observations_page():
+    return FileResponse(STATIC_DIR / "observations.html", headers=_PAGE_HEADERS)
+
+
+def _confirms(key: str) -> Budget:
+    """Return the allowance of the member in the *key* of a confirm link."""
+    return _confirms_sent.setdefault(
+        key.split()[0], Budget(_CONFIRMS_PER_DAY, _CONFIRMS_PER_DAY)
+    )
+
+
+def _may_mail(key: str, code: bool = False) -> bool:
+    """
+    Take one member mail from the limits; False if it may not go.
+
+    *key* names what is limited: an address for a sign-in *code*, a member and
+    an address for a confirm link.  429 past the member's own allowance of
+    confirm links: "on its way" would be untrue, and it says nothing of others.
+    """
+    now = time.monotonic()
+    if code:
+        sent = _code_sent.setdefault(key, Budget(per_minute=1, per_day=10))
+        if sent.take(now) is not None:
+            return False
+    elif now - _link_sent.get(key, -_LINK_GAP_S) < _LINK_GAP_S:
+        return False
+    if not settings.email_enabled:
+        # Collect-only would write the link or the code to the log; they must only be mailed.
+        log.warning("A member mail was asked for, but SMTP is not configured.")
+        return False
+    if not code:
+        wait = _confirms(key).take(now)
+        if wait is not None:
+            raise too_many(wait, "email changes")
+    if _link_budget.take() is not None:
+        log.warning("Member mail not sent: the server-wide cap is reached.")
+        return False
+    if not code:
+        _link_sent[key] = now
+    return True
+
+
+def _mail(address: str, subject: str, body: str, key: str = "") -> None:
+    """Send a member mail.  Not an alert, so it does not go through deliver()."""
+    try:
+        channels.get_notifier("email").send(address, subject, body)
+    except Exception as exc:
+        log.error(
+            '"%s" to %s was not sent: %s',
+            subject,
+            channels.mask_recipient(address),
+            exc,
+        )
+        # Let them ask again; the member's allowance for the day and the
+        # server-wide cap still bound the retries.
+        _link_sent.pop(key, None)
+        _code_sent.pop(key, None)
+
+
+@unguarded.post(
+    "/api/member/code",
+    response_model=MailedOut,
+    status_code=202,
+    tags=["member"],
+    summary="Mail a sign-in code to an address that gets email alerts or was invited.",
+    dependencies=[Depends(_no_store)],
+)
+def request_code(
+    req: EmailIn, background: BackgroundTasks, db: Session = Depends(get_db)
+):
+    """
+    Mail a sign-in code, if the address is an email recipient.
+
+    Nothing is ever mailed to a stranger.  An address that gets no alerts is
+    told so (404), or its member would wait for a mail that never comes; that
+    is said a few times a day for the whole server, and past that the answer
+    is the member's, so it does not tell a list of addresses apart.  A closed
+    account answers like an address that gets none.
+    A new code replaces the one before it.
+    """
+    try:
+        address = normalize_address(req.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    member = db.query(Recipient).filter_by(channel="email", address=address).first()
+    # A closed account (opennight photos bar) gets no way back in.
+    if member is None or member.barred_at is not None:
+        if _no_alerts_budget.take() is None:
+            raise HTTPException(status_code=404, detail=NO_ALERTS, headers=_NO_STORE)
+    elif _may_mail(address, code=True):
+        code = "".join(secrets.choice(_CODE_CHARS) for _ in range(6))
+        stored = {
+            Recipient.signin_code: code,
+            Recipient.signin_expires_at: utcnow() + _CODE_TTL,
+            Recipient.signin_tries: 0,
+        }
+        # shortcut: past the cap on "no alerts" this write still makes a member's address answer a little later than an unknown one, at most once a minute; move it after the response if that is ever measured.
+        # Not if "Sign out everywhere else" ran meanwhile: it ends waiting codes.
+        try:
+            written = _write(db, member, stored)
+            db.commit()
+        except OperationalError:
+            # The database was busy and no code was stored: let them ask again.
+            _code_sent.pop(address, None)
+            raise
+        if written:
+            background.add_task(
+                _mail,
+                address,
+                messages.SIGN_IN_SUBJECT,
+                messages.format_sign_in(
+                    f"{code[:3]}-{code[3:]}", _CODE_TTL.seconds // 60
+                ),
+                address,
+            )
+    return MailedOut(detail=CODE_ANSWER)
+
+
+@unguarded.post(
+    "/api/member/signin",
+    response_model=TokenOut,
+    tags=["member"],
+    summary="Sign in with the code that was mailed to an address.",
+    dependencies=[Depends(_no_store)],
+)
+def sign_in(req: SignInRequest, db: Session = Depends(get_db)):
+    """
+    Trade a mailed code for the member's sign-in token.
+
+    One refusal for every reason (no such member, no code, an old one, too
+    many tries, the wrong code), so it says nothing about who is subscribed.
+    """
+    refused = HTTPException(status_code=403, detail=_BAD_CODE)
+    try:
+        address = normalize_address(req.email)
+    except ValueError:
+        raise refused from None
+    code = "".join(c for c in req.code.upper() if c in _CODE_CHARS)
+    # The try is counted and the code read in one statement, before the code
+    # is looked at.  So requests sent together get five tries between them,
+    # and a guess is held against the code it was counted on, not against a
+    # newer one.
+    tried = db.execute(
+        update(Recipient)
+        .where(
+            Recipient.channel == "email",
+            Recipient.address == address,
+            Recipient.barred_at.is_(None),
+            Recipient.signin_expires_at > utcnow(),
+            Recipient.signin_tries < _CODE_TRIES,
+        )
+        .values(signin_tries=Recipient.signin_tries + 1)
+        .returning(Recipient.id, Recipient.signin_code, Recipient.manage_token),
+        execution_options={"synchronize_session": False},
+    ).first()
+    db.commit()
+    # No stored code is never a match, whatever was typed.
+    if (
+        tried is None
+        or not tried.signin_code
+        or not secrets.compare_digest(tried.signin_code, code)
+    ):
+        raise refused
+    # A code works once: for the one request that still finds it, and only
+    # while the token is the one it was mailed for ("Sign out everywhere
+    # else", an email change and a closed account each replace the token).
+    used = (
+        db.query(Recipient)
+        .filter(
+            Recipient.id == tried.id,
+            Recipient.manage_token == tried.manage_token,
+            Recipient.signin_code == tried.signin_code,
+        )
+        .update(_NO_CODE)
+    )
+    db.commit()
+    if not used:
+        raise refused
+    return TokenOut(token=tried.manage_token)
+
+
+def _move(db: Session, member: Recipient, new: str, undo: dict) -> str:
+    """
+    Make *new* the member's address everywhere it is stored; the caller commits.
+
+    Every browser's sign-in, a sign-in code and a change that was waiting stop
+    with it, and *undo* sets or clears the way back.  Returns the new sign-in token.  404 if the
+    link was overtaken by another request, and 409, with nothing changed, if
+    another email recipient has the address.
+    """
+    old, token = member.address, new_token()
+    values = {Recipient.address: new, Recipient.manage_token: token}
+    try:
+        # UNIQUE (channel, address): refused if someone else gets alerts there.
+        moved = _write(db, member, values | _NO_PENDING | _NO_CODE | undo)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="That address already gets alerts from this server, so nothing was changed.",
+        ) from None
+    if not moved:
+        raise HTTPException(status_code=404, detail=_DEAD_LINK)
+    # The check cycle and the replies read these strings, not recipient_id.
+    db.query(Subscription).filter(
+        Subscription.channel == "email", Subscription.recipient == old
+    ).update({Subscription.recipient: new})
+    db.query(Observation).filter(Observation.recipient == old).update(
+        {Observation.recipient: new}
+    )
+    # Let the address ask for a sign-in code at once.
+    _code_sent.pop(new, None)
+    return token
+
+
+@unguarded.post(
+    "/api/member/email/confirm",
+    response_model=TokenOut,
+    tags=["member"],
+    summary="Confirm an email change with the token mailed to the new address.",
+    dependencies=[Depends(_no_store)],
+)
+def confirm_email(
+    req: ConfirmRequest, background: BackgroundTasks, db: Session = Depends(get_db)
+):
+    """
+    Move a member's alerts to the address that was mailed this token.
+
+    Open, because the new mailbox may be read in a browser that is not signed
+    in: holding the token is the proof.  Returns the member's new sign-in
+    token, since the one before it stops working.
+    """
+    member = (
+        db.query(Recipient)
+        .filter(
+            Recipient.pending_token == req.token,
+            Recipient.pending_expires_at > utcnow(),
+        )
+        .first()
+    )
+    if member is None or member.pending_address is None:
+        raise HTTPException(status_code=404, detail=_DEAD_LINK)
+    old, new, undo = member.address, member.pending_address, new_token()
+    token = _move(
+        db,
+        member,
+        new,
+        {
+            Recipient.undo_address: old,
+            Recipient.undo_token: undo,
+            Recipient.undo_expires_at: utcnow() + _UNDO_TTL,
+        },
+    )
+    db.commit()
+    if settings.email_enabled:
+        link = f"{settings.public_base_url}/account#undo={undo}"
+        background.add_task(
+            _mail,
+            old,
+            messages.EMAIL_CHANGED_SUBJECT,
+            messages.format_email_changed(channels.mask_recipient(new), link),
+        )
+    return TokenOut(token=token)
+
+
+@unguarded.post(
+    "/api/member/email/undo",
+    response_model=TokenOut,
+    tags=["member"],
+    summary="Undo an email change with the token mailed to the old address.",
+    dependencies=[Depends(_no_store)],
+)
+def undo_email(
+    req: ConfirmRequest, background: BackgroundTasks, db: Session = Depends(get_db)
+):
+    """
+    Move a member's alerts back to the address a change took them from.
+
+    Open for the reason the confirmation is: after the change the old mailbox
+    cannot sign in.  Returns the member's new sign-in token; the ones the
+    other address was given stop working.
+    """
+    member = (
+        db.query(Recipient)
+        .filter(
+            Recipient.undo_token == req.token,
+            Recipient.undo_expires_at > utcnow(),
+        )
+        .first()
+    )
+    if member is None or member.undo_address is None:
+        raise HTTPException(status_code=404, detail=_DEAD_LINK)
+    left, back = member.address, member.undo_address
+    token = _move(db, member, back, _NO_UNDO)
+    db.commit()
+    if settings.email_enabled:
+        background.add_task(
+            _mail,
+            left,
+            messages.EMAIL_UNDONE_SUBJECT,
+            messages.format_email_undone(channels.mask_recipient(back)),
+        )
+    return TokenOut(token=token)
+
+
+# ── Signed in ─────────────────────────────────────────────────────────────────
+
+
+@router.get(
+    "/me",
+    response_model=MemberOut,
+    summary="My address, my subscriptions and my last reports.",
+)
+def me(member: Recipient = Depends(require_member), db: Session = Depends(get_db)):
+    return _member_out(db, member)
+
+
+@router.patch(
+    "/subscriptions/{subscription_id}",
+    response_model=SubscriptionOut,
+    summary="Change one of my subscriptions: threshold, drive limit, on or off.",
+)
+def update_subscription(
+    subscription_id: int,
+    patch: SubscriptionPatch,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    sub = _own_subscription(db, member, subscription_id)
+    for name, value in patch.model_dump(exclude_unset=True).items():
+        setattr(sub, name, value)
+    db.commit()
+    return _subscription_out(db, sub)
+
+
+@router.post(
+    "/subscriptions",
+    response_model=MemberOut,
+    status_code=201,
+    summary="Add a place to get alerts for.",
+)
+def add_place(
+    req: PlaceIn,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    name = req.place.strip()
+    # Before any write: no write lock is held during a slow lookup.
+    lat, lon = _locate(name)
+    # An email change may have finished during the lookup.  It replaces the
+    # token with the address, so this refuses a place under the old address.
+    if not _write(db, member, {Recipient.manage_token: member.manage_token}):
+        raise _signed_out()
+    mine = db.query(Subscription).filter(Subscription.recipient_id == member.id)
+    same = (
+        mine.filter(Subscription.lat == lat, Subscription.lon == lon)
+        # One still on the page before one that was removed.
+        .order_by(Subscription.removed_at.is_not(None), Subscription.id)
+        .first()
+    )
+    refused = None
+    if same is not None and same.removed_at is None:
+        refused = "That place is already on your page."
+    elif mine.filter(Subscription.removed_at.is_(None)).count() >= _MAX_PLACES:
+        refused = f"A page holds {_MAX_PLACES} places. Remove one to add another."
+    if refused:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=refused)
+    if same is not None:
+        # Removed before: the same row comes back, with its settings and history.
+        # shortcut: places removed and never added again are not counted, so a
+        # member can leave many rows; cap them when strangers can sign up.
+        same.removed_at, same.active, same.address = None, True, name
+    else:
+        db.add(
+            Subscription(
+                channel=member.channel,
+                recipient=member.address,
+                recipient_id=member.id,
+                address=name,
+                lat=lat,
+                lon=lon,
+            )
+        )
+    db.commit()
+    return _member_out(db, member)
+
+
+@router.delete(
+    "/subscriptions/{subscription_id}",
+    response_model=MemberOut,
+    summary="Take a place off my page and stop its alerts.",
+)
+def remove_place(
+    subscription_id: int,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    sub = _own_subscription(db, member, subscription_id)
+    # Not deleted: the sky logged there and my reports from it keep their place.
+    sub.removed_at, sub.active = utcnow(), False
+    db.commit()
+    return _member_out(db, member)
+
+
+@router.post(
+    "/pause", response_model=MemberOut, summary="Turn all my subscriptions off."
+)
+def pause(member: Recipient = Depends(require_member), db: Session = Depends(get_db)):
+    db.query(Subscription).filter(Subscription.recipient_id == member.id).update(
+        {Subscription.active: False}
+    )
+    db.commit()
+    return _member_out(db, member)
+
+
+@router.get(
+    "/observations",
+    response_model=list[ObservationOut],
+    summary="All my reports and replies that the fit can use, newest first.",
+)
+def all_observations(
+    member: Recipient = Depends(require_member), db: Session = Depends(get_db)
+):
+    # shortcut: no paging, the newest 1000; page it when a member has more.
+    return _observations_out(db, member, _ALL_REPORTS)
+
+
+# ── A photo of the night ──────────────────────────────────────────────────────
+
+
+def _photo_dir() -> Path:
+    if not settings.photo_dir:
+        raise HTTPException(status_code=404, detail="This server keeps no photos.")
+    folder = Path(settings.photo_dir)
+    # Never created here: on a drive that is not mounted it is missing.
+    if not folder.is_dir():
+        log.warning("PHOTO_DIR %s is not a folder: photos are refused.", folder)
+        raise _photos_away()
+    return folder
+
+
+def _photos_away() -> HTTPException:
+    return HTTPException(status_code=503, detail="Photos are not available right now.")
+
+
+def _my_observation(db: Session, member: Recipient, observation_id: int) -> Observation:
+    obs = (
+        db.query(Observation)
+        .filter(
+            Observation.id == observation_id,
+            Observation.recipient == member.address,
+        )
+        .first()
+    )
+    if obs is None:
+        raise HTTPException(status_code=404, detail="No such report.")
+    return obs
+
+
+async def _photo_body(
+    request: Request,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+) -> bytes:
+    """Read at most a photo's worth of the body, and only for a signed-in member."""
+    # The token check left the session holding a pooled connection: give it
+    # back, or a few slow uploads would keep the check cycle waiting for one.
+    db.rollback()
+    data = bytearray()
+    try:
+        async with asyncio.timeout(_PHOTO_SECONDS):
+            async for chunk in request.stream():
+                data += chunk
+                if len(data) > _PHOTO_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"A photo is at most {_PHOTO_BYTES // 1_000_000} MB.",
+                    )
+    except TimeoutError:
+        raise HTTPException(
+            status_code=408, detail="The photo took too long to arrive."
+        ) from None
+    except ClientDisconnect:
+        raise HTTPException(status_code=400, detail="The upload stopped.") from None
+    return bytes(data)
+
+
+@router.put(
+    "/observations/{observation_id}/photo",
+    status_code=204,
+    summary="Attach my photo of that night to my report (a JPEG, replacing the one there).",
+)
+def put_photo(
+    observation_id: int,
+    data: bytes = Depends(_photo_body),
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Keep the photo as two files in ``PHOTO_DIR`` and their name on the report.
+
+    The server draws the picture again (`photos.clean`), so the files hold
+    nothing the camera wrote into the upload.  A new photo is private, even
+    where the one it replaces was shared.
+    """
+    folder = _photo_dir()
+    with photos.lock:
+        obs = _my_observation(db, member, observation_id)
+        others = (
+            db.query(Observation)
+            .filter(
+                Observation.recipient == member.address,
+                Observation.photo.is_not(None),
+                Observation.id != obs.id,
+            )
+            .count()
+        )
+        if others >= _PHOTOS_PER_MEMBER:
+            raise HTTPException(
+                status_code=422,
+                detail=f"You have {_PHOTOS_PER_MEMBER} photos. Remove one first.",
+            )
+        try:
+            name = photos.store(folder, data)
+        except ValueError:
+            raise HTTPException(
+                status_code=422, detail="That file could not be read as a JPEG picture."
+            ) from None
+        except OSError as exc:
+            log.warning("Could not write a photo to %s: %s", folder, exc)
+            raise _photos_away() from None
+        old, was_public = obs.photo, obs.photo_public_at is not None
+        obs.photo, obs.photo_public_at = name, None
+        try:
+            if was_public:
+                photos.unlist(db, folder)
+            else:
+                db.commit()
+        except Exception as exc:
+            db.rollback()
+            try:
+                photos.remove(folder, name)
+            except OSError as left:
+                log.warning("Photo %s was not saved, nor deleted: %s", name, left)
+            if was_public:
+                # The old photo is still shared: the list may have dropped it.
+                with contextlib.suppress(OSError):
+                    photos.write_public(db, folder)
+            if isinstance(exc, OSError):
+                log.warning("Could not write the list of shared photos: %s", exc)
+                raise _photos_away() from None
+            raise
+        if old:
+            try:
+                photos.remove(folder, old)
+            except OSError as exc:
+                # The new photo is in place and the old one is off the list.
+                log.warning("Photo %s was replaced but not deleted: %s", old, exc)
+
+
+@router.get("/observations/{observation_id}/photo", summary="My photo of that night.")
+def get_photo(
+    observation_id: int,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    folder = _photo_dir()
+    obs = _my_observation(db, member, observation_id)
+    try:
+        # "": a report with no photo names a file that is not there.
+        data = photos.paths(folder, obs.photo or "")[0].read_bytes()
+    except OSError:
+        raise HTTPException(status_code=404, detail="No photo.") from None
+    # A Response returned as it is does not get the router's headers.
+    return Response(data, media_type="image/jpeg", headers=_NO_STORE)
+
+
+@router.delete(
+    "/observations/{observation_id}/photo",
+    status_code=204,
+    summary="Remove my photo from my report.",
+)
+def delete_photo(
+    observation_id: int,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    # 503 with the folder away: "removed" must mean the file is gone.
+    folder = _photo_dir()
+    with photos.lock:
+        obs = _my_observation(db, member, observation_id)
+        old, was_public = obs.photo, obs.photo_public_at is not None
+        obs.photo = obs.photo_public_at = None
+        db.flush()
+        try:
+            # The row last: while it names the photo, its member can try again.
+            if was_public:
+                photos.write_public(db, folder)
+            if old:
+                photos.remove(folder, old)
+        except OSError as exc:
+            db.rollback()
+            log.warning("Could not remove a photo from %s: %s", folder, exc)
+            if was_public:
+                # The report still says public, so the list must too, now and
+                # not whenever it is next written.
+                with contextlib.suppress(OSError):
+                    photos.write_public(db, folder)
+            raise _photos_away() from None
+        db.commit()
+
+
+class ShareIn(BaseModel):
+    agree: bool
+    """To the photo rules, which the page shows beside the box."""
+
+
+@router.put(
+    "/observations/{observation_id}/photo/public",
+    status_code=204,
+    summary="Show my photo of that night to everyone, on the public map and in the gallery.",
+)
+def share_photo(
+    observation_id: int,
+    req: ShareIn,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Put the photo on the public list, with its place blurred to about 50 km.
+
+    Nothing is copied.  The member agrees to the photo rules with every
+    share; the first time is kept (``Recipient.photo_terms_at``).
+    """
+    folder = _photo_dir()
+    if not req.agree:
+        raise HTTPException(
+            status_code=422, detail="Agree to the photo rules to share a photo."
+        )
+    with photos.lock:
+        obs = _my_observation(db, member, observation_id)
+        home = db.get(Subscription, obs.subscription_id or 0)
+        if obs.photo is None or None in photos.place_of(obs, home):
+            raise HTTPException(status_code=404, detail="No photo with a place.")
+        # Before anything is committed (see _write).
+        if member.photo_terms_at is None and not _write(
+            db, member, {Recipient.photo_terms_at: utcnow()}
+        ):
+            raise _signed_out()
+        _share(db, obs, folder, True)
+
+
+def _share(db: Session, obs: Observation, folder: Path, public: bool) -> None:
+    before = obs.photo_public_at
+    try:
+        photos.share(db, obs, folder, public)
+    except OSError as exc:
+        # The list could not be written, so the row goes back to what the list
+        # says.  A share is committed by now: left there, the photo would go
+        # public with the next list, after its member was told it did not.
+        db.rollback()
+        obs.photo_public_at = before
+        db.commit()
+        log.warning("Could not write the list of shared photos: %s", exc)
+        raise _photos_away() from None
+
+
+@router.delete(
+    "/observations/{observation_id}/photo/public",
+    status_code=204,
+    summary="Stop showing my photo to everyone.",
+)
+def unshare_photo(
+    observation_id: int,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    folder = _photo_dir()
+    with photos.lock:
+        _share(db, _my_observation(db, member, observation_id), folder, False)
+
+
+@router.post(
+    "/observations",
+    response_model=list[ObservationOut],
+    status_code=201,
+    summary="Report whether I saw the aurora, at one of my places or elsewhere. Returns my last reports.",
+)
+def report_observation(
+    req: ObservationIn,
+    response: Response,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Store what the member saw as a label for the conditions of that time.
+
+    At one of their own places the label goes on the snapshot logged for it
+    nearest in time, and replaces the member's earlier one on it.  At the site
+    an alert sent them to it goes on that alert's snapshot, as a Y/N reply
+    would.  Anywhere else nothing was logged: the report is stored with its
+    coordinates and ``backfill.link_pending`` reconstructs the conditions later.
+
+    Nothing is stored for a time the fit could not use: in the future, before
+    the weather archive starts, in daylight, or, at one of their places, with
+    no snapshot within reach (a place is logged only while its alerts are on).
+    At their places and an alert's site it must also be in the last 7 days.
+
+    ``Location`` names the stored report, for its photo: an old night is not
+    among the last reports in the answer.
+    """
+    # Before converting it: a time at the edge of the calendar cannot be made UTC.
+    age = utcnow().replace(tzinfo=dt.UTC) - req.observed_at
+    if age < -_CLOCK_SLACK:
+        raise HTTPException(
+            status_code=422,
+            detail="That time is in the future. Check the date and the time.",
+        )
+    if req.location is not None:
+        if req.observed_at < ARCHIVE_START:
+            raise HTTPException(
+                status_code=422,
+                detail="Reports are taken from January 1, 1940 (UTC) on, where the "
+                "weather archive starts.",
+            )
+    # An alert's site has its own rule below: an older time there is a typo, and
+    # must not be sent to "Somewhere else", which would take it.
+    elif req.subscription_id is not None and age > _REPORT_WINDOW:
+        raise HTTPException(
+            status_code=422,
+            detail="Give a time in the last 7 days here. For an older night choose "
+            '"Somewhere else" and type the place.',
+        )
+    when = req.observed_at.astimezone(dt.UTC).replace(tzinfo=None)
+    sub = alert = None
+    if req.subscription_id is not None:
+        sub = _own_subscription(db, member, req.subscription_id)
+        name, lat, lon = sub.address, sub.lat, sub.lon
+    elif req.alert_id is not None:
+        found = _site_alerts(db, member).filter(AlertLog.id == req.alert_id).first()
+        if found is None:
+            # The same for one that does not exist, is too old or is someone else's.
+            raise HTTPException(status_code=404, detail="No such alert.")
+        alert, site = found
+        name, lat, lon = _site_name(site), site.lat, site.lon
+        # The label goes on the sky logged when the alert was sent.
+        if not -_CLOCK_SLACK <= when - alert.checked_at <= _ALERT_NIGHT:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Give a time in the 12 hours after the alert for {name}.",
+            )
+    else:
+        name = req.location or ""  # the validator left exactly one of the two
+        lat, lon = _locate(name)
+    # The fit has no feature for daylight, so a "saw nothing" at noon would
+    # teach it that those conditions hide the aurora.  Also catches am for pm.
+    if _darkness(lat, lon, req.observed_at) == 0:
+        raise HTTPException(
+            status_code=422,
+            detail=f"The sun was up at {name} then. Check the date and the time.",
+        )
+    if sub is not None and observations.nearest_snapshot(db, [sub.id], when) is None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Not saved: the server has no record of the sky at {name} "
+            "within 3 hours of that time. It keeps one only while the place's "
+            'alerts are on. Choose "Somewhere else" and type the place to have '
+            "the sky looked up from the weather archives.",
+        )
+    answer = {
+        "saw_aurora": req.saw_aurora,
+        "observed_at": when,
+        "recipient": member.address,
+        "intensity": req.intensity,
+        "note": req.note or None,
+        "source": "member_page",
+    }
+    if alert is not None:
+        obs = observations.record_observation(db, alert=alert, **answer)
+    elif sub is not None:
+        obs = observations.record_observation(
+            db, subscription_id=sub.id, link="nearest", **answer
+        )
+    else:
+        obs = observations.record_observation(
+            db, lat=lat, lon=lon, place=name, link="later", **answer
+        )
+    response.headers["Location"] = f"/api/member/observations/{obs.id}"
+    return _observations_out(db, member)
+
+
+@router.post(
+    "/token",
+    response_model=TokenOut,
+    summary="Replace my sign-in token. Every other browser is signed out.",
+)
+def replace_token(
+    member: Recipient = Depends(require_member), db: Session = Depends(get_db)
+):
+    token = new_token()
+    # Whoever had the old token may have asked for an email change or a
+    # sign-in code with it.  The undo of a confirmed change stays: it belongs
+    # to the old mailbox.
+    values = {Recipient.manage_token: token} | _NO_PENDING | _NO_CODE
+    if not _write(db, member, values):
+        raise _signed_out()
+    db.commit()
+    # A browser that was just signed out may ask for a code at once.
+    _code_sent.pop(member.address, None)
+    return TokenOut(token=token)
+
+
+@router.post(
+    "/email",
+    response_model=MailedOut,
+    status_code=202,
+    summary="Mail a confirm link to a new address. Nothing changes until it is confirmed.",
+)
+def request_email_change(
+    req: EmailIn,
+    background: BackgroundTasks,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Start an email change: the new address gets a link and has to agree.
+
+    Whether the address already belongs to another member is not looked at
+    here, so the answer cannot say; that change is refused at the confirm.
+    """
+    if member.channel != "email":
+        raise HTTPException(
+            status_code=409, detail="Only an email address can be changed here."
+        )
+    try:
+        address = normalize_address(req.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if address == member.address:
+        raise HTTPException(status_code=422, detail="That is already your address.")
+    if member.undo_expires_at and member.undo_expires_at > utcnow():
+        raise HTTPException(
+            status_code=409,
+            detail="Your address was changed in the last 7 days. It can be changed "
+            "again after that; until then the old address can undo the change.",
+        )
+    # The hour is this member's own, apart from the limit on the address's
+    # sign-in codes: sharing one would show whether the address is a member's,
+    # and let one member hold up another's sign-in.  A space is in no address.
+    key = f"{member.id} {address}"
+    # The hour protects a mailed link that still works.  One that was cancelled,
+    # replaced, used or is too old must not hold up the next.
+    if (
+        member.pending_address != address
+        or member.pending_expires_at is None
+        or member.pending_expires_at <= utcnow()
+    ):
+        _link_sent.pop(key, None)
+    # Only when the mail goes out: a second request within the hour must not
+    # replace the token in the mail that was sent.
+    if _may_mail(key):
+        token = new_token()
+        pending = {
+            Recipient.pending_address: address,
+            Recipient.pending_token: token,
+            Recipient.pending_expires_at: utcnow() + _CONFIRM_TTL,
+        }
+        if not _write(db, member, pending):
+            _link_sent.pop(key, None)
+            raise _signed_out()
+        db.commit()
+        link = f"{settings.public_base_url}/account#confirm={token}"
+        background.add_task(
+            _mail,
+            address,
+            messages.EMAIL_CONFIRM_SUBJECT,
+            messages.format_email_confirm(link),
+            key,
+        )
+    return MailedOut(detail=EMAIL_ANSWER)

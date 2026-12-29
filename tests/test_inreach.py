@@ -15,11 +15,11 @@ import json
 import httpx
 import pytest
 
-from aurora import channels
-from aurora.channels import inreach
-from aurora.channels.base import NotifierError
-from aurora.config import Settings
-from aurora.db import InReachConversation, utcnow
+from opennight import channels
+from opennight.channels import inreach
+from opennight.channels.base import NotifierError
+from opennight.config import Settings
+from opennight.db import InReachConversation, utcnow
 
 from .garmin_fake import (
     BASE,

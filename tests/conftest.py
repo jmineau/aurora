@@ -51,7 +51,7 @@ def _offline_open_meteo(monkeypatch):
     """
     import httpx
 
-    from aurora import geocoding, openmeteo, roads
+    from opennight import geocoding, openmeteo, roads
 
     async def _refuse(self, request):
         raise httpx.ConnectError("network is disabled in tests", request=request)
@@ -70,7 +70,7 @@ def _offline_open_meteo(monkeypatch):
 @pytest.fixture()
 def memory_db():
     """A fresh in-memory SQLite session with every table created."""
-    from aurora.db import Base
+    from opennight.db import Base
 
     engine = create_engine(
         "sqlite:///:memory:",
@@ -91,9 +91,9 @@ def api(memory_db, monkeypatch):
     """A TestClient on the app, bound to memory_db, with no scheduler or geocode cache."""
     from fastapi.testclient import TestClient
 
-    import aurora.main as main
-    from aurora.db import get_db
-    from aurora.private import json_api
+    import opennight.main as main
+    from opennight.db import get_db
+    from opennight.private import json_api
 
     monkeypatch.setattr(main, "init_db", lambda: None)
     monkeypatch.setattr(main, "init_cache", lambda: None)

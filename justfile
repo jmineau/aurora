@@ -58,7 +58,7 @@ pre-commit:
 
 # Build the Docker image as a self-hoster would (see docs/self-hosting.md)
 docker-build:
-    docker build -t aurora .
+    docker build -t opennight .
 
 # Remove caches and coverage output
 clean:

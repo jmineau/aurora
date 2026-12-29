@@ -53,7 +53,7 @@ so run the script again and restart the service.
 
 ## 4. Run as a systemd service
 
-Create `/etc/systemd/system/aurora.service`:
+Create `/etc/systemd/system/opennight.service`:
 
 ```ini
 [Unit]
@@ -65,7 +65,7 @@ Wants=network-online.target
 Type=simple
 User=pi
 WorkingDirectory=/home/pi/opennight
-ExecStart=/home/pi/.local/bin/uv run --no-dev aurora-server
+ExecStart=/home/pi/.local/bin/uv run --no-dev opennight serve
 Restart=on-failure
 RestartSec=10
 
@@ -78,8 +78,8 @@ all resolved relative to it. Then:
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable --now aurora
-journalctl -u aurora -f          # watch it start and run check cycles
+sudo systemctl enable --now opennight
+journalctl -u opennight -f          # watch it start and run check cycles
 ```
 
 You should see "OpenNight started" and, each cycle, one log line per
@@ -129,17 +129,48 @@ POSTing to `/report` over the tailnet, or by adding rows to
 ## 7. Operating it
 
 ```bash
-sudo systemctl restart aurora     # after editing .env
-sudo systemctl status aurora
-journalctl -u aurora --since "1 hour ago"
+sudo systemctl restart opennight     # after editing .env
+sudo systemctl status opennight
+journalctl -u opennight --since "1 hour ago"
 
 # update to latest code
-cd /home/pi/opennight && git pull && uv sync --no-dev && sudo systemctl restart aurora
+cd /home/pi/opennight && git pull && uv sync --no-dev && sudo systemctl restart opennight
 
 # fit a calibration and restart to load it; without ten sightings and ten blank
 # nights nothing is written and the server is not restarted
-uv run aurora-calibrate && sudo systemctl restart aurora
+uv run opennight calibrate && sudo systemctl restart opennight
 ```
+
+### Updating from before the rename
+
+The commands were `aurora-server`, `aurora-calibrate`, `aurora-import` and
+`aurora-photos`, and the service in this guide was `aurora.service`. An install
+from then needs one change, or the service does not start after the update: in
+its unit file, `/etc/systemd/system/aurora.service`, replace the `ExecStart`
+line by
+
+```ini
+ExecStart=/home/pi/.local/bin/uv run --no-dev opennight serve
+```
+
+Then update and restart, in the folder you already have (`/home/pi/aurora` in the
+older guide). Don't clone again: a new folder has no `.env` and starts an empty
+database, and your alerts stop.
+
+```bash
+sudo systemctl daemon-reload      # the running server is not touched yet
+cd /home/pi/aurora && git pull && uv sync --no-dev && sudo systemctl restart aurora
+```
+
+- Your scripts and cron jobs that call the old commands need the new ones:
+  `opennight calibrate`, `opennight import`, `opennight photos`.
+- Keep the unit's name, and its `WorkingDirectory` as it is: use `aurora` where
+  this guide says `opennight` in a `systemctl` or `journalctl` command. Don't add
+  an `opennight.service` beside it, or two servers use one database.
+- `.env`, the database (still `aurora.db`) and everything in `data/` stay as they
+  are, and members stay signed in.
+
+### Backups
 
 The SQLite DB, `geocode_cache.pkl`, and `data/observations.csv` are your data —
 back them up (e.g. periodic copy to another tailnet machine). They're gitignored,

@@ -11,9 +11,9 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from aurora import channels
-from aurora.config import Settings
-from aurora.db import AlertLog, Subscription, recipient_for, utcnow
+from opennight import channels
+from opennight.config import Settings
+from opennight.db import AlertLog, Subscription, recipient_for, utcnow
 
 PHONE = "+15551234567"
 
@@ -49,7 +49,7 @@ def cycle(memory_db, monkeypatch):
     ``cycle.scores`` maps a subscription's latitude to its score;
     ``cycle.sent`` lists the subscription ids alerted.
     """
-    from aurora import cycle as cycle_module
+    from opennight import cycle as cycle_module
 
     state = NS(scores={}, sent=[], db=memory_db)
 
@@ -238,7 +238,7 @@ async def test_one_failing_subscription_does_not_stop_the_cycle(cycle):
 
 async def test_reply_links_to_the_snapshot_of_the_alert_sent(cycle):
     """Three locations qualify; the cap sends one; the Y reply labels that one."""
-    from aurora.observations import record_observation
+    from opennight.observations import record_observation
 
     cycle.add(40.0, 45.0)
     best = cycle.add(41.0, 80.0)
@@ -260,7 +260,7 @@ def test_check_job_runs_at_start_and_runs_late_rather_than_never(
     # interval after start.
     from fastapi.testclient import TestClient
 
-    import aurora.main as main
+    import opennight.main as main
 
     jobs = {}
     monkeypatch.setattr(main, "init_db", lambda: None)
@@ -289,8 +289,8 @@ def test_startup_says_that_a_calibration_is_in_use(api, monkeypatch, caplog):
     # there never reaches the journal.
     from fastapi.testclient import TestClient
 
-    import aurora.main as main
-    from aurora.calibration.model import Calibration
+    import opennight.main as main
+    from opennight.calibration.model import Calibration
 
     cal = Calibration(0.0, {}, {}, l2=1.0, n_samples=40, n_positive=12)
     monkeypatch.setattr(main.app.state.checker, "calibration", cal)

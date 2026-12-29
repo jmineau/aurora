@@ -1,4 +1,4 @@
-"""Tests for the place search and its cache on disk (aurora.geocoding).  Offline."""
+"""Tests for the place search and its cache on disk (opennight.geocoding).  Offline."""
 
 import pickle
 import time
@@ -8,7 +8,7 @@ from types import SimpleNamespace as NS
 import pytest
 from geopy.exc import GeocoderUnavailable
 
-from aurora import geocoding
+from opennight import geocoding
 
 
 @pytest.fixture()

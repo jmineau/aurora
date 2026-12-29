@@ -42,7 +42,7 @@ Content-Type: application/json
 | `threshold` | no | Minimum score (0–100) to alert on; default 30 |
 | `max_drive_minutes` | no | Up to 240; turns on [worth the drive](alerts.md#worth-the-drive) |
 
-For inReach, aurora reads Garmin's reply page once to find the conversation and
+For inReach, OpenNight reads Garmin's reply page once to find the conversation and
 stores the conversation as the recipient (see [Channels](channels.md#garmin-inreach)).
 
 An email address that a member moved their alerts away from answers `409`
@@ -141,7 +141,7 @@ address is an email member here (it gets alerts, or the host invited it), at mos
 ten times a day per address, and only when SMTP is configured. It needs no
 token. The answer is `202` for a member's address, whether or not a
 mail went out. An address the server does not know, or whose account the host has
-closed (`aurora-photos bar`), is mailed nothing and answers `404` with a
+closed (`opennight photos bar`), is mailed nothing and answers `404` with a
 sentence that says so; after 5 of those in a minute or 50 in a day, for the
 whole server, it answers the `202` instead.
 A new code replaces the one before it.

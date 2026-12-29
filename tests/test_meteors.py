@@ -5,8 +5,8 @@ import re
 
 import pytest
 
-from aurora.public import api as public_api
-from aurora.public import common, meteors
+from opennight.public import api as public_api
+from opennight.public import common, meteors
 from tests.test_dashboard import web  # noqa: F401 - shared fixture
 
 UTC = dt.UTC

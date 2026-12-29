@@ -8,8 +8,8 @@ check-loop call site.  InReachNotifier's HTTP flow is in test_inreach.py.
 import httpx
 import pytest
 
-from aurora import channels
-from aurora.config import Settings
+from opennight import channels
+from opennight.config import Settings
 
 TOKEN = "Zx9_kQ2-ab7LmN4pR8sT1uV"  # synthetic reply-link token
 
@@ -162,8 +162,8 @@ class _Recorder:
 
 
 async def test_send_alert_goes_through_channel_notifier(monkeypatch):
-    from aurora import cycle
-    from aurora.db import Subscription
+    from opennight import cycle
+    from opennight.db import Subscription
 
     rec = _Recorder()
     monkeypatch.setitem(channels._REGISTRY, "inreach", rec)
@@ -196,8 +196,8 @@ async def test_send_alert_goes_through_channel_notifier(monkeypatch):
 
 
 async def test_sms_gets_the_same_compact_body(monkeypatch):
-    from aurora import cycle
-    from aurora.db import Subscription
+    from opennight import cycle
+    from opennight.db import Subscription
 
     rec = _Recorder()
     monkeypatch.setitem(channels._REGISTRY, "sms", rec)
@@ -223,8 +223,8 @@ async def test_failed_send_still_logs_snapshot_and_starts_cooldown(
     memory_db, monkeypatch
 ):
     """A failed inReach send must not be retried every cycle (each costs money)."""
-    from aurora import cycle
-    from aurora.db import AlertLog, Subscription
+    from opennight import cycle
+    from opennight.db import AlertLog, Subscription
     from tests.test_check_cycle import FakeResult
 
     sub = Subscription(

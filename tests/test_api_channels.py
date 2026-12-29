@@ -7,10 +7,10 @@ API surface for channels.
 
 import pytest
 
-from aurora import channels
-from aurora.channels import inreach
-from aurora.config import Settings
-from aurora.db import InReachConversation, Observation, Subscription, utcnow
+from opennight import channels
+from opennight.channels import inreach
+from opennight.config import Settings
+from opennight.db import InReachConversation, Observation, Subscription, utcnow
 
 from .garmin_fake import (
     BASE,
@@ -293,7 +293,7 @@ class TestSmsInbound:
         assert "didn't catch" in _inbound(api, "maybe").text
 
     def test_replies_are_gsm7(self, api, memory_db):
-        from aurora.messages import GSM7_BASIC
+        from opennight.messages import GSM7_BASIC
 
         _sms_subs(memory_db)
         for body in ("Y", "N", "help", "maybe"):
@@ -305,7 +305,7 @@ class TestSmsInbound:
     ):
         from twilio.request_validator import RequestValidator
 
-        from aurora.config import settings
+        from opennight.config import settings
 
         _sms_subs(memory_db)
         monkeypatch.setattr(settings, "twilio_validate_signature", True)

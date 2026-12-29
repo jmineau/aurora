@@ -26,4 +26,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=1m --timeout=5s --start-period=30s \
   CMD python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=4)"
 
-CMD ["aurora-server"]
+CMD ["opennight", "serve"]

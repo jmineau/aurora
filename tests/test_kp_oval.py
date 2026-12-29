@@ -1,13 +1,13 @@
 """
-Tests for the Kp-driven auroral-oval reconstruction (aurora.kp_oval).
+Tests for the Kp-driven auroral-oval reconstruction (opennight.kp_oval).
 
 Offline: the oval model is pure.
 """
 
 import pytest
 
-from aurora import geometry
-from aurora.kp_oval import (
+from opennight import geometry
+from opennight.kp_oval import (
     modeled_poleward_profile,
     oval_probability,
 )

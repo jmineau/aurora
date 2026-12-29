@@ -53,9 +53,9 @@ out altogether with `--drop kp`.
 ## Running it
 
 ```bash
-uv run aurora-import --pending      # optional: conditions for reports that still wait for them
-uv run aurora-calibrate             # fit, print a report, write data/calibration.json
-uv run aurora-calibrate --drop kp   # the same without Kp
+uv run opennight import --pending      # optional: conditions for reports that still wait for them
+uv run opennight calibrate             # fit, print a report, write data/calibration.json
+uv run opennight calibrate --drop kp   # the same without Kp
 ```
 
 Once a day, at 12:00 by the server's clock (UTC in a container unless `TZ`
@@ -63,14 +63,14 @@ is set), the server reconstructs the conditions of
 stored reports that have a place but no snapshot (member reports "somewhere
 else", and `POST /report` with a `location`), the way a
 [spreadsheet import](collecting-observations.md) does: up to 100 a day,
-oldest first, one line each in the server log. `aurora-import --pending` does
+oldest first, one line each in the server log. `opennight import --pending` does
 the same at once, for all of them, and prints the lines. The fit skips a
 report until then. A night the weather archive or the Kp archive does not
 answer for stays waiting for the next run, and a report made while the sun
 was up is left out each time: `POST /report` takes any time, and the fit has
 no feature for daylight.
 
-With Docker: `docker compose run --rm aurora aurora-calibrate`.
+With Docker: `docker compose run --rm opennight opennight calibrate`.
 
 The command always prints the report, but writes the file only when there are at
 least ten sightings and ten reports of nothing seen. With fewer it says so and

@@ -5,9 +5,9 @@
 #
 # Everything the server keeps (database, rasters, calibration) is in ./data.
 services:
-  aurora:
+  opennight:
     build: .
-    image: aurora
+    image: opennight
     restart: unless-stopped
     # The host user that owns ./data; set AURORA_UID/AURORA_GID if yours is not 1000.
     user: "${AURORA_UID:-1000}:${AURORA_GID:-1000}"

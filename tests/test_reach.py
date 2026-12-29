@@ -14,17 +14,17 @@ from types import SimpleNamespace as NS
 import httpx
 import pytest
 
-from aurora import channels, geocoding, lattice, messages, openmeteo, reach, roads
-from aurora.checker import AuroraChecker
-from aurora.config import settings
-from aurora.db import AlertLog, Observation, ReachSite, Subscription
-from aurora.factors import ovation as ovation_module
-from aurora.factors.aod import AODResult
-from aurora.factors.kp import KpResult
-from aurora.factors.light_pollution import LightPollutionResult
-from aurora.factors.terrain import TerrainResult
-from aurora.factors.weather import WeatherResult
-from aurora.observations import record_observation
+from opennight import channels, geocoding, lattice, messages, openmeteo, reach, roads
+from opennight.checker import AuroraChecker
+from opennight.config import settings
+from opennight.db import AlertLog, Observation, ReachSite, Subscription
+from opennight.factors import ovation as ovation_module
+from opennight.factors.aod import AODResult
+from opennight.factors.kp import KpResult
+from opennight.factors.light_pollution import LightPollutionResult
+from opennight.factors.terrain import TerrainResult
+from opennight.factors.weather import WeatherResult
+from opennight.observations import record_observation
 
 HOME = (41.7, -111.8)  # N Utah
 NIGHT = dt.datetime(2026, 1, 15, 8, 0, tzinfo=dt.UTC)  # 01:00 MST
@@ -776,7 +776,7 @@ def cycle(world, monkeypatch):
     Home scored by the real assemble path, reach through the fake Open-Meteo, sends
     recorded.
     """
-    from aurora import cycle
+    from opennight import cycle
 
     rec = _Recorder()
     monkeypatch.setitem(channels._REGISTRY, "sms", rec)

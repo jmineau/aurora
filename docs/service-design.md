@@ -55,7 +55,7 @@ The split is by **who the data belongs to**:
 
 Rules that keep the split honest:
 
-1. The public modules (`src/aurora/public/`) never import the database,
+1. The public modules (`src/opennight/public/`) never import the database,
    directly or through another module. An import rule and a test enforce it.
    Aggregates derived from subscribers (for example "42 people are subscribed")
    go through a deliberately written function with its own test, never a query
@@ -169,7 +169,7 @@ How it works, and why:
   address, no typed place name and no note. Each share is an agreement to
   the photo rules shown beside the box, and the first is recorded.
 - **Photos show at once; the host looks after them afterwards.** There is no
-  approval step. `aurora-photos list` prints the public photos with the
+  approval step. `opennight photos list` prints the public photos with the
   address that shared each, `remove NAME` takes one down (it stays its
   member's own), and `bar ADDRESS` closes the account of someone who broke
   the rules: its photos come down, its subscriptions are switched off, its

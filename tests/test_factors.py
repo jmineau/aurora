@@ -10,11 +10,11 @@ import datetime as dt
 
 import pytest
 
-from aurora.factors import kp as kp_module
-from aurora.factors import ovation
-from aurora.factors.kp import _parse_latest_kp, _select_kp
-from aurora.factors.moon import fetch_moon
-from aurora.factors.weather import (
+from opennight.factors import kp as kp_module
+from opennight.factors import ovation
+from opennight.factors.kp import _parse_latest_kp, _select_kp
+from opennight.factors.moon import fetch_moon
+from opennight.factors.weather import (
     _ARCHIVE_URL,
     _DEFAULT_PWV_MM,
     _PWV_VAR,
@@ -24,7 +24,7 @@ from aurora.factors.weather import (
     fetch_weather,
     fetch_weather_archive,
 )
-from aurora.score import _darkness
+from opennight.score import _darkness
 
 # ── SWPC Kp parsing (regression: feed is dicts, not lists) ────────────────────
 
@@ -216,7 +216,7 @@ class TestWeatherLayers:
         assert w.poleward_layers == w.overhead_layers
 
     def test_null_cover_is_overcast_not_clear(self):
-        from aurora.score import sightline_cloud_cover
+        from opennight.score import sightline_cloud_cover
 
         gap = _loc(None, None, None, None)
         w = _combine([gap, gap], self.WHEN)
@@ -244,8 +244,8 @@ class TestWeatherLayers:
             asyncio.run(go())
 
     def test_missing_poleward_layers_fall_back_to_total(self):
-        from aurora.factors.weather import WeatherResult
-        from aurora.score import sightline_cloud_cover
+        from opennight.factors.weather import WeatherResult
+        from opennight.score import sightline_cloud_cover
 
         w = WeatherResult(0, 0, 0, 0, 10.0, cloud_cover_poleward=40.0)
         assert sightline_cloud_cover(w.overhead_layers, w.poleward_layers, 0.0) == 40.0
@@ -316,7 +316,7 @@ class TestRealPwv:
         assert _extract_pwv({_PWV_VAR: [None]}, 0) == _DEFAULT_PWV_MM
 
     def test_dry_air_scores_above_the_old_constant(self):
-        from aurora.score import f_pwv
+        from opennight.score import f_pwv
 
         assert f_pwv(5.0) > f_pwv(_DEFAULT_PWV_MM) > f_pwv(35.0)
 
