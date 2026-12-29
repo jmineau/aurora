@@ -310,6 +310,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   the sky for reports elsewhere; one label per recipient and snapshot (#43).
 - Member page: my observations on a map, colored by what I saw or by how
   recent, and all of them in a table with each report's sky (#46).
+- Member page: a report says whether the sky was clear, partly cloudy or cloudy,
+  to check the cloud data against (#99). The fit does not use it yet.
 - Admin page: a calibration section, with the labels so far and the weights a
   fit to them gives (#87).
 - `opennight calibrate` writes a file only with ten labels of each kind; the

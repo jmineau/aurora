@@ -43,6 +43,7 @@ import logging
 import secrets
 import time
 from pathlib import Path
+from typing import Literal
 
 from fastapi import (
     APIRouter,
@@ -319,6 +320,8 @@ class ObservationIn(BaseModel):
     saw_aurora: bool
     intensity: int | None = Field(default=None, ge=0, le=3)
     """0 nothing, 1 faint or camera only, 2 visible glow, 3 bright."""
+    clouds: Literal["clear", "partly", "cloudy"] | None = None
+    """The sky as they saw it."""
     note: str | None = Field(default=None, max_length=500)
 
     @model_validator(mode="after")
@@ -350,6 +353,7 @@ class ObservationOut(BaseModel):
     """The place as the member typed it, in the report or when subscribing, or the site an alert sent them to."""
     saw_aurora: bool
     intensity: int | None
+    clouds: str | None
     note: str | None
     linked: bool
     """False while a report away from a subscription waits for its conditions."""
@@ -520,6 +524,7 @@ def _observations_out(
                 or "?",
                 saw_aurora=obs.saw_aurora,
                 intensity=obs.intensity,
+                clouds=obs.clouds,
                 note=obs.note,
                 linked=logged is not None,
                 lat=lat,
@@ -1353,6 +1358,7 @@ def report_observation(
         "observed_at": when,
         "recipient": member.address,
         "intensity": req.intensity,
+        "clouds": req.clouds,
         "note": req.note or None,
         "source": "member_page",
     }

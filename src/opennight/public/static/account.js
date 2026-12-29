@@ -407,6 +407,7 @@
     ev.preventDefault();
     problem("");
     var saw = $("report-saw").value;  // "y" or "n", then the strength
+    var sky = $("report-clouds").value;
     // The field holds this device's clock time; the server gets the instant.
     var when = new Date($("report-when").value);
     // A browser without a date and time picker shows a plain text field.
@@ -425,6 +426,7 @@
       observed_at: when.toISOString(),
       saw_aurora: saw[0] === "y",
       intensity: Number(saw[1]),
+      clouds: sky === "unsure" ? undefined : sky,
       note: $("report-note").value
     }).then(function (saved) {
       plot();

@@ -411,6 +411,7 @@ def test_a_report_labels_the_nearest_snapshot_of_that_place(
         saw_aurora=False,
         intensity=0,
         note="  thin cloud ",
+        clouds="partly",
     )
 
     assert r.status_code == 201 and r.headers["cache-control"] == "no-store"
@@ -420,6 +421,7 @@ def test_a_report_labels_the_nearest_snapshot_of_that_place(
             "place": "Logan, UT",
             "saw_aurora": False,
             "intensity": 0,
+            "clouds": "partly",
             "note": "thin cloud",
             "linked": True,
             "id": memory_db.query(Observation).one().id,
@@ -445,6 +447,7 @@ def test_a_report_labels_the_nearest_snapshot_of_that_place(
     )
     assert (obs.source, obs.observed_at) == ("member_page", NIGHT)
     assert (obs.saw_aurora, obs.intensity, obs.note) == (False, 0, "thin cloud")
+    assert obs.clouds == "partly"
 
 
 def test_a_place_that_is_someone_elses_is_refused_like_a_missing_one(
@@ -501,6 +504,7 @@ def test_a_report_the_fit_could_not_use_is_refused_and_not_stored(
         {"saw_aurora": None},
         {"intensity": 4},
         {"intensity": -1},
+        {"clouds": "overcast"},
         {"note": "x" * 501},
         {"subscription_id": 2**63},
         # One place: a subscription or a typed one, not both and not neither.
@@ -524,12 +528,13 @@ def test_a_second_report_for_the_same_snapshot_replaces_the_first(
     snapshot = sky(memory_db, place, NIGHT)
     later = sky(memory_db, place, NIGHT + HOUR)
 
-    report(api, who, place.id, intensity=2, note="arc in the north")
+    report(api, who, place.id, intensity=2, note="arc in the north", clouds="clear")
     r = report(api, who, place.id, NIGHT + dt.timedelta(minutes=10), saw_aurora=False)
     assert r.status_code == 201 and len(r.json()) == 1
     obs = memory_db.query(Observation).one()
     assert obs.alert_log_id == snapshot.id
     assert (obs.saw_aurora, obs.intensity, obs.note) == (False, None, None)
+    assert obs.clouds is None
     assert obs.observed_at == NIGHT + dt.timedelta(minutes=10)
 
     # Another snapshot of the same night is another label.
@@ -640,6 +645,7 @@ def test_a_report_somewhere_else_waits_for_its_conditions(
             "place": "Snowville",
             "saw_aurora": True,
             "intensity": 3,
+            "clouds": None,
             "note": "pillars",
             "linked": False,
             "id": memory_db.query(Observation).one().id,
@@ -822,6 +828,7 @@ def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
             "place": "Logan, UT",
             "saw_aurora": True,
             "intensity": None,
+            "clouds": None,
             "note": "mine 0",
             "linked": True,
             "id": memory_db.query(Observation).filter_by(note="mine 0").one().id,
@@ -1712,6 +1719,18 @@ def test_the_page_of_all_observations_is_served_like_the_member_page(api, on, pe
         "Rays, pillars or movement",
     ):
         assert f'"{label}"' in js and f">{label}</option>" in form
+    for value, label in (
+        ("clear", "Clear"),
+        ("partly", "Partly cloudy"),
+        ("cloudy", "Cloudy"),
+    ):
+        assert f'{value}: "{label}"' in js
+        assert f'<option value="{value}">{label}</option>' in form
+    assert "CLOUDS[o.clouds]" in js
+    sent = api.get("/static/account.js").text
+    assert 'clouds: sky === "unsure" ? undefined : sky,' in sent
+    assert 'var sky = $("report-clouds").value;' in sent
+    assert 'value="unsure"' in form
     assert 'href="/account/observations"' in form
     # A dot on the member page's map links to its rows here, by the same key.
     key = 'o.lat.toFixed(3) + "," + o.lon.toFixed(3)'
