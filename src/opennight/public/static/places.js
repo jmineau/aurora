@@ -61,6 +61,7 @@
     input.addEventListener("input", function () {
       clearTimeout(timer);
       input.picked = null;
+      mark(-1);   // the list is still the old text's: Enter must not pick from it
       var q = input.value.trim(), mine = ++asked;
       if (q.length < 3 || /^[-\d.,\s]+$/.test(q)) { show([]); return; }   // too short, or coordinates
       timer = setTimeout(function () {

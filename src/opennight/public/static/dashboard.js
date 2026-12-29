@@ -661,6 +661,8 @@
     e.preventDefault();
     var q = $("q").value.trim();
     if (q.length < 2) return;
+    var picked = $("q").picked;   // Enter again on a suggestion: no lookup needed
+    if (picked) { searchMsg(""); selectPoint(picked.lat, picked.lon, true, picked.label); return; }
     var ll = /^(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)$/.exec(q);   // "lat, lon": no lookup needed
     if (ll) {
       if (Math.abs(+ll[1]) > 90 || Math.abs(+ll[2]) > 180) { searchMsg("Latitude is ±90, longitude ±180."); return; }
