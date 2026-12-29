@@ -25,7 +25,7 @@ import re
 import sys
 from pathlib import Path
 
-_OUTPUT = Path(__file__).parent.parent / "src/aurora/public/static/sky_stars.json"
+_OUTPUT = Path(__file__).parent.parent / "src/opennight/public/static/sky_stars.json"
 _MAG_LIMIT = 3.05
 
 # Name, the constellation's abbreviation, and chains of stars to join.  A star
