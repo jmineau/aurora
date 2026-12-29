@@ -28,7 +28,7 @@ Restart the server after changing `.env`.
 | `SMTP_PORT` | `587` | STARTTLS port; `465` uses implicit TLS. The server's certificate is checked either way |
 | `SMTP_USER` | _(blank)_ | SMTP login |
 | `SMTP_PASSWORD` | _(blank)_ | SMTP password (an app password for Gmail) |
-| `SMTP_FROM` | _(blank)_ | From and Reply-To: an address, or a name and an address (`Aurora Alerts <aurora@example.net>`) for mail apps to show the name; defaults to `SMTP_USER` |
+| `SMTP_FROM` | _(blank)_ | From and Reply-To: an address, or a name and an address (`OpenNight <aurora@example.net>`) for mail apps to show the name; defaults to `SMTP_USER` |
 | `SMTP_TIMEOUT_SECONDS` | `20` | SMTP connection timeout |
 | `IMAP_HOST` | _(blank)_ | The aurora mailbox, read for email replies and inReach messages. Set host, user and password together, or none |
 | `IMAP_PORT` | `993` | IMAP over TLS; the server's certificate is checked |

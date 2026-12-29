@@ -1,6 +1,10 @@
 /* Every page.  Plain CSS, no build step.  One theme, dark: these are read at night.
    ":root" before a Leaflet class makes the rule outrank Leaflet's own. */
 
+/* The name in the header.  Outfit, (c) 2021 The Outfit Project Authors, SIL Open Font License 1.1
+   (https://scripts.sil.org/OFL): Google Fonts' Latin file, all weights. */
+@font-face { font-family: Outfit; src: url(outfit.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+
 :root {
   --surface: #15181d;
   --surface-2: #1e2229;
@@ -38,9 +42,10 @@ input { accent-color: var(--accent); }
 }
 .brand {
   display: flex; align-items: center; gap: 10px; margin: 0 10px 0 6px;
-  color: var(--text); font-size: 21px; font-weight: 650; line-height: 1; letter-spacing: .01em; text-decoration: none;
+  color: var(--text); font: 300 23px/1 Outfit, system-ui, sans-serif; letter-spacing: -.015em; text-decoration: none;
   filter: drop-shadow(0 1px 3px #000);
 }
+.brand b { color: var(--oval); font-weight: 600; }
 .tabs { display: flex; margin-left: auto; padding: 4px; border-radius: 12px; background: var(--surface); }
 .tabs a {
   display: flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 9px;

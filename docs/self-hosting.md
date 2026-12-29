@@ -1,4 +1,4 @@
-# Run your own Aurora server
+# Run your own OpenNight server
 
 Everything needed to run an instance for yourself or your friends: the
 dashboard, alerts by email, SMS or inReach, and the calibration data it
@@ -8,7 +8,8 @@ collects. It runs on anything that runs Docker, including a Raspberry Pi 4 or 5
 Without Docker, follow [the Raspberry Pi guide](deploy-raspberry-pi.md) instead
 (`uv` and a systemd service). Both end up with the same server.
 
-The code is MIT licensed (`LICENSE`). The data it downloads has its own terms:
+The code is MIT licensed (`LICENSE`); the font of the name in the header is
+Outfit, under the SIL Open Font License. The data it downloads has its own terms:
 see [Know the limits](#6-know-the-limits).
 
 ## 1. Start it

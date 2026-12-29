@@ -116,7 +116,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Aurora Alert Server",
+    title="OpenNight",
     version="1.0.0",
     description=(
         "Alerts subscribers (SMS or Garmin inReach) when aurora viewing conditions are favourable "

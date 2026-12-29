@@ -7,14 +7,14 @@ intersection of ASCII and the GSM-7 basic set, so it is a single SMS segment
 (a degree sign or em-dash would force UCS-2 and halve the segment length) and
 a single inReach satellite message (each one counts against the plan).
 
-    Aurora alert, N Utah: 72% chance. Kp 6.3, cloud 10%, moon 20% down. 01:10-01:40 MST. Saw it? Reply Y or N
+    OpenNight aurora alert, N Utah: 72% chance. Kp 6.3, cloud 10%, moon 20% down. 01:10-01:40 MST. Saw it? Reply Y or N
 
 When too long, the place name is shortened first, then lower-priority details
 are dropped; the Y/N prompt is always kept because the reply is a calibration
 label.  A reach ("worth the drive") alert names the site to drive to, its
 coordinates, the drive time and the home score, in the same single line:
 
-    Aurora: Logan UT 41.92,-111.81 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. Saw it? Reply Y or N
+    OpenNight aurora: Logan UT 41.92,-111.81 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. Saw it? Reply Y or N
   The detailed factors (AOD, PWV, Bortle, horizon, poleward cloud) are not
 sent; they are logged in every ``AlertLog`` snapshot.
 """
@@ -26,14 +26,15 @@ import re
 import unicodedata
 from zoneinfo import ZoneInfo
 
+NAME = "OpenNight"
 MAX_CHARS = 160
 REPLY_PROMPT = "Saw it? Reply Y or N"
 ALERT_SUBJECT = "Aurora alert"
-SIGN_IN_SUBJECT = "Your aurora alerts sign-in code"
-INVITE_SUBJECT = "You are invited to aurora alerts"
-EMAIL_CONFIRM_SUBJECT = "Confirm your new address for aurora alerts"
-EMAIL_CHANGED_SUBJECT = "Your aurora alerts moved to a new address"
-EMAIL_UNDONE_SUBJECT = "Your aurora alerts moved back to the old address"
+SIGN_IN_SUBJECT = f"Your {NAME} sign-in code"
+INVITE_SUBJECT = f"You are invited to {NAME} aurora alerts"
+EMAIL_CONFIRM_SUBJECT = f"Confirm your new address for {NAME}"
+EMAIL_CHANGED_SUBJECT = f"Your {NAME} alerts moved to a new address"
+EMAIL_UNDONE_SUBJECT = f"Your {NAME} alerts moved back to the old address"
 
 # GSM 03.38 basic character set (escape excluded).
 GSM7_BASIC = frozenset(
@@ -129,7 +130,7 @@ def format_alert(address: str, d: dict, tz_name: str | None = None) -> str:
         if window:
             tail += f" {window}."
         tail += f" {REPLY_PROMPT}"
-        head = "Aurora alert"
+        head = f"{NAME} aurora alert"
         room = MAX_CHARS - len(head) - len(tail) - 2  # ", " before the place
         if room >= 4 or not (details or window):
             break
@@ -190,7 +191,7 @@ def format_reach_alert(
 
     def build() -> str:
         name = " ".join(x for x in (parts["site"], parts["where"]) if x) or "site"
-        text = f"Aurora: {name}{middle}{parts['home']} {_short_chance(home_d)}."
+        text = f"{NAME} aurora: {name}{middle}{parts['home']} {_short_chance(home_d)}."
         extra = ", ".join(x for x in (parts["kp"], parts["window"]) if x)
         if extra:
             text += f" {extra}."
@@ -229,7 +230,7 @@ def site_timezone(lat: float, lon: float) -> str | None:
 def format_sign_in(code: str, minutes: int) -> str:
     """Body of the email that carries a member's sign-in code (email only)."""
     return (
-        f"Your aurora alerts sign-in code is\n\n    {code}\n\n"
+        f"Your {NAME} sign-in code is\n\n    {code}\n\n"
         f"Type it into the page that asked for it.  It works for {minutes} minutes, "
         "and the browser you type it in stays signed in.\n\n"
         "Nobody from this server will ask you for the code, so do not pass it on.\n\n"
@@ -240,8 +241,8 @@ def format_sign_in(code: str, minutes: int) -> str:
 def format_invite(page: str, admin: str) -> str:
     """Body of the email that tells a person the admin added their address (email only)."""
     return (
-        f"{admin} added this address to their aurora alert server.  It emails "
-        "you when the aurora may be visible from a place you choose.\n\n"
+        f"{admin} added this address to {NAME}, their aurora alert server.  It "
+        "emails you when the aurora may be visible from a place you choose.\n\n"
         "To choose your places, open\n\n"
         f"    {page}\n\n"
         "enter this address, and type the code the page mails you.\n\n"
@@ -253,7 +254,7 @@ def format_invite(page: str, admin: str) -> str:
 def format_email_confirm(link: str) -> str:
     """Body of the email that asks a new address to confirm an email change."""
     return (
-        "Someone who gets aurora alerts asked to have them sent to this "
+        f"Someone who gets {NAME} aurora alerts asked to have them sent to this "
         "address from now on.\n\n"
         "If that was you, open this link and press the button on the page:\n\n"
         f"{link}\n\n"
@@ -266,7 +267,7 @@ def format_email_confirm(link: str) -> str:
 def format_email_changed(new_address: str, undo_link: str) -> str:
     """Body of the notice to the old address after a change; *new_address* is masked."""
     return (
-        f"Your aurora alerts now go to {new_address} and no longer to this "
+        f"Your {NAME} aurora alerts now go to {new_address} and no longer to this "
         "address.  The change was made from your alerts page and confirmed "
         "from the new address.  Sign-in codes now go there too.\n\n"
         "If that is what you wanted, do nothing.\n\n"
@@ -280,7 +281,7 @@ def format_email_changed(new_address: str, undo_link: str) -> str:
 def format_email_undone(old_address: str) -> str:
     """Body of the notice to the address an undo took the alerts from; *old_address* is masked."""
     return (
-        f"Your aurora alerts go to {old_address} again and no longer to this "
+        f"Your {NAME} aurora alerts go to {old_address} again and no longer to this "
         "address.  The change of address was undone with the link that was "
         "mailed to the old address.  Sign-in codes go there again.\n\n"
         "If you did not expect this, tell the person who runs the server."

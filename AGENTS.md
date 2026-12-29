@@ -31,6 +31,12 @@ the model to real observations. Prefer changes that make the model measurable,
 calibratable and honest about uncertainty over changes that add hand-tuned
 factors.
 
+The service is called **OpenNight** in every text a person reads
+(`messages.NAME`), and `opennight` only in the header of the pages, where weight
+and colour split the two words. The repository, the package, the commands and
+the systemd unit are still `aurora`. Alerts keep the word "aurora" after the
+name, which does not say it by itself.
+
 ## Physics the code must respect
 
 The maintainer is an atmospheric scientist. When you touch the model, state the

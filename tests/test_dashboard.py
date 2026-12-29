@@ -947,6 +947,17 @@ class TestPage:
         ):
             assert web.get(path).status_code == 200
 
+    def test_every_header_has_the_name_and_its_font_is_ours(self, web):
+        """The security policy blocks a font from any other host."""
+        brand = "<span>open<b>night</b></span></a>"
+        for page in common.STATIC_DIR.glob("*.html"):
+            assert page.read_text().count(brand) == 1, page.name
+        assert 'src: url(outfit.woff2) format("woff2")' in (
+            web.get("/static/style.css").text
+        )
+        font = web.get("/static/outfit.woff2")
+        assert font.status_code == 200 and font.content.startswith(b"wOF2")
+
     def test_static_files_are_rechecked_after_an_update(self, web):
         """A page must not run its new HTML with the stylesheet from before."""
         r = web.get("/static/style.css")

@@ -39,6 +39,7 @@ from aurora.channels.inreach import find_conversation
 from aurora.channels.sms import sms_keyword, validate_twilio_signature
 from aurora.db import InReachConversation, Subscription, get_db, recipient_for
 from aurora.geocoding import geocode
+from aurora.messages import NAME
 from aurora.observations import parse_reply, record_observation
 from aurora.private import admin
 
@@ -422,7 +423,7 @@ async def sms_inbound(request: Request, From: str = Form(""), Body: str = Form("
             return _twiml(None)
         if keyword == "help":
             return _twiml(
-                "Aurora alerts: texts when the aurora may be visible. "
+                f"{NAME} aurora alerts: texts when the aurora may be visible. "
                 "Reply Y/N after an alert, STOP to end, START to resume."
             )
 

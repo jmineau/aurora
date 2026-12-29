@@ -1,6 +1,6 @@
 # Service design: from one server to aurora.mineau.net
 
-How Aurora becomes a hosted service with a public dashboard, self-service
+How OpenNight becomes a hosted service with a public dashboard, self-service
 alerts and an admin page, while staying something another person can run on
 their own Pi.
 

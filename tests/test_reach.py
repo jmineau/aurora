@@ -129,7 +129,7 @@ class TestReachAlertText:
             "Logan UT", SITE_D, "SLC", HOME_D, 80.0, "America/Denver", (41.924, -111.81)
         )
         assert text == (
-            "Aurora: Logan UT 41.924,-111.810 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. "
+            "OpenNight aurora: Logan UT 41.924,-111.810 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. "
             "Saw it? Reply Y or N"
         )
         _one_line(text)
@@ -145,7 +145,7 @@ class TestReachAlertText:
             (42.49, -111.5),
         )
         assert text.startswith(
-            "Aurora: 85km NNE 42.490,-111.500 (45min) 62/100. N Utah 15/100. Kp 6.3"
+            "OpenNight aurora: 85km NNE 42.490,-111.500 (45min) 62/100. N Utah 15/100. Kp 6.3"
         )
         _one_line(text)
 
@@ -167,7 +167,7 @@ class TestReachAlertText:
             (48.0, -68.98),
         )
         _one_line(text)
-        assert text.startswith("Aurora: Municipality of the")
+        assert text.startswith("OpenNight aurora: Municipality of the")
         assert "(3h20) 62%." in text and " 15%." in text
 
     def test_non_ascii_names(self):
@@ -181,7 +181,9 @@ class TestReachAlertText:
         text = messages.format_reach_alert(
             "", SITE_D, "", HOME_D, 30.0, None, (42.5, -111.5)
         )
-        assert text.startswith("Aurora: 42.500,-111.500 (30min) 62%. Home 15%.")
+        assert text.startswith(
+            "OpenNight aurora: 42.500,-111.500 (30min) 62%. Home 15%."
+        )
         assert "48.000,-68.980" in messages.format_reach_alert(
             "x" * 300, SITE_D, "y" * 300, HOME_D, 30.0, "America/Denver", (48.0, -68.98)
         )
@@ -811,7 +813,7 @@ class TestCycle:
         assert recipient == PHONE
         _one_line(body)
         # Site name, coordinates, drive time and score; then the home score.
-        assert body.startswith("Aurora: Preston ID 42.")
+        assert body.startswith("OpenNight aurora: Preston ID 42.")
         assert "(1h35) 42/100. N Utah 1/100. Kp 6.0" in body
 
         home_row, site_row = cycle.db.query(AlertLog).order_by(AlertLog.id).all()
@@ -873,7 +875,7 @@ class TestCycle:
         cycle.add_sub()
         await cycle.run()
         ((_, body),) = cycle.sent
-        assert body.startswith("Aurora alert, N Utah: score 37/100.")
+        assert body.startswith("OpenNight aurora alert, N Utah: score 37/100.")
         (row,) = cycle.db.query(AlertLog).all()
         assert row.alerted is True and row.site_id is None
 
@@ -892,7 +894,7 @@ class TestCycle:
         await cycle.run()
         # One message: the reach site (worth ~27) beats the cloudy home alert (~1).
         ((_, body),) = cycle.sent
-        assert body.startswith("Aurora: Preston ID")
+        assert body.startswith("OpenNight aurora: Preston ID")
         alerted = [r for r in cycle.db.query(AlertLog) if r.alerted]
         assert [(r.subscription_id, r.site_id is not None) for r in alerted] == [
             (reach_sub.id, True)

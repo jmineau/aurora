@@ -1,8 +1,8 @@
-"""Sphinx configuration for the aurora documentation site."""
+"""Sphinx configuration for the OpenNight documentation site."""
 
 import datetime
 
-project = "Aurora"
+project = "OpenNight"
 author = "James Mineau"
 copyright = f"{datetime.date.today().year}, {author}"
 

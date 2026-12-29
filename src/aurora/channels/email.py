@@ -82,7 +82,7 @@ class EmailNotifier:
         msg["To"] = recipient
         msg["Reply-To"] = sender
         msg["Subject"] = subject
-        # SMTP_FROM may carry a name ("Aurora Alerts <a@b.net>"): the id's domain is the address's.
+        # SMTP_FROM may carry a name ("OpenNight <a@b.net>"): the id's domain is the address's.
         msg["Message-ID"] = make_msgid(
             domain=parseaddr(sender)[1].rpartition("@")[2] or None
         )

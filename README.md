@@ -1,4 +1,4 @@
-# Aurora Alert Server
+# OpenNight
 
 [![Tests](https://github.com/jmineau/aurora/actions/workflows/tests.yml/badge.svg)](https://github.com/jmineau/aurora/actions/workflows/tests.yml)
 [![Code Quality](https://github.com/jmineau/aurora/actions/workflows/quality.yml/badge.svg)](https://github.com/jmineau/aurora/actions/workflows/quality.yml)
@@ -9,10 +9,11 @@
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Pyrefly](https://img.shields.io/badge/types-pyrefly-blue.svg)](https://pyrefly.org)
 
-A Python server that alerts you when there's a good chance of seeing the aurora
-borealis at one or more locations.  Conditions are evaluated on a configurable
-schedule using a physics-motivated composite visibility model that goes well
-beyond simple geomagnetic indices.
+OpenNight is a Python server that alerts you when there's a good chance of
+seeing the aurora borealis at one or more locations.  Conditions are evaluated
+on a configurable schedule using a physics-motivated composite visibility model
+that goes well beyond simple geomagnetic indices.  (The repository, the Python
+package and the commands are called `aurora`.)
 
 Alerts go out by **SMS** (Twilio, the everyday channel), by **email** (SMTP,
 free), or to a **Garmin inReach** satellite messenger (for trips out of cell
@@ -20,7 +21,7 @@ range).  Every alert is one short line that fits a single SMS segment and a
 single inReach message:
 
 ```
-Aurora alert, N Utah: 72% chance. Kp 6.3, cloud 30%, moon 42% down. 01:10-01:40 MST. Saw it? Reply Y or N
+OpenNight aurora alert, N Utah: 72% chance. Kp 6.3, cloud 30%, moon 42% down. 01:10-01:40 MST. Saw it? Reply Y or N
 ```
 
 Y/N replies on any channel are stored as ground truth to calibrate the model.

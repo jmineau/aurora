@@ -1129,8 +1129,7 @@ def test_a_failed_send_is_logged_without_the_code(
     FakeSMTP.fail_login = True
     assert ask(api, ME).status_code == 202
     assert (
-        '"Your aurora alerts sign-in code" to m...@example.com was not sent'
-        in caplog.text
+        '"Your OpenNight sign-in code" to m...@example.com was not sent' in caplog.text
     )
     memory_db.refresh(who)
     assert who.signin_code and who.signin_code not in caplog.text
@@ -1183,8 +1182,7 @@ def test_the_address_changes_only_when_the_new_address_confirms(
     # The link went to the new address only, and nothing has changed yet.
     (msg,) = sent()
     assert (
-        msg["To"] == NEW
-        and msg["Subject"] == "Confirm your new address for aurora alerts"
+        msg["To"] == NEW and msg["Subject"] == "Confirm your new address for OpenNight"
     )
     assert who.manage_token not in msg.get_content() and ME not in msg.get_content()
     assert api.get("/api/member/me", headers=old).json()["address"] == ME
@@ -1214,7 +1212,7 @@ def test_the_address_changes_only_when_the_new_address_confirms(
     notice = sent()[-1]
     assert (
         notice["To"] == ME
-        and notice["Subject"] == "Your aurora alerts moved to a new address"
+        and notice["Subject"] == "Your OpenNight alerts moved to a new address"
     )
     assert "n...@example.com" in notice.get_content()
     assert NEW not in notice.get_content()
@@ -1273,7 +1271,7 @@ def test_the_old_address_can_undo_the_change(api, on, smtp, people, memory_db):
     # The address that lost them is told, with no link of any kind.
     notice = sent()[-1]
     assert notice["To"] == NEW
-    assert notice["Subject"] == "Your aurora alerts moved back to the old address"
+    assert notice["Subject"] == "Your OpenNight alerts moved back to the old address"
     assert "m...@example.com" in notice.get_content()
     assert ME not in notice.get_content() and "/account" not in notice.get_content()
 
@@ -1556,8 +1554,8 @@ def test_a_change_request_cannot_show_who_is_a_member(
     change(api, people[OTHER][0], ME)
     ask(api, ME)
     assert [m["Subject"] for m in sent()[before:]] == [
-        "Confirm your new address for aurora alerts",
-        "Your aurora alerts sign-in code",
+        "Confirm your new address for OpenNight",
+        "Your OpenNight sign-in code",
     ]
 
 

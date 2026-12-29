@@ -190,7 +190,7 @@ async def test_send_alert_goes_through_channel_notifier(monkeypatch):
     ((recipient, subject, body),) = rec.sent
     assert recipient == TOKEN and subject == "Aurora alert"
     # Nov 6 2026 is after the DST change: Algonquin is on EST.
-    assert body.startswith("Aurora alert, Algonquin Park: 72% chance. Kp 6.3")
+    assert body.startswith("OpenNight aurora alert, Algonquin Park: 72% chance. Kp 6.3")
     assert "01:10 EST" in body and body.endswith("Reply Y or N")
     assert len(body) <= 160 and body.isascii()
 
@@ -215,7 +215,7 @@ async def test_sms_gets_the_same_compact_body(monkeypatch):
     ((_, _, body),) = rec.sent
     assert (
         body
-        == "Aurora alert, N Utah: score 50/100. Kp 5.0, cloud 10%. 01:10 MST. Saw it? Reply Y or N"
+        == "OpenNight aurora alert, N Utah: score 50/100. Kp 5.0, cloud 10%. 01:10 MST. Saw it? Reply Y or N"
     )
 
 

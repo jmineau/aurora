@@ -1,17 +1,17 @@
-# Aurora
+# OpenNight
 
-Aurora is a small server that tells you when you are likely to **see** the
+OpenNight is a small server that tells you when you are likely to **see** the
 aurora from where you are, and shows it on a live map.
 
 Most aurora tools stop at the geomagnetic forecast: the Kp index, or NOAA's
 OVATION map of where the aurora is. Whether a person on the ground sees it also
 depends on cloud, haze, the moon, light pollution, the terrain toward the pole
-and how dark it is. Aurora combines all of these into one score, and learns
+and how dark it is. OpenNight combines all of these into one score, and learns
 from yes/no replies to its alerts so that the score can become a calibrated
 chance of seeing it.
 
 ```text
-Aurora alert, N Utah: 72% chance. Kp 6.3, cloud 30%, moon 42% down. 01:10-01:40 MST. Saw it? Reply Y or N
+OpenNight aurora alert, N Utah: 72% chance. Kp 6.3, cloud 30%, moon 42% down. 01:10-01:40 MST. Saw it? Reply Y or N
 ```
 
 What it does:

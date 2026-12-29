@@ -41,7 +41,7 @@ def _ok(text: str) -> None:
 def test_example_line():
     text = messages.format_alert("N Utah", D, "America/Denver")
     assert text == (
-        "Aurora alert, N Utah: 72% chance. Kp 6.3, cloud 30%, moon 42% down. "
+        "OpenNight aurora alert, N Utah: 72% chance. Kp 6.3, cloud 30%, moon 42% down. "
         "01:10-01:40 MST. Saw it? Reply Y or N"
     )
     _ok(text)
@@ -51,7 +51,7 @@ def test_uncalibrated_moon_up_utc_fallback():
     d = {**D, "calibrated": False, "moon_altitude_deg": 20.0}
     text = messages.format_alert("N Utah", d, None)
     assert text == (
-        "Aurora alert, N Utah: score 72/100. Kp 6.3, cloud 30%, moon 42%. "
+        "OpenNight aurora alert, N Utah: score 72/100. Kp 6.3, cloud 30%, moon 42%. "
         "08:10-08:40Z. Saw it? Reply Y or N"
     )
     _ok(text)
@@ -75,7 +75,9 @@ def test_long_unicode_place_is_cut_first_prompt_kept():
     )
     text = messages.format_alert(place, D, "America/Toronto")
     _ok(text)
-    assert text.startswith("Aurora alert, Parc national de la Jacques-Cartier, Quebec")
+    assert text.startswith(
+        "OpenNight aurora alert, Parc national de la Jacques-Cartier, Quebec"
+    )
     # Every detail survives; only the place was shortened.
     for piece in ("72% chance", "Kp 6.3", "cloud 30%", "moon 42% down", "EST"):
         assert piece in text

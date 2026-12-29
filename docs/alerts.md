@@ -7,7 +7,7 @@ clears the threshold and it is dark there, you get one short message.
 ## The alert
 
 ```text
-Aurora alert, N Utah: 72% chance. Kp 6.3, cloud 30%, moon 42% down. 01:10-01:40 MST. Saw it? Reply Y or N
+OpenNight aurora alert, N Utah: 72% chance. Kp 6.3, cloud 30%, moon 42% down. 01:10-01:40 MST. Saw it? Reply Y or N
 ```
 
 The same line goes to every channel. It always fits a single SMS segment and a
@@ -180,7 +180,7 @@ cycle the server also scores sites on a ~25 km grid within that drive, and when
 one is worth it, alerts on that site instead of home:
 
 ```text
-Aurora: Logan UT 41.924,-111.810 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. Saw it? Reply Y or N
+OpenNight aurora: Logan UT 41.924,-111.810 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. Saw it? Reply Y or N
 ```
 
 That is the site (the nearest town, or e.g. `85km NNE` if it has no name), the
