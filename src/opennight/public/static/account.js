@@ -349,7 +349,7 @@
     // The lookup can take seconds: a second press would be refused as a duplicate.
     button.disabled = true;
     say("Looking up the place…");
-    api("POST", "/api/member/subscriptions", { place: name }).then(function (me) {
+    api("POST", "/api/member/subscriptions", { place: name, spot: $("place-name").picked }).then(function (me) {
       ev.target.reset();
       render(me);
       say("Added " + name + ". Its alerts are on.");
@@ -423,6 +423,7 @@
       subscription_id: place[0] === "s" ? id : undefined,
       alert_id: place[0] === "a" ? id : undefined,
       location: place === "other" ? $("report-other").value : undefined,
+      spot: place === "other" ? $("report-other").picked : undefined,
       observed_at: when.toISOString(),
       saw_aurora: saw[0] === "y",
       intensity: Number(saw[1]),

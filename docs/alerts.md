@@ -52,7 +52,8 @@ clear the [drive limit](#worth-the-drive) in hours of driving, and turn its
 alerts off or on. Both numbers have a slider and a box to type in.
 "Pause all alerts" at the bottom turns every place off.
 
-"Add a place" takes a town or coordinates like `41.92,-112.71`; its alerts
+"Add a place" takes a town or coordinates like `41.92,-112.71`, and
+[suggests places as you type](dashboard.md#things-to-know). Its alerts
 start at the default threshold. A page holds five places. "Remove" takes a
 place off the page and stops its alerts. The server keeps the sky it logged
 there and your reports from it, and adding the same place again, typed the

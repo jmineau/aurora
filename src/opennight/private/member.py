@@ -306,6 +306,13 @@ class SubscriptionOut(BaseModel):
     """The last check's score there; None when that was over an hour ago."""
 
 
+class Spot(BaseModel):
+    """Where a suggested place is, so that its name is not looked up again."""
+
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+
+
 class ObservationIn(BaseModel):
     model_config = {"str_strip_whitespace": True}
 
@@ -315,6 +322,8 @@ class ObservationIn(BaseModel):
     """the site one of their "worth the drive" alerts sent them to, or"""
     location: str | None = Field(default=None, min_length=2, max_length=200)
     """a place name or "lat,lon" anywhere else."""
+    spot: Spot | None = None
+    """Where ``location`` is, when it was picked from the suggestions."""
     observed_at: AwareDatetime
     """When they looked.  A time without a UTC offset is refused: it would link to the wrong hour."""
     saw_aurora: bool
@@ -410,6 +419,8 @@ class SubscriptionPatch(BaseModel):
 class PlaceIn(BaseModel):
     place: str = Field(min_length=1, max_length=200)
     """A town, an address, or "lat,lon"."""
+    spot: Spot | None = None
+    """Where it is, when it was picked from the suggestions."""
 
 
 class TokenOut(BaseModel):
@@ -545,8 +556,10 @@ def _observations_out(
     return out
 
 
-def _locate(place: str) -> tuple[float, float]:
-    """Coordinates of a place a member typed; 422 when there is no such place."""
+def _locate(place: str, spot: Spot | None) -> tuple[float, float]:
+    """Coordinates of a place a member picked or typed; 422 when there is no such place."""
+    if spot is not None and place.strip():
+        return spot.lat, spot.lon
     # Coordinates are not searched for, so they are never held up.
     if parse_latlon(place) is None:
         wait = _place_budget.take()
@@ -931,7 +944,7 @@ def add_place(
 ):
     name = req.place.strip()
     # Before any write: no write lock is held during a slow lookup.
-    lat, lon = _locate(name)
+    lat, lon = _locate(name, req.spot)
     # An email change may have finished during the lookup.  It replaces the
     # token with the address, so this refuses a place under the old address.
     if not _write(db, member, {Recipient.manage_token: member.manage_token}):
@@ -1337,7 +1350,7 @@ def report_observation(
             )
     else:
         name = req.location or ""  # the validator left exactly one of the two
-        lat, lon = _locate(name)
+        lat, lon = _locate(name, req.spot)
     # The fit has no feature for daylight, so a "saw nothing" at noon would
     # teach it that those conditions hide the aurora.  Also catches am for pm.
     if _darkness(lat, lon, req.observed_at) == 0:

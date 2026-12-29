@@ -172,6 +172,11 @@ h3.sec { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
   flex: 1 1 140px; min-width: 0; font: inherit; color: var(--text); background: var(--surface);
   border: 1px solid var(--border); border-radius: 10px; padding: 6px 12px; min-height: 40px;
 }
+/* Places suggested while typing.  Over the page: in its flow, closing the list would move the button someone is pressing. */
+:has(> .suggestions) { position: relative; }
+:root .suggestions { position: absolute; z-index: 1; top: 100%; left: 0; right: 0; margin: 6px 0 0; padding: 4px; list-style: none; border-radius: 10px; color: var(--text); background: var(--surface); box-shadow: var(--shadow); }
+.suggestions li { margin: 0; padding: 9px 10px; border-radius: 7px; font-size: 14px; overflow-wrap: anywhere; cursor: pointer; }
+.suggestions li:hover, .suggestions li[aria-selected="true"] { background: var(--fill); }
 .score { font-size: 40px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .score small { font-size: 15px; font-weight: 500; color: var(--text-2); }
 .why { margin: 2px 0 10px; }
