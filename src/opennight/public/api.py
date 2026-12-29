@@ -8,6 +8,8 @@ Public, read-only JSON for the dashboard, plus the page itself.
     GET /api/public/point         full score at one point (click readout)
     GET /api/public/tonight       hourly outlook for the coming night at one point
     GET /api/public/nearby        ~25 km grid within a 3 h drive of a point
+    GET /meteors                  the meteor shower page (static HTML)
+    GET /api/public/meteors       meteor showers at one point: tonight and each next peak
     GET /api/public/lightpollution.png   the Bortle raster as a map overlay
     GET /api/public/elevation.png        the elevation raster as a map overlay
     GET /api/public/horizon.png          the poleward-horizon raster as a map overlay
@@ -23,8 +25,8 @@ internet (see docs/service-design.md):
   token or log row, because nothing here opens a session.
 * Every response is a Pydantic model; add fields deliberately.
 * Every endpoint is cached, and those that can trigger upstream calls per request
-  (``/point``, ``/tonight``, ``/nearby``, ``/locate``, ``/places``) take from
-  server-wide budgets.
+  (``/point``, ``/tonight``, ``/meteors``, ``/nearby``, ``/locate``, ``/places``)
+  take from server-wide budgets.
 """
 
 from __future__ import annotations
@@ -53,6 +55,7 @@ from opennight.factors.kp_outlook import fetch_kp_outlook
 from opennight.geocoding import geocode, suggest
 from opennight.messages import site_timezone
 from opennight.public import grid as grid_module
+from opennight.public import meteors as meteors_module
 from opennight.public import nearby as nearby_module
 from opennight.public import sky as sky_module
 from opennight.public import tonight as tonight_module
@@ -64,7 +67,7 @@ from opennight.public.common import (
     calibration_out,
     too_many,
 )
-from opennight.score import FACTOR_NAMES
+from opennight.score import FACTOR_NAMES, effective_cloud_cover
 
 log = logging.getLogger(__name__)
 
@@ -450,6 +453,8 @@ _SEARCH_CEILING_HOUR = 3500
 # people look at the map: they are for the days when the counter was reset by a restart.
 _point_budget = Budget(per_minute=10, per_day=500)
 _nearby_budget = Budget(per_minute=2, per_day=30)
+# A place costs 2 coordinates and half a second of processor time.
+_meteors_budget = Budget(per_minute=10, per_day=500)
 # Nominatim allows one request a second.
 _locate_budget = Budget(per_minute=10, per_day=500)
 # Photon asks for fair use and names no number.  A typed name takes one to three.
@@ -467,13 +472,21 @@ def reset_caches() -> None:
     """Forget cached responses and the budgets (tests)."""
     _point_cache.clear()
     _tonight_cache.clear()
+    _meteors_cache.clear()
+    _meteors_clear_cache.clear()
     _locate_cache.clear()
     _places_cache.clear()
     _nearby_cache.clear()
     _nearby_paid.clear()
     nearby_module.reset_caches()
     sky_module.reset_caches()
-    for budget in (_point_budget, _locate_budget, _places_budget, _nearby_budget):
+    for budget in (
+        _point_budget,
+        _meteors_budget,
+        _locate_budget,
+        _places_budget,
+        _nearby_budget,
+    ):
         budget._calls.clear()
 
 
@@ -609,6 +622,104 @@ async def tonight(
     )
     _tonight_cache.put(key, out)
     _cache(response, 600)
+    return out
+
+
+# ── Meteors: the showers at one point ─────────────────────────────────────────
+# Sun, moon and radiant are computed here, about half a second on a small
+# server, so an answer not in the cache draws on the point budget.  The cloud
+# forecast is the point check's (two coordinates, shared cache); without it
+# the page still works, and says that its rates assume a clear sky.
+
+
+class MeteorsOut(meteors_module.Report):
+    lat: float
+    lon: float
+    computed_at: dt.datetime
+    timezone: str | None
+    bortle: float
+    cloud_forecast: bool
+    """False when no cloud forecast could be had: every rate then assumes a clear sky."""
+
+
+_meteors_cache: PointCache[MeteorsOut] = PointCache(_TONIGHT_TTL_S, _POINT_CACHE_MAX)
+# Answers made without a cloud forecast, kept only until it is tried again.
+_NO_FORECAST_TTL_S = 60
+_meteors_clear_cache: PointCache[MeteorsOut] = PointCache(
+    _NO_FORECAST_TTL_S, _POINT_CACHE_MAX
+)
+
+
+def _cloud_by_hour(hourly: dict) -> dict[str, float]:
+    """
+    Effective opaque cover (percent) by Open-Meteo's hour; an hour without data is left out.
+
+    Straight up, where the limiting magnitude is taken: overcast cirrus then takes
+    a third of the light, and about a third of the meteors (r is near 2.5).
+    """
+    layers = (hourly[f"cloud_cover_{name}"] for name in ("low", "mid", "high"))
+    return {
+        t: effective_cloud_cover(
+            *(weather._cover(c) for c in covers), total=total, elevation_deg=90.0
+        )
+        for t, total, *covers in zip(
+            hourly["time"], hourly["cloud_cover"], *layers, strict=False
+        )
+        if total is not None
+    }
+
+
+@api.get(
+    "/meteors",
+    response_model=MeteorsOut,
+    summary="Meteor showers at one point (rounded to 0.1°): tonight's hours and each shower's next peak.",
+)
+async def meteors(
+    response: Response,
+    lat: float = Query(ge=-90, le=90),
+    lon: float = Query(ge=-180, le=180),
+):
+    key = (round(lat, 1), round(lon, 1))
+    hit = _meteors_cache.get(key) or _meteors_clear_cache.get(key)
+    if hit is not None:
+        _cache(response, 600 if hit.cloud_forecast else _NO_FORECAST_TTL_S)
+        return hit
+    wait = _meteors_budget.take()
+    if wait is not None:
+        raise too_many(wait, "meteor lookups")
+
+    cloud: dict[str, float] = {}
+    if _allowance_wait() is None:
+        try:
+            async with httpx.AsyncClient() as client:
+                hourly = (await weather.fetch_forecast(client, *key))[0]["hourly"]
+            cloud = _cloud_by_hour(hourly)
+        except Exception as exc:
+            log.warning("No cloud forecast for the meteors at %s: %s", key, exc)
+    now = dt.datetime.now(dt.UTC)
+    bortle = light_pollution.fetch_light_pollution(*key).bortle
+    report = await asyncio.to_thread(
+        meteors_module.report,
+        *key,
+        now,
+        bortle,
+        lambda when: cloud.get(when.strftime("%Y-%m-%dT%H:00")),
+    )
+    out = MeteorsOut(
+        **report.model_dump(),
+        lat=key[0],
+        lon=key[1],
+        computed_at=now,
+        timezone=site_timezone(*key),
+        bortle=round(bortle, 1),
+        cloud_forecast=bool(cloud),
+    )
+    if out.cloud_forecast:
+        _meteors_cache.put(key, out)
+        _cache(response, 600)
+    else:
+        _meteors_clear_cache.put(key, out)
+        _cache(response, _NO_FORECAST_TTL_S)
     return out
 
 
@@ -981,6 +1092,11 @@ def dashboard():
 @router.get("/gallery", include_in_schema=False)
 def gallery():
     return _page("gallery.html")
+
+
+@router.get("/meteors", include_in_schema=False)
+def meteors_page():
+    return _page("meteors.html")
 
 
 @router.get("/sky", include_in_schema=False)

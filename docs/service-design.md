@@ -46,7 +46,7 @@ The split is by **who the data belongs to**:
 
 | Surface | Audience | Contents | Auth |
 |---|---|---|---|
-| `/`, `/sky`, `/gallery`, `/static/*`, `/api/public/*` | anyone | Space weather and model output, and whether the member page is at this address. Never a recipient, token, address of a subscription or log row. | none |
+| `/`, `/sky`, `/gallery`, `/meteors`, `/static/*`, `/api/public/*` | anyone | Space weather and model output, and whether the member page is at this address. Never a recipient, token, address of a subscription or log row. | none |
 | `/account`, `/account/observations`, `/api/member/*` | a subscriber | Only that person's own subscriptions and observations. The page itself holds no data. | the token from a link mailed to their address, sent as a header |
 | sign-up, `/confirm/<token>`, `/unsubscribe/<token>` (not built) | a subscriber | Confirming a sign-up; stopping the alerts. | possession of the link |
 | `/sms/inbound` | Twilio | Inbound SMS webhook. | Twilio signature |
@@ -313,7 +313,7 @@ Three kinds of abuse, each with its own control:
 |---|---|
 | **Mail-bombing a third party** with confirmation emails | At most one confirmation email per address per 24 hours; a per-instance daily cap on confirmation emails (start at 50); pending rows expire after 24 hours and are deleted. |
 | **Filling the database or the check cycle** | At most 5 active locations per recipient; a per-instance cap on active subscriptions (see scaling below); a cap on pending rows. |
-| **Burning the upstream allowance** (Open-Meteo, Nominatim, Photon) | Built: `/point`, `/tonight`, `/nearby`, `/locate` and `/places` are cached and have server-wide per-minute and per-day budgets; grid requests are paced. A place name typed into a member's report has its own server-wide budget. |
+| **Burning the upstream allowance** (Open-Meteo, Nominatim, Photon) | Built: `/point`, `/tonight`, `/meteors`, `/nearby`, `/locate` and `/places` are cached and have server-wide per-minute and per-day budgets; grid requests are paced. A place name typed into a member's report has its own server-wide budget. |
 | **Bots hammering the form** | Per-IP rate limit at the edge (Cloudflare: a free rate-limiting rule on `/api/public/subscriptions`); a honeypot field; add Cloudflare Turnstile only if bots actually show up. |
 
 The app's budgets are deliberately **server-wide, not per visitor**. What they
@@ -380,7 +380,7 @@ The tunnel's rules (`cloudflared` config):
 ```yaml
 ingress:
   - hostname: opennight.app
-    path: ^/($|sky$|gallery$|account$|account/observations$|admin$|static/|api/(public|member|admin)/)
+    path: ^/($|sky$|gallery$|meteors$|account$|account/observations$|admin$|static/|api/(public|member|admin)/)
     service: http://localhost:8002
   - service: http_status:404
 ```
