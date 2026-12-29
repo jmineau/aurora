@@ -47,7 +47,9 @@
     catalog: null,   // sky_stars.json
     data: null,      // the night from the server
     stars: null,     // [ra, dec] of date for each star of the catalog
-    cloud: {},       // forecast cloud cover by the hour's time in ms
+    shown: null,     // the place `data` is for
+    cloud: { place: null, hours: {} },   // forecast cloud cover by the hour's time in ms, and the place it is for
+    asked: 0,        // counts the nights asked for: only the answer to the last is drawn
     spots: []        // what is drawn now, for a tap: { x, y, text }
   };
 
@@ -170,14 +172,13 @@
     });
 
     // The moon and the planets.
-    var sun = math.xy(step.sun_alt, step.sun_az, R);
     var list = [];
     bodies.forEach(function (b, k) {
       var alt = step.alt[k], az = step.az[k], p = math.xy(alt, az, R);
       var seen = k === 0 || data.magnitudes[k] <= limit;
       show(b.g, alt > 0);
       show(b.label, alt > 0);
-      var turn = k === 0 ? " rotate(" + (Math.atan2(sun[1] - p[1], sun[0] - p[0]) * 180 / Math.PI).toFixed(0) + ")" : "";
+      var turn = k === 0 ? " rotate(" + math.sunward(alt, az, step.sun_alt, step.sun_az, R).toFixed(0) + ")" : "";
       b.g.setAttribute("transform", "translate(" + p[0].toFixed(1) + " " + p[1].toFixed(1) + ")" + turn);
       b.g.setAttribute("class", seen ? "" : "faint");
       b.label.setAttribute("x", (p[0] + (k === 0 ? 6 : 4)).toFixed(1));
@@ -203,13 +204,14 @@
     // The same in words.
     var ms = stepTime(i);
     $("clock").textContent = clock(ms);
+    $("time").setAttribute("aria-valuetext", clock(ms));
     $("time").style.setProperty("--at", (i - $("time").min) / Math.max(1, $("time").max - $("time").min) * 100 + "%");
     $("seeing").textContent = (step.sun_alt >= 0 ? "The sun is up. " : (step.sun_alt > -18 ? "Twilight. " : "") +
       "Faintest star here: " + magnitude(step.limit) + ", about " + step.stars.toLocaleString() + " stars in reach. " +
       "From a dark place: " + magnitude(step.limit_dark) + ", about " + step.stars_dark.toLocaleString() + ". ") +
       (data.bortle_mapped ? "Light pollution here is Bortle " + Math.round(data.bortle) + " of 9."
         : "This server has no light pollution map, so a rural sky is assumed.");
-    var cloud = state.cloud[Math.floor(ms / 3600000) * 3600000];
+    var cloud = state.cloud.place === state.shown ? state.cloud.hours[Math.floor(ms / 3600000) * 3600000] : undefined;
     $("cloud").textContent = cloud === undefined ? "" : "Cloud forecast for this hour: " + cloud + "%.";
     var up = $("up");
     up.textContent = "";
@@ -239,40 +241,30 @@
   });
 
   // ── Loading a night ────────────────────────────────────────────────────────
-  // The slider covers the time the sun is down, and a step each side.
-  function nightRange(steps) {
-    var best = null, from = null;
-    for (var i = 0; i <= steps.length; i++) {
-      var down = i < steps.length && steps[i].sun_alt < 0;
-      if (down && from === null) from = i;
-      if (!down && from !== null) {
-        if (!best || i - from > best[1] - best[0] + 1) best = [from, i - 1];
-        from = null;
-      }
-    }
-    return best ? [Math.max(0, best[0] - 1), Math.min(steps.length - 1, best[1] + 1)] : null;
-  }
-
   function nextDate(date) { return new Date(Date.parse(date + "T12:00:00Z") + 86400000).toISOString().slice(0, 10); }
 
   // `date` is the local date the night begins on; without one, the night that
   // is under way or coming, opened at the present time, or once it is dark.
   function load(date) {
-    var place = state.place, live = !date;
+    var place = state.place, live = !date, asked = ++state.asked;
     $("message").textContent = "Working out the sky…";
     getJSON("/api/public/sky?lat=" + place.lat + "&lon=" + place.lon + (date ? "&date=" + date : "")).then(function (data) {
-      if (state.place !== place) return;   // another place by now
-      var range = nightRange(data.steps);
+      if (asked !== state.asked) return;   // another place or night by now
+      var range = math.nightRange(data.steps);
       var i = live ? Math.round((Date.now() - Date.parse(data.start)) / (data.step_minutes * 60000)) : 0;
       // The morning after: the night to show is the next one.
       if (live && range && i > range[1]) { load(nextDate(data.date)); return; }
       state.data = data;
+      state.shown = place;
       state.stars = state.catalog.stars.map(function (s) { return math.ofDate(s[0], s[1], data.precession); });
       if (!bodies.length) buildBodies(data);
       bodies[0].g.lastChild.setAttribute("d", math.moonPath(data.moon_lit, 4.5));
       var first = range ? range[0] : 0, last = range ? range[1] : data.steps.length - 1;
       i = Math.max(first, Math.min(last, i));
-      for (var j = i; j <= last; j++) if (data.steps[j].sun_alt <= -12) { i = j; break; }
+      // By day the chart opens once it is dark; in twilight and at night, at the present time.
+      if (data.steps[i].sun_alt >= 0) {
+        for (var j = i; j <= last; j++) if (data.steps[j].sun_alt <= -12) { i = j; break; }
+      }
       $("time").min = first; $("time").max = last; $("time").value = i;
       $("date").value = data.date;
       $("place").textContent = place.label || coord(data.lat, data.lon);
@@ -281,19 +273,21 @@
       $("message").textContent = range ? "" : "The sun does not set here on this date.";
       $("sky").hidden = false;
       draw();
+      // The forecast is of the coming night only: ask when that night is the one shown.
+      if (state.cloud.place !== place && Math.abs(Date.parse(data.start) - Date.now()) <= 86400000) loadCloud(place);
     }).catch(function (err) {
-      if (state.place !== place) return;
+      if (asked !== state.asked) return;
       $("message").textContent = err.status === 429
         ? "The server is busy drawing charts. Try again in a minute." : "Could not work out the sky: " + err.message;
     });
   }
 
   function loadCloud(place) {
-    state.cloud = {};
+    state.cloud = { place: place, hours: {} };
     // The map's hourly outlook for the coming night; the chart does without it.
     getJSON("/api/public/tonight?lat=" + place.lat + "&lon=" + place.lon).then(function (t) {
-      if (state.place !== place) return;
-      t.hours.forEach(function (h) { state.cloud[Date.parse(h.time)] = h.cloud; });
+      if (state.cloud.place !== place) return;
+      t.hours.forEach(function (h) { state.cloud.hours[Date.parse(h.time)] = h.cloud; });
       draw();
     }).catch(function () {});
   }
@@ -301,12 +295,11 @@
   function selectPlace(lat, lon, label, quiet) {
     // Rounded to 0.1° (about 10 km), like every point this site looks up.
     lat = Math.round(lat * 10) / 10;
-    lon = Math.round((((lon + 180) % 360 + 360) % 360 - 180) * 10) / 10;
+    lon = Math.round(lon * 10) / 10;
     state.place = { lat: lat, lon: lon, label: label };
     // A member's own place opens by itself and stays out of the address bar, which people copy.
     if (!quiet) history.replaceState(null, "", "#" + lat + "," + lon);
     load();
-    loadCloud(state.place);
   }
 
   // ── Controls ───────────────────────────────────────────────────────────────

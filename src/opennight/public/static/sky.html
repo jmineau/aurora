@@ -47,7 +47,7 @@
     <figure class="sky-chart">
       <svg id="chart" viewBox="-112 -112 224 224" role="img" aria-labelledby="chart-title chart-desc">
         <title id="chart-title">The sky as you see it looking up: north at the top, east on the left</title>
-        <desc id="chart-desc">What is up is listed in words under "Up at this time".</desc>
+        <desc id="chart-desc">The moon, the planets, the brightest stars and the constellations that are up are listed under "Up at this time".</desc>
       </svg>
       <figcaption>
         <p id="pick" role="status">Tap a star or a planet for its name.</p>
@@ -61,7 +61,7 @@
       <div class="sky-controls">
         <label>The night of <input type="date" id="date" min="1800-01-01" max="2050-12-31" required></label>
         <button type="button" class="btn" id="now">Now</button>
-        <label class="sky-time">Time <output id="clock" for="time"></output>
+        <label class="sky-time" for="time">Time <output id="clock" for="time"></output>
           <input type="range" id="time" min="0" max="96" step="1" value="48"></label>
         <label class="check"><input type="checkbox" id="lines" checked> Constellations</label>
         <label class="check"><input type="checkbox" id="dark"> As from a dark place</label>

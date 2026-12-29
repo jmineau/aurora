@@ -31,7 +31,9 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import threading
 from typing import NamedTuple
+from zoneinfo import ZoneInfo
 
 import numpy as np
 from astral import julian
@@ -385,10 +387,24 @@ def ephemeris(when: dt.datetime) -> Ephemeris:
     )
 
 
-def night_start(lon: float, date: dt.date) -> dt.datetime:
-    """Noon by the sun on *date* at a longitude, to the hour (UTC): the charts run from it for a day."""
+def local_date(lon: float, start: dt.datetime, zone: str | None = None) -> dt.date:
+    """Return the date at a night's start: by the zone's clock, or by the sun where there is no zone."""
+    if zone is None:
+        return (start + dt.timedelta(hours=round(lon / 15.0))).date()
+    return start.astimezone(ZoneInfo(zone)).date()
+
+
+def night_start(lon: float, date: dt.date, zone: str | None = None) -> dt.datetime:
+    """
+    Noon by the sun at a longitude, to the hour (UTC), on the local *date*.
+
+    The charts run from it for a day.  Beside the date line the clocks are a
+    day ahead of the sun (Apia, Kiritimati) or behind it, so with a zone the
+    start moves by whole days until the zone's date there is *date*.
+    """
     noon = dt.datetime(date.year, date.month, date.day, 12, tzinfo=dt.UTC)
-    return noon - dt.timedelta(hours=round(lon / 15.0))
+    start = noon - dt.timedelta(hours=round(lon / 15.0))
+    return start + (date - local_date(lon, start, zone))
 
 
 def solar_date(lon: float, now: dt.datetime) -> dt.date:
@@ -477,10 +493,15 @@ class SkyOut(BaseModel):
 
 # Working out a night takes about 0.2 s of processor time on a small server,
 # so the nights are kept (a night is the same for every place that shares its
-# noon hour) and new ones are budgeted for the whole server.
+# noon hour).  The nights under way or about to begin somewhere, at most 48,
+# are what the page opens with: they cost nothing and are never dropped, so
+# nobody can take them from the other visitors.  Any other night is limited
+# by the minute for the whole server, with no cap by the day.
 _NIGHTS_MAX = 100
 _nights: dict[dt.datetime, list[Ephemeris]] = {}
-_night_budget = Budget(per_minute=30, per_day=3000)
+_night_budget = Budget(per_minute=30, per_day=10**9)
+# Requests run in threads: one works out a night at a time.
+_lock = threading.Lock()
 
 api = APIRouter()
 
@@ -491,20 +512,30 @@ def reset_caches() -> None:
     _night_budget._calls.clear()
 
 
-def _night(start: dt.datetime) -> list[Ephemeris]:
-    night = _nights.get(start)
-    if night is None:
-        wait = _night_budget.take()
-        if wait is not None:
-            raise too_many(wait, "sky charts")
-        night = [
-            ephemeris(start + dt.timedelta(minutes=STEP_MINUTES * i))
-            for i in range(_STEPS)
-        ]
-        _nights[start] = night
-        while len(_nights) > _NIGHTS_MAX:
-            del _nights[next(iter(_nights))]
-    return night
+def _current(start: dt.datetime, now: dt.datetime) -> bool:
+    """Whether a night is under way or begins within a day."""
+    return abs(start - now) <= dt.timedelta(days=1)
+
+
+def _night(start: dt.datetime, now: dt.datetime) -> list[Ephemeris]:
+    with _lock:
+        night = _nights.get(start)
+        if night is None:
+            if not _current(start, now):
+                wait = _night_budget.take()
+                if wait is not None:
+                    raise too_many(wait, "sky charts")
+            night = [
+                ephemeris(start + dt.timedelta(minutes=STEP_MINUTES * i))
+                for i in range(_STEPS)
+            ]
+            _nights[start] = night
+            # Drop the oldest of the other nights; the current ones stay.
+            for old in [s for s in _nights if not _current(s, now)]:
+                if len(_nights) <= _NIGHTS_MAX:
+                    break
+                del _nights[old]
+        return night
 
 
 @api.get(
@@ -521,15 +552,18 @@ def sky(
     ),
 ):
     lat, lon = round(lat, 1), round(lon, 1)
+    now = dt.datetime.now(dt.UTC)
+    zone = site_timezone(lat, lon)
     if date is None:
-        date = solar_date(lon, dt.datetime.now(dt.UTC))
+        # The night under way or coming by the sun, named by the local date.
+        date = local_date(lon, night_start(lon, solar_date(lon, now)), zone)
     if not FIRST_YEAR <= date.year <= LAST_YEAR:
         raise HTTPException(
             status_code=422,
             detail=f"The planet positions are good from {FIRST_YEAR} to {LAST_YEAR} only.",
         )
-    start = night_start(lon, date)
-    night = _night(start)
+    start = night_start(lon, date, zone)
+    night = _night(start, now)
     bortle = light_pollution.fetch_light_pollution(lat, lon).bortle
     steps = [
         step(lat, lon, start + dt.timedelta(minutes=STEP_MINUTES * i), bortle, eph)
@@ -545,7 +579,7 @@ def sky(
         date=date,
         start=start,
         step_minutes=STEP_MINUTES,
-        timezone=site_timezone(lat, lon),
+        timezone=zone,
         bortle=bortle,
         bortle_mapped=light_pollution._load_grid() is not None,
         sky=round(float(np.interp(bortle, _BORTLE, _SQM)), 2),

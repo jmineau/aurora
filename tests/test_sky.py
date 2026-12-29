@@ -11,6 +11,7 @@ import datetime as dt
 import json
 import shutil
 import subprocess
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
@@ -268,6 +269,62 @@ class TestStars:
             assert altaz == pytest.approx(sky.altaz(*case))
             assert of_date == pytest.approx(sky.of_date(case[0], case[1], rotation))
 
+    def test_the_page_draws_the_right_way_round(self):
+        """Check the drawing arithmetic of sky_math.js, which has no twin in Python."""
+        node = shutil.which("node")
+        if node is None:
+            pytest.skip("node is not installed")
+        down, up = {"sun_alt": -5}, {"sun_alt": 5}
+        # Salt Lake City on 2026-12-26 at 21:30 local time: a waning moon low in the east.
+        when = dt.datetime(2026, 12, 27, 4, 30, tzinfo=UTC)
+        at = sky.step(40.8, -111.9, when, 4.0, sky.ephemeris(when))
+        waning = [at.alt[0], at.az[0], at.sun_alt, at.sun_az]
+        script = (
+            f"const m = require({json.dumps(str(common.STATIC_DIR / 'sky_math.js'))});"
+            f"const down = {json.dumps(down)}, up = {json.dumps(up)}, w = {json.dumps(waning)};"
+            "console.log(JSON.stringify({"
+            "xy: [[90, 0], [0, 0], [0, 90], [0, 180], [0, 270], [45, 90]].map(p => m.xy(p[0], p[1], 100)),"
+            "moon: [0.25, 0.5, 0.75, 1].map(lit => m.moonPath(lit, 4)),"
+            "compass: [0, 11, 12, 90, 180, 225, 348.7, 359].map(m.compass),"
+            "sunward: [m.sunward(90, 0, 0, 270, 100), m.sunward(0, 180, -89, 0, 100),"
+            " m.sunward(30, 180, 10, 240, 100), m.sunward(w[0], w[1], w[2], w[3], 100)],"
+            "range: [m.nightRange([up, up, down, down, down, up, up]), m.nightRange([down, down, up]),"
+            " m.nightRange([up, up]), m.nightRange([down, up, down, down, up]), m.nightRange([down, down])]"
+            "}))"
+        )
+        out = json.loads(
+            subprocess.run(
+                [node, "-e", script], capture_output=True, text=True, check=True
+            ).stdout
+        )
+        # Overhead in the middle; north up (y grows downward), east on the left.
+        expected = [(0, 0), (0, -100), (-100, 0), (0, 100), (100, 0), (-50, 0)]
+        for got, want in zip(out["xy"], expected, strict=True):
+            assert got == pytest.approx(want, abs=1e-9)
+        # The moon's lit side: the right half of the edge, then the terminator,
+        # which bulges into the dark half only when more than half is lit.
+        assert out["moon"] == [
+            "M0 -4A4 4 0 0 1 0 4A2.00 4 0 0 0 0 -4Z",
+            "M0 -4A4 4 0 0 1 0 4A0.00 4 0 0 1 0 -4Z",
+            "M0 -4A4 4 0 0 1 0 4A2.00 4 0 0 1 0 -4Z",
+            "M0 -4A4 4 0 0 1 0 4A4.00 4 0 0 1 0 -4Z",
+        ]
+        assert out["compass"] == ["N", "N", "NNE", "E", "S", "SW", "NNW", "N"]
+        toward_west, away_from_middle, between, salt_lake = out["sunward"]
+        # From overhead the sun in the west is to the right.
+        assert toward_west == pytest.approx(0, abs=0.01)
+        # A sun under the feet is straight down from a moon on the southern
+        # horizon: outward on the chart, where a straight line to the sun's
+        # place on the chart would point inward.
+        assert away_from_middle == pytest.approx(90, abs=0.5)
+        # A sun a little lower and to the west: right and outward.
+        assert 0 < between < 90
+        # The waning moon is lit from the sun's side by the short way round, under
+        # the northern horizon: outward and to the north, which is up and to the
+        # left.  A straight line to the sun's place on the chart points right (-3°).
+        assert salt_lake == pytest.approx(-138, abs=2)
+        assert out["range"] == [[1, 5], [0, 2], None, [1, 4], [0, 1]]
+
 
 class TestFaintestStar:
     def test_moonlight_matches_the_published_example(self):
@@ -431,22 +488,79 @@ class TestEndpoint:
         assert r.status_code == 422 and "1800 to 2050" in r.json()["detail"]
         assert chart(lat=0, lon=0, date="1799-12-31").status_code == 422
 
-    def test_new_nights_are_budgeted_and_kept(self, chart, monkeypatch):
+    def test_other_nights_are_limited_by_the_minute_and_kept(self, chart, monkeypatch):
         monkeypatch.setattr(
-            sky, "_night_budget", common.Budget(per_minute=2, per_day=9)
+            sky, "_night_budget", common.Budget(per_minute=2, per_day=10**9)
         )
         assert chart(lat=10, lon=0, date="2026-01-01").status_code == 200
         assert chart(lat=10, lon=0, date="2026-01-02").status_code == 200
         r = chart(lat=10, lon=0, date="2026-01-03")
-        assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+        assert r.status_code == 429 and 0 < int(r.headers["retry-after"]) <= 61
         # A night that is kept costs nothing, from any place that shares its noon hour.
         assert chart(lat=-45, lon=5, date="2026-01-02").status_code == 200
         monkeypatch.setattr(sky, "_NIGHTS_MAX", 1)
         monkeypatch.setattr(
-            sky, "_night_budget", common.Budget(per_minute=9, per_day=9)
+            sky, "_night_budget", common.Budget(per_minute=9, per_day=10**9)
         )
         assert chart(lat=10, lon=0, date="2026-01-04").status_code == 200
         assert len(sky._nights) == 1
+
+    def test_tonight_costs_nothing_and_is_never_dropped(self, chart, monkeypatch):
+        monkeypatch.setattr(
+            sky, "_night_budget", common.Budget(per_minute=1, per_day=10**9)
+        )
+        monkeypatch.setattr(sky, "_NIGHTS_MAX", 1)
+        # A stranger uses up the minute and fills the cache with an old night.
+        assert chart(lat=10, lon=0, date="2026-01-01").status_code == 200
+        assert chart(lat=10, lon=0, date="2026-01-02").status_code == 429
+        # Tonight still answers, at every longitude and beside the date line.
+        for lon in (-111.9, 0, 151.2, -171.8):
+            assert chart(lat=10, lon=lon).status_code == 200
+        # So does the night after it, which the page opens in the morning.
+        tonight = dt.date.fromisoformat(chart(lat=10, lon=0).json()["date"])
+        following = (tonight + dt.timedelta(days=1)).isoformat()
+        assert chart(lat=10, lon=0, date=following).status_code == 200
+        kept = len(sky._nights)
+        assert kept >= 4
+        # Old nights go, tonight's stay.
+        monkeypatch.setattr(
+            sky, "_night_budget", common.Budget(per_minute=9, per_day=10**9)
+        )
+        assert chart(lat=10, lon=0, date="2026-01-05").status_code == 200
+        assert len(sky._nights) == kept
+        assert not any(s.year == 2026 and s.month == 1 for s in sky._nights)
+
+    @pytest.mark.parametrize(
+        ("lat", "lon", "zone"),
+        [
+            (-13.8, -171.8, "Pacific/Apia"),  # a day ahead of the sun
+            (1.9, -157.4, "Pacific/Kiritimati"),
+            (-21.1, -175.2, "Pacific/Tongatapu"),
+            (-44.0, -176.5, "Pacific/Chatham"),
+            (64.7, -173.2, "Asia/Anadyr"),  # Chukotka, east of 180°
+            (51.9, 177.0, None),  # sea west of the line: nothing to shift
+            (40.8, -111.9, "America/Denver"),
+        ],
+    )
+    def test_the_night_is_the_local_date_s_beside_the_date_line(
+        self, chart, lat, lon, zone
+    ):
+        d = chart(lat=lat, lon=lon, date="2026-06-10").json()
+        if zone is not None:
+            assert d["timezone"] == zone
+            local = dt.datetime.fromisoformat(d["start"]).astimezone(ZoneInfo(zone))
+            assert local.date() == dt.date(2026, 6, 10)
+            assert 10 <= local.hour <= 14
+        assert d["date"] == "2026-06-10"
+
+    def test_the_default_night_is_under_way_and_named_by_the_local_date(self, chart):
+        for lat, lon in ((-13.8, -171.8), (1.9, -157.4), (40.8, -111.9), (0.0, 180.0)):
+            d = chart(lat=lat, lon=lon).json()
+            start = dt.datetime.fromisoformat(d["start"])
+            now = dt.datetime.now(UTC)
+            assert start <= now < start + dt.timedelta(days=1, seconds=5)
+            # Asking for that date by name gives the same night.
+            assert chart(lat=lat, lon=lon, date=d["date"]).json()["start"] == d["start"]
 
 
 class TestPage:

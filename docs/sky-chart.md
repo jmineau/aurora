@@ -22,9 +22,12 @@ draft.
   link to the map, which says whether there is any. It is left out at high
   magnetic latitudes, where aurora can be anywhere in the sky.
 - **Cloud** for the hour, from the map's outlook for the coming night. Other
-  nights have none.
-- **The same in words** under "Up at this time": the moon, each planet, the
-  bright stars and the constellations, with how high and in which direction.
+  nights have none. The page asks for it only when it shows the coming night,
+  and it counts against the server's budget for point lookups.
+- **A list** under "Up at this time": the moon and each planet with how high
+  and in which direction, the stars of magnitude 1.5 and brighter, the
+  constellations that are up, and where aurora would show. The other stars
+  are on the chart only.
   Tap a star or a planet for its name.
 
 ## How good it is

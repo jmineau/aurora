@@ -224,5 +224,6 @@ the query.
 share per-minute and per-day budgets across the whole server and answer 429
 when one runs out, with the seconds to wait in `Retry-After`. Repeating a
 `/nearby` search of one of the last ten areas within 50 minutes takes no turn.
-`/sky` costs processor time for a night it has not worked out yet, so new
-nights have a budget too; the last 100 are kept.
+`/sky` costs processor time for a night it has not worked out yet, so those
+are limited to 30 a minute for the whole server, and the last 100 are kept.
+The nights under way or beginning within a day are free and always kept.
