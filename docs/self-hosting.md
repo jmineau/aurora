@@ -147,7 +147,7 @@ Cloudflare Tunnel ingress rule for the public paths:
 ```yaml
 ingress:
   - hostname: aurora.example.org
-    path: ^/($|static/|api/public/|sms/inbound$)
+    path: ^/($|gallery$|static/|api/public/|sms/inbound$)
     service: http://localhost:8000
   - service: http_status:404
 ```

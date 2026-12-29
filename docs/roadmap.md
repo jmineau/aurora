@@ -93,8 +93,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   Content-Security-Policy blocks.
 - [~] **Phase 1: go public read-only.** opennight.app is public through a
   Cloudflare Tunnel with a path allowlist. Left: an edge cache rule for
-  `/api/public/*`, and higher daily budgets for point checks and best spots,
-  which all visitors share.
+  `/api/public/*`.
 - [ ] **Phase 2: admin actions** (deactivate subscriptions, finish inReach
   pairing by row id, test send, reload calibration; adding a person is done)
   with the admin's member sign-in and an audit log; `AlertLog` gets `delivery_status`/`delivery_error` so the admin

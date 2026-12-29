@@ -266,8 +266,7 @@ How it works, and why:
   A self-hoster who sets neither exposes nothing new.
 
 What it does not cover yet: SMS and inReach recipients have a `Recipient` row
-and a token but no way to be sent a code, and a member cannot add or remove a
-place ([roadmap](roadmap.md#web-service-opennightapp)).
+and a token but no way to be sent a code ([roadmap](roadmap.md#web-service-opennightapp)).
 Two email recipients cannot be merged into one from the page. Not tested: that
 every mail client keeps the `#` part of the confirm and undo links.
 
@@ -319,8 +318,7 @@ Three kinds of abuse, each with its own control:
 
 The app's budgets are deliberately **server-wide, not per visitor**. What they
 protect is this server's allowance with its upstreams, and visitors are cheap
-to fake. Per-visitor fairness is the edge proxy's job; behind a tunnel the app
-only sees the proxy's address unless it is told to trust a forwarded header.
+to fake. Per-visitor fairness is the edge proxy's job.
 
 ### The scaling limit that matters
 
@@ -365,10 +363,12 @@ without opening the home network.
 - The cost is a dependency on Cloudflare, which must run DNS for the whole zone
   (the free plan cannot take over one subdomain). opennight.app's is there.
 
-The private JSON API stays off the tunnel and is reached over Tailscale. The
-admin page is on it for opennight.app, where the owner opens it with the member
-sign-in. A host who opens it with the password alone should leave `admin$` and
-`api/admin/` out of the path rule below.
+The private JSON API stays off the tunnel and is reached over Tailscale. On
+opennight.app the admin page goes through the tunnel, and the owner opens it with
+the member sign-in. `/api/admin/` takes the password there too, with no limit on
+tries, so the password must be a long generated one. A host who opens the page
+with the password alone should leave `admin$` and `api/admin/` out of the path
+rule below.
 
 Tailscale Funnel remains fine for what the deploy guide already uses it for (a
 webhook URL for Twilio) and for a self-hoster who is happy with a `ts.net`
@@ -385,12 +385,14 @@ ingress:
   - service: http_status:404
 ```
 
-The app's own limits keep the sign-in routes safe without a rule at the edge: an
-address gets a code once a minute and ten times a day, and a request for an
-address with no alerts uses up none of the codes. The budgets for point checks and best spots are
-for the whole server, so one visitor can use up a day's worth. Cloudflare's
-free plan does not prevent that: its one rate limit rule counts over 10 seconds
-and blocks for 10 seconds. Add `sms/inbound$` to the path only when
+The app limits the sign-in codes itself. A member's address gets one a minute and
+ten a day, and all of them together 5 a minute and 100 a day; a request for an
+address with no alerts uses up none. So someone who knows a member's address can
+use up that member's codes for the day, and someone who knows ten can stop
+everyone's. The budgets for point checks and best spots are for the whole server,
+so one visitor can use up a day's worth. Cloudflare's free plan prevents none of
+this: its one rate limit rule counts over 10 seconds and blocks for 10 seconds.
+Add `sms/inbound$` to the path only when
 Twilio should reach the server by this name.
 
 The path rule is the second lock. The first must be in the app (next section),
@@ -407,7 +409,8 @@ mode. **Required before exposure**:
    verified against the public `https://` URL, not the tunnel's internal one.
 3. Run the tunnel on the same machine as the server. uvicorn takes the visitor's
    address from a proxy on 127.0.0.1 only, which is its default, so the log then
-   shows real client addresses.
+   shows real client addresses. In the container it needs `FORWARDED_ALLOW_IPS`
+   ([Self-hosting](self-hosting.md)).
 4. Open every page in a browser and look for anything the policy blocks.
 5. Decide the map tile source (see decisions): OpenStreetMap's own tile servers
    are for light use.
