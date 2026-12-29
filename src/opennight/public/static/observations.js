@@ -31,6 +31,7 @@
   function saw(o) {
     return SAW[(o.saw_aurora ? "y" : "n") + o.intensity] || (o.saw_aurora ? "Saw it" : "Saw nothing");
   }
+  var CLOUDS = { clear: "Clear", partly: "Partly cloudy", cloudy: "Cloudy" };
   function when(o) {
     return new Date(o.observed_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   }
@@ -53,6 +54,7 @@
     line("Where", o.place);
     if (o.lat !== null) line("Coordinates", o.lat.toFixed(2) + ", " + o.lon.toFixed(2));
     line("What you saw", saw(o));
+    if (o.clouds) line("The sky you saw", CLOUDS[o.clouds]);
     if (o.note) line("Note", o.note);
     var sky = o.sky;
     if (!sky) {

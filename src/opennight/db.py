@@ -321,6 +321,9 @@ class Observation(Base):
     # Optional ordinal strength: 0 nothing, 1 camera-only/faint, 2 visible glow,
     # 3 structured/bright.  Enables a graded model later; None if unspecified.
     intensity: Mapped[int | None] = mapped_column(Integer)
+    # The sky as the observer saw it: "clear", "partly" or "cloudy"; None if not
+    # asked.  To check the cloud data against, not an input of the fit.
+    clouds: Mapped[str | None] = mapped_column(String)
     # How the newest answer arrived: "sms_reply", "email_reply", "inreach_reply",
     # "member_page", "report_api", "backfill" or "manual".
     source: Mapped[str] = mapped_column(String, default="report_api")
@@ -471,7 +474,8 @@ def _migrate_new_columns(bind: Engine) -> None:
 
     Reach: subscriptions.max_drive_minutes and alert_log.site_id.  A member's
     email change: recipients.pending_* and recipients.undo_*.  A member's report
-    away from their subscriptions: observations.place.  A member's photo of
+    away from their subscriptions: observations.place, and the clouds they saw:
+    observations.clouds.  A member's photo of
     a night: observations.photo, and sharing it: observations.photo_public_at,
     recipients.photo_terms_at and recipients.barred_at.  A place a member took
     off their page: subscriptions.removed_at.
@@ -487,6 +491,7 @@ def _migrate_new_columns(bind: Engine) -> None:
         ("recipients", "undo_token", "VARCHAR"),
         ("recipients", "undo_expires_at", "DATETIME"),
         ("observations", "place", "VARCHAR"),
+        ("observations", "clouds", "VARCHAR"),
         ("observations", "photo", "VARCHAR"),
         ("observations", "photo_public_at", "DATETIME"),
         ("recipients", "photo_terms_at", "DATETIME"),
