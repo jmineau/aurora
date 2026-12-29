@@ -84,7 +84,7 @@ select { padding: 6px 10px; }
 #map, #places-map { position: fixed; inset: 0; z-index: 0; background: var(--surface-2); }
 :root .map-page .leaflet-bottom { bottom: calc(var(--cover, 0px) + 14px); }
 #search {
-  position: relative; flex-wrap: nowrap; gap: 0; width: 320px; padding: 2px; border-radius: 12px;
+  position: relative; z-index: 2; /* its suggestions over a page's sticky .notice */ flex-wrap: nowrap; gap: 0; width: 320px; padding: 2px; border-radius: 12px;
   background: var(--surface); box-shadow: var(--shadow);
 }
 #search input { border: 0; background: none; }

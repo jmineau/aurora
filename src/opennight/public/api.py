@@ -451,6 +451,8 @@ _SEARCH_CEILING_HOUR = 3500
 # people look at the map: they are for the days when the counter was reset by a restart.
 _point_budget = Budget(per_minute=10, per_day=500)
 _nearby_budget = Budget(per_minute=2, per_day=30)
+# A place costs 2 coordinates and half a second of processor time.
+_meteors_budget = Budget(per_minute=10, per_day=500)
 # Nominatim allows one request a second.
 _locate_budget = Budget(per_minute=10, per_day=500)
 # Photon asks for fair use and names no number.  A typed name takes one to three.
@@ -475,7 +477,13 @@ def reset_caches() -> None:
     _nearby_cache.clear()
     _nearby_paid.clear()
     nearby_module.reset_caches()
-    for budget in (_point_budget, _locate_budget, _places_budget, _nearby_budget):
+    for budget in (
+        _point_budget,
+        _meteors_budget,
+        _locate_budget,
+        _places_budget,
+        _nearby_budget,
+    ):
         budget._calls.clear()
 
 
@@ -673,9 +681,9 @@ async def meteors(
     if hit is not None:
         _cache(response, 600 if hit.cloud_forecast else _NO_FORECAST_TTL_S)
         return hit
-    wait = _point_budget.take()
+    wait = _meteors_budget.take()
     if wait is not None:
-        raise too_many(wait, "point checks")
+        raise too_many(wait, "meteor lookups")
 
     cloud: dict[str, float] = {}
     if _allowance_wait() is None:

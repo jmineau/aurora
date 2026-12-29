@@ -503,10 +503,9 @@ def report(
         reason = None
         if radiant_max <= 0.0:
             reason = "radiant"
-        elif around[-1] < this_hour:
-            reason = "past"
         elif not dark:
-            reason = "daylight"
+            was_dark = any(sky(t).dark for t in around if t < this_hour)
+            reason = "past" if was_dark else "daylight"
         showers.append(
             ShowerReport(
                 code=shower.code,

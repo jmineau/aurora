@@ -218,6 +218,7 @@
     if (s.peak_reason === "radiant") text = "Never rises at this latitude.";
     else if (s.peak_reason === "daylight") text = "It does not get dark enough here around the peak.";
     else if (s.peak_reason === "past") text = "The peak night is over.";
+    else if (look.radiant_alt <= 0) text = limit(look, true);
     else text = ("Best " + day(look.time) + ", around " + hour(look.time) + ". " + limit(look, true)).trim();
     card.appendChild(el("p", "why", text));
 
@@ -242,15 +243,19 @@
 
   // ── A place ────────────────────────────────────────────────────────────────
   var asked = 0;
-  function show(lat, lon, label) {
+  var choice = 0;   // counts the places asked for: a slow lookup must not replace a newer one
+  function show(lat, lon, label, home) {
+    choice++;
     lat = Math.round(lat * 10) / 10; lon = Math.round(lon * 10) / 10;   // as the server rounds: about 10 km
+    label = label || lat + ", " + lon;
     var mine = ++asked;
-    history.replaceState(null, "", "#" + lat + "," + lon);
-    $("message").textContent = "Working out the sky at " + (label || lat + ", " + lon) + "…";
+    // A member's own place opens by itself and stays out of the address bar, which people copy.
+    if (!home) history.replaceState(null, "", "#" + lat + "," + lon);
+    $("message").textContent = "Working out the sky at " + label + "…";
     getJSON("/api/public/meteors?lat=" + lat + "&lon=" + lon).then(function (d) {
       if (mine !== asked) return;
       zone = d.timezone;
-      $("message").textContent = "";
+      $("message").textContent = "Showing " + label + ".";
       showTonight(d);
       var list = $("showers");
       list.textContent = "";
@@ -258,8 +263,9 @@
       $("showers-sec").hidden = false;
     }).catch(function (err) {
       if (mine !== asked) return;
+      $("tonight").hidden = $("showers-sec").hidden = true;   // they are of the place before
       $("message").textContent = err.status === 429
-        ? "Too many places were looked up just now. Try again in a few minutes."
+        ? "Too many places were looked up just now. Try again later."
         : "The showers did not load: " + err.message;
     });
   }
@@ -280,10 +286,13 @@
       return;
     }
     searchMsg("Searching…");
+    var mine = ++choice;
     getJSON("/api/public/locate?q=" + encodeURIComponent(q)).then(function (r) {
+      if (mine !== choice) return;
       searchMsg("");
       show(r.lat, r.lon, q);
     }).catch(function (err) {
+      if (mine !== choice) return;
       searchMsg(err.status === 429 ? "Too many place searches right now. You can still enter lat, lon." : err.message);
     });
   });
@@ -295,10 +304,13 @@
   $("locate-me").addEventListener("click", function () {
     if (!navigator.geolocation) { searchMsg("This browser cannot share a location."); return; }
     searchMsg("Asking your device for its location…");
+    var mine = ++choice;
     navigator.geolocation.getCurrentPosition(function (pos) {
+      if (mine !== choice) return;
       searchMsg("");
       show(pos.coords.latitude, pos.coords.longitude, "your location");
     }, function () {
+      if (mine !== choice) return;
       searchMsg("Location was not shared. Search for a place instead.");
     }, { maximumAge: 600000, timeout: 15000 });
   });
@@ -313,7 +325,7 @@
   if (!fromHash()) {
     navMember.then(function (me) {
       var mine = me && me.subscriptions.filter(function (s) { return s.active; })[0];
-      if (mine && !asked) show(mine.lat, mine.lon, mine.address);
+      if (mine && !choice) show(mine.lat, mine.lon, mine.address, true);
     });
   }
 })();

@@ -209,7 +209,7 @@ the query.
 | `GET /api/public/oval` | The OVATION oval, thinned to 2° cells |
 | `GET /api/public/point?lat=&lon=` | A full check at one point (rounded to 0.1°) |
 | `GET /api/public/tonight?lat=&lon=` | Hourly outlook for the coming night at a point |
-| `GET /api/public/meteors?lat=&lon=` | [Meteor showers](meteors.md) at a point (rounded to 0.1°): `hours`, the coming night with the expected meteors an hour from all active showers, the sun's, the moon's and the main shower's radiant altitude, cloud and limiting magnitude; `main`, the strongest shower of the best hour, and `main_share`, its part of that hour's meteors; `showers`, each with its dates, next peak, ZHR and the best hour around the peak (`peak_night`) and tonight (`tonight`), with the rate and the factors that lower it. `cloud_forecast` is false when no forecast could be had; a rate then assumes a clear sky. Draws on the point checks' allowance: 429 when it is used up |
+| `GET /api/public/meteors?lat=&lon=` | [Meteor showers](meteors.md) at a point (rounded to 0.1°): `hours`, the coming night with the expected meteors an hour from all active showers, the sun's, the moon's and the main shower's radiant altitude, cloud and limiting magnitude; `main`, the strongest shower of the best hour, and `main_share`, its part of that hour's meteors; `showers`, each with its dates, next peak, ZHR and the best hour around the peak (`peak_night`) and tonight (`tonight`), with the rate and the factors that lower it. `cloud_forecast` is false when no forecast could be had; a rate then assumes a clear sky. 429 past the server-wide limit |
 | `GET /api/public/nearby?lat=&lon=` | Sites on a ~25 km grid within a 3 h drive, scored with local cloud |
 | `GET /api/public/kp-outlook` | Observed and predicted 3-hourly Kp |
 | `GET /api/public/locate?q=` | Coordinates of a place name |
@@ -221,7 +221,7 @@ the query.
 | `GET /api/public/horizon.png` | Terrain height toward the pole (map box only), if built |
 
 `/grid` answers 503 "being prepared" for about a minute after a restart.
-`/point`, `/tonight`, `/nearby` and `/locate` can cost upstream calls, so they
+`/point`, `/tonight`, `/meteors`, `/nearby` and `/locate` can cost upstream calls, so they
 share per-minute and per-day budgets across the whole server and answer 429
 when one runs out, with the seconds to wait in `Retry-After`. Repeating a
 `/nearby` search of one of the last ten areas within 50 minutes takes no turn.

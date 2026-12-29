@@ -305,6 +305,11 @@ class TestReport:
             report((69.7, 18.9), dt.datetime(2026, 6, 21, 12, tzinfo=UTC)).hours == []
         )
 
+    def test_a_dark_peak_night_that_is_over_is_past(self):
+        """The day after the peak night no dark hour is left around the peak, but there was one."""
+        per = of(report(SLC, dt.datetime(2026, 8, 13, 18, tzinfo=UTC)), "PER")
+        assert per.active and per.peak_reason == "past" and per.peak_night is None
+
     def test_southern_hemisphere(self):
         now = dt.datetime(2026, 12, 13, 3, tzinfo=UTC)
         south, north = (of(report(p, now), "GEM") for p in (SYDNEY, (33.9, 151.2)))
@@ -506,14 +511,15 @@ class TestEndpoint:
         d = web.get("/api/public/meteors?lat=40.8&lon=-111.9").json()
         assert d["cloud_forecast"] is False and forecast == []
 
-    def test_shares_the_point_budget(self, web, forecast, monkeypatch):
+    def test_has_a_budget_of_its_own(self, web, forecast, monkeypatch):
         monkeypatch.setattr(
-            public_api, "_point_budget", common.Budget(per_minute=1, per_day=10)
+            public_api, "_meteors_budget", common.Budget(per_minute=1, per_day=10)
         )
         assert web.get("/api/public/meteors?lat=40.8&lon=-111.9").status_code == 200
         assert web.get("/api/public/meteors?lat=40.8&lon=-111.9").status_code == 200
         r = web.get("/api/public/meteors?lat=50&lon=10")
         assert r.status_code == 429 and "retry-after" in r.headers
+        assert not public_api._point_budget._calls  # the aurora map's checks go on
 
     @pytest.mark.parametrize(
         "query", ["lat=91&lon=0", "lat=0&lon=181", "lat=x&lon=0", ""]
@@ -534,6 +540,8 @@ class TestPage:
             r.text.count("/static/logo_meteors.svg") == 2
         )  # the corner and the tab's icon
         assert web.get("/static/logo_meteors.svg").status_code == 200
+        # A member's own place stays out of the address bar.
+        assert "if (!home) history.replaceState" in js and "mine.address, true)" in js
 
     def test_names_every_source_it_uses(self, web):
         page = web.get("/meteors").text
@@ -544,6 +552,7 @@ class TestPage:
             "Patat",
             "Crumey",
             "Open-Meteo",
+            "Photon",
         ):
             assert source in page
 
