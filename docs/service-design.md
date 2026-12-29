@@ -6,8 +6,9 @@ their own Pi.
 
 The dashboard, its public API, an admin page and a member page, where
 an email subscriber signs in by a mailed code, changes their own alerts and
-reports what they saw, exist. Public sign-up, the unsubscribe link, most admin actions and the public
-address do not yet: those sections are proposals.
+reports what they saw, exist, and the site is public at opennight.app. Public
+sign-up, the unsubscribe link and most admin actions do not yet: those sections
+are proposals.
 What is left to build is in the [roadmap](roadmap.md#web-service-opennightapp);
 choices that are the owner's are in
 [Decisions for the owner](#decisions-for-the-owner).
