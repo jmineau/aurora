@@ -12,6 +12,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 
 import httpx
 import pytest
@@ -724,6 +725,22 @@ class TestPoint:
             web.get("/api/public/point", params={"lat": 40, "lon": -100}).status_code
             == 200
         )
+
+    def test_stops_when_the_server_has_used_its_weather_allowance(
+        self, web, point_checker, monkeypatch
+    ):
+        """Whatever made the calls: the rest of the day's is for the alerts."""
+        params = {"lat": 40, "lon": -100}
+        assert web.get("/api/public/point", params=params).status_code == 200
+        openmeteo._day.append((time.monotonic(), public_api._SEARCH_CEILING))
+        for path in ("point", "tonight", "nearby"):
+            r = web.get(f"/api/public/{path}", params={"lat": 50, "lon": -100})
+            assert r.status_code == 429, path
+            assert 0 < int(r.headers["retry-after"]) <= 86_401
+        assert len(point_checker) == 1
+        # A refused search costs no turn, and a cached point still answers.
+        assert len(public_api._point_budget._calls) == 1
+        assert web.get("/api/public/point", params=params).status_code == 200
 
     def test_upstream_error_is_502_without_detail(self, web, monkeypatch):
         import aurora.main as main

@@ -49,8 +49,9 @@ The map fills the window, with cards on it.
 - **The score is "now", not "tonight".** Away from the hourly outlook, every
   number is for the current moment, and it is zero wherever the sun is up.
 - **Point, nearby and place searches have a budget** shared by everyone using
-  the server, per minute and per day, so a busy server may ask you to try
-  again later.
+  the server, per minute and per day, and point and nearby searches also stop
+  when the server has used most of its weather allowance for the day. A busy
+  server may ask you to try again later.
 - **Until the server has a fitted calibration, the score is a relative index**,
   not a percentage chance. "How to read this" says which.
 

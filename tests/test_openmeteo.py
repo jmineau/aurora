@@ -277,3 +277,22 @@ async def test_a_night_the_aerosol_archive_does_not_hold_gets_the_background(
             client, 41.0, -111.0, dt.datetime(1950, 3, 1, 5)
         )
     assert result.aod == aod._DEFAULT_AOD
+
+
+async def test_the_day_counts_every_host_and_forgets_after_24_hours(monkeypatch):
+    now = 1000.0
+    monkeypatch.setattr(openmeteo.time, "monotonic", lambda: now)
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json={}))
+    )
+    assert openmeteo.day_wait(1) is None
+    await openmeteo.get(client, "https://api.test/v1/forecast", {}, 60)
+    now += 3600
+    await openmeteo.get(client, "https://air.test/v1/air-quality", {}, 40)
+    assert openmeteo.day_wait(101) is None
+    assert openmeteo.day_wait(100) == 86_400 - 3600 + 1  # until the first is a day old
+    assert openmeteo.day_wait(40) == 86_400 + 1  # both have to go
+    now += 86_400 - 3600
+    assert openmeteo.day_wait(100) is None and openmeteo.day_wait(40) is not None
+    now += 3600
+    assert openmeteo.day_wait(1) is None and not openmeteo._day
