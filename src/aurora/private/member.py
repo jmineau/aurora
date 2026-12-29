@@ -62,7 +62,7 @@ from pydantic import (
     model_validator,
 )
 from sqlalchemy import or_, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.query import RowReturningQuery
 from starlette.requests import ClientDisconnect
@@ -676,8 +676,14 @@ def request_code(
         }
         # shortcut: past the cap on "no alerts" this write still makes a member's address answer a little later than an unknown one, at most once a minute; move it after the response if that is ever measured.
         # Not if "Sign out everywhere else" ran meanwhile: it ends waiting codes.
-        if _write(db, member, stored):
+        try:
+            written = _write(db, member, stored)
             db.commit()
+        except OperationalError:
+            # The database was busy and no code was stored: let them ask again.
+            _code_sent.pop(address, None)
+            raise
+        if written:
             background.add_task(
                 _mail,
                 address,

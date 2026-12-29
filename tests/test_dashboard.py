@@ -1043,6 +1043,14 @@ class TestPage:
             in js
         )
 
+    @pytest.mark.parametrize("path", ["/", "/gallery"])
+    def test_a_shared_link_shows_a_picture_that_exists(self, web, path):
+        page = web.get(path).text
+        url = page.split('property="og:image" content="')[1].split('"')[0]
+        assert url.startswith("https://opennight.app/")  # apps want a full address
+        picture = web.get(url.removeprefix("https://opennight.app"))
+        assert picture.headers["content-type"] == "image/png"
+
     def test_page_scripts_never_use_innerhtml(self, web):
         """Untrusted text (inReach messages, place names) must go in via textContent."""
         for path in (

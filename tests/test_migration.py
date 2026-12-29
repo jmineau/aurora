@@ -5,10 +5,13 @@ A pre-channel database (subscriptions.phone NOT NULL) is rebuilt so phone become
 channel="sms", recipient=<phone>, keeping ids and the alert_log/observations links.
 """
 
+import asyncio
+
 import pytest
 import sqlalchemy
-from sqlalchemy import inspect, text
+from sqlalchemy import event, inspect, text
 
+from aurora import db as aurora_db
 from aurora.db import Subscription, init_db
 
 _engines = []
@@ -645,3 +648,22 @@ def test_init_db_switches_a_file_database_to_wal(tmp_path):
     init_db(engine)
     with engine.connect() as conn:
         assert conn.exec_driver_sql("PRAGMA journal_mode").scalar() == "wal"
+
+
+def test_a_request_waits_longer_for_the_write_lock_than_the_event_loop(tmp_path):
+    # The hook is on the server's engine; it runs here on a scratch one.
+    hook = aurora_db._set_lock_wait
+    assert event.contains(aurora_db.engine, "checkout", hook)
+    # 40 request threads, up to 32 in the executor and the loop: none waits for another's.
+    assert aurora_db.engine.pool.size() + aurora_db.engine.pool._max_overflow >= 73
+    engine = create_engine(f"sqlite:///{tmp_path / 'lock.db'}")
+    event.listen(engine, "checkout", hook)
+
+    def wait_ms():
+        with engine.connect() as conn:
+            return conn.exec_driver_sql("PRAGMA busy_timeout").scalar()
+
+    async def on_the_loop():
+        return [wait_ms(), await asyncio.to_thread(wait_ms), wait_ms()]
+
+    assert asyncio.run(on_the_loop()) == [5_000, 30_000, 5_000]

@@ -320,6 +320,8 @@
 
   $("code-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
+    var button = ev.target.querySelector("button");
+    button.disabled = true;
     api("POST", "/api/member/code", { email: $("email").value }).then(function (d) {
       say(d.detail);
       codeStep(true);
@@ -328,15 +330,18 @@
       // No alerts go to that address: there is no code to type.
       if (e.status === 404) codeStep(false);
       fail(e);
-    });
+    }).then(function () { button.disabled = false; });
   });
   $("signin-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
+    var button = ev.target.querySelector("button");
+    // A code works once: a second press would be refused, or wait behind the first.
+    button.disabled = true;
     api("POST", "/api/member/signin", { email: $("email").value, code: $("code").value }).then(function (d) {
       keep(d.token);
       say("");
-      load();
-    }).catch(fail);
+      return load();
+    }).catch(fail).then(function () { button.disabled = false; });
   });
   $("place-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
@@ -455,7 +460,7 @@
   // Show the member's page with the remembered token, or the sign-in form without one.
   function load() {
     if (!token) { show(false); return; }
-    api("GET", "/api/member/me").then(function (me) {
+    return api("GET", "/api/member/me").then(function (me) {
       render(me);
       plot();
     }).catch(function (e) {

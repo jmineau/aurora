@@ -17,6 +17,7 @@ from fastapi import BackgroundTasks, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from PIL import Image
 from sqlalchemy import create_engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
 import aurora.main as main
@@ -1122,6 +1123,21 @@ def test_without_smtp_no_code_is_made(api, on, people, memory_db, caplog):
     assert "SMTP is not configured" in caplog.text
 
 
+def test_a_busy_database_does_not_use_up_the_code_of_the_minute(
+    api, on, smtp, people, monkeypatch
+):
+    def busy(*args):
+        raise OperationalError("UPDATE", None, Exception("database is locked"))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(member, "_write", busy)
+        with pytest.raises(OperationalError):
+            ask(api, ME)
+    assert sent() == []
+    assert ask(api, ME).status_code == 202
+    assert [m["To"] for m in sent()] == [ME]
+
+
 def test_a_failed_send_is_logged_without_the_code(
     api, on, smtp, people, memory_db, caplog
 ):
@@ -1715,6 +1731,14 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     assert 'id="code-form"' in page and 'id="signin-form" hidden' in page
     assert 'autocomplete="one-time-code"' in page
     assert js.count("/api/member/code") == js.count("/api/member/signin") == 1
+    # The button of each is off until its request is answered, whatever the answer.
+    for form, after in (("code-form", "signin-form"), ("signin-form", "place-form")):
+        code = js.split(f'$("{form}").addEventListener')[1].split(f'$("{after}")')[0]
+        assert code.index("button.disabled = true;") < code.index("api(")
+        assert code.rstrip().endswith(
+            ".then(function () { button.disabled = false; });\n  });"
+        )
+    assert page.count('class="btn main" autocomplete="off">') == 2
     # What follows # is never taken as a token: a sign-in link from before opens nothing.
     assert "load(hash" not in js and "keep(d.token)" in js
     # The link to a new address shows a button; only the button posts the token.

@@ -229,6 +229,9 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 
 ## Risks
 
+- **A slow disk can still fail an alert check's write.** A commit on a busy SD
+  card holds SQLite's write lock. Requests wait 30 s for it, but the check cycle
+  and the Twilio webhook give up after 5 s, because they run on the event loop.
 - **The inReach channel scrapes an undocumented legacy page.** Garmin's emails
   link to `inreachlink.com` → `messenger.garmin.com` (a Next.js app we can't
   script); we use the legacy `explore.garmin.com/textmessage/txtmsg` page for the

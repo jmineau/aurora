@@ -36,6 +36,7 @@ migrations in ``_migrate`` before ``create_all``.  Add a step there for any
 change to an existing table (``create_all`` only creates missing tables).
 """
 
+import asyncio
 import datetime as dt
 import logging
 import secrets
@@ -53,6 +54,7 @@ from sqlalchemy import (
     Table,
     UniqueConstraint,
     create_engine,
+    event,
     inspect,
 )
 from sqlalchemy.engine import Engine
@@ -71,11 +73,33 @@ from aurora.config import settings
 engine = create_engine(
     settings.database_url,
     connect_args={"check_same_thread": False},
+    # A connection for each thread that can ask for one (40 for requests, the
+    # executor's, the event loop): with too few, the loop would wait for a
+    # connection while the requests that hold them wait for the write lock.
+    max_overflow=70,
     # A failed statement is logged with its text.  Its values would put a
     # member's token or sign-in code in the log.
     hide_parameters=True,
 )
 SessionLocal = sessionmaker(bind=engine)
+
+
+@event.listens_for(engine, "checkout")
+def _set_lock_wait(dbapi_connection, _record, _proxy) -> None:
+    """
+    Wait up to 30 s for SQLite's write lock in a worker thread, 5 s on the event loop.
+
+    A commit on a slow SD card can hold the lock for longer than sqlite3's
+    default 5 s.  The check cycle's writes run on the event loop, where a wait
+    stops every other request, so there it stays at 5 s.
+    """
+    try:
+        asyncio.get_running_loop()
+        wait_ms = 5_000
+    except RuntimeError:
+        wait_ms = 30_000
+    dbapi_connection.execute(f"PRAGMA busy_timeout = {wait_ms}")
+
 
 log = logging.getLogger(__name__)
 
