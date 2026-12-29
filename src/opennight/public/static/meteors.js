@@ -152,10 +152,9 @@
     var text;
     if (!d.hours.length) text = "The sun does not set here in the next 24 hours.";
     else if (!d.hours.some(function (h) { return h.sun_alt <= -6; })) text = "It does not get dark enough here tonight to count meteors.";
-    else if (!active.length) text = "No major shower is active tonight. Expect only the few meteors an hour that belong to no shower.";
+    else if (!active.length) text = "No major shower is active tonight.";
     else if (!main || best.rate < 1) {
-      text = "Not worth going out for: fewer than 1 shower meteor an hour all night. Active now: " +
-        active.map(function (s) { return s.name; }).join(", ") + ".";
+      text = "Not worth going out for: fewer than 1 shower meteor an hour all night.";
     } else {
       text = "Best around " + hour(best.time) + ": " + about(best.rate) +
         (d.main_share > 0.5 ? ", mainly " : "; the strongest is the ") + main.name + ". " +
@@ -164,9 +163,7 @@
     text = text.trim();
     if (d.hours.length && !d.cloud_forecast) text += " No cloud forecast could be had: this assumes a clear sky.";
     $("tonight-text").textContent = text;
-    $("sky-text").textContent = "At " + d.lat + ", " + d.lon + " the sky glow is Bortle class " + d.bortle +
-      ": with no moon the faintest star overhead is about magnitude " + d.limiting_magnitude.toFixed(1) +
-      " (6.5 in a natural sky). Meteors can appear anywhere in the sky, so face the darkest part of it.";
+    $("sky-text").textContent = "Light pollution: Bortle " + d.bortle + " of 9. Face the darkest part of the sky.";
     drawNight(d);
     $("tonight").hidden = false;
   }
@@ -210,33 +207,36 @@
     head.appendChild(el("h3", null, s.name));
     head.appendChild(el("span", "pill" + (s.active ? " good" : " off"), s.active ? "Active now" : inDays(s.peak)));
     card.appendChild(head);
-    card.appendChild(el("p", "hint", "Active " + plainDay(s.start) + " to " + plainDay(s.end) + ". Peak " + (s.peak_to_hour
-      ? when(s.peak, { day: "numeric", month: "short", hour: "numeric" }) + " at this place's clock, give or take some hours."
-      : day(s.peak) + ", give or take a day.")));
-
     var look = s.peak_night, gap = el("div", "gap");
-    gap.appendChild(gapBar("Headline (ZHR)", String(s.zhr), 1, "zhr"));
+    gap.appendChild(gapBar("Perfect sky", String(s.zhr), 1, "zhr"));
     var here = look ? (look.rate < 1 ? "under 1" : "about " + rounded(look.rate)) : "0";
-    gap.appendChild(gapBar(s.peak_reason === "past" ? "Here, peak night" : "Here, best hour", s.peak_reason === "past" ? "over" : here,
+    gap.appendChild(gapBar("Your sky", s.peak_reason === "past" ? "over" : here,
       look ? look.rate / s.zhr : 0, "here"));
     card.appendChild(gap);
 
     var text;
-    if (s.peak_reason === "radiant") text = "Not visible from this latitude: the radiant never rises.";
+    if (s.peak_reason === "radiant") text = "Never rises at this latitude.";
     else if (s.peak_reason === "daylight") text = "It does not get dark enough here around the peak.";
-    else if (s.peak_reason === "past") text = "The peak night is over. The shower fades until " + plainDay(s.end) + ".";
-    else {
-      text = "Best hour: " + day(look.time) + ", around " + hour(look.time) + ", " + about(look.rate) + ". " +
-        [limit(look, true), lookText(look)].filter(Boolean).join(" ");
-    }
+    else if (s.peak_reason === "past") text = "The peak night is over.";
+    else text = ("Best " + day(look.time) + ", around " + hour(look.time) + ". " + limit(look, true)).trim();
     card.appendChild(el("p", "why", text));
-    if (look) card.appendChild(factorChips(look));
+
+    var more = el("details");
+    more.appendChild(el("summary", null, "Details"));
+    more.appendChild(el("p", null, "Active " + plainDay(s.start) + " to " + plainDay(s.end) + ". Peak " + (s.peak_to_hour
+      ? when(s.peak, { day: "numeric", month: "short", hour: "numeric" }) + " at this place's clock, give or take some hours."
+      : day(s.peak) + ", give or take a day.")));
+    if (look) {
+      more.appendChild(el("p", null, lookText(look)));
+      more.appendChild(factorChips(look));
+    }
     // Not when tonight's best hour is the peak night's: that was just said.
     if (s.active && s.tonight && !(look && look.time === s.tonight.time)) {
-      card.appendChild(el("p", "why", ("Tonight: " + about(s.tonight.rate) + " around " + hour(s.tonight.time) + ". " + limit(s.tonight, false)).trim()));
+      more.appendChild(el("p", null, ("Tonight: " + about(s.tonight.rate) + " around " + hour(s.tonight.time) + ". " + limit(s.tonight, false)).trim()));
     }
-    card.appendChild(el("p", "fine", (s.note ? s.note + " " : "") + "Parent body: " + s.parent + ". Meteors enter at " +
+    more.appendChild(el("p", "fine", (s.note ? s.note + " " : "") + "Parent body: " + s.parent + ". Meteors enter at " +
       s.speed + " km/s. r = " + s.r + "."));
+    card.appendChild(more);
     return card;
   }
 

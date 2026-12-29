@@ -5,11 +5,11 @@ tonight hour by hour, and in the best hour around the next peak of each of the
 year's main showers. Search for a place, use your location, or open
 `/meteors#41.7,-111.8`; a signed-in member starts at their first place.
 
-A shower's headline number is its **ZHR**, the zenithal hourly rate: what an
+The "Perfect sky" number of a shower is its **ZHR**, the zenithal hourly rate: what an
 ideal observer would count under a perfectly clear sky that shows stars to
 magnitude 6.5, with the shower's radiant overhead. Nobody watches under those
-conditions. The page shows the ZHR next to what the place allows, and names what
-takes the most away.
+conditions. The page shows the ZHR next to what the place allows ("Your sky"), and
+names what takes the most away.
 
 ## What it shows
 
@@ -17,9 +17,9 @@ takes the most away.
   with the height of the main shower's radiant and of the moon, twilight, and
   the cloud forecast. The best hour is named. A table under the chart has the
   same numbers.
-- **Each shower**: its activity dates, the peak at the place's clock, the ZHR
-  and the rate in the best hour within a day of the peak, where the radiant
-  stands then, the moon, and a factor for each thing that lowers the rate. For
+- **Each shower**: the ZHR and the rate in the best hour within a day of the
+  peak, and when that hour is. Under "Details": its activity dates, the peak at
+  the place's clock, where the radiant stands in the best hour, the moon, and a factor for each thing that lowers the rate. For
   a shower that is active, tonight's best hour too. The Southern Delta
   Aquariids, the Orionids and the Taurids show only the date of their peak,
   because the calendar gives no hour for them.

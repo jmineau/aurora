@@ -31,7 +31,7 @@
     <div id="search-msg" role="status"></div>
   </form>
   <nav class="tabs" aria-label="Pages">
-    <a href="/">Map</a>
+    <a href="/">Aurora</a>
     <a href="/meteors" aria-current="page">Meteors</a>
     <a id="gallery-link" href="/gallery" hidden>Gallery</a>
     <a id="member-link" href="/account" hidden>My alerts</a>
@@ -46,7 +46,7 @@
       d="M3 27.5Q16 22.5 29 27.5" stroke="#e6e9ee" stroke-width="2.4"/></svg>Meteor showers</h1>
     <a class="btn" id="on-map" href="/" hidden>Aurora here</a>
   </div>
-  <p class="notice" id="message" role="status">Find a place, or use your location, to see what its sky allows.</p>
+  <p class="notice" id="message" role="status">Find a place or use your location.</p>
   <noscript><p>This page needs JavaScript.</p></noscript>
 
   <section class="box" id="tonight" aria-labelledby="tonight-title" hidden>
@@ -71,17 +71,16 @@
   </section>
 
   <section id="showers-sec" aria-labelledby="showers-title" hidden>
-    <h2 id="showers-title">The year's showers, from here</h2>
-    <p class="hint">The headline number is the ZHR: what an ideal observer would count under a perfect sky with the
-    shower overhead. The second bar is what to expect at this place in the best hour.</p>
+    <h2 id="showers-title">The year's showers</h2>
+    <p class="hint">Meteors an hour at the peak.</p>
     <div class="columns" id="showers"></div>
   </section>
 
-  <section class="box" aria-labelledby="how-title">
-    <h2 id="how-title">How this is worked out</h2>
+  <details class="box">
+    <summary>How this is worked out</summary>
     <p>Meteors an hour = ZHR &times; sin(radiant height) &times; r<sup>(faintest star &minus; 6.5)</sup> &times; clear part of the sky.</p>
     <ul>
-      <li><b>ZHR</b> falls away on both sides of the peak. Peaks stay at the same point of the Earth's orbit, so each
+      <li><b>Perfect sky</b> is the ZHR: what an ideal observer would count at the peak with the shower overhead. It falls away on both sides of the peak. Peaks stay at the same point of the Earth's orbit, so each
       year's date and hour are computed. A peak can come hours early or late, and some years are stronger or weaker.</li>
       <li><b>Radiant height.</b> Meteors seem to come from one point, the radiant. When it is low, most of them
       pass below your horizon. Below the horizon there are none.</li>
@@ -101,7 +100,7 @@
     Schaefer (1991), PASP 103, 1033. Twilight: Patat and others (2006), Astronomy &amp; Astrophysics 455, 385. Faintest star from
     sky brightness: Crumey (2014), MNRAS 442, 2600. Cloud forecast: Open-Meteo (CC BY 4.0). Place search by OpenStreetMap Nominatim.
     <a href="https://docs.opennight.app/meteors.html" rel="noopener">More about the model</a></p>
-  </section>
+  </details>
 </main>
 <script src="/static/nav.js"></script>
 <script src="/static/meteors.js"></script>

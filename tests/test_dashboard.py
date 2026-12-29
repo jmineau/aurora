@@ -470,11 +470,11 @@ class TestConditions:
 
     def test_every_page_has_the_same_links(self, web, monkeypatch):
         """Each link is hidden until nav.js knows that its page is there for this visitor."""
-        links = {"/": "Map", "/gallery": "Gallery", "/account": "My alerts"}
+        links = {"/": "Aurora", "/gallery": "Gallery", "/account": "My alerts"}
         links |= {"/admin": "Admin", "/meteors": "Meteors"}
         always = ("/", "/meteors")  # pages every server has
         for name, current in (
-            ("index", "Map"),
+            ("index", "Aurora"),
             ("meteors", "Meteors"),
             ("gallery", "Gallery"),
             ("account", "My alerts"),
