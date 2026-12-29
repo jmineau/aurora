@@ -16,13 +16,13 @@
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="OpenNight: know when to look up. The logo in a starry sky with a shooting star and Cassiopeia.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="/static/logo.svg">
+<link rel="icon" href="/static/logo_sky.svg">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/sky.css">
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="/" aria-label="OpenNight, the map"><img src="/static/logo.svg" width="30" height="30" alt=""><span>open<b>night</b></span></a>
+  <a class="brand" href="/" aria-label="OpenNight, the map"><img src="/static/logo_sky.svg" width="30" height="30" alt=""><span>open<b>night</b></span></a>
   <form class="search" id="search" role="search">
     <input id="q" type="search" enterkeyhint="search" autocomplete="off" maxlength="80"
            placeholder="Find a place" aria-label="Find a place: a name, or latitude and longitude">
@@ -74,9 +74,8 @@
   </div>
   <details class="box">
     <summary>How this chart is made</summary>
-    <p>The chart has about 430 stars: every star of magnitude 3.0 or brighter and those that the constellation
-    figures join. Stars the sky is too bright for are drawn faint. Fainter stars that this sky would show are
-    counted, not drawn.</p>
+    <p>The chart draws the stars a typical eye can see in this sky, from a list of about 8,500. The brightest ones
+    and those that the constellation figures join stay on it, very dim, when the sky is too bright for them.</p>
     <p><b>Faintest star.</b> The light pollution map gives the brightness of a moonless sky overhead. Moonlight
     is added with the model of Krisciunas and Schaefer (1991), and the brightness is turned into the faintest
     star a typical eye sees with Crumey's formula (2014). It is one number for the whole sky: near the moon, near

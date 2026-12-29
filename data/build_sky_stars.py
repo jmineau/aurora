@@ -4,12 +4,13 @@ One-time script that wrote the sky chart's star table (sky_stars.json).
 It downloads nothing.  Save these two pages and pass their paths:
 
 1. Bright Star Catalogue, 5th revised edition (Hoffleit & Warren 1991), VizieR
-   V/50, every star of V < 4.55 as tab-separated text:
-   https://vizier.cds.unistra.fr/viz-bin/asu-tsv?-source=V/50/catalog&Vmag=%3C4.55&-out=HR,Name,HD,RAJ2000,DEJ2000,Vmag&-out.max=1500&-oc.form=dec
+   V/50, every star of V < 6.55 as tab-separated text:
+   https://vizier.cds.unistra.fr/viz-bin/asu-tsv?-source=V/50/catalog&Vmag=%3C6.55&-out=HR,Name,HD,RAJ2000,DEJ2000,Vmag&-out.max=10000&-oc.form=dec
 2. IAU Catalog of Star Names (IAU WGSN, CC BY):
    https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt
 
-The table keeps the stars of V <= 3.05 and those a figure below joins.  The
+The table keeps the stars of V <= 3.05 and those a figure below joins, with
+their names, and the rest as bare numbers ("faint").  The
 figures are this project's own simple ones, written as chains of Bayer letters:
 no catalogue of constellation lines was copied.  The script also compares each
 named star with the position and magnitude the IAU list gives, as a check on
@@ -202,6 +203,7 @@ def main(bsc_path: str, names_path: str) -> None:
     joined = {id(s) for _, lines in figures for pair in lines for s in pair}
     kept = [s for s in stars if s["mag"] <= _MAG_LIMIT or id(s) in joined]
     index = {id(s): i for i, s in enumerate(kept)}
+    faint = [s for s in stars if id(s) not in index]
 
     worst = 0.0
     for s in kept:
@@ -218,7 +220,7 @@ def main(bsc_path: str, names_path: str) -> None:
                 )
     named = sum(bool(s["name"]) for s in kept)
     print(
-        f"{len(kept)} stars, {named} named and checked, largest difference {worst:.4f} deg"
+        f"{len(kept)} stars and {len(faint)} faint ones, {named} named and checked, largest difference {worst:.4f} deg"
     )
 
     _OUTPUT.write_text(
@@ -231,6 +233,10 @@ def main(bsc_path: str, names_path: str) -> None:
                 "stars": [
                     [round(s["ra"], 2), round(s["dec"], 2), s["mag"], s["name"]]
                     for s in kept
+                ],
+                # RA, Dec and magnitude of one star after another, in tenths: brightest first.
+                "faint": [
+                    round(10 * s[key]) for s in faint for key in ("ra", "dec", "mag")
                 ],
                 "figures": [
                     [name, [[index[id(a)], index[id(b)]] for a, b in lines]]

@@ -71,10 +71,6 @@ Legend: `[ ]` to do · `[~]` partly built
 ## The night sky
 
 - [~] **Sky chart.** A first draft is built ([what it shows](sky-chart.md)).
-  - [ ] **A full star catalogue.** The chart has stars to magnitude 3 and the
-    figures' stars, so a city sky and a dark sky draw the same stars. With
-    every star to magnitude 6.5 the chart itself would show what light
-    pollution and the moon take away.
   - [ ] The constellation figures are this project's own, for 56 of the 88
     constellations, and were checked by eye on four charts only.
   - [ ] Twilight is a rule of thumb. A measured twilight sky brightness would

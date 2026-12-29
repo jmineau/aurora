@@ -34,7 +34,7 @@ draft.
 
 | What | How it is worked out | Error |
 |---|---|---|
-| Stars | About 430 stars: every star to magnitude 3.0 and those the figures join, from the Bright Star Catalogue (5th edition), turned from 2000 to the date | Proper motion since 2000 is left out |
+| Stars | The stars this sky shows, of the about 8,500 to magnitude 6.5 in the Bright Star Catalogue (5th edition), turned from 2000 to the date. The 432 brightest and those the figures join stay on the chart, dim, when the sky is too bright for them | Proper motion since 2000 is left out |
 | Planets | [JPL's approximate elements](https://ssd.jpl.nasa.gov/planets/approx_pos.html) for 1800 to 2050 | Within 0.15° of JPL Horizons on four test dates from 1990 to 2045 |
 | Moon and sun | The series in `astral`, with the moon's parallax | Within 0.03° of JPL Horizons on the same dates |
 | Height above the horizon | No refraction | The air lifts a body on the horizon by about 0.6°, so things rise a few minutes before the chart says |
@@ -65,10 +65,6 @@ through haze or thin cloud you see less.
 The number of stars in reach is half of the stars that bright in the Bright
 Star Catalogue. The catalogue ends near magnitude 6.5, so the count stops at
 about 4,300.
-
-Because the chart has stars to magnitude 3 only, a city sky and a dark sky
-draw the same stars at night: the difference is in the numbers. With a full
-catalogue the chart would show it.
 
 ## How it is built
 

@@ -47,6 +47,7 @@
     catalog: null,   // sky_stars.json
     data: null,      // the night from the server
     stars: null,     // [ra, dec] of date for each star of the catalog
+    faint: null,     // [ra, dec, magnitude] of date for each of its faint stars
     shown: null,     // the place `data` is for
     cloud: { place: null, hours: {} },   // forecast cloud cover by the hour's time in ms, and the place it is for
     asked: 0,        // counts the nights asked for: only the answer to the last is drawn
@@ -64,8 +65,12 @@
     svg("text", { x: at[0], y: at[1], "class": "point" }, chart, p[0]);
   });
   var layers = {};
-  ["aurora", "lines", "stars", "names", "bodies"].forEach(function (name) {
+  ["aurora", "faint", "lines", "stars", "names", "bodies"].forEach(function (name) {
     layers[name] = svg("g", name === "bodies" || name === "names" ? {} : { "clip-path": "url(#dome)" }, chart);
+  });
+  // The faint stars are thousands: one path of dots for each size, not an element each.
+  var FAINT = [3.5, 4, 4.5, 5, 5.5, 6, 9].map(function (upTo, k) {
+    return { upTo: upTo, path: svg("path", { "class": "faint-stars", "stroke-width": (1.5 - 0.17 * k).toFixed(2), opacity: (1 - 0.1 * k).toFixed(1) }, layers.faint) };
   });
   var auroraArc = svg("path", { "class": "aurora" }, layers.aurora);
   var ring = svg("circle", { r: 5, "class": "picked", display: "none" }, chart);
@@ -144,6 +149,19 @@
         text: (s[3] || "A star") + ": " + magnitude(s[2]) + ", " + where(p.alt, p.az) + "." +
           (seen ? "" : " Too faint for this sky at this time.")
       });
+    });
+
+    // The faint stars, brightest first: only those this sky shows.
+    var f = 0;
+    FAINT.forEach(function (size) {
+      var d = "";
+      for (; f < state.faint.length && state.faint[f][2] <= Math.min(size.upTo, limit); f++) {
+        var aa = math.altaz(state.faint[f][0], state.faint[f][1], lat, step.lst);
+        if (aa[0] <= 0) continue;
+        var q = math.xy(aa[0], aa[1], R);
+        d += "M" + q[0].toFixed(1) + " " + q[1].toFixed(1) + "h0";
+      }
+      size.path.setAttribute("d", d);
     });
 
     // Constellations: a line shows while both its ends are near or above the horizon.
@@ -257,6 +275,10 @@
       state.data = data;
       state.shown = place;
       state.stars = state.catalog.stars.map(function (s) { return math.ofDate(s[0], s[1], data.precession); });
+      state.faint = [];
+      for (var n = 0, raw = state.catalog.faint; n < raw.length; n += 3) {
+        state.faint.push(math.ofDate(raw[n] / 10, raw[n + 1] / 10, data.precession).concat(raw[n + 2] / 10));
+      }
       if (!bodies.length) buildBodies(data);
       bodies[0].g.lastChild.setAttribute("d", math.moonPath(data.moon_lit, 4.5));
       var first = range ? range[0] : 0, last = range ? range[1] : data.steps.length - 1;

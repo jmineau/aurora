@@ -227,6 +227,15 @@ class TestStars:
         assert [s[2] for s in stars] == sorted(s[2] for s in stars)
         # Every star to magnitude 3 is there: the catalogue has 184, some of them close pairs.
         assert sum(mag <= 3.0 for _, _, mag, _ in stars) > 165
+        # The rest to magnitude 6.5, in tenths, brightest first and none of them twice.
+        faint = list(zip(*[iter(table["faint"])] * 3, strict=True))
+        assert 8000 < len(faint) + len(stars) <= 8577
+        assert all(0 <= ra <= 3600 and -900 <= dec <= 900 for ra, dec, _ in faint)
+        assert [m for _, _, m in faint] == sorted(m for _, _, m in faint)
+        assert faint[0][2] >= 30 and faint[-1][2] == 65
+        assert not {
+            (round(10 * r), round(10 * d)) for r, d, m, _ in stars if m <= 3
+        } & {(r, d) for r, d, _ in faint}
         names = [name for name, _ in table["figures"]]
         assert (
             "Cassiopeia" in names and "Crux" in names and len(set(names)) == len(names)
@@ -586,6 +595,8 @@ class TestPage:
             "Crumey",
         ):
             assert source in page
+        assert page.count("/static/logo_sky.svg") == 2  # the corner and the tab's icon
+        assert api.get("/static/logo_sky.svg").status_code == 200
         # A chart nobody can see is described in words.
         assert 'role="img"' in page and 'id="up"' in page
 
