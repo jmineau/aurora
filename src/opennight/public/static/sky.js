@@ -123,6 +123,8 @@
     var limit = $("dark").checked ? step.limit_dark : step.limit;
     var withLines = $("lines").checked;
     var spots = state.spots = [];
+    // What a tap said was of another time.
+    if (!ring.hasAttribute("display")) $("pick").textContent = "Tap a star or a planet for its name.";
     show(ring, false);
 
     // Stars: gone below the horizon, faint when the sky is too bright for them.
@@ -264,6 +266,7 @@
   // `date` is the local date the night begins on; without one, the night that
   // is under way or coming, opened at the present time, or once it is dark.
   function load(date) {
+    if (!state.catalog) return;   // called again when the star list is here
     var place = state.place, live = !date, asked = ++state.asked;
     $("message").textContent = "Working out the sky…";
     getJSON("/api/public/sky?lat=" + place.lat + "&lon=" + place.lon + (date ? "&date=" + date : "")).then(function (data) {
@@ -282,11 +285,7 @@
       if (!bodies.length) buildBodies(data);
       bodies[0].g.lastChild.setAttribute("d", math.moonPath(data.moon_lit, 4.5));
       var first = range ? range[0] : 0, last = range ? range[1] : data.steps.length - 1;
-      i = Math.max(first, Math.min(last, i));
-      // By day the chart opens once it is dark; in twilight and at night, at the present time.
-      if (data.steps[i].sun_alt >= 0) {
-        for (var j = i; j <= last; j++) if (data.steps[j].sun_alt <= -12) { i = j; break; }
-      }
+      i = math.opening(data.steps, Math.max(first, Math.min(last, i)), last);
       $("time").min = first; $("time").max = last; $("time").value = i;
       $("date").value = data.date;
       $("place").textContent = place.label || coord(data.lat, data.lon);
@@ -299,6 +298,7 @@
       if (state.cloud.place !== place && Math.abs(Date.parse(data.start) - Date.now()) <= 86400000) loadCloud(place);
     }).catch(function (err) {
       if (asked !== state.asked) return;
+      if (state.data) $("date").value = state.data.date;   // the night still shown
       $("message").textContent = err.status === 429
         ? "The server is busy drawing charts. Try again in a minute." : "Could not work out the sky: " + err.message;
     });
@@ -314,7 +314,9 @@
     }).catch(function () {});
   }
 
+  var choice = 0;   // counts the places asked for: a slow lookup must not replace a newer one
   function selectPlace(lat, lon, label, quiet) {
+    choice++;
     // Rounded to 0.1° (about 10 km), like every point this site looks up.
     lat = Math.round(lat * 10) / 10;
     lon = Math.round(lon * 10) / 10;
@@ -346,10 +348,13 @@
       return;
     }
     searchMsg("Searching…");
+    var mine = ++choice;
     getJSON("/api/public/locate?q=" + encodeURIComponent(q)).then(function (r) {
+      if (mine !== choice) return;
       searchMsg("");
       selectPlace(r.lat, r.lon, q);
     }).catch(function (err) {
+      if (mine !== choice) return;
       searchMsg(err.status === 429 ? "Too many place searches right now. You can still enter lat, lon." : err.message);
     });
   });
@@ -361,10 +366,13 @@
   $("locate-me").addEventListener("click", function () {
     if (!navigator.geolocation) { searchMsg("This browser cannot share a location."); return; }
     searchMsg("Asking your device for its location…");
+    var mine = ++choice;
     navigator.geolocation.getCurrentPosition(function (pos) {
+      if (mine !== choice) return;
       searchMsg("");
       selectPlace(pos.coords.latitude, pos.coords.longitude, "Your location");
     }, function () {
+      if (mine !== choice) return;
       searchMsg("Location was not shared. Search for a place instead.");
     }, { maximumAge: 600000, timeout: 15000 });
   });
@@ -378,11 +386,12 @@
   getJSON("/static/sky_stars.json").then(function (catalog) {
     buildCatalog(catalog);
     window.addEventListener("hashchange", fromHash);
+    if (state.place) { load(); return; }   // searched for while the list was loading
     if (fromHash()) return;
     // A signed-in member starts at their own first place.
     navMember.then(function (me) {
       var mine = me && me.subscriptions.filter(function (s) { return s.active; })[0];
-      if (mine && !state.place) selectPlace(mine.lat, mine.lon, mine.address, true);
+      if (mine && !choice) selectPlace(mine.lat, mine.lon, mine.address, true);
     });
   }).catch(function (err) { $("message").textContent = "The star list did not load: " + err.message; });
 })();

@@ -74,12 +74,24 @@ var skyMath = (function () {
     return best ? [Math.max(0, best[0] - 1), Math.min(steps.length - 1, best[1] + 1)] : null;
   }
 
+  // The step a chart opens at, given the present one: that one unless the sun is
+  // up, then the first after it that is dark, or the darkest where none is.
+  function opening(steps, i, last) {
+    if (steps[i].sun_alt < 0) return i;
+    var best = i;
+    for (var j = i; j <= last; j++) {
+      if (steps[j].sun_alt <= -12) return j;
+      if (steps[j].sun_alt < steps[best].sun_alt) best = j;
+    }
+    return best;
+  }
+
   var POINTS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
   function compass(az) { return POINTS[Math.round(az / 22.5) % 16]; }
 
   return {
     altaz: altaz, ofDate: ofDate, xy: xy, moonPath: moonPath, sunward: sunward,
-    nightRange: nightRange, compass: compass
+    nightRange: nightRange, opening: opening, compass: compass
   };
 })();
 if (typeof module !== "undefined") module.exports = skyMath;

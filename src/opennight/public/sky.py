@@ -494,7 +494,7 @@ class SkyOut(BaseModel):
 # Working out a night takes about 0.2 s of processor time on a small server,
 # so the nights are kept (a night is the same for every place that shares its
 # noon hour).  The nights under way or about to begin somewhere, at most 48,
-# are what the page opens with: they cost nothing and are never dropped, so
+# are what the page opens with: they take no turn and are never dropped, so
 # nobody can take them from the other visitors.  Any other night is limited
 # by the minute for the whole server, with no cap by the day.
 _NIGHTS_MAX = 100

@@ -298,7 +298,10 @@ class TestStars:
             "sunward: [m.sunward(90, 0, 0, 270, 100), m.sunward(0, 180, -89, 0, 100),"
             " m.sunward(30, 180, 10, 240, 100), m.sunward(w[0], w[1], w[2], w[3], 100)],"
             "range: [m.nightRange([up, up, down, down, down, up, up]), m.nightRange([down, down, up]),"
-            " m.nightRange([up, up]), m.nightRange([down, up, down, down, up]), m.nightRange([down, down])]"
+            " m.nightRange([up, up]), m.nightRange([down, up, down, down, up]), m.nightRange([down, down])],"
+            "opening: [[[1, -5, -13, -20, 1], 0], [[1, -5, -13, 1], 1], [[1, -5, -7, -4, 1], 0],"
+            " [[9, 3, 5], 0], [[-13, 1], 1]].map(([alts, i]) =>"
+            " m.opening(alts.map(a => ({sun_alt: a})), i, alts.length - 1))"
             "}))"
         )
         out = json.loads(
@@ -332,6 +335,8 @@ class TestStars:
         # the northern horizon: outward and to the north, which is up and to the
         # left.  A straight line to the sun's place on the chart points right (-3°).
         assert salt_lake == pytest.approx(-138, abs=2)
+        # Dark; twilight now; a northern summer night; the midnight sun; after sunrise.
+        assert out["opening"] == [2, 1, 2, 1, 1]
         assert out["range"] == [[1, 5], [0, 2], None, [1, 4], [0, 1]]
 
 

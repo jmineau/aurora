@@ -11,7 +11,8 @@ draft.
   left, the edge is the horizon and the middle is overhead.
 - **A place and a night.** Search for a place, type `lat, lon` or use your
   location; the place is in the address as `#lat,lon`, as on the map. The page
-  opens at the present time, or at dusk if it is still day. Pick another night
+  opens at the present time, or once it is dark if it is still day (at the
+  darkest time, in a night that never gets dark). Pick another night
   with the date, and move through it with the slider, in 15-minute steps from
   sunset to sunrise.
 - **What that sky lets you see.** The page gives the faintest star the eye can
@@ -34,11 +35,11 @@ draft.
 
 | What | How it is worked out | Error |
 |---|---|---|
-| Stars | The stars this sky shows, of the about 8,500 to magnitude 6.5 in the Bright Star Catalogue (5th edition), turned from 2000 to the date. The 432 brightest and those the figures join stay on the chart, dim, when the sky is too bright for them | Proper motion since 2000 is left out |
+| Stars | The stars this sky shows, of the about 8,500 to magnitude 6.5 in the Bright Star Catalogue (5th edition), turned from 2000 to the date. The 184 brightest and those the figures join, 432 together, stay on the chart, dim, when the sky is too bright for them | Proper motion since 2000 is left out |
 | Planets | [JPL's approximate elements](https://ssd.jpl.nasa.gov/planets/approx_pos.html) for 1800 to 2050 | Within 0.15° of JPL Horizons on four test dates from 1990 to 2045 |
 | Moon and sun | The series in `astral`, with the moon's parallax | Within 0.03° of JPL Horizons on the same dates |
 | Height above the horizon | No refraction | The air lifts a body on the horizon by about 0.6°, so things rise a few minutes before the chart says |
-| Planet brightness | Mallama and Hilton (2018) | Within 0.1 magnitude of JPL Horizons; Saturn's rings are left out, so it reads up to 0.7 too faint |
+| Planet brightness | Mallama and Hilton (2018) | Within 0.1 magnitude of JPL Horizons; Saturn's rings are left out, so it reads up to about 1 magnitude too faint |
 
 The chart is for the naked eye. Dates outside 1800 to 2050 are refused,
 because the planet elements were fitted to those years.
@@ -60,7 +61,8 @@ because the planet elements were fitted to those years.
    end of nautical twilight.
 
 It is one number for the whole sky. Near the moon, near the horizon and
-through haze or thin cloud you see less.
+through haze or thin cloud you see less. The moon counts in full from the
+moment it rises, so the limit jumps then.
 
 The number of stars in reach is half of the stars that bright in the Bright
 Star Catalogue. The catalogue ends near magnitude 6.5, so the count stops at
