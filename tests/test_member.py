@@ -1715,6 +1715,13 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     assert 'id="code-form"' in page and 'id="signin-form" hidden' in page
     assert 'autocomplete="one-time-code"' in page
     assert js.count("/api/member/code") == js.count("/api/member/signin") == 1
+    # The button of each is off until its request is answered, whatever the answer.
+    for form, after in (("code-form", "signin-form"), ("signin-form", "place-form")):
+        code = js.split(f'$("{form}").addEventListener')[1].split(f'$("{after}")')[0]
+        assert code.index("button.disabled = true;") < code.index("api(")
+        assert code.rstrip().endswith(
+            ".then(function () { button.disabled = false; });\n  });"
+        )
     # What follows # is never taken as a token: a sign-in link from before opens nothing.
     assert "load(hash" not in js and "keep(d.token)" in js
     # The link to a new address shows a button; only the button posts the token.

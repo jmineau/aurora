@@ -36,6 +36,7 @@ migrations in ``_migrate`` before ``create_all``.  Add a step there for any
 change to an existing table (``create_all`` only creates missing tables).
 """
 
+import asyncio
 import datetime as dt
 import logging
 import secrets
@@ -53,6 +54,7 @@ from sqlalchemy import (
     Table,
     UniqueConstraint,
     create_engine,
+    event,
     inspect,
 )
 from sqlalchemy.engine import Engine
@@ -76,6 +78,24 @@ engine = create_engine(
     hide_parameters=True,
 )
 SessionLocal = sessionmaker(bind=engine)
+
+
+@event.listens_for(engine, "checkout")
+def _set_lock_wait(dbapi_connection, _record, _proxy) -> None:
+    """
+    Wait up to 30 s for SQLite's write lock in a worker thread, 5 s on the event loop.
+
+    A commit on a slow SD card can hold the lock for longer than sqlite3's
+    default 5 s.  The check cycle's writes run on the event loop, where a wait
+    stops every other request, so there it stays at 5 s.
+    """
+    try:
+        asyncio.get_running_loop()
+        wait_ms = 5_000
+    except RuntimeError:
+        wait_ms = 30_000
+    dbapi_connection.execute(f"PRAGMA busy_timeout = {wait_ms}")
+
 
 log = logging.getLogger(__name__)
 

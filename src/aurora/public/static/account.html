@@ -28,13 +28,14 @@
   <section id="signin" hidden>
     <h2>Sign in</h2>
     <p>Enter the email address your alerts go to, or the one that was invited. A code is mailed to it.</p>
+    <!-- autocomplete="off" on a button: else Firefox keeps it disabled through a reload. -->
     <form class="search" id="code-form">
       <input id="email" type="email" autocomplete="email" required aria-label="Email address" placeholder="name@example.com">
-      <button type="submit" class="btn main">Email me a code</button>
+      <button type="submit" class="btn main" autocomplete="off">Email me a code</button>
     </form>
     <form class="search" id="signin-form" hidden>
       <input id="code" type="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="40" required aria-label="The code from the email" placeholder="K7P-4XM">
-      <button type="submit" class="btn main">Sign in</button>
+      <button type="submit" class="btn main" autocomplete="off">Sign in</button>
     </form>
   </section>
   <section id="confirm" hidden>
