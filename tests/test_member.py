@@ -2883,6 +2883,33 @@ def test_a_member_adds_a_place(api, on, people, places, memory_db):
     assert [s["address"] for s in other["subscriptions"]] == ["Bozeman, MT"]
 
 
+def test_a_picked_place_is_used_as_picked(
+    api, on, night, people, memory_db, monkeypatch
+):
+    """The spot of a suggestion is kept: its name is not looked up, nor counted as a search."""
+    monkeypatch.setattr(member, "_place_budget", common.Budget(1, 1))
+    who = people[ME][0]
+    picked = {"lat": 41.93, "lon": -112.71}
+    body = {"place": "Snowville, Utah, United States", "spot": picked}
+    r = api.post("/api/member/subscriptions", headers=bearer(who), json=body)
+    assert r.status_code == 201
+    new = memory_db.query(Subscription).order_by(Subscription.id.desc()).first()
+    assert (new.address, new.lat, new.lon) == (body["place"], 41.93, -112.71)
+    seen = {"observed_at": f"{NIGHT.isoformat()}Z", "saw_aurora": False}
+    seen |= {"location": body["place"], "spot": picked}
+    r = api.post("/api/member/observations", headers=bearer(who), json=seen)
+    assert r.status_code == 201
+    obs = memory_db.query(Observation).one()
+    assert (obs.place, obs.lat, obs.lon) == (body["place"], 41.93, -112.71)
+    for wrong in ({"place": " "}, {"spot": {"lat": 91, "lon": 0}}, {"spot": {}}):
+        r = api.post(
+            "/api/member/subscriptions", headers=bearer(who), json=body | wrong
+        )
+        assert r.status_code == 422, wrong
+    page = api.get("/static/account.js").text
+    assert '? $("report-other").picked : undefined' in page
+
+
 def test_a_place_is_added_once_and_a_page_holds_five(api, on, people, memory_db):
     who = people[ME][0]
     assert add_place(api, who, "41.7,-111.8").status_code == 409  # Logan, UT: there
@@ -2993,5 +3020,6 @@ def test_the_page_has_the_place_form_and_a_remove_button(api, on):
     page = api.get("/account").text
     assert 'id="place-form"' in page and 'id="place-name"' in page
     script = api.get("/static/account.js").text
-    assert 'api("POST", "/api/member/subscriptions", { place: name })' in script
+    assert 'api("POST", "/api/member/subscriptions", { place: name, spot:' in script
+    assert 'spot: $("place-name").picked })' in script
     assert 'api("DELETE", "/api/member/subscriptions/" + sub.id)' in script

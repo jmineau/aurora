@@ -934,6 +934,71 @@ class TestLocate:
         assert geocoder == ["tromso"]
 
 
+class TestPlaces:
+    @pytest.fixture
+    def photon(self, web, monkeypatch):
+        """Photon's answer to any search, and what was asked."""
+        asked = []
+
+        def place(name, county, state, lat, lon):
+            about = {"name": name, "county": county, "state": state}
+            at = {"type": "Point", "coordinates": [lon, lat]}
+            return {
+                "properties": {**about, "country": "United States"},
+                "geometry": at,
+            }
+
+        async def answer(self, request):
+            asked.append(request.url)
+            if "broken" in str(request.url):
+                return httpx.Response(200, json={"message": "sorry"})
+            if "down" in str(request.url):
+                return httpx.Response(503)
+            found = [
+                place("Snowville", "Box Elder", "Utah", 41.97, -112.71),
+                place("Snowville", "Pulaski", "Virginia", 37.04, -80.56),
+                place("Snowville", "Pulaski", "Virginia", 37.03, -80.58),
+                place("Snowville", "Wise", "Virginia", 36.9, -82.6),
+                place(None, "Cache", "Utah", 1.0, 1.0),
+            ]
+            return httpx.Response(200, json={"features": found})
+
+        monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", answer)
+        return asked
+
+    def test_names_each_town_once_and_keeps_the_answer(self, web, photon):
+        """Two towns of one name in a state are told apart by the county."""
+        r = web.get("/api/public/places", params={"q": " Snowv  "})
+        assert [tuple(p.values()) for p in r.json()["places"]] == [
+            ("Snowville, Utah, United States", 41.97, -112.71),
+            ("Snowville, Virginia, United States", 37.04, -80.56),
+            ("Snowville, Wise, Virginia, United States", 36.9, -82.6),
+        ]
+        web.get("/api/public/places", params={"q": "snowv"})
+        assert len(photon) == 1 and photon[0].params["q"] == "snowv"
+
+    @pytest.mark.parametrize("q", ["broken", "service down"])
+    def test_a_failing_service_is_502_and_not_kept(self, web, photon, q):
+        for _ in range(2):
+            assert web.get("/api/public/places", params={"q": q}).status_code == 502
+        assert len(photon) == 2
+
+    def test_length_limits_and_budget(self, web, photon, monkeypatch):
+        assert web.get("/api/public/places", params={"q": "sn"}).status_code == 422
+        monkeypatch.setattr(public_api._places_budget, "per_minute", 1)
+        assert web.get("/api/public/places", params={"q": "sno"}).status_code == 200
+        assert web.get("/api/public/places", params={"q": "snow"}).status_code == 429
+
+    def test_a_page_with_a_place_field_has_the_script(self, web):
+        """The script reads its fields as it loads, so it comes after them."""
+        for name in sorted(common.STATIC_DIR.glob("*.html")):
+            page = name.read_text()
+            if "data-places" in page:
+                assert page.rindex("data-places") < page.index("/static/places.js")
+            else:
+                assert "/static/places.js" not in page, name
+
+
 # ── The page ──────────────────────────────────────────────────────────────────
 
 
@@ -1073,6 +1138,7 @@ class TestPage:
             "/static/photo_view.js",
             "/static/gallery.js",
             "/static/meteors.js",
+            "/static/places.js",
         ):
             js = web.get(path).text
             assert "innerHTML" not in js and "document.write" not in js

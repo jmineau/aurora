@@ -54,6 +54,10 @@ The map fills the window, with cards on it.
   the server, per minute and per day, and point and nearby searches also stop
   when the server has used most of its weather allowance for the day. A busy
   server may ask you to try again later.
+- **Places are suggested as you type**, from the third letter. What you type goes
+  through this server to [Photon](https://photon.komoot.io/), a free search on
+  OpenStreetMap data with no promise that it is up; without it, press Enter to
+  search by the full name.
 - **Until the server has a fitted calibration, the score is a relative index**,
   not a percentage chance. "How to read this" says which.
 

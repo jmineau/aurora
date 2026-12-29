@@ -271,6 +271,8 @@
     e.preventDefault();
     var q = $("q").value.trim();
     if (q.length < 2) return;
+    var picked = $("q").picked;   // Enter again on a suggestion: no lookup needed
+    if (picked) { searchMsg(""); show(picked.lat, picked.lon, picked.label); return; }
     var ll = /^(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)$/.exec(q);
     if (ll) {
       if (Math.abs(+ll[1]) > 90 || Math.abs(+ll[2]) > 180) { searchMsg("Latitude is ±90, longitude ±180."); return; }
@@ -284,6 +286,11 @@
     }).catch(function (err) {
       searchMsg(err.status === 429 ? "Too many place searches right now. You can still enter lat, lon." : err.message);
     });
+  });
+  $("q").addEventListener("place", function (e) {
+    searchMsg("");
+    $("q").blur();   // a phone's keyboard would cover the answer
+    show(e.detail.lat, e.detail.lon, e.detail.label);
   });
   $("locate-me").addEventListener("click", function () {
     if (!navigator.geolocation) { searchMsg("This browser cannot share a location."); return; }
