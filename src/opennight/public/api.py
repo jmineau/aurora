@@ -111,6 +111,8 @@ class GridOut(BaseModel):
     weather_at: dt.datetime
     forecast_time: dt.datetime
     stale: bool
+    updating: bool
+    """A newer grid is being built: ask again in some seconds."""
     calibrated: bool
     lat_step: float
     lon_step: float
@@ -368,18 +370,22 @@ async def visibility_grid(request: Request, response: Response):
         raise HTTPException(
             status_code=503,
             detail=(
-                "The map is being prepared. It will appear in about a minute."
+                "The map is being prepared. It will appear in a moment."
                 if warming
                 else "The visibility grid is unavailable right now."
             ),
-            headers={"Retry-After": "30" if warming else "120"},
+            headers={"Retry-After": "15" if warming else "120"},
         ) from exc
-    _cache(response, 60)
+    if g.updating:
+        response.headers["Cache-Control"] = "no-store"
+    else:
+        _cache(response, 60)
     return GridOut(
         computed_at=g.computed_at,
         weather_at=g.weather_at,
         forecast_time=g.forecast_time,
         stale=g.stale,
+        updating=g.updating,
         calibrated=g.calibrated,
         lat_step=g.spec.lat_step,
         lon_step=g.spec.lon_step,
@@ -457,12 +463,11 @@ _point_cache: PointCache[PointOut] = PointCache(_POINT_TTL_S, _POINT_CACHE_MAX)
 # checks and nearby searches stop once the whole server has used this many; the rest
 # is for the alerts and the map, which go on.  A point costs 8 (cloud 2, AOD 1, terrain
 # 5), a nearby search about 150 (twice that in new areas without data/elevation.npy),
-# the map 391 cells x 2 every 6 h (grid.py), and a subscription with a drive limit about
+# the map about 400 every 6 h (grid.py), and a subscription with a drive limit about
 # 150 an hour while its area could win (reach.WEATHER_SITES x 3).  Raise with a paid plan.
 _SEARCH_CEILING = 7000
 _SEARCH_CEILING_HOUR = 3500
-# The day caps are above what the ceiling allows either one alone on a day when
-# people look at the map: they are for the days when the counter was reset by a restart.
+# Either day cap alone fits under the ceiling beside the map; both together do not.
 _point_budget = Budget(per_minute=10, per_day=500)
 _nearby_budget = Budget(per_minute=2, per_day=30)
 # A place costs 2 coordinates and half a second of processor time.

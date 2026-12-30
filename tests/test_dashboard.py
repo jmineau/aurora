@@ -530,7 +530,7 @@ class TestGridEndpoint:
         monkeypatch.setattr(grid, "fetch_cell_weather", slow_weather)
         monkeypatch.setattr(grid, "_WAIT_COLD_S", 0.05)
         r = web.get("/api/public/grid")
-        assert r.status_code == 503 and r.headers["retry-after"] == "30"
+        assert r.status_code == 503 and r.headers["retry-after"] == "15"
         assert "being prepared" in r.json()["detail"]
         # A second visitor joins the same build instead of starting another.
         assert web.get("/api/public/grid").status_code == 503
@@ -539,6 +539,42 @@ class TestGridEndpoint:
         web.portal.call(gate.set)
         assert web.get("/api/public/grid").status_code == 200
         assert web.calls["sw"] == 1
+
+    def test_an_old_grid_says_that_a_new_one_is_being_built(self, web, monkeypatch):
+        """The first visitor after a quiet night must not take last evening's map as now."""
+        import asyncio
+
+        first = web.get("/api/public/grid").json()
+        assert first["updating"] is False
+        gate = asyncio.Event()
+
+        async def slow_weather(client, spec):
+            await gate.wait()
+            return make_weather(len(spec.points()), when=dt.datetime.now(dt.UTC))
+
+        monkeypatch.setattr(grid, "fetch_cell_weather", slow_weather)
+        monkeypatch.setattr(grid, "GRID_TTL_S", 0)
+        monkeypatch.setattr(grid, "_WAIT_REFRESH_S", 0.05)
+        r = web.get("/api/public/grid")
+        assert r.json()["computed_at"] == first["computed_at"]
+        assert r.json()["updating"] is True and r.json()["stale"] is False
+        assert r.headers["cache-control"] == "no-store"
+        monkeypatch.setattr(grid, "_WAIT_REFRESH_S", 5.0)
+        web.portal.call(gate.set)
+        r = web.get("/api/public/grid")
+        assert r.json()["computed_at"] > first["computed_at"]
+        assert r.json()["updating"] is False
+        assert "max-age" in r.headers["cache-control"]
+
+    def test_cloud_of_an_earlier_hour_is_marked_stale(self, web, monkeypatch):
+        """NOAA is down and the map was made with the last file."""
+
+        async def old_weather(client, spec):
+            then = dt.datetime.now(dt.UTC) - dt.timedelta(hours=2)
+            return make_weather(len(spec.points()), when=then)
+
+        monkeypatch.setattr(grid, "fetch_cell_weather", old_weather)
+        assert web.get("/api/public/grid").json()["stale"] is True
 
     def test_oval(self, web):
         d = web.get("/api/public/oval").json()

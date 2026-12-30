@@ -66,7 +66,8 @@ The map fills the window, with cards on it.
   can answer "the map is being prepared" while it fetches the weather and scores
   every cell (about 10 seconds on a Raspberry Pi 4); the page retries by itself.
   The grid is then cached for 15 minutes, its cloud forecast for an hour and its
-  aerosol forecast for six.
+  aerosol forecast for six. After a quiet spell the page shows the last map with
+  "Updating the map…" until the new one is ready.
 - **A cell is an average.** Its cloud and ground height are the mean over about
   100 km, so a clear valley under a cloudy cell shows only when you check the
   point.

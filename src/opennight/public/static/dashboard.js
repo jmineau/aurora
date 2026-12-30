@@ -293,7 +293,7 @@
       }
     }
     // One clear rectangle over the whole grid says what is under the pointer, coloured or
-    // not.  Over the cloud picture, a cell's own cloud would contradict what is drawn.
+    // not, also where the fine grid leaves a gap.  Over the cloud picture, a cell's own cloud would contradict what is drawn.
     if (state.layer !== "cloud" || !rasterLayer()) {
       var hit = L.rectangle([[south, west], [south + g.lats.length * g.lat_step, west + g.lons.length * g.lon_step]],
         { stroke: false, fillOpacity: 0 });
@@ -502,6 +502,7 @@
   }
 
   var retryTimer = null;
+  function again() { clearTimeout(retryTimer); retryTimer = setTimeout(refresh, 15 * 1000); }
 
   function refresh() {
     loadPhotos();   // on its own: a server without photos is no problem to report
@@ -523,13 +524,14 @@
       if (problems.length) {
         banner(problems[0], true);
         if (!state.grid) {
-          // First visit after a restart: the server paces its first build. Try again soon.
-          clearTimeout(retryTimer);
-          retryTimer = setTimeout(refresh, 30 * 1000);
+          again();   // the first visit after a restart: the server is still building it
           $("updated").textContent = "No data";
         }
       } else {
-        banner(state.grid && state.grid.stale ? "Live data is unavailable; showing the last good map." : "");
+        var g = state.grid;
+        if (g && g.updating) again();
+        banner(g && g.stale ? "Some live data is unavailable; the map may be out of date."
+          : g && g.updating ? "Updating the map…" : "");
       }
     });
   }

@@ -161,7 +161,7 @@ ingress:
   elevation raster). Visitors together get at most 500 point checks and 30
   searches a day, and none once the server has made 7,000 calls in 24 hours or
   3,500 in an hour, so that they cannot use up what the alerts need.
-  With a busy dashboard about 40 subscribers fit; with a quiet one, about 100.
+  With a busy dashboard about 40 subscribers fit; with a quiet one, about 115.
   A subscription with a drive limit uses about 150 an hour more on a night when
   the aurora could be seen from its area.
 - **The map's cloud** comes from NOAA's

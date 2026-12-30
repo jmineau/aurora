@@ -169,11 +169,6 @@ class HourlyCache:
         key = _key(coord)
         return self._data[key][1] if self._usable(key, time.monotonic()) else None
 
-    def oldest_fetch(self, coords: list[tuple[float, float]]) -> dt.datetime:
-        """Return when the oldest of the forecasts held for *coords* was fetched."""
-        age = time.monotonic() - min(self._data[_key(c)][0] for c in coords)
-        return dt.datetime.now(dt.UTC) - dt.timedelta(seconds=age)
-
     async def get(
         self, client: httpx.AsyncClient, coords: list[tuple[float, float]]
     ) -> list[dict]:

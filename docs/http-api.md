@@ -222,7 +222,9 @@ the query.
 | `GET /api/public/elevation.png` | The elevation raster as a map overlay, if built |
 | `GET /api/public/horizon.png` | Terrain height toward the pole (map box only), if built |
 
-`/grid` answers 503 "being prepared" for about a minute after a restart.
+`/grid` can answer 503 "being prepared" right after a restart. `updating` is true
+while a newer grid is being built: ask again in about 15 seconds. `stale` is true
+when live data is missing and the grid may be out of date.
 `/point`, `/tonight`, `/meteors`, `/nearby` and `/locate` can cost upstream calls, so they
 share per-minute and per-day budgets across the whole server and answer 429
 when one runs out, with the seconds to wait in `Retry-After`. Repeating a

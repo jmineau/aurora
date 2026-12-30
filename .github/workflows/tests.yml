@@ -59,7 +59,7 @@ jobs:
 
   # What a self-hoster builds (docs/self-hosting.md): the image builds and the
   # server module imports in it. It does not start the server, whose map grid
-  # would make ~800 Open-Meteo calls from the runner.
+  # would make ~400 Open-Meteo calls from the runner.
   docker:
     name: Docker image
     runs-on: ubuntu-latest

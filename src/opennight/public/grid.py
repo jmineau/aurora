@@ -40,6 +40,7 @@ import contextlib
 import datetime as dt
 import functools
 import logging
+import math
 import statistics
 from dataclasses import dataclass, replace
 
@@ -67,8 +68,10 @@ _OVAL_STEP_DEG = 2
 _OVAL_MIN_PROB = 10.0  # percent; also the "oval reaches down to" threshold
 GRID_TTL_S = 15 * 60  # how long a computed grid is served before a rebuild
 AOD_REFRESH_S = 6 * 3600  # how long the hourly AOD forecast is reused
+_AOD_MAX_POINTS = 400  # about; each one costs a call of the allowance alerts share
 # Spacing (lat, lon, degrees) of the points AOD is fetched at, unless the cells
-# are coarser.  The model behind it (CAMS) resolves about 0.4°.
+# are coarser or the box needs more than ``_AOD_MAX_POINTS`` of them.  The model
+# behind it (CAMS) resolves about 0.4°.
 _AOD_STEP = (2.5, 5.0)
 
 
@@ -215,11 +218,14 @@ def _cell_mean_weights(cells: np.ndarray, step: float, nodes: np.ndarray) -> np.
 
 async def _cell_aod(client: httpx.AsyncClient, spec: GridSpec) -> list[float]:
     """AOD at every cell centre, interpolated between the coarse points."""
+    height, width = spec.lat_max - spec.lat_min, spec.lon_max - spec.lon_min
+    wanted = height * width / (_AOD_STEP[0] * _AOD_STEP[1])
+    widen = max(1.0, math.sqrt(wanted / _AOD_MAX_POINTS))
+    # Never wider than the box, or a small box would have no point in it.
     coarse = replace(
         spec,
-        # Never wider than the box, or a small box would have no point in it.
-        lat_step=max(spec.lat_step, min(_AOD_STEP[0], spec.lat_max - spec.lat_min)),
-        lon_step=max(spec.lon_step, min(_AOD_STEP[1], spec.lon_max - spec.lon_min)),
+        lat_step=max(spec.lat_step, min(_AOD_STEP[0] * widen, height)),
+        lon_step=max(spec.lon_step, min(_AOD_STEP[1] * widen, width)),
     )
     now = dt.datetime.now(dt.UTC)
     forecasts = await _aod_forecasts.get(client, coarse.points())
@@ -315,7 +321,8 @@ class GridSnapshot:
     weather_at: dt.datetime
     forecast_time: dt.datetime
     calibrated: bool
-    stale: bool = False
+    stale: bool = False  # made without some live data, or older than it should be
+    updating: bool = False  # a newer one is being built
 
 
 def compute_grid(
@@ -458,11 +465,13 @@ async def _build(spec: GridSpec, calibration: Calibration | None) -> None:
 
 async def get_grid(calibration: Calibration | None = None) -> GridSnapshot:
     """
-    Return the current grid, at most GRID_TTL_S old when upstream is healthy.
+    Return the current grid, or the last one while a newer one is built.
 
     Starts a background build when the cached grid has expired and waits briefly
-    for it.  An older grid is returned in the meantime, marked ``stale`` if the
-    last build failed.  Raises ``GridUnavailable`` when there is no grid at all:
+    for it.  Scoring alone takes longer than that on a Raspberry Pi, so the older
+    grid is what a request usually gets then, marked ``updating``.  ``stale`` means
+    that the last build failed, or that it had to use the cloud of an earlier hour
+    because NOAA did not answer.  Raises ``GridUnavailable`` when there is no grid at all:
     the first build is still running, or upstream is down.
     """
     global _build_task
@@ -504,5 +513,7 @@ async def get_grid(calibration: Calibration | None = None) -> GridSnapshot:
         if _last_failure is not None:
             raise GridUnavailable(_last_failure[1])
         raise GridUnavailable("warming up")
-    g.stale = _last_failure is not None
+    # The cloud file is of the hour it was fetched in, and is fetched every hour.
+    g.stale = _last_failure is not None or _age_s(g.weather_at, g.computed_at) > 3600
+    g.updating = _build_task is not None and not _build_task.done()
     return g

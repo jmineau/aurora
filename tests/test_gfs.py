@@ -179,3 +179,29 @@ class TestCells:
         # The fake haze is latitude / 100; past the outermost points it is held.
         assert by_lat[4, 0] == pytest.approx(0.345)
         assert by_lat[0, 0] == pytest.approx(0.3125)
+
+    @pytest.mark.parametrize(
+        "box",
+        [
+            (27.5, 70.0, 1.0, -167.5, -52.5, 1.0),
+            (0.0, 90.0, 2.0, -180.0, 180.0, 3.0),
+            (-90.0, 90.0, 2.5, -180.0, 180.0, 5.0),
+        ],
+    )
+    async def test_a_large_box_does_not_ask_for_more_haze(self, client, box):
+        async with client:
+            await grid._cell_aod(client, grid.GridSpec(*box))
+        assert 300 < len(self.aod_points) < 450
+
+    async def test_haze_is_kept_for_six_hours(self, client, monkeypatch):
+        clock = [1000.0]
+        monkeypatch.setattr(openmeteo.time, "monotonic", lambda: clock[0])
+        async with client:
+            await grid._cell_aod(client, SPEC)
+            asked = len(self.aod_points)
+            clock[0] += 5 * 3600
+            await grid._cell_aod(client, SPEC)
+            assert len(self.aod_points) == asked
+            clock[0] += 3600 + 1
+            await grid._cell_aod(client, SPEC)
+        assert len(self.aod_points) == 2 * asked

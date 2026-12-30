@@ -378,7 +378,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   only its haze comes from Open-Meteo, at coarse points kept for six hours.
 - A failed refresh falls back to the older forecast while it is under 6 h old and
   covers the hour; the map serves its previous grid as stale instead. The next try
-  is a minute later, not at the next check of the cycle. The NOAA
+  is a minute later, not at the next check of the cycle. A GFS file holds one
+  hour, so the map marks a grid made with an older one as stale. The NOAA
   caches fall back the same way (OVATION 1 h, Kp 30 min, the Kp outlook 6 h).
   For OVATION and Kp the limit counts from the time inside the data too: a
   file NOAA stopped updating is a failed refresh, however well it downloads.
