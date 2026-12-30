@@ -198,6 +198,53 @@ def test_pairings_lists_unsubscribed_conversations(api, garmin, memory_db):
     assert memory_db.query(InReachConversation).count() == 2
 
 
+def test_a_large_body_is_refused_however_it_is_sent(api):
+    body = b'{"location": "' + b"a" * 70_000 + b'"}'
+    r = api.post("/subscribe", content=body)
+    assert r.status_code == 413 and r.json() == {"detail": "That request is too large."}
+    assert api.post("/subscribe", content=body[:60_000] + b'"}').status_code != 413
+
+
+async def test_the_body_limit_counts_the_pieces_and_leaves_a_photo_alone():
+    from fastapi import HTTPException
+
+    from opennight.main import BodyLimit
+
+    async def read_all(scope, receive, send):
+        while (await receive())["more_body"]:
+            pass
+
+    async def send_100_kb(path):
+        pieces = iter(
+            {"type": "http.request", "body": b"a" * 1000, "more_body": i < 99}
+            for i in range(100)
+        )
+
+        async def receive():
+            return next(pieces)
+
+        await BodyLimit(read_all)({"type": "http", "path": path}, receive, None)
+
+    # The upload reads its own body, with its own limit.
+    await send_100_kb("/api/member/observations/1/photo")
+    with pytest.raises(HTTPException) as refused:
+        await send_100_kb("/subscribe")
+    assert refused.value.status_code == 413
+
+
+def test_a_rejected_body_is_not_sent_back(api):
+    r = api.post("/subscribe", json={"phone": [{"secret": 1}] * 50})
+    assert r.status_code == 422 and "secret" not in r.text
+    assert all(set(e) == {"type", "loc", "msg"} for e in r.json()["detail"])
+    # A bare NaN made FastAPI's own answer fail (a 500).
+    r = api.post(
+        "/subscribe",
+        content=b'{"phone": NaN}',
+        headers={"Content-Type": "application/json"},
+    )
+    assert r.status_code == 422
+
+
 def test_health_reports_channels(api):
     body = api.get("/health").json()
     assert body["channels"] == {"sms": True, "inreach": False, "email": False}
@@ -231,7 +278,18 @@ def _inbound(api, body):
 
 class TestSmsInbound:
     @pytest.mark.parametrize(
-        "word", ["STOP", "stop", "StopAll", "UNSUBSCRIBE", "cancel", "END", "quit."]
+        "word",
+        [
+            "STOP",
+            "stop",
+            "StopAll",
+            "UNSUBSCRIBE",
+            "cancel",
+            "END",
+            "quit.",
+            "REVOKE",
+            "optout",
+        ],
     )
     def test_stop_deactivates_without_deleting(self, api, memory_db, word):
         _sms_subs(memory_db)

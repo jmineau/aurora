@@ -6,7 +6,9 @@ no network). The reconstruction fetchers hit the network and are covered by a
 manual smoke run, not here.
 """
 
+import csv
 import datetime as dt
+from pathlib import Path
 
 import pytest
 
@@ -62,6 +64,52 @@ class TestParseCsv:
         assert len(rows) == 1
         assert rows[0].observed_at_local == "2026-07-05 22:00"
 
+    def test_reads_a_file_with_a_byte_order_mark(self, tmp_path):
+        # Excel's "CSV UTF-8" starts with one, which sticks to the header.
+        csv = (
+            "\ufeffobserved_at_local,lat,lon,place,saw,intensity,notes\n"
+            "2026-07-03 23:00,41.68,-112.71,,y,3,strong\n"
+        )
+        assert len(parse_csv(_write(tmp_path, csv))) == 1
+
+    def test_reads_the_template_saved_again_by_a_spreadsheet_program(self, tmp_path):
+        template = Path(__file__).parent.parent / "data" / "observations_template.csv"
+        with template.open(newline="", encoding="utf-8") as fh:
+            cells = list(csv.reader(fh))
+        mine = ["2026-07-03 23:00", "41.68", "-112.71", "", "y", "3", "strong"]
+        saved = tmp_path / "obs.csv"
+        with saved.open("w", newline="", encoding="utf-8-sig") as fh:
+            csv.writer(fh).writerows([*cells, mine])
+        # Its first legend line holds a comma and quotes, so it is in quotes now.
+        assert saved.read_text(encoding="utf-8-sig").startswith('"# ')
+        # The three example rows are skipped, and the header is found.
+        assert [(r.lat, r.notes) for r in parse_csv(saved)] == [(41.68, "strong")]
+
+    def test_keeps_a_note_that_holds_the_word_example(self, tmp_path):
+        csv = (
+            "observed_at_local,lat,lon,place,saw,intensity,notes\n"
+            '2026-07-03 23:00,41.68,-112.71,,n,0,"clouds low, for example over Logan"\n'
+            "2026-07-04 23:00,41.68,-112.71,,y,3,example row - delete me\n"
+        )
+        rows = parse_csv(_write(tmp_path, csv))
+        assert [r.notes for r in rows] == ["clouds low, for example over Logan"]
+
+    def test_a_number_that_cannot_be_read_costs_only_its_row(self, tmp_path, capsys):
+        csv = (
+            "observed_at_local,lat,lon,place,saw,intensity,notes\n"
+            "2026-07-03 23:00,64.8378N,-147.7164,,y,3,\n"
+            "2026-07-04 23:00,64.8378,-147.7164,,y,bright,\n"
+            "2026-07-04 23:30,64.8378,-147.7164,,y,inf,\n"
+            "2026-07-05 23:00,64.8378,-147.7164,,y,3,\n"
+        )
+        rows = parse_csv(_write(tmp_path, csv))
+        assert [r.observed_at_local for r in rows] == ["2026-07-05 23:00"]
+        said = capsys.readouterr().out.splitlines()
+        assert len(said) == 3
+        assert said[0].startswith("  ERROR on 2026-07-03 23:00: ValueError: ")
+        assert "64.8378N" in said[0] and "bright" in said[1]
+        assert said[2].startswith("  ERROR on 2026-07-04 23:30: OverflowError: ")
+
 
 class TestResolveUtc:
     def test_mountain_daylight_time(self):
@@ -80,7 +128,7 @@ class TestResolveUtc:
 # ── reconstruct_factors (all fetches stubbed — no network) ────────────────────
 
 
-def _stub_fetches(monkeypatch, weather, *, kp=7.3, horizon=2.0):
+def _stub_fetches(monkeypatch, weather, *, kp=7.3, horizon=2.0, kp_by_time=None):
     import opennight.backfill as bf
     from opennight.factors.aod import AODResult
     from opennight.factors.terrain import TerrainResult
@@ -95,7 +143,7 @@ def _stub_fetches(monkeypatch, weather, *, kp=7.3, horizon=2.0):
         return TerrainResult(elevation_m=1300.0, horizon_deg=horizon)
 
     async def _kp(client, when):
-        return kp
+        return (kp_by_time or {}).get(when, kp)
 
     monkeypatch.setattr(bf, "fetch_weather_archive", _weather)
     monkeypatch.setattr(bf, "fetch_aod_archive", _aod)
@@ -126,6 +174,23 @@ class TestReconstructFactors:
         f_stratus = _reconstruct(stratus, monkeypatch)
         assert f_cirrus["cloud_cover"] < f_stratus["cloud_cover"]
         assert f_stratus["cloud_cover"] == pytest.approx(80.0, abs=0.1)
+
+    def test_kp_is_no_lower_than_the_block_before(self, monkeypatch):
+        # A live check logs the higher of the two (factors.kp); the oval is
+        # modelled from the Kp of the hour itself.
+        from opennight.factors.weather import WeatherResult
+
+        clear = WeatherResult(0, 0, 0, 0, 12.0, 0, 0, 0, 0)
+        before = {JULY3 - dt.timedelta(hours=3): 8.0}
+        after_storm = _reconstruct(clear, monkeypatch, kp=3.0, kp_by_time=before)
+        steady = _reconstruct(clear, monkeypatch, kp=3.0)
+        assert (after_storm["kp_index"], steady["kp_index"]) == (8.0, 3.0)
+        assert after_storm["ovation_prob"] == steady["ovation_prob"]
+        rising = {JULY3 - dt.timedelta(hours=3): 1.0}
+        assert (
+            _reconstruct(clear, monkeypatch, kp=3.0, kp_by_time=rising)["kp_index"]
+            == 3.0
+        )
 
     def test_storm_is_visible_from_utah(self, monkeypatch):
         from opennight.factors.weather import WeatherResult

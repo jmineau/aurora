@@ -3,7 +3,8 @@ Light pollution lookup from a pre-processed Bortle-class raster.
 
 The raster is stored as a numpy array at data/bortle.npy (generated once by
 data/download_bortle.py).  Grid resolution is 0.1° with shape (1800, 3600)
-covering latitudes −90 to +90 and longitudes −180 to +180.
+covering latitudes −90 to +90 and longitudes −180 to +180.  It is sky glow, a
+smooth field, so a place reads it between the centres of the cells around it.
 
 If the file is missing (e.g. before the download script has been run) the
 module returns a conservative default of Bortle 4 (rural/suburban sky) with
@@ -58,19 +59,34 @@ class LightPollutionResult:
 
 def fetch_light_pollution(lat: float, lon: float) -> LightPollutionResult:
     """
-    Return the Bortle class at (lat, lon) from the pre-built raster.
+    Return the Bortle class at (lat, lon), interpolated from the pre-built raster.
 
-    Grid layout (matches download_bortle.py output):
-      axis 0 – latitude  index 0 = 90°N, index 1799 = 90°S  (step −0.1°)
-      axis 1 – longitude index 0 = 180°W, index 3599 = 180°E (step +0.1°)
+    Grid layout (matches download_bortle.py output): the pixels of NASA's image.
+      axis 0 – latitude  row 0 from 90°N to 89.9°N, row 1799 ends at 90°S
+      axis 1 – longitude column 0 from 180°W to 179.9°W, column 3599 ends at 180°E
+    So a cell begins at a multiple of 0.1° and is centred half a cell on, unlike
+    the elevation and horizon rasters, whose cells are centred on the multiples.
     """
     grid = _load_grid()
     if grid is None:
         return LightPollutionResult(bortle=_BORTLE_DEFAULT)
 
-    # Clipped to valid indices.  Arrays of places work too (the map).
-    lat_idx = np.clip(np.rint((90.0 - lat) / 0.1), 0, grid.shape[0] - 1).astype(int)
-    lon_idx = np.clip(np.rint((lon + 180.0) / 0.1), 0, grid.shape[1] - 1).astype(int)
-
-    bortle = scalar(np.clip(grid[lat_idx, lon_idx], 1.0, 9.0))
+    # Between the centres of the four cells around the place, by distance.  A
+    # place on a 0.1° node, which is all the public pages ask for (they round
+    # the place), gets the mean of the four cells that touch it.  Arrays of
+    # places work too (the map).  Longitude wraps; a pole repeats its last row.
+    rows, cols = grid.shape
+    y = np.clip((90.0 - lat) / 0.1 - 0.5, 0, rows - 1)
+    x = (lon + 180.0) / 0.1 - 0.5
+    north, west = np.floor(y).astype(int), np.floor(x).astype(int)
+    south, east = np.minimum(north + 1, rows - 1), (west + 1) % cols
+    down, right = y - north, x - west
+    west = west % cols
+    value = (
+        grid[north, west] * (1 - down) * (1 - right)
+        + grid[north, east] * (1 - down) * right
+        + grid[south, west] * down * (1 - right)
+        + grid[south, east] * down * right
+    )
+    bortle = scalar(np.clip(value, 1.0, 9.0))
     return LightPollutionResult(bortle=bortle)

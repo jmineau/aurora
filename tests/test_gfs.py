@@ -128,19 +128,25 @@ class TestCells:
     @pytest.fixture
     def client(self):
         self.aod_points = []
+        self.haze_down = False
+        # As Open-Meteo answers: three days of hours from midnight.
+        day = dt.datetime.now(dt.UTC).replace(hour=0, minute=0)
+        hours = [f"{day + dt.timedelta(hours=h):%Y-%m-%dT%H:00}" for h in range(72)]
 
         def handler(request):
             if request.url.host == "nomads.ncep.noaa.gov":
                 return httpx.Response(200, content=SAMPLE)
             lats = request.url.params["latitude"].split(",")
             self.aod_points += lats
+            if self.haze_down:
+                return httpx.Response(429, text="Daily API request limit exceeded.")
             return httpx.Response(
                 200,
                 json=[
                     {
                         "hourly": {
-                            "time": ["2026-01-01T00:00"],
-                            "aerosol_optical_depth": [float(la) / 100],
+                            "time": hours,
+                            "aerosol_optical_depth": [float(la) / 100] * 72,
                         }
                     }
                     for la in lats
@@ -205,3 +211,18 @@ class TestCells:
             clock[0] += 3600 + 1
             await grid._cell_aod(client, SPEC)
         assert len(self.aod_points) == 2 * asked
+
+    async def test_a_failed_haze_refresh_uses_the_older_forecast_for_a_day(
+        self, client, monkeypatch
+    ):
+        """Without it every build fails, and the map keeps its old aurora and cloud too."""
+        clock = [1000.0]
+        monkeypatch.setattr(openmeteo.time, "monotonic", lambda: clock[0])
+        async with client:
+            first = await grid.fetch_cell_weather(client, SPEC)
+            self.haze_down = True
+            clock[0] += grid.AOD_REFRESH_S + 60  # the refresh is due, and fails
+            assert (await grid.fetch_cell_weather(client, SPEC)).aod == first.aod
+            clock[0] = 1000.0 + grid.AOD_STALE_LIMIT_S + 60
+            with pytest.raises(httpx.HTTPStatusError):
+                await grid.fetch_cell_weather(client, SPEC)

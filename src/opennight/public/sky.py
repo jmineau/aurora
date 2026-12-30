@@ -24,12 +24,14 @@ What is assumed, and how good it is:
 * **Planet magnitudes**: Mallama & Hilton (2018) as given at
   https://en.wikipedia.org/wiki/Absolute_magnitude, Saturn without its rings
   (up to about 1 magnitude too faint when they are open).
-* **Faintest star**: see ``limiting_magnitude`` and ``sky_brightness``.
+* **Faintest star**: ``limiting_magnitude.limiting_magnitudes``, which the
+  meteor page uses too.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import math
 import threading
 from typing import NamedTuple
@@ -47,6 +49,11 @@ from opennight import geometry
 from opennight.factors import light_pollution
 from opennight.messages import site_timezone
 from opennight.public.common import Budget, too_many
+from opennight.public.limiting_magnitude import (
+    limiting_magnitudes,
+    moon_magnitude,
+    sky_glow,
+)
 
 STEP_MINUTES = 15
 _STEPS = 24 * 60 // STEP_MINUTES + 1  # noon to noon, both ends
@@ -221,11 +228,6 @@ def separation(ra1: float, dec1: float, ra2: float, dec2: float) -> float:
     return math.degrees(math.acos(max(-1.0, min(1.0, c))))
 
 
-def moon_magnitude(phase: float) -> float:
-    """V magnitude of the moon at a phase angle in degrees (0 = full): Krisciunas & Schaefer (1991), eq. 9."""
-    return -12.73 + 0.026 * abs(phase) + 4e-9 * phase**4
-
-
 # ── From the sky to the horizon ───────────────────────────────────────────────
 
 
@@ -248,99 +250,12 @@ def altaz(ra: float, dec: float, lat: float, lst: float) -> tuple[float, float]:
     )
 
 
-# ── How faint a star the sky shows ────────────────────────────────────────────
+# ── How many stars the sky shows ──────────────────────────────────────────────
 
-# Zenith brightness at which each Bortle class begins (mag/arcsec²): the table
-# data/download_bortle.py made the raster with, read the other way.
-_SQM = (22.0, 21.76, 21.6, 21.3, 20.8, 20.3, 19.25, 18.5, 18.0, 17.5)
-_BORTLE = (1.0, 2.0, 3.0, 4.0, 4.5, 5.0, 6.0, 7.0, 8.0, 9.0)
-DARK_SKY = 22.0  # a natural moonless sky, as in that script
-# V-band extinction per air mass.  An assumption: a clear sky near sea level.
-# Krisciunas & Schaefer measured 0.172 on Mauna Kea.
-_EXTINCTION = 0.2
-# Crumey's "field factor" for a typical observer (the value of the table at
-# https://en.wikipedia.org/wiki/Limiting_magnitude).
-_FIELD_FACTOR = 2.0
 # Stars in the Bright Star Catalogue (VizieR V/50) brighter than each V
 # magnitude, whole sky, counted from the catalogue in December 2026.
 _COUNT_MAG = (-1.0, 0.0, 1.0, 2.0, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 6.5)
 _COUNT = (1, 5, 15, 53, 184, 303, 546, 953, 1711, 3018, 5292, 8577)
-
-
-def _nanolamberts(mag: float) -> float:
-    """Surface brightness in nL from V mag/arcsec²: Garstang (1986), eq. 19."""
-    return 34.08 * math.exp(20.7233 - 0.92104 * mag)
-
-
-def _mag_arcsec2(nl: float) -> float:
-    return (20.7233 - math.log(nl / 34.08)) / 0.92104
-
-
-def moonlight(
-    sky_zenith: float,
-    moon_zenith: float,
-    apart: float,
-    phase: float,
-    extinction: float = _EXTINCTION,
-) -> float:
-    """
-    Brightness the moon adds to a patch of sky, in nanoLamberts (V band).
-
-    Krisciunas & Schaefer (1991), "A model of the brightness of moonlight",
-    PASP 103, 1033, as coded in desihub/specsim (BSD).  The angles are the
-    zenith distances of the patch and of the moon, the angle between them, and
-    the moon's phase angle (0 = full), in degrees.  The authors give 8 to 23 %.
-    """
-    illuminance = 10.0 ** (-0.4 * (moon_magnitude(phase) + 16.57))
-    scatter = 10.0**5.36 * (1.06 + math.cos(math.radians(apart)) ** 2) + 10.0 ** (
-        6.15 - apart / 40.0
-    )
-
-    def airmass(zenith: float) -> float:
-        return (1.0 - 0.96 * math.sin(math.radians(zenith)) ** 2) ** -0.5
-
-    return (
-        scatter
-        * illuminance
-        * 10.0 ** (-0.4 * extinction * airmass(moon_zenith))
-        * (1.0 - 10.0 ** (-0.4 * extinction * airmass(sky_zenith)))
-    )
-
-
-def sky_brightness(bortle: float, moon_alt: float, phase: float) -> float:
-    """
-    Zenith sky brightness (V mag/arcsec²) at a Bortle class, with the moon.
-
-    One number for the whole sky: near the moon and near the horizon the sky
-    is brighter than this.
-    """
-    dark = _nanolamberts(float(np.interp(bortle, _BORTLE, _SQM)))
-    if moon_alt > 0.0:
-        dark += moonlight(0.0, 90.0 - moon_alt, 90.0 - moon_alt, phase)
-    return _mag_arcsec2(dark)
-
-
-def limiting_magnitude(sky: float, sun_alt: float) -> float:
-    """
-    Return the faintest star the naked eye sees, from the zenith sky brightness.
-
-    At night: Crumey's approximations (MNRAS 442, 2600, 2014; the two straight
-    lines of his 2015 talk as given at
-    https://en.wikipedia.org/wiki/Limiting_magnitude), fitted to 18 to 22
-    mag/arcsec² and used beyond both ends here.
-
-    In twilight there is no model: a rule of thumb, straight lines through
-    magnitude -2.5 at sunset, 1.5 at the end of civil twilight (the brightest
-    stars), 4.5 at the end of nautical twilight, and the night's value at -18°.
-    """
-    a, b = (0.27, 0.8) if sky < 20.0 else (0.383, -1.44)
-    night = a * sky + b - 2.5 * math.log10(_FIELD_FACTOR)
-    if sun_alt <= -18.0:
-        return night
-    twilight = np.interp(
-        sun_alt, (-18.0, -12.0, -6.0, 0.0, 12.0), (night, 4.5, 1.5, -2.5, -10.5)
-    )
-    return min(night, float(twilight))
 
 
 def stars_in_reach(limit: float) -> int:
@@ -436,10 +351,8 @@ def step(
         lst=lst,
         sun_alt=sun_alt,
         sun_az=sun_az,
-        limit=limiting_magnitude(sky_brightness(bortle, moon_alt, eph.phase), sun_alt),
-        limit_dark=limiting_magnitude(
-            sky_brightness(_BORTLE[0], moon_alt, eph.phase), sun_alt
-        ),
+        limit=limiting_magnitudes(bortle, sun_alt, moon_alt, eph.phase)[2],
+        limit_dark=limiting_magnitudes(1.0, sun_alt, moon_alt, eph.phase)[2],
         alt=[moon_alt, *(alt for alt, _ in planets)],
         az=[moon_az, *(az for _, az in planets)],
     )
@@ -494,9 +407,9 @@ class SkyOut(BaseModel):
 # Working out a night takes about 0.2 s of processor time on a small server,
 # so the nights are kept (a night is the same for every place that shares its
 # noon hour).  The nights under way or about to begin somewhere, at most 48,
-# are what the page opens with: they take no turn and are never dropped, so
-# nobody can take them from the other visitors.  Any other night is limited
-# by the minute for the whole server, with no cap by the day.
+# are what the page opens with: they take no turn here and are never dropped.
+# Any other night is limited by the minute for the whole server, with no cap
+# by the day.  (A chart of any night has its own limit, below.)
 _NIGHTS_MAX = 100
 _nights: dict[dt.datetime, list[Ephemeris]] = {}
 _night_budget = Budget(per_minute=30, per_day=10**9)
@@ -507,9 +420,11 @@ api = APIRouter()
 
 
 def reset_caches() -> None:
-    """Forget the nights and the budget (tests)."""
+    """Forget the nights, the answers and the budgets (tests)."""
     _nights.clear()
     _night_budget._calls.clear()
+    _answer.cache_clear()
+    _answer_budget._calls.clear()
 
 
 def _current(start: dt.datetime, now: dt.datetime) -> bool:
@@ -544,7 +459,6 @@ def _night(start: dt.datetime, now: dt.datetime) -> list[Ephemeris]:
     summary="The moon, the planets and the faintest visible star through one night (rounded to 0.1°).",
 )
 def sky(
-    response: Response,
     lat: float = Query(ge=-90, le=90),
     lon: float = Query(ge=-180, le=180),
     date: dt.date | None = Query(
@@ -562,8 +476,29 @@ def sky(
             status_code=422,
             detail=f"The planet positions are good from {FIRST_YEAR} to {LAST_YEAR} only.",
         )
+    return Response(
+        _answer(lat, lon, date),
+        media_type="application/json",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+# A chart takes 30 ms of this server's processor and is the same whenever it is
+# asked for, so the last ones are kept (as JSON, 18 kB each), and new ones are
+# limited by the minute for the whole server: about a tenth of one processor
+# core at most.  That limit is for tonight's charts too: only their night,
+# which every place shares, costs nothing.
+_answer_budget = Budget(per_minute=120, per_day=10**9)
+
+
+@functools.lru_cache(maxsize=500)
+def _answer(lat: float, lon: float, date: dt.date) -> bytes:
+    wait = _answer_budget.take()
+    if wait is not None:
+        raise too_many(wait, "sky charts")
+    zone = site_timezone(lat, lon)
     start = night_start(lon, date, zone)
-    night = _night(start, now)
+    night = _night(start, dt.datetime.now(dt.UTC))
     bortle = light_pollution.fetch_light_pollution(lat, lon).bortle
     steps = [
         step(lat, lon, start + dt.timedelta(minutes=STEP_MINUTES * i), bortle, eph)
@@ -572,8 +507,7 @@ def sky(
     middle = night[_STEPS // 2]
     # Under the oval the aurora can be anywhere in the sky, not toward the pole.
     below_oval = abs(geometry.geomagnetic_latitude(lat, lon)) < 60.0
-    response.headers["Cache-Control"] = "public, max-age=3600"
-    return SkyOut(
+    chart = SkyOut(
         lat=lat,
         lon=lon,
         date=date,
@@ -582,7 +516,7 @@ def sky(
         timezone=zone,
         bortle=bortle,
         bortle_mapped=light_pollution._load_grid() is not None,
-        sky=round(float(np.interp(bortle, _BORTLE, _SQM)), 2),
+        sky=round(sky_glow(bortle), 2),
         aurora_az=round(geometry.geomagnetic_pole_bearing(lat, lon), 1)
         if below_oval
         else None,
@@ -608,3 +542,4 @@ def sky(
             for s in steps
         ],
     )
+    return chart.model_dump_json().encode()

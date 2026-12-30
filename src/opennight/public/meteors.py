@@ -16,7 +16,8 @@ radiant overhead (IMO Meteor Shower Calendar).  What a person sees is less::
   counts from one magnitude to the next, and LM the faintest star visible at
   the zenith.  LM comes from the brightness of the sky: the light pollution
   under the place, moonlight and twilight, added as light and turned into a
-  magnitude (``limiting_magnitudes``).
+  magnitude (``limiting_magnitude.limiting_magnitudes``, which the sky chart
+  uses too).
 * The clear-sky fraction is 1 - effective opaque cloud cover, where a forecast
   exists (``score.effective_cloud_cover``): thin cirrus only dims.
 
@@ -35,13 +36,13 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
-import numpy as np
 from astral import Observer
 from astral.sun import elevation as solar_elevation
 from astral.sun import sun_true_long
 from pydantic import BaseModel
 
 from opennight.factors.moon import fetch_moon
+from opennight.public.limiting_magnitude import limiting_magnitudes
 from opennight.public.tonight import night_hours
 
 
@@ -220,96 +221,6 @@ def radiant_position(
     return math.degrees(math.asin(max(-1.0, min(1.0, sin_alt)))), math.degrees(
         azimuth
     ) % 360.0
-
-
-# ── The sky: how faint a star, and so a meteor, can be seen ───────────────────
-
-# Zenith brightness (mag/arcsec²) of each Bortle class: the table that
-# data/download_bortle.py built the raster with, read the other way.
-_BORTLE = (1.0, 2.0, 3.0, 4.0, 4.5, 5.0, 6.0, 7.0, 8.0, 9.0)
-_SQM = (22.0, 21.76, 21.6, 21.3, 20.8, 20.3, 19.25, 18.5, 18.0, 17.5)
-_NATURAL_SQM = 22.0
-_EXTINCTION = 0.2  # V magnitudes per airmass: a clear sky at low elevation (assumed)
-# Crumey's field factor F, as 2.5·log10(F), set so that a natural sky reaches the
-# magnitude 6.5 that ZHR is defined for.  F is then 1.56; he gives 1.4 to 2.4 for people.
-_FIELD = 0.383 * _NATURAL_SQM - 1.44 - 6.5
-
-
-def _nanolamberts(sqm: float) -> float:
-    """Surface brightness in nL from V mag/arcsec² (Garstang 1986, as used by Krisciunas & Schaefer)."""
-    return 34.08 * math.exp(20.7233 - 0.92104 * sqm)
-
-
-def _sqm(nanolamberts: float) -> float:
-    return (20.7233 - math.log(nanolamberts / 34.08)) / 0.92104
-
-
-def _moonlight(moon_alt: float, phase_angle: float) -> float:
-    """
-    Brightness the moon adds at the zenith, in nL.
-
-    Krisciunas & Schaefer (1991), PASP 103, 1033, eqs. 3, 8, 9 and 21, for a
-    sky position at the zenith: its distance from the moon is the moon's zenith
-    distance.  *phase_angle* is 0° at full moon and 180° at new.
-    """
-    if moon_alt <= 0.0:
-        return 0.0
-    magnitude = -12.73 + 0.026 * abs(phase_angle) + 4e-9 * phase_angle**4
-    illuminance = 10.0 ** (-0.4 * (magnitude + 16.57))
-    rho = 90.0 - moon_alt
-    scatter = 10.0**5.36 * (1.06 + math.cos(math.radians(rho)) ** 2) + 10.0 ** (
-        6.15 - rho / 40.0
-    )
-    airmass_moon = (1.0 - 0.96 * math.sin(math.radians(rho)) ** 2) ** -0.5
-    return (
-        scatter
-        * illuminance
-        * 10.0 ** (-0.4 * _EXTINCTION * airmass_moon)
-        * (1.0 - 10.0 ** (-0.4 * _EXTINCTION))
-    )
-
-
-def _twilight_sqm(sun_alt: float) -> float:
-    """Zenith V brightness in twilight (Patat et al. 2006, A&A 455, 385, table 1: sun 5° to 15° down)."""
-    z = 90.0 - sun_alt - 95.0
-    return 11.84 + 1.518 * z - 0.057 * z * z
-
-
-_TWILIGHT_END = -16.0  # the fit meets the night sky at 105° to 106° from the zenith
-
-
-def _twilight(sun_alt: float) -> float:
-    """Brightness twilight adds at the zenith, in nL: the fit less its own night level."""
-    if sun_alt <= _TWILIGHT_END:
-        return 0.0
-    return _nanolamberts(_twilight_sqm(sun_alt)) - _nanolamberts(
-        _twilight_sqm(_TWILIGHT_END)
-    )
-
-
-def _limiting_magnitude(nanolamberts: float) -> float:
-    """
-    Faintest star seen at the zenith under a sky this bright.
-
-    Crumey (2014), MNRAS 442, 2600, eq. 91 (19.5 to 22 mag/arcsec²) and eq. 90
-    (18 to 20), which is also used for brighter skies, where it is an
-    extrapolation.  A sky darker than natural counts as natural.
-    """
-    sqm = min(_sqm(nanolamberts), _NATURAL_SQM)
-    return (0.383 * sqm - 1.44 if sqm >= 20.0 else 0.27 * sqm + 0.8) - _FIELD
-
-
-def limiting_magnitudes(
-    bortle: float, sun_alt: float, moon_alt: float, phase_angle: float
-) -> tuple[float, float, float]:
-    """Limiting magnitude with the place's sky glow alone, with the moon added, and with twilight too."""
-    site = _nanolamberts(float(np.interp(bortle, _BORTLE, _SQM)))
-    moon = site + _moonlight(moon_alt, phase_angle)
-    return (
-        _limiting_magnitude(site),
-        _limiting_magnitude(moon),
-        _limiting_magnitude(moon + _twilight(sun_alt)),
-    )
 
 
 # ── A place ───────────────────────────────────────────────────────────────────

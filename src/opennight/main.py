@@ -22,8 +22,11 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBasicCredentials
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from opennight import backfill, channels, cycle, photos
 from opennight.channels import inbox
@@ -130,6 +133,61 @@ app = FastAPI(
     redoc_url=None,
     openapi_url=None,
 )
+
+# Every body but a photo is a short form.  FastAPI reads and parses a body on
+# the event loop before the route is asked, so a large one would hold up
+# every other request.  A photo has its own limit (member._photo_body).
+_BODY_BYTES = 64_000
+
+
+class BodyLimit:
+    """Answer 413 once a request's body passes ``_BODY_BYTES``, however it is sent."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["path"].endswith("/photo"):
+            await self.app(scope, receive, send)
+            return
+        seen = 0
+
+        async def counted() -> Message:
+            nonlocal seen
+            message = await receive()
+            if message["type"] == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > _BODY_BYTES:
+                    # FastAPI passes this on from where it reads the body.
+                    raise HTTPException(
+                        status_code=413, detail="That request is too large."
+                    )
+            return message
+
+        await self.app(scope, counted, send)
+
+
+app.add_middleware(BodyLimit)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    """
+    FastAPI's 422 answer without the rejected input.
+
+    Its own answer sends the input back, converting it value by value on the
+    event loop (a large one stops the server), and fails on a bare ``NaN``.
+    """
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": [
+                {"type": e["type"], "loc": e["loc"], "msg": e["msg"]}
+                for e in exc.errors()
+            ]
+        },
+    )
+
 
 # Web front end: the public dashboard (/, /api/public/*), the admin page
 # (/admin, /api/admin/*; 404 unless ADMIN_PASSWORD or ADMIN_EMAIL is set) and the member page

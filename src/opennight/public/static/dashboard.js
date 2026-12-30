@@ -20,7 +20,7 @@
     aurora: {
       title: function () { return "Aurora above the horizon (OVATION %)"; },
       bins: [1, 10, 25, 50, 75], labels: ["1+", "10+", "25+", "50+", "75+"],
-      note: "The aurora probability that clears the poleward horizon, before cloud, moon or daylight.",
+      note: "The aurora probability that clears the horizon, before cloud, moon or daylight.",
       value: function (g, i, j) { return g.aurora[i][j]; },
       colors: ["#0f4a2a", "#1a6e3c", "#2a9552", "#52c47a", "#a5f0bf"]
     },
@@ -540,6 +540,7 @@
       getJSON("/api/public/grid").then(function (g) {
         state.grid = g;
         state.noRaster.cloud = false;   // it may be back
+        dropOldNear();
         drawAll(); showUpdated();
       }).catch(note("Map")),
       getJSON("/api/public/oval").then(function (o) { state.oval = o; drawOval(); }).catch(note("Oval")),
@@ -683,7 +684,8 @@
     $("near-sec").hidden = !n;
     list.textContent = "";
     if (!n) return;
-    $("near-title").textContent = "Best within 3 h of " + (origin || coord(n.lat, n.lon));
+    $("near-title").textContent = "Best within 3 h of " + (origin || coord(n.lat, n.lon)) +
+      ", scored at " + clock(n.computed_at);
     var good = n.sites.filter(function (s) { return s.score >= 1; })
       .sort(function (a, b) { return b.score - a.score || a.drive_minutes - b.drive_minutes; });
     if (!good.length) {
@@ -705,8 +707,23 @@
     });
   }
 
+  // The area is scored once: a search draws on a small budget of the whole server, so the
+  // page does not ask again by itself.  Its cells leave a map that has moved on since.
+  var NEAR_MAX_MS = 30 * 60 * 1000;
+  function dropOldNear() {
+    var n = state.near;
+    if (!n || Date.now() - new Date(n.computed_at).getTime() < NEAR_MAX_MS) return;
+    state.near = null;
+    $("near").textContent = "";
+    $("near").appendChild(el("li", "hint",
+      "Too old to show with the map as it is now. Press \"Best spots within 3 h\" to score the area again."));
+  }
+
   function loadNear(lat, lon, origin) {
     var token = state.point;
+    // The answer before goes now, or a new map could call it too old in place of the line below.
+    state.near = null;
+    drawGrid(); drawNear();
     $("near-sec").hidden = false;
     $("near-title").textContent = "Best within 3 h";
     $("near").textContent = "";

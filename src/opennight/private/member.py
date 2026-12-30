@@ -54,6 +54,7 @@ from fastapi import (
     Request,
     Response,
 )
+from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import (
@@ -276,6 +277,9 @@ router = APIRouter(
 
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
+
+# An id in a path: a larger one does not fit SQLite's integer, and the query fails.
+RowId = Annotated[int, PathParam(ge=1, le=2**63 - 1)]
 
 
 class EmailIn(BaseModel):
@@ -964,7 +968,7 @@ def me(member: Recipient = Depends(require_member), db: Session = Depends(get_db
     summary="Change one of my subscriptions: threshold, drive limit, sightings nearby, on or off.",
 )
 def update_subscription(
-    subscription_id: int,
+    subscription_id: RowId,
     patch: SubscriptionPatch,
     member: Recipient = Depends(require_member),
     db: Session = Depends(get_db),
@@ -1035,7 +1039,7 @@ def add_place(
     summary="Take a place off my page and stop its alerts.",
 )
 def remove_place(
-    subscription_id: int,
+    subscription_id: RowId,
     member: Recipient = Depends(require_member),
     db: Session = Depends(get_db),
 ):
@@ -1111,7 +1115,7 @@ def _my_observation(db: Session, member: Recipient, observation_id: int) -> Obse
     summary="Correct one of my reports.",
 )
 def correct_observation(
-    observation_id: int,
+    observation_id: RowId,
     req: EditIn,
     member: Recipient = Depends(require_member),
     db: Session = Depends(get_db),
@@ -1160,6 +1164,10 @@ def _move_report(db: Session, member: Recipient, obs: Observation, req: EditIn) 
             detail="You already have a report for that place and hour. "
             "Edit or delete that one.",
         )
+    # An email change during the lookup moved my reports to the new address:
+    # the check above then looked under the old one and found none.
+    if not _write(db, member, {Recipient.manage_token: member.manage_token}):
+        raise _signed_out()
     if same_sky.filter(Observation.id == obs.id).first() is None:
         obs.alert_log_id = None  # backfill.link_pending looks the new sky up
         # Written even if it was None when read: link_pending may have linked the
@@ -1175,7 +1183,7 @@ def _move_report(db: Session, member: Recipient, obs: Observation, req: EditIn) 
     summary="Delete one of my reports, and its photo.",
 )
 def delete_observation(
-    observation_id: int,
+    observation_id: RowId,
     member: Recipient = Depends(require_member),
     db: Session = Depends(get_db),
 ):
@@ -1223,7 +1231,7 @@ async def _photo_body(
     summary="Attach my photo of that night to my report (a JPEG, replacing the one there).",
 )
 def put_photo(
-    observation_id: int,
+    observation_id: RowId,
     data: bytes = Depends(_photo_body),
     member: Recipient = Depends(require_member),
     db: Session = Depends(get_db),
@@ -1292,7 +1300,7 @@ def put_photo(
 
 @router.get("/observations/{observation_id}/photo", summary="My photo of that night.")
 def get_photo(
-    observation_id: int,
+    observation_id: RowId,
     member: Recipient = Depends(require_member),
     db: Session = Depends(get_db),
 ):
@@ -1335,7 +1343,7 @@ def _remove_photo(db: Session, obs: Observation, folder: Path) -> None:
     summary="Remove my photo from my report.",
 )
 def delete_photo(
-    observation_id: int,
+    observation_id: RowId,
     member: Recipient = Depends(require_member),
     db: Session = Depends(get_db),
 ):
@@ -1358,7 +1366,7 @@ class ShareIn(BaseModel):
     summary="Show my photo of that night to everyone, on the public map and in the gallery.",
 )
 def share_photo(
-    observation_id: int,
+    observation_id: RowId,
     req: ShareIn,
     member: Recipient = Depends(require_member),
     db: Session = Depends(get_db),
@@ -1408,7 +1416,7 @@ def _share(db: Session, obs: Observation, folder: Path, public: bool) -> None:
     summary="Stop showing my photo to everyone.",
 )
 def unshare_photo(
-    observation_id: int,
+    observation_id: RowId,
     member: Recipient = Depends(require_member),
     db: Session = Depends(get_db),
 ):
@@ -1516,6 +1524,8 @@ def report_observation(
     an alert sent them to it goes on that alert's snapshot, as a Y/N reply
     would.  Anywhere else nothing was logged: the report is stored with its
     coordinates and ``backfill.link_pending`` reconstructs the conditions later.
+    Wherever it is, a report that would replace one with a photo is refused
+    (409): that one is corrected with "Edit" instead.
 
     Nothing is stored for a time the fit could not use: in the future, before
     the weather archive starts, in daylight, or, at one of their places, with
@@ -1534,6 +1544,11 @@ def report_observation(
             'alerts are on. Choose "Somewhere else" and type the place to have '
             "the sky looked up from the weather archives.",
         )
+    # An email change may have finished while the place was looked up.  It
+    # replaces the token with the address, so this refuses a report under the
+    # old address, which the member's own list would not show.
+    if not _write(db, member, {Recipient.manage_token: member.manage_token}):
+        raise _signed_out()
     answer = {
         "saw_aurora": req.saw_aurora,
         "observed_at": when,
@@ -1542,17 +1557,29 @@ def report_observation(
         "clouds": req.clouds,
         "note": req.note or None,
         "source": "member_page",
+        "new": True,
     }
-    if alert is not None:
-        obs = observations.record_observation(db, alert=alert, **answer)
-    elif sub is not None:
-        obs = observations.record_observation(
-            db, subscription_id=sub.id, link="nearest", **answer
-        )
-    else:
-        obs = observations.record_observation(
-            db, lat=lat, lon=lon, place=name, link="later", **answer
-        )
+    try:
+        if alert is not None:
+            obs = observations.record_observation(db, alert=alert, **answer)
+        elif sub is not None:
+            obs = observations.record_observation(
+                db, subscription_id=sub.id, link="nearest", **answer
+            )
+        else:
+            obs = observations.record_observation(
+                db, lat=lat, lon=lon, place=name, link="later", **answer
+            )
+    except observations.HasPhoto:
+        db.rollback()
+        # Storing it would put that photo on this answer, and a photo sent
+        # with this one would delete it.
+        raise HTTPException(
+            status_code=409,
+            detail="Not saved: you already have a report with a photo for that "
+            'place and time. Open it under "Table" and choose "Edit" to change '
+            "what you saw.",
+        ) from None
     response.headers["Location"] = f"/api/member/observations/{obs.id}"
     return _observations_out(db, member)
 

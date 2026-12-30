@@ -30,8 +30,9 @@ _POINTS_PER_SITE = 1 + len(_SAMPLE_DISTANCES_M)
 SITES_PER_REQUEST = openmeteo.CHUNK // _POINTS_PER_SITE
 
 
-# Optional 0.1° elevation raster (data/download_elevation.py), laid out like the
-# Bortle raster.  Used for the dashboard map; alert checks keep the API value.
+# Optional 0.1° elevation raster (data/download_elevation.py): the shape of the
+# Bortle raster, but its cells are centred on the multiples of 0.1° (the Bortle
+# cells begin there).  Used for the dashboard map; alert checks keep the API value.
 _RASTER_PATH = DATA_DIR / "elevation.npy"
 _raster: np.ndarray | None = None
 

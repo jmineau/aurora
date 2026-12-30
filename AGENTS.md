@@ -50,14 +50,20 @@ physical reasoning and the assumption you are making; don't silently "fix" a
 factor. The formulas are in [scoring-model.md](docs/scoring-model.md).
 
 - **Aurora is emitted at ~100–400 km altitude**, so at mid-latitudes you see it
-  low on the poleward horizon, not overhead. `f_ovation` uses the OVATION value
-  along the poleward profile that clears the terrain (`geometry.visible_aurora`),
-  never the overhead value.
+  low on the poleward horizon, not overhead. `f_ovation` takes the best visible
+  OVATION value along the poleward and equatorward profiles
+  (`geometry.best_visible_aurora`), never overhead alone. Terrain and the 60 km
+  cloud sample are fetched poleward only, so the equatorward side uses a flat 0°
+  horizon and overhead cloud when it wins.
 - **OVATION "aurora probability" is P(aurora present)**, not P(a person sees it).
   The other factors are P(visible | present).
 - **Kp and OVATION are correlated**: both come from the solar wind, so
   multiplying them counts the driver twice. `score.REDUNDANT_FACTORS` marks Kp;
   the hand model keeps it at exponent 0.5 and the fit can drop it.
+- **Kp belongs to a 3-hour block of UTC**, and NOAA's one-minute estimate
+  starts near zero with each block. The Kp used is never lower than the last
+  finished block's (`factors/kp.py`), and `backfill.reconstruct_factors` logs
+  the same. Change one, change the other.
 - **Clouds are not equally opaque.** Low and mid decks block, cirrus dims. The
   cloud input is an effective opaque cover per layer, not total cover.
 - **Water vapour does not absorb at the auroral lines.** `f_pwv` is a humidity
@@ -66,9 +72,12 @@ factor. The formulas are in [scoring-model.md](docs/scoring-model.md).
   multiplies it by the sine of the radiant's altitude, by `r^(LM - 6.5)` and by
   the clear part of the sky (the effective opaque cloud cover again), with the
   limiting magnitude LM from the summed brightness of sky glow, moonlight and
-  twilight ([meteors.md](docs/meteors.md)). The shower table is the IMO's
-  working list: change a value only from a source, and name it. A peak is a
-  solar longitude, never a stored date.
+  twilight ([meteors.md](docs/meteors.md)). The sky chart takes its LM from
+  the same model: both call `public/limiting_magnitude.py`, and neither keeps
+  a copy of it.
+  Its observer reaches 6.5 under a natural sky, which ZHR needs. The shower
+  table is the IMO's working list: change a value only from a source, and name
+  it. A peak is a solar longitude, never a stored date.
 - **It is a nowcast.** Alerts score conditions *now*, only where it is dark now.
   The one forecast is the dashboard's hourly outlook (`tonight.py`), which has no
   OVATION forecast and drives the Kp oval model with NOAA's Kp forecast. Alerts
@@ -83,7 +92,7 @@ src/opennight/
   cycle.py           the check cycle: score every subscription, who is alerted, send, log
   checker.py         AuroraChecker: check() fetches the factors, assemble() scores fetched ones (no I/O)
   score.py           the score, the f_* conversions, the cloud layer model
-  geometry.py        poleward projection, sight-line extinction, visible_aurora()
+  geometry.py        poleward and equatorward projection, sight-line extinction, best_visible_aurora()
   factors/           one module per input, each with fetch_*() -> *Result
   openmeteo.py       every Open-Meteo caller: rate limiter, HourlyCache, retries
   reach.py           "worth the drive": sites in the database, batched weather, site choice
@@ -113,7 +122,8 @@ src/opennight/
     nearby.py        dashboard "best spots within 3 h": the reach lattice around a point
     tonight.py       dashboard hourly outlook at a point
     meteors.py       meteor showers at a point: the shower table, peak times, the expected rate (pure)
-    sky.py           the sky chart: moon and planet positions, the faintest visible star, /api/public/sky
+    sky.py           the sky chart: moon and planet positions, /api/public/sky
+    limiting_magnitude.py  the faintest star at the zenith, from sky glow, moonlight and twilight: for meteors.py and sky.py (pure)
     common.py        what every page shares: security policy, static folder, Budget
     static/          every page: plain HTML, JS and CSS, no build step; nav.js is the header's links
   private/           the pages and the API that read or write subscribers' data: behind a sign-in, the admin password or a signed webhook
@@ -151,7 +161,7 @@ this structure.** Easy to get wrong:
   `backfill.reconstruct_factors` call the same functions, and
   `TestLiveAndBackfillAgree` holds them together. Change one, change the other.
 - **Pass the same emission height** in metres to `sample_distances` and
-  `visible_aurora`, so the profile reaches the right horizon.
+  `visible_aurora` / `best_visible_aurora`, so the profile reaches the right horizon.
 - **`AlertLog` stores the bundle**, the exact inputs the score used, because the
   fit trains on those columns.
 - **The map scores 78,000 places in one call** (`grid.score_fine`): `compute_score`,
@@ -160,7 +170,7 @@ this structure.** Easy to get wrong:
   `math`, and return through `geometry.scalar`.
 - **Don't fork the scoring.** The map, reach, nearby and tonight gather inputs
   their own way and then use the same path (`assemble`, or for the map
-  `visible_aurora` → `FactorBundle` → `compute_score` → `apply_calibration`).
+  `best_visible_aurora` → `FactorBundle` → `compute_score` → `apply_calibration`).
 
 ## Calibration
 
@@ -185,7 +195,10 @@ changing it:
   each came as a reply or as a report, or the fit would count that snapshot
   twice. A Y/N that agrees with the label leaves it as it is, and a report
   with its own `lat`/`lon` is always a new row. A new way for a subscriber to
-  answer goes through it. Correcting a report (`member.correct_observation`)
+  answer goes through it. A report from the member page (`new=True`) is
+  refused instead when the label it would replace has a photo: the photo
+  would stay on the new answer, and one sent with it would delete the first.
+  Correcting a report (`member.correct_observation`)
   changes its row in place. Only one from a typed place can get another time or
   place, and another hour or place takes it off its snapshot, for
   `backfill.link_pending` to find a new one.
@@ -245,16 +258,22 @@ else.
   nothing that signs anyone in.
 - `deliver()` never raises. It logs an error and posts a notice with the
   recipient masked to `NTFY_URL`. The cooldown starts on every attempt, failed or
-  not, so a broken channel is not retried every cycle.
+  not, so a broken channel is not retried every cycle. It is committed before
+  the send: with no saved cooldown nothing is sent, and an alert whose snapshot
+  cannot be saved afterwards is not sent again.
+- **In the cycle's error handlers `db.rollback()` comes before anything reads a
+  row**, the log line too: after a failed write a row's attributes raise until
+  the rollback, and that error would end the cycle for everyone after it.
 - Who is alerted is decided once per cycle in `cycle._select_alerts`, after every
   subscription is scored: threshold and cooldown, then one alert per (channel,
   recipient) per `RECIPIENT_ALERT_GAP_HOURS`, the best location winning.
 - **A sighting nearby** (`cycle._seen_nearby`, `Subscription.sighting_km`) stands in
   for the threshold and nothing else: darkness, cooldown and the per-recipient
   cap hold. Its place is blurred (`photos.blur`) before any distance is taken from
-  it, or a member with several places could work out where another lives. Its
-  snapshot has `AlertLog.seen_km`, and the fit leaves it out: those labels exist
-  because there was something to see.
+  it, or a member with several places could work out where another lives. A
+  recipient with a sighting of their own in the last hour is not told of
+  another's. The alert's snapshot has `AlertLog.seen_km`, and the fit leaves it
+  out: those labels exist because there was something to see.
 - Email replies need an exact sender check: IMAP `FROM` is a substring match.
 
 **inReach** replies go through Garmin's undocumented web form, and each delivered
@@ -337,6 +356,9 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   check and the handler as separate steps, and a confirm, an undo or "Sign out
   everywhere else" can finish in between; each replaces the token, so a write decided
   before one of them must not land after it.
+  A route that searches for a place before it stores something under the
+  member's address (`add_place`, `report_observation`, `_move_report`) calls it
+  after the search, with the token as the only value: a search takes seconds.
   The two writes of `sign_in` are the exception: it has no token to compare,
   so each carries its own condition in the statement (the tries left, then
   the code and the token it read).
@@ -354,6 +376,15 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   `admin.page`, which is open when `ADMIN_EMAIL` is a way in: the page must
   stay free of data, and a route that returns data goes on `admin.router`. The
   legacy JSON API takes the password only (`require_admin_if_enabled`).
+- **A request body is at most 64 kB** (`main.BodyLimit`), because FastAPI reads
+  and parses a body on the event loop before the route is asked. A route that
+  takes more reads the body itself with its own limit, as the photo upload
+  does, and is excepted there by name. The 422 answer (`main.invalid_request`)
+  never sends the refused input back.
+- **An answer that many visitors ask for is made once and kept**, not once per
+  request: the map's body with its grid, a sky chart per place and night. A
+  public route that takes more than a few milliseconds of processor per
+  request needs a cache, a `Budget` or both.
 - Every page runs under `public.common.CONTENT_SECURITY_POLICY`: no inline script,
   style or event handler, and a new external host must be added to the policy.
 - Build the DOM with `textContent`, never `innerHTML`: inReach messages and place
@@ -384,7 +415,10 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   hour instead (`factors/gfs.py`), because Open-Meteo counts every cell as a call;
   only its haze comes from Open-Meteo, at coarse points kept for six hours.
 - A failed refresh falls back to the older forecast while it is under 6 h old and
-  covers the hour; the map serves its previous grid as stale instead. The next try
+  covers the hour; the map's haze while it is under a day old
+  (`grid.AOD_STALE_LIMIT_S`: a cache's `stale_limit_s` must be more than its
+  `ttl_s`, or no forecast ever stands in). When a build of the map fails, it
+  serves its previous grid as stale. The next try
   is a minute later, not at the next check of the cycle. A GFS file holds one
   hour, so the map marks a grid made with an older one as stale. The NOAA
   caches fall back the same way (OVATION 1 h, Kp 30 min, the Kp outlook 6 h).
@@ -392,6 +426,10 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   file NOAA stopped updating is a failed refresh, however well it downloads.
   OVATION's time is the one its grid is for, about an hour after its
   observation, so a frozen grid is used until about 2 h after that observation.
+  Each NOAA feed is downloaded by one caller at a time (a lock per feed); the
+  others wait and read its copy, so a download has a limit for the whole of
+  it (`_DOWNLOAD_SECONDS`). A failed one is not tried again for a minute, or
+  for 5 s when there is no copy to fall back on.
 - **Reach** pre-screens sites with a clear-sky score and fetches weather only for
   those that could still win, so a quiet night costs nothing. A new factor must
   be set to its clearest value in that screen, or good sites are dropped.
@@ -403,6 +441,11 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   or `ReachSite`. The Bortle class is read from the raster every cycle and the
   stored copy updated, so rebuilding `data/bortle.npy` reaches existing rows after a restart (the
   raster is loaded once per process).
+- **The rasters do not share a layout.** A cell of `bortle.npy` is a pixel of
+  NASA's image and begins at a multiple of 0.1°, so its centre is half a cell
+  on: `fetch_light_pollution` interpolates between the four centres around a
+  place, and the overlay draws a row with `floor`. A cell of `elevation.npy` or
+  `horizon.npy` is centred on a multiple (`round`).
 
 ## Conventions
 

@@ -4,7 +4,7 @@ Coarse visibility grid and auroral-oval summary for the public map.
 The dashboard needs a score at a few hundred points at once.  Running the full
 ``AuroraChecker.check`` per cell would cost four upstream calls per cell, so the
 grid is built differently but **scored by the same code**: every cell goes
-through ``geometry.visible_aurora`` → ``FactorBundle`` → ``compute_score`` (and
+through ``geometry.best_visible_aurora`` → ``FactorBundle`` → ``compute_score`` (and
 ``apply_calibration`` when a fit is loaded), exactly like a subscription.
 
 What differs is where the inputs come from:
@@ -14,7 +14,8 @@ What differs is where the inputs come from:
   box (``factors/gfs.py``), averaged over each cell.  Subscriptions and the
   point check read Open-Meteo instead, so a cell and a point in it can differ.
 * AOD: Open-Meteo at coarse points (``_AOD_STEP``), interpolated to the cells
-  and reused for six hours (``AOD_REFRESH_S``).  Open-Meteo counts each point as
+  and reused for six hours (``AOD_REFRESH_S``), or for a day while Open-Meteo
+  does not answer (``AOD_STALE_LIMIT_S``).  Open-Meteo counts each point as
   a call, and haze varies over much longer distances than cloud.
 * Bortle: the local raster.  Moon and darkness: local ephemeris.
 
@@ -24,10 +25,11 @@ that score and cloud; the other layers and the cell values come from the cells.
 
 Approximations, stated so they can be improved (a map cell is ~100 km wide):
 
-* The poleward horizon is taken as flat (0°).  Terrain is a property of a site,
+* The horizon is taken as flat (0°).  Terrain is a property of a site,
   not of a cell.
-* A cell's mean cloud stands for both the overhead and the poleward line of
-  sight.  The fine score samples a second point 60 km poleward, as an alert does.
+* A cell's mean cloud stands for both the overhead and the horizon line of
+  sight.  The fine score samples a second point 60 km poleward, or falls back to
+  overhead cloud when the aurora lies toward the equator, as an alert does.
 * The fine score interpolates the aurora in view, the darkness and the moonlight
   between the cell centres.
 * Bortle is the median of five points in the cell, so one city under the cell
@@ -78,6 +80,13 @@ _OVAL_STEP_DEG = 2
 _OVAL_MIN_PROB = 10.0  # percent; also the "oval reaches down to" threshold
 GRID_TTL_S = 15 * 60  # how long a computed grid is served before a rebuild
 AOD_REFRESH_S = 6 * 3600  # how long the hourly AOD forecast is reused
+# The oldest AOD forecast a build uses when Open-Meteo does not answer.  It must be
+# more than AOD_REFRESH_S, or no forecast is ever young enough to stand in.  A day:
+# the forecast still holds this hour (three days are fetched).  Assumed: haze at
+# points 2.5 by 5 degrees apart changes little enough in a day that a map with
+# yesterday's forecast of it and this hour's aurora and cloud is nearer the truth
+# than the last map.  Smoke from a new fire is where that fails.
+AOD_STALE_LIMIT_S = 24 * 3600
 _GFS_STEP = 0.25  # degrees between the nodes of the GFS file
 _AOD_MAX_POINTS = 400  # about; each one costs a call of the allowance alerts share
 # Spacing (lat, lon, degrees) of the points AOD is fetched at, unless the cells
@@ -204,7 +213,10 @@ def oval_cells(
 # The map keeps its own forecast: a coarse point can use an older one than an
 # alert, which is what keeps the grid's share of the Open-Meteo allowance small.
 _aod_forecasts = openmeteo.HourlyCache(
-    aod_module._URL, aod_module._HOURLY_VARS, ttl_s=AOD_REFRESH_S
+    aod_module._URL,
+    aod_module._HOURLY_VARS,
+    ttl_s=AOD_REFRESH_S,
+    stale_limit_s=AOD_STALE_LIMIT_S,
 )
 
 
@@ -398,8 +410,9 @@ def score_fine(
 
     Cloud, water vapour, ground height and light pollution are the node's own.
     *smooth* holds what changes little within a map cell, as [quantity][lat][lon] at
-    the cell centres: visible aurora (%), its elevation (°), the darkness gate,
-    moonlight and AOD.  They are interpolated.  OVATION's own grid is 1°.
+    the cell centres: visible aurora (%), its elevation (°), whether the aurora
+    is equatorward (0 or 1), the darkness gate, moonlight and AOD.  They are
+    interpolated.  OVATION's own grid is 1°.
     """
     in_lat = np.flatnonzero((f.lats >= spec.lat_min) & (f.lats <= spec.lat_max))
     all_lons = spec.lon_min + (f.lons - spec.lon_min) % 360.0  # the file counts 0-360
@@ -408,14 +421,14 @@ def score_fine(
         return None
     lats, lons = f.lats[in_lat], all_lons[in_lon]
     bortle, shift = _fine_static(tuple(lats.tolist()), tuple(lons.tolist()))
-    aurora, elev, dark, moon, aod = (
+    aurora, elev, equatorward, dark, moon, aod = (
         _interpolate(q, (spec.lats(), spec.lons()), (lats, lons)).ravel()
         for q in smooth
     )
     row, col = (a.ravel() for a in np.meshgrid(in_lat, in_lon, indexing="ij"))
-    # Where the sight line meets the cloud, in rows and columns of the file; past
-    # its edge the outermost value counts.
-    poleward = np.array([row, col]) + shift / _GFS_STEP
+    # Where the sight line meets the cloud, in rows and columns of the file;
+    # overhead stands in when the aurora is toward the equator, as in checker.py.
+    horizon = np.array([row, col]) + np.where(equatorward > 0.5, 0.0, shift / _GFS_STEP)
     layers = (f.low_cloud, f.mid_cloud, f.high_cloud, f.cloud_cover)
     # The bundle and the functions it goes through take arrays; their annotations
     # name the usual case, one place.
@@ -428,7 +441,7 @@ def score_fine(
                 "cloud_cover": sightline_cloud_cover(
                     tuple(x[row, col] for x in layers),
                     tuple(
-                        map_coordinates(x, poleward, order=1, mode="nearest")
+                        map_coordinates(x, horizon, order=1, mode="nearest")
                         for x in layers
                     ),
                     cast(Any, elev),
@@ -475,21 +488,19 @@ def compute_grid(
     height_m = cfg.aurora_emission_km * 1000.0
     score, aurora, cloud, dark, moon, aod = [], [], [], [], [], []
     smooth = []
-    profiles = ovation_module.sample_poleward_profiles(
-        sw.interp, spec.points(), distances
-    )
+    profiles = ovation_module.sample_profiles(sw.interp, spec.points(), distances)
     i = 0
     for la in lats:
         row_s, row_a, row_c, row_d, row_m, row_h = [], [], [], [], [], []
         for lo in lons:
-            visible_prob, visible_elev = geometry.visible_aurora(
-                profiles[i], horizon_deg=0.0, height_m=height_m
+            visible_prob, visible_elev, equatorward = geometry.best_visible_aurora(
+                *profiles[i], horizon_deg=0.0, height_m=height_m
             )
             w = weather.weather[i]
             bundle = FactorBundle(
                 ovation_prob=visible_prob,
                 kp_index=sw.kp,
-                # One point stands in for both the overhead and the poleward sample.
+                # One point stands in for both the overhead and the horizon sample.
                 cloud_cover=sightline_cloud_cover(
                     w.overhead_layers, w.overhead_layers, visible_elev
                 ),
@@ -513,6 +524,7 @@ def compute_grid(
                     geometry.DEFAULT_AURORA_ELEVATION_DEG
                     if visible_elev is None
                     else visible_elev,
+                    float(equatorward),
                     s.f_dark,
                     bundle.moon_illumination,
                     bundle.aod,

@@ -36,7 +36,10 @@ The map fills the window, with cards on it.
   area within a three-hour drive, coloured by any layer. Each cell is scored at
   the place in it with the lowest horizon toward the pole, then the darkest
   sky, and the best cells are listed with coordinates, score and estimated
-  drive time. The choice knows nothing about roads, lakes or access.
+  drive time. The choice knows nothing about roads, lakes or access. The area
+  is scored once, and the list says when: the map goes on updating every few
+  minutes, so after half an hour the page takes the area's cells and the list
+  away until you ask again.
 - Light-pollution, elevation and terrain-horizon layers drawn from rasters
   (about 10 km per pixel), if the server has built them.
 - A chart of Kp over the last three days with NOAA's three-day forecast, and
@@ -69,7 +72,8 @@ The map fills the window, with cards on it.
   can answer "the map is being prepared" while it fetches the weather and scores
   every cell (about 10 seconds on a Raspberry Pi 4); the page retries by itself.
   The grid is then cached for 15 minutes, its cloud forecast for an hour and its
-  aerosol forecast for six. After a quiet spell the page shows the last map with
+  aerosol forecast for six (up to a day while Open-Meteo does not answer, so the
+  rest of the map still updates). After a quiet spell the page shows the last map with
   "Updating the map…" until the new one is ready.
 - **A cell is 28 km wide.** Cloud, ground height and light pollution are its own,
   but a valley narrower than that shows only when you check the point. The aurora

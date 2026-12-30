@@ -17,7 +17,7 @@ pole), the largest elevation angle among them, and keep the cell's median.
 
 Output: data/horizon.npy
   dtype  : int16, tenths of a degree; -1 = outside the map box (no data)
-  shape  : (1800, 3600)  – the same layout as data/bortle.npy
+  shape  : (1800, 3600)  – as data/elevation.npy: a cell is centred on a multiple of 0.1°
 
 Limits: tile pixels are ~1 km means, so narrow ridges and anything closer than
 ~2 km are smoothed away (angles read low), and a cell's median says what is
