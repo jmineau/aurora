@@ -93,10 +93,6 @@ def message_text(msg: email.message.Message) -> str:
     """Plain-text body of an email (HTML stripped if there is no text part)."""
     if isinstance(msg, email.message.EmailMessage):
         part = msg.get_body(preferencelist=("plain", "html"))
-        if part is None:
-            return ""
-        content = part.get_content()
-        subtype = part.get_content_subtype()
     else:  # compat32 Message
         part = next(
             (
@@ -106,12 +102,18 @@ def message_text(msg: email.message.Message) -> str:
             ),
             None,
         )
-        if part is None:
-            return ""
-        payload = cast(bytes, part.get_payload(decode=True) or b"")
+    if part is None:
+        return ""
+    payload = cast(bytes, part.get_payload(decode=True) or b"")
+    try:
         content = payload.decode(part.get_content_charset() or "utf-8", "replace")
-        subtype = part.get_content_subtype()
-    if subtype == "html":
+    except LookupError:  # a charset Python does not know, such as unknown-8bit
+        content = payload.decode("utf-8", "replace")
+    if part.get_content_subtype() == "html":
+        # What is in these is not the message, and it comes before it.
+        content = re.sub(
+            r"<(head|style|title|script)\b.*?</\1\s*>", " ", content, flags=re.I | re.S
+        )
         # Keep hrefs visible so the reply link survives tag stripping.
         content = re.sub(
             r"""<a\s[^>]*href=["']([^"']+)["'][^>]*>""", r" \1 ", content, flags=re.I

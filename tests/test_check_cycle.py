@@ -426,6 +426,17 @@ async def test_what_is_no_news_of_a_sighting(cycle, sighting):
     assert cycle.sent == []
 
 
+async def test_who_saw_it_is_not_told_that_someone_else_did(cycle):
+    # Two members 111 km apart report it on the member page: neither needs the news.
+    cycle.add(40.0, 5.0, sighting_km=300)
+    cycle.add(41.0, 5.0, recipient=THEM, sighting_km=300)
+    other = cycle.add(40.5, 5.0, recipient="+1555000222", sighting_km=300)
+    _sighting(cycle, lat=40.0, recipient=PHONE)
+    _sighting(cycle)
+    await cycle.run()
+    assert cycle.sent == [other.id]
+
+
 @pytest.mark.parametrize("sky", [(0.0, 0.0), (0.3, 0.0), (1.0, 95.0)])
 async def test_a_sighting_does_not_overrule_twilight_or_overcast(cycle, sky):
     cycle.add(40.0, 5.0, sighting_km=500)
