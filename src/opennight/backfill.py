@@ -90,9 +90,11 @@ def parse_csv(path: Path) -> list[ObsRow]:
 
     Skips blank lines and '#' comment lines (so a legend can sit above the header),
     normalises headers to their leading word (so inline legends are allowed), and
-    skips EXAMPLE rows.
+    skips the template's EXAMPLE rows.  A row with a number that cannot be read
+    is left out, with a line that says which.
     """
-    with path.open(newline="", encoding="utf-8") as fh:
+    # utf-8-sig: Excel's "CSV UTF-8" starts the file with a byte-order mark.
+    with path.open(newline="", encoding="utf-8-sig") as fh:
         lines = [ln for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
 
     rows: list[ObsRow] = []
@@ -107,19 +109,24 @@ def parse_csv(path: Path) -> list[ObsRow]:
         saw_str = (rec.get("saw") or "").strip().lower()
         when = (rec.get("observed_at_local") or "").strip()
         notes = (rec.get("notes") or "").strip()
-        if not when or saw_str not in _YES | _NO or "EXAMPLE" in notes.upper():
+        # The template's rows start with it; a real note may hold the word.
+        example = notes.upper().startswith("EXAMPLE ROW")
+        if not when or saw_str not in _YES | _NO or example:
             continue
-        rows.append(
-            ObsRow(
-                observed_at_local=when,
-                lat=_to_float(rec.get("lat")),
-                lon=_to_float(rec.get("lon")),
-                place=(rec.get("place") or "").strip() or None,
-                saw=saw_str in _YES,
-                intensity=_to_int(rec.get("intensity")),
-                notes=notes or None,
+        try:
+            rows.append(
+                ObsRow(
+                    observed_at_local=when,
+                    lat=_to_float(rec.get("lat")),
+                    lon=_to_float(rec.get("lon")),
+                    place=(rec.get("place") or "").strip() or None,
+                    saw=saw_str in _YES,
+                    intensity=_to_int(rec.get("intensity")),
+                    notes=notes or None,
+                )
             )
-        )
+        except ValueError as exc:  # keep going on a bad row, as run() does
+            print(f"  ERROR on {when}: {type(exc).__name__}: {exc}")
     return rows
 
 

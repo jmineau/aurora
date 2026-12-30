@@ -52,7 +52,8 @@ reconstructs the sky conditions at that time and place from reanalysis (ERA5 clo
 rows are skipped. A row whose cloud or Kp the archives cannot give (they run days
 behind) prints an error and is not stored: run the import again later. A row made
 while the sun was up is refused too, because the fit has no feature for daylight;
-check its date and time. You don't
+check its date and time. A row with a number that cannot be read (a `lat` of
+`64.8378N`) prints an error as well, and the other rows are imported. You don't
 need the alert server running to collect; a spreadsheet is enough.
 
 The weather archive starts on 1 January 1940, and an earlier night cannot be

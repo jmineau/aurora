@@ -407,11 +407,17 @@
   }
   $("report-photo").addEventListener("change", named);
   // Each report starts from an empty form, after a save and after "Cancel".
+  var forms = 0;  // how many were closed, so that an answer knows its form from a later one
   $("report-dialog").addEventListener("close", function () {
+    forms++;
     problem("");
     $("report-form").reset();
     elsewhere();
     named();
+  });
+  // While a report is sent the form stays: its answer closes it or shows in it.
+  $("report-dialog").addEventListener("cancel", function (ev) {
+    if ($("report-cancel").disabled) ev.preventDefault();
   });
   $("report-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
@@ -423,8 +429,11 @@
     // A browser without a date and time picker shows a plain text field.
     if (!/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(when)) { problem("Enter the date and time like 2026-12-24T22:30."); return; }
     // Two posts at once could both be stored for one logged time.
-    var send = ev.target.querySelector('button[type="submit"]');
-    send.disabled = true;
+    var send = ev.target.querySelector('button[type="submit"]'), cancel = $("report-cancel");
+    send.disabled = cancel.disabled = true;
+    // A second Esc closes a pop-up whatever "cancel" was told: the answer then
+    // goes to the message line, and leaves a form opened since as it is.
+    var form = forms;
     var place = $("report-place").value;  // "s" or "a" and an id, or "other"
     var id = Number(place.slice(1));
     var photo = $("report-photo").files[0], share = !$("report-share").hidden && $("report-public").checked;
@@ -441,7 +450,7 @@
       note: $("report-note").value
     }).then(function (saved) {
       plot();
-      $("report-dialog").close();
+      if (form === forms) $("report-dialog").close();
       if (!photo) { say("Reported. Thank you."); return; }
       // The report is saved whatever happens to its photo, and the form is free again.
       say("Your report is saved. Sending the photo... Keep this page open.");
@@ -459,11 +468,11 @@
         say("Your report is saved, but the photo is not. You can add it to the report under \"Table\". The reason: " + e.message);
       });
     }).catch(function (e) {
+      if (token && form === forms) { problem(e.message); return; }
       // Signed out meanwhile (401): the page is the sign-in form now.
-      if (token) { problem(e.message); return; }
-      $("report-dialog").close();
+      if (!token) $("report-dialog").close();
       fail(e);
-    }).then(function () { send.disabled = false; });
+    }).then(function () { send.disabled = cancel.disabled = false; });
   });
   $("sign-out").addEventListener("click", function () {
     signOut();

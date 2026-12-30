@@ -349,6 +349,9 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   check and the handler as separate steps, and a confirm, an undo or "Sign out
   everywhere else" can finish in between; each replaces the token, so a write decided
   before one of them must not land after it.
+  A route that searches for a place before it stores something under the
+  member's address (`add_place`, `report_observation`, `_move_report`) calls it
+  after the search, with the token as the only value: a search takes seconds.
   The two writes of `sign_in` are the exception: it has no token to compare,
   so each carries its own condition in the statement (the tries left, then
   the code and the token it read).

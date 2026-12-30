@@ -62,6 +62,37 @@ class TestParseCsv:
         assert len(rows) == 1
         assert rows[0].observed_at_local == "2026-07-05 22:00"
 
+    def test_reads_a_file_saved_by_excel(self, tmp_path):
+        # "CSV UTF-8" starts with a byte-order mark, which sticks to the header.
+        csv = (
+            "\ufeffobserved_at_local,lat,lon,place,saw,intensity,notes\n"
+            "2026-07-03 23:00,41.68,-112.71,,y,3,strong\n"
+        )
+        assert len(parse_csv(_write(tmp_path, csv))) == 1
+
+    def test_keeps_a_note_that_holds_the_word_example(self, tmp_path):
+        csv = (
+            "observed_at_local,lat,lon,place,saw,intensity,notes\n"
+            '2026-07-03 23:00,41.68,-112.71,,n,0,"clouds low, for example over Logan"\n'
+            "2026-07-04 23:00,41.68,-112.71,,y,3,example row - delete me\n"
+        )
+        rows = parse_csv(_write(tmp_path, csv))
+        assert [r.notes for r in rows] == ["clouds low, for example over Logan"]
+
+    def test_a_number_that_cannot_be_read_costs_only_its_row(self, tmp_path, capsys):
+        csv = (
+            "observed_at_local,lat,lon,place,saw,intensity,notes\n"
+            "2026-07-03 23:00,64.8378N,-147.7164,,y,3,\n"
+            "2026-07-04 23:00,64.8378,-147.7164,,y,bright,\n"
+            "2026-07-05 23:00,64.8378,-147.7164,,y,3,\n"
+        )
+        rows = parse_csv(_write(tmp_path, csv))
+        assert [r.observed_at_local for r in rows] == ["2026-07-05 23:00"]
+        said = capsys.readouterr().out.splitlines()
+        assert len(said) == 2
+        assert said[0].startswith("  ERROR on 2026-07-03 23:00: ValueError: ")
+        assert "64.8378N" in said[0] and "bright" in said[1]
+
 
 class TestResolveUtc:
     def test_mountain_daylight_time(self):

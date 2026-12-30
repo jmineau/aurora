@@ -286,6 +286,19 @@ def test_a_member_cannot_change_another_recipients_subscription(
     )
 
 
+@pytest.mark.parametrize("method,path", [(m, p) for m, p in GUARDED if "/1" in p])
+def test_an_id_too_large_for_the_database_is_refused(api, on, people, method, path):
+    """SQLite's integer ends at 2**63 - 1: a larger id is a 422, not a failed query."""
+    r = api.request(
+        method,
+        path.replace("/1", f"/{2**63}"),
+        headers=bearer(people[ME][0]),
+        json={},
+    )
+    assert r.status_code == 422
+    assert "path" in [e["loc"][0] for e in r.json()["detail"]]
+
+
 def test_pause_turns_off_only_my_subscriptions(api, on, people, memory_db):
     r = api.post("/api/member/pause", headers=bearer(people[ME][0]))
     assert r.status_code == 200
@@ -854,6 +867,48 @@ def test_place_searches_come_out_of_one_allowance(
     for typed in ("1939-12-30T22:00", "2027-01-15T22:00"):
         assert elsewhere(api, who, observed_at=typed).status_code == 422
     assert memory_db.query(Observation).count() == 2
+
+
+def _moves_during_the_search(memory_db, monkeypatch, who):
+    """The place search, with an email change of *who* confirmed while it runs."""
+
+    def geocode(text):
+        # Another request's write: this one's copy of the row is not told.
+        memory_db.connection().exec_driver_sql(
+            "UPDATE recipients SET manage_token = 'replaced-by-a-confirmed-change' "
+            f"WHERE id = {who.id}"
+        )
+        return SNOWVILLE
+
+    monkeypatch.setattr(common, "geocode", geocode)
+
+
+def test_a_report_is_not_stored_under_an_address_that_moved_during_the_search(
+    api, on, night, people, memory_db, monkeypatch
+):
+    """The search can take seconds, and an email change replaces the token."""
+    who = people[ME][0]
+    _moves_during_the_search(memory_db, monkeypatch, who)
+    assert elsewhere(api, who).status_code == 401
+    assert memory_db.query(Observation).count() == 0
+
+
+def test_a_report_is_not_moved_for_an_address_that_moved_during_the_search(
+    api, on, night, places, people, memory_db, monkeypatch
+):
+    who = people[ME][0]
+    assert elsewhere(api, who, "45.94,-90.45").status_code == 201
+    obs = memory_db.query(Observation).one()
+    token = bearer(who)
+    _moves_during_the_search(memory_db, monkeypatch, who)
+    r = api.put(
+        f"/api/member/observations/{obs.id}",
+        headers=token,
+        json={"saw_aurora": True, "intensity": 1, "location": "Snowville"},
+    )
+    assert r.status_code == 401
+    memory_db.refresh(obs)
+    assert (obs.lat, obs.lon, obs.place) == (45.94, -90.45, "45.94,-90.45")
 
 
 def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
@@ -1909,6 +1964,11 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     form = page[page.index('id="report-form"') :]
     assert form.index('id="share-about-open"') < form.index('type="submit"')
     assert """ev.target.querySelector('button[type="submit"]')""" in js
+    # While it is sent "Cancel" and Esc are off too, and its answer leaves a
+    # form that was opened after it alone.
+    assert "send.disabled = cancel.disabled = true;" in js
+    assert 'if ($("report-cancel").disabled) ev.preventDefault();' in js
+    assert 'if (form === forms) $("report-dialog").close();' in js
     # A new report starts empty, with the place to be chosen again.
     assert '$("report-form").reset();' in js and "ask.defaultSelected = true" in js
     # The token never goes into a URL or a cookie.

@@ -355,3 +355,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - An alert is not sent again when its record cannot be saved, and one failed write no longer ends the check for everyone after it (#136).
 - Kp no lower than the last finished 3-hour block's, live and reconstructed, and light pollution read between the centres of the cells around a place instead of from a neighbouring cell (#137).
 - A new report no longer takes over, or deletes, the photo of the report it would replace (#138).
+- A report is no longer stored, or moved, for an address that changed while its place was looked up; an id too large for the database is refused; the answer to a report leaves a form opened after it alone; and `opennight import` reads a file saved by Excel, keeps a row whose note holds the word "example", and names a row with a number it cannot read instead of stopping.
