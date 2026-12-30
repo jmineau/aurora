@@ -189,6 +189,10 @@ def same_hour(
     )
 
 
+class HasPhoto(Exception):
+    """A new report would take the place of one that has a photo."""
+
+
 def record_observation(
     db: Session,
     *,
@@ -205,6 +209,7 @@ def record_observation(
     place: str | None = None,
     link: str = "nearest",
     alert: AlertLog | None = None,
+    new: bool = False,
 ) -> Observation:
     """
     Persist an observation, linking it to the best AlertLog snapshot.
@@ -225,6 +230,10 @@ def record_observation(
     row, linked to nothing yet.  A "later" report replaces the recipient's
     earlier one at the same coordinates in the same clock hour, which is one
     reconstructed snapshot.
+
+    *new*: the answer is a report of its own, not a correction of the earlier
+    one.  When that one has a photo, nothing is stored and ``HasPhoto`` is
+    raised: the photo shows the earlier answer, and would stay on this one.
     """
     observed_at = _naive_utc(observed_at)
     if link == "reply":  # the sender's clock may be ahead
@@ -251,6 +260,8 @@ def record_observation(
         if snapshot is not None and not names_place:
             earlier = mine.filter(Observation.alert_log_id == snapshot.id).first()
     if earlier:
+        if new and earlier.photo:
+            raise HasPhoto
         # A Y/N that agrees adds nothing: it has no strength, note or time looked.
         if link != "reply" or saw_aurora != earlier.saw_aurora:
             earlier.saw_aurora, earlier.observed_at = saw_aurora, observed_at

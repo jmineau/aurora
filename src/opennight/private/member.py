@@ -1512,7 +1512,8 @@ def report_observation(
     Store what the member saw as a label for the conditions of that time.
 
     At one of their own places the label goes on the snapshot logged for it
-    nearest in time, and replaces the member's earlier one on it.  At the site
+    nearest in time, and replaces the member's earlier one on it, unless that
+    one has a photo (409: it is corrected with "Edit" instead).  At the site
     an alert sent them to it goes on that alert's snapshot, as a Y/N reply
     would.  Anywhere else nothing was logged: the report is stored with its
     coordinates and ``backfill.link_pending`` reconstructs the conditions later.
@@ -1542,17 +1543,28 @@ def report_observation(
         "clouds": req.clouds,
         "note": req.note or None,
         "source": "member_page",
+        "new": True,
     }
-    if alert is not None:
-        obs = observations.record_observation(db, alert=alert, **answer)
-    elif sub is not None:
-        obs = observations.record_observation(
-            db, subscription_id=sub.id, link="nearest", **answer
-        )
-    else:
-        obs = observations.record_observation(
-            db, lat=lat, lon=lon, place=name, link="later", **answer
-        )
+    try:
+        if alert is not None:
+            obs = observations.record_observation(db, alert=alert, **answer)
+        elif sub is not None:
+            obs = observations.record_observation(
+                db, subscription_id=sub.id, link="nearest", **answer
+            )
+        else:
+            obs = observations.record_observation(
+                db, lat=lat, lon=lon, place=name, link="later", **answer
+            )
+    except observations.HasPhoto:
+        # Storing it would put that photo on this answer, and a photo sent
+        # with this one would delete it.
+        raise HTTPException(
+            status_code=409,
+            detail="Not saved: you already have a report with a photo for that "
+            'place and time. Open it under "Table" and choose "Edit" to change '
+            "what you saw.",
+        ) from None
     response.headers["Location"] = f"/api/member/observations/{obs.id}"
     return _observations_out(db, member)
 

@@ -559,6 +559,28 @@ def test_a_second_report_for_the_same_snapshot_replaces_the_first(
     }
 
 
+def test_a_second_report_does_not_take_over_a_photo(
+    api, on, night, places, people, memory_db
+):
+    who, place = people[ME]
+    sky(memory_db, place, NIGHT)
+    assert report(api, who, place.id, intensity=3).status_code == 201
+    assert elsewhere(api, who, intensity=3).status_code == 201
+    for obs in memory_db.query(Observation):
+        obs.photo, obs.photo_public_at = f"name{obs.id}", NIGHT
+    memory_db.commit()
+
+    # The same logged sky, then the same hour at the typed place.
+    again = {"when": NIGHT + dt.timedelta(minutes=10), "saw_aurora": False}
+    for r in (report(api, who, place.id, **again), elsewhere(api, who, **again)):
+        assert r.status_code == 409 and '"Edit"' in r.json()["detail"]
+    memory_db.expire_all()
+    for obs in memory_db.query(Observation):
+        assert (obs.saw_aurora, obs.intensity, obs.observed_at) == (True, 3, NIGHT)
+        assert obs.photo == f"name{obs.id}" and obs.photo_public_at == NIGHT
+    assert memory_db.query(Observation).count() == 2
+
+
 def drive_alert(db, sub, when, name="Snowville, UT") -> AlertLog:
     """A "worth the drive" alert sent for *sub* at *when*: the site's snapshot."""
     site = ReachSite(grid_key=f"25:{when}:{sub.id}", lat=41.93, lon=-112.71, name=name)
