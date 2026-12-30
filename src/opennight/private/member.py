@@ -1512,11 +1512,12 @@ def report_observation(
     Store what the member saw as a label for the conditions of that time.
 
     At one of their own places the label goes on the snapshot logged for it
-    nearest in time, and replaces the member's earlier one on it, unless that
-    one has a photo (409: it is corrected with "Edit" instead).  At the site
+    nearest in time, and replaces the member's earlier one on it.  At the site
     an alert sent them to it goes on that alert's snapshot, as a Y/N reply
     would.  Anywhere else nothing was logged: the report is stored with its
     coordinates and ``backfill.link_pending`` reconstructs the conditions later.
+    Wherever it is, a report that would replace one with a photo is refused
+    (409): that one is corrected with "Edit" instead.
 
     Nothing is stored for a time the fit could not use: in the future, before
     the weather archive starts, in daylight, or, at one of their places, with

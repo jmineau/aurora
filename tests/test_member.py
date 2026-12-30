@@ -564,21 +564,27 @@ def test_a_second_report_does_not_take_over_a_photo(
 ):
     who, place = people[ME]
     sky(memory_db, place, NIGHT)
+    alert = drive_alert(memory_db, place, NIGHT - 2 * HOUR)
     assert report(api, who, place.id, intensity=3).status_code == 201
     assert elsewhere(api, who, intensity=3).status_code == 201
+    assert report(api, who, None, alert_id=alert.id, intensity=3).status_code == 201
     for obs in memory_db.query(Observation):
         obs.photo, obs.photo_public_at = f"name{obs.id}", NIGHT
     memory_db.commit()
 
-    # The same logged sky, then the same hour at the typed place.
+    # The same logged sky, the same hour at the typed place, the same alert.
     again = {"when": NIGHT + dt.timedelta(minutes=10), "saw_aurora": False}
-    for r in (report(api, who, place.id, **again), elsewhere(api, who, **again)):
+    for r in (
+        report(api, who, place.id, **again),
+        elsewhere(api, who, **again),
+        report(api, who, None, alert_id=alert.id, **again),
+    ):
         assert r.status_code == 409 and '"Edit"' in r.json()["detail"]
     memory_db.expire_all()
     for obs in memory_db.query(Observation):
         assert (obs.saw_aurora, obs.intensity, obs.observed_at) == (True, 3, NIGHT)
         assert obs.photo == f"name{obs.id}" and obs.photo_public_at == NIGHT
-    assert memory_db.query(Observation).count() == 2
+    assert memory_db.query(Observation).count() == 3
 
 
 def drive_alert(db, sub, when, name="Snowville, UT") -> AlertLog:
