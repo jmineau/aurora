@@ -40,7 +40,7 @@ curl -u admin:PASSWORD -X POST http://localhost:8000/subscribe \
 If the server's host has turned the member page on (`PUBLIC_BASE_URL`), email
 subscribers can change their own alerts at `/account`. There is no password:
 
-1. Press "My alerts" on the dashboard, or open `/account`, and enter the address
+1. Press "My sky" on the dashboard, or open `/account`, and enter the address
    your alerts go to, or the one the host invited.
    If the server does not know the address you typed, the page says so.
 2. A mail arrives with a code like `K7P-4XM`. Type it into the page. It works

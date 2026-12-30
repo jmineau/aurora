@@ -455,7 +455,7 @@ class TestConditions:
 
     def test_says_whether_the_member_page_is_here(self, web, monkeypatch):
         """
-        "My alerts" shows only at the PUBLIC_BASE_URL address, on every page.
+        "My sky" shows only at the PUBLIC_BASE_URL address, on every page.
 
         Under another name the host may not publish /account.
         """
@@ -505,14 +505,14 @@ class TestConditions:
         """Each link is hidden until nav.js knows that its page is there for this visitor."""
         links = {"/": "Aurora", "/meteors": "Meteors", "/sky": "Sky chart"}
         always = tuple(links)  # pages every server has
-        links |= {"/gallery": "Gallery", "/account": "My alerts", "/admin": "Admin"}
+        links |= {"/gallery": "Gallery", "/account": "My sky", "/admin": "Admin"}
         for name, current in (
             ("index", "Aurora"),
             ("meteors", "Meteors"),
             ("sky", "Sky chart"),
             ("gallery", "Gallery"),
-            ("account", "My alerts"),
-            ("observations", "My alerts"),
+            ("account", "My sky"),
+            ("observations", "My sky"),
             ("admin", "Admin"),
         ):
             html = (common.STATIC_DIR / f"{name}.html").read_text()

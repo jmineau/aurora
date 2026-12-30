@@ -17,7 +17,7 @@ The map fills the window, with cards on it.
 - In the bottom bar, current **Kp** and how far toward the equator the oval
   reaches.
 - At the top, **links to the other pages**: [meteor showers](meteors.md), the [sky chart](sky-chart.md), the gallery where the host keeps
-  photos, "My alerts" (the [member page](alerts.md#changing-your-alerts)) where
+  photos, "My sky" (the [member page](alerts.md#changing-your-alerts)) where
   the host has turned it on and only at the address the host gave as
   `PUBLIC_BASE_URL`, and the admin page for the admin.
 - A **full check at one point**: click the map, search for a place, or use your

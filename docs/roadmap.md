@@ -142,7 +142,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   - [ ] Signing in by a mailed code has not been tried in a browser or a mail
     client. The "Change email" form and the confirm and undo links of an email
     change have not been opened in either. A mail client that drops the part
-    after `#` would land on the sign-in form. The dashboard's "My alerts" link has
+    after `#` would land on the sign-in form. The dashboard's "My sky" link has
     not been seen on a phone, and the "My observations" form has not been
     opened in a browser.
   - [ ] The page of all observations gets the newest 1000 and is not paged.
