@@ -8,6 +8,8 @@ threshold AND its cooldown has elapsed, through its channel
 several subscriptions gets at most one alert per RECIPIENT_ALERT_GAP_HOURS, for
 the best-scoring location.  A subscription with ``max_drive_minutes`` also
 scores nearby sites and alerts on one that is worth the drive (``reach.py``).
+A subscription with ``sighting_km`` is also alerted when someone else reports
+seeing the aurora within that distance, whatever its own score.
 
 Elevation and horizon are fetched once on the first check and cached in the
 database row so subsequent checks only hit the dynamic-data APIs (OVATION, Kp,
@@ -22,14 +24,28 @@ from dataclasses import dataclass
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from opennight import channels, messages, reach
+from opennight import channels, lattice, messages, photos, reach
 from opennight.checker import AuroraChecker, CheckResult
 from opennight.config import settings
-from opennight.db import AlertLog, Recipient, Subscription, get_db, utcnow
+from opennight.db import (
+    AlertLog,
+    Observation,
+    Recipient,
+    Subscription,
+    get_db,
+    utcnow,
+)
 
 log = logging.getLogger(__name__)
 
 checker = AuroraChecker()
+
+# How long after someone saw the aurora others nearby are still told.
+_SIGHTING_AGE = dt.timedelta(hours=1)
+# What subscribers said themselves: not the JSON API, which can be open, nor an import.
+_SIGHTING_SOURCES = ("email_reply", "sms_reply", "inreach_reply", "member_page")
+# From this much cloud on the sight line, percent, a sighting elsewhere is no use.
+_OVERCAST = 80.0
 
 
 @dataclass
@@ -38,18 +54,21 @@ class _Scored:
     One subscription's result for the cycle.
 
     *pick* is a reach site that is worth the drive (reach.py), in which case the
-    alert is about that site.
+    alert is about that site.  *seen_km* is how far away someone else saw the
+    aurora, set only when nothing else qualifies.
     """
 
     sub: Subscription
     result: CheckResult
     pick: reach.ReachPick | None = None
+    seen_km: float | None = None
 
     @property
     def qualifies(self) -> bool:
         # A pick already meets the threshold after its drive penalty.
         return (
             self.pick is not None
+            or self.seen_km is not None
             or self.result.score.visibility_score >= self.sub.threshold
         )
 
@@ -76,7 +95,8 @@ async def check_all_subscriptions() -> None:
        scored (``reach.best_site``).
     2. Decide who is alerted (``_select_alerts``): per-subscription threshold
        and cooldown, then the per-recipient cap, which keeps only the
-       best-scoring subscription of each recipient.
+       best-scoring subscription of each recipient.  A fresh sighting nearby
+       stands in for the threshold (``_seen_nearby``).
     3. Send the alerts and log one ``AlertLog`` snapshot per subscription (plus
        the site's snapshot for a reach alert that was sent).
     """
@@ -136,6 +156,10 @@ async def check_all_subscriptions() -> None:
                 )
                 db.rollback()
 
+        sightings = _recent_sightings(db, utcnow())
+        for entry in scored:
+            if not entry.qualifies:
+                entry.seen_km = _seen_nearby(entry, sightings)
         winners = _select_alerts(db, scored, utcnow())
 
         for entry in scored:
@@ -152,12 +176,16 @@ async def check_all_subscriptions() -> None:
                     f"  reach site={pick.site.grid_key} score={pick.result.score.visibility_score:.1f}"
                     f" drive={pick.drive_minutes:.0f}min"
                     if pick
+                    else f"  seen {entry.seen_km:.0f} km away"
+                    if entry.seen_km is not None
                     else "",
                 )
 
                 sent = False
                 if should_alert:
-                    sent = (await _send_alert(sub, result.to_dict(), pick)).ok
+                    sent = (
+                        await _send_alert(sub, result.to_dict(), pick, entry.seen_km)
+                    ).ok
                     # Cooldown starts on every attempt, failed or not: a failure
                     # is reported (log + ntfy), never retried each cycle, since an
                     # ambiguous inReach failure may still have been delivered.
@@ -264,12 +292,69 @@ async def _reach_pick(
         return None
 
 
+def _recent_sightings(
+    db: Session, now: dt.datetime
+) -> list[tuple[str | None, float, float]]:
+    """
+    Who saw the aurora within the last hour, and where: (recipient, lat, lon).
+
+    The place is blurred to about 50 km, as for a public photo: with distances
+    to the exact place, a member with a few places of their own could work out
+    where someone lives.  A closed account's reports alert nobody.
+    """
+    barred = select(Recipient.address).where(Recipient.barred_at.is_not(None))
+    rows = (
+        db.query(Observation)
+        .filter(
+            Observation.saw_aurora.is_(True),
+            Observation.source.in_(_SIGHTING_SOURCES),
+            Observation.observed_at.between(now - _SIGHTING_AGE, now),
+            Observation.recipient.is_not(None),
+            Observation.recipient.not_in(barred),
+        )
+        .all()
+    )
+    found = []
+    for obs in rows:
+        # A report from one of their places has no coordinates of its own.
+        at = obs if obs.lat is not None else obs.subscription
+        if at is not None and at.lat is not None and at.lon is not None:
+            found.append((obs.recipient, *photos.blur(at.lat, at.lon)))
+    return found
+
+
+def _seen_nearby(
+    entry: _Scored, sightings: list[tuple[str | None, float, float]]
+) -> float | None:
+    """
+    Km to the nearest sighting by someone else that *entry* wants to hear of, or None.
+
+    The aurora is 100 km up or more, so people hundreds of km apart look at the
+    same one.  The score may be too low where they see it; what a sighting
+    cannot overrule is daylight or an overcast at the subscriber's own place.
+    """
+    sub, result = entry.sub, entry.result
+    if (
+        not sub.sighting_km
+        or result.score.f_dark <= 0
+        or result.bundle.cloud_cover >= _OVERCAST
+    ):
+        return None
+    near = [
+        km
+        for who, lat, lon in sightings
+        if who != sub.recipient
+        and (km := lattice.haversine_km(sub.lat, sub.lon, lat, lon)) <= sub.sighting_km
+    ]
+    return min(near, default=None)
+
+
 def _select_alerts(db: Session, scored: list[_Scored], now: dt.datetime) -> set[int]:
     """
     Ids of the subscriptions to alert this cycle.
 
     A subscription is a candidate when its score meets its threshold (or it has
-    a reach site worth the drive) and its own cooldown
+    a reach site worth the drive, or a sighting nearby) and its own cooldown
     (``ALERT_COOLDOWN_HOURS``) has elapsed.  The per-recipient cap
     (``RECIPIENT_ALERT_GAP_HOURS``) then applies across all of a recipient's
     subscriptions, active or not: nothing is sent within the gap of that
@@ -310,18 +395,21 @@ def _select_alerts(db: Session, scored: list[_Scored], now: dt.datetime) -> set[
 
 
 async def _send_alert(
-    sub: Subscription, d: dict, pick: reach.ReachPick | None = None
+    sub: Subscription,
+    d: dict,
+    pick: reach.ReachPick | None = None,
+    seen_km: float | None = None,
 ) -> channels.Delivery:
     """
     Send the compact alert via the channel's Notifier: the one delivery call site.
 
     *d* is the home point's check payload.  With a reach *pick* the alert is
     about the site instead: its name, coordinates, drive time and chance, then
-    the home chance.
+    the home chance.  *seen_km*: someone saw the aurora that far away.
     """
     if pick is None:
         body = messages.format_alert(
-            sub.address, d, messages.site_timezone(sub.lat, sub.lon)
+            sub.address, d, messages.site_timezone(sub.lat, sub.lon), seen_km
         )
     else:
         site = pick.site

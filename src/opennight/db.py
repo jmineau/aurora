@@ -206,6 +206,9 @@ class Subscription(Base):
     # Reach ("worth the drive"): lat/lon is the home point; when set, sites
     # within this many minutes' drive are scored too (reach.py).  NULL = off.
     max_drive_minutes: Mapped[int | None] = mapped_column(Integer)
+    # Also alert when someone reports seeing the aurora within this many km
+    # (cycle._recent_sightings), whatever the score.  NULL = off.
+    sighting_km: Mapped[int | None] = mapped_column(Integer)
     # Set when the member took the place off their page.  The row stays, switched
     # off, so its snapshots and reports keep their place and its id is never
     # given to another place.  Whatever lists places or switches them on leaves
@@ -478,7 +481,8 @@ def _migrate_new_columns(bind: Engine) -> None:
     observations.clouds.  A member's photo of
     a night: observations.photo, and sharing it: observations.photo_public_at,
     recipients.photo_terms_at and recipients.barred_at.  A place a member took
-    off their page: subscriptions.removed_at.
+    off their page: subscriptions.removed_at.  Alerts from sightings nearby:
+    subscriptions.sighting_km.
     """
     added = []
     for table, column, ddl in (
@@ -497,6 +501,7 @@ def _migrate_new_columns(bind: Engine) -> None:
         ("recipients", "photo_terms_at", "DATETIME"),
         ("recipients", "barred_at", "DATETIME"),
         ("subscriptions", "removed_at", "DATETIME"),
+        ("subscriptions", "sighting_km", "INTEGER"),
     ):
         cols = _columns(bind, table)
         if cols is None or column in cols:

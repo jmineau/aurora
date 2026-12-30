@@ -48,8 +48,9 @@ subscribers can change their own alerts at `/account`. There is no password:
 3. That browser stays signed in, so the email does not need to be kept.
 
 The page lists your places, each on one line with its last score. Click one to change the threshold, set or
-clear the [drive limit](#worth-the-drive) in hours of driving, and turn its
-alerts off or on. Both numbers have a slider and a box to type in.
+clear the [drive limit](#worth-the-drive) in hours of driving, choose how near a
+[sighting](#when-someone-nearby-sees-it) must be for an alert, and turn its
+alerts off or on. Each number has a slider and a box to type in.
 "Pause all alerts" at the bottom turns every place off.
 
 "Add a place" takes a town or coordinates like `41.92,-112.71`, and
@@ -210,6 +211,29 @@ chance at home.
 - It is still one alert per recipient per `RECIPIENT_ALERT_GAP_HOURS`.
 - Weather for the sites is fetched only at night, only for sites the aurora
   forecast could make worth it, and at most 50 per subscription.
+
+## When someone nearby sees it
+
+"Seen within" on the [member page](#changing-your-alerts) also alerts you when
+another subscriber sees the aurora within that distance (50 to 500 km), even when
+your score is below your threshold:
+
+```text
+OpenNight aurora alert, SLC: seen about 100 km away in the last hour, score 18/100. Kp 6.3, cloud 10%, moon 42% down. 01:10-01:40 MST. Saw it? Reply Y or N
+```
+
+It is off until you set a distance. The aurora is 100 km up or more, so people
+hundreds of km apart can see the same one.
+
+- What counts is a Y reply to an alert, or a report on the member page, of a time
+  in the last hour. One person's word is enough, so it can be wrong.
+- It goes out with the next check (every `CHECK_INTERVAL_MINUTES`), only while it
+  is dark at your place and the sky towards the aurora is less than 80% clouded.
+- The limits on [how often you hear](#how-often-you-hear-from-it) count it like
+  any alert, so nobody who was just alerted hears again.
+- The alert never says who saw it or where, and the distance is measured to the
+  middle of a square of about 50 km around them. If you set a distance of 50 km, a
+  sighting that near can be missed.
 
 ## Replying
 

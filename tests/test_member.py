@@ -216,6 +216,7 @@ def test_me_lists_only_my_own_subscriptions(api, on, people):
                 "lon": sub.lon,
                 "threshold": 30.0,
                 "max_drive_minutes": None,
+                "sighting_km": None,
                 "active": True,
                 "score": None,
             }
@@ -312,6 +313,7 @@ def test_patch_changes_only_the_fields_that_are_sent(api, on, people, memory_db)
         "lon": sub.lon,
         "threshold": 55.5,
         "max_drive_minutes": 90,
+        "sighting_km": None,
         "active": False,
         "score": None,
     }
@@ -325,7 +327,12 @@ def test_patch_changes_only_the_fields_that_are_sent(api, on, people, memory_db)
         memory_db.refresh(sub)
         assert sub.max_drive_minutes is None and sub.threshold == 55.5
 
-    # Nothing but the three fields can be set.
+    # A sighting's place is known to about 50 km, so no distance is shorter.
+    for sent, kept in ((250, 250), (10, 50), (0, None)):
+        r = api.patch(url, headers=bearer(who), json={"sighting_km": sent})
+        assert r.json()["sighting_km"] == kept
+
+    # Nothing but these fields can be set.
     api.patch(
         url, headers=bearer(who), json={"recipient": OTHER, "recipient_id": 2, "lat": 0}
     )
@@ -342,6 +349,8 @@ def test_patch_changes_only_the_fields_that_are_sent(api, on, people, memory_db)
         {"active": None},
         {"max_drive_minutes": lattice.MAX_DRIVE_MINUTES + 1},
         {"max_drive_minutes": -5},
+        {"sighting_km": 501},
+        {"sighting_km": -1},
     ],
 )
 def test_patch_refuses_values_the_check_cycle_cannot_use(
@@ -1807,6 +1816,7 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     assert "document.cookie" not in js and "?token" not in js
     # The drive limit the slider ends at is the one the server accepts.
     assert f"sub.max_drive_minutes, {lattice.MAX_DRIVE_MINUTES}, 15," in js
+    assert "sub.sighting_km, 500, 50," in js and "sighting_km: seen.value()" in js
 
 
 # ── A photo of the night ──────────────────────────────────────────────────────

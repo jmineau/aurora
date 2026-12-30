@@ -301,6 +301,7 @@ class SubscriptionOut(BaseModel):
     lon: float
     threshold: float
     max_drive_minutes: int | None
+    sighting_km: int | None
     active: bool
     score: float | None
     """The last check's score there; None when that was over an hour ago."""
@@ -408,12 +409,20 @@ class SubscriptionPatch(BaseModel):
         default=None, ge=0, le=lattice.MAX_DRIVE_MINUTES
     )
     """Reach radius in minutes of driving; null or 0 turns reach off."""
+    sighting_km: int | None = Field(default=None, ge=0, le=500)
+    """Also alert when someone sees the aurora this near; null or 0 turns it off."""
     active: bool = True
 
-    @field_validator("max_drive_minutes")
+    @field_validator("max_drive_minutes", "sighting_km")
     @classmethod
     def _zero_is_off(cls, v: int | None) -> int | None:
         return v or None
+
+    @field_validator("sighting_km")
+    @classmethod
+    def _no_finer_than_known(cls, v: int | None) -> int | None:
+        # A sighting's place is only known to about 50 km (photos.blur).
+        return v and max(v, 50)
 
 
 class PlaceIn(BaseModel):
@@ -446,6 +455,7 @@ def _subscription_out(db: Session, sub: Subscription) -> SubscriptionOut:
         score=last.visibility_score if last else None,
         threshold=sub.threshold,
         max_drive_minutes=sub.max_drive_minutes,
+        sighting_km=sub.sighting_km,
         active=bool(sub.active),
     )
 
@@ -916,7 +926,7 @@ def me(member: Recipient = Depends(require_member), db: Session = Depends(get_db
 @router.patch(
     "/subscriptions/{subscription_id}",
     response_model=SubscriptionOut,
-    summary="Change one of my subscriptions: threshold, drive limit, on or off.",
+    summary="Change one of my subscriptions: threshold, drive limit, sightings nearby, on or off.",
 )
 def update_subscription(
     subscription_id: int,

@@ -358,6 +358,8 @@ def test_subscriptions_gets_the_removed_column(tmp_path):
     subs = db.query(Subscription).all()
     # Every place that was there is still on its member's page.
     assert subs and all(s.removed_at is None for s in subs)
+    # And alerts from sightings nearby are off.
+    assert all(s.sighting_km is None for s in subs)
     db.close()
 
 

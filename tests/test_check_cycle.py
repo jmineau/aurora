@@ -13,7 +13,13 @@ import pytest
 
 from opennight import channels
 from opennight.config import Settings
-from opennight.db import AlertLog, Subscription, recipient_for, utcnow
+from opennight.db import (
+    AlertLog,
+    Observation,
+    Subscription,
+    recipient_for,
+    utcnow,
+)
 
 PHONE = "+15551234567"
 
@@ -24,7 +30,7 @@ class FakeResult:
     def __init__(self, score: float):
         self.terrain = NS(elevation_m=1.0, horizon_deg=1.0)
         self.light_pollution = NS(bortle=2.0)
-        self.score = NS(visibility_score=score)
+        self.score = NS(visibility_score=score, f_dark=1.0)
         self.bundle = NS(
             ovation_prob=50.0,
             kp_index=6.0,
@@ -47,17 +53,22 @@ def cycle(memory_db, monkeypatch):
     Run check cycles against memory_db with fake scores, recording sends.
 
     ``cycle.scores`` maps a subscription's latitude to its score;
-    ``cycle.sent`` lists the subscription ids alerted.
+    ``cycle.sent`` lists the subscription ids alerted, ``cycle.seen`` how far
+    away the sighting behind each was.  ``cycle.sky`` maps a latitude to its
+    (darkness, sight-line cloud %).
     """
     from opennight import cycle as cycle_module
 
-    state = NS(scores={}, sent=[], db=memory_db)
+    state = NS(scores={}, sent=[], seen=[], sky={}, db=memory_db)
 
     async def _check(lat, lon, **_):
-        return FakeResult(state.scores[lat])
+        result = FakeResult(state.scores[lat])
+        result.score.f_dark, result.bundle.cloud_cover = state.sky.get(lat, (1.0, 0.0))
+        return result
 
-    async def _send(sub, d, pick=None):
+    async def _send(sub, d, pick=None, seen_km=None):
         state.sent.append(sub.id)
+        state.seen.append(seen_km)
         return channels.Delivery(ok=True, message_id="id")
 
     def _db():
@@ -297,3 +308,88 @@ def test_startup_says_that_a_calibration_is_in_use(api, monkeypatch, caplog):
     with TestClient(main.app):
         pass
     assert "Loaded calibration (n=40, positives=12)" in caplog.text
+
+
+# ── Sightings nearby ──────────────────────────────────────────────────────────
+
+THEM = "+15550001111"
+
+
+def _sighting(cycle, lat=41.0, *, minutes_ago=10, **kw):
+    """Someone 1 degree (111 km) from latitude 40 says what they saw."""
+    values = {
+        "observed_at": utcnow() - dt.timedelta(minutes=minutes_ago),
+        "saw_aurora": True,
+        "source": "member_page",
+        "recipient": THEM,
+        "lat": lat,
+        "lon": -111.0,
+    } | kw
+    cycle.db.add(Observation(**values))
+    cycle.db.commit()
+
+
+async def test_a_sighting_nearby_alerts_below_the_threshold(cycle):
+    near = cycle.add(40.0, 5.0, sighting_km=200)
+    cycle.add(40.1, 5.0, recipient="+1555000222", sighting_km=50)  # too far for them
+    cycle.add(40.2, 5.0, recipient="+1555000333")  # never asked for it
+    _sighting(cycle)
+    await cycle.run()
+    assert cycle.sent == [near.id]
+    # The place is known to about 50 km only.
+    assert cycle.seen[0] == pytest.approx(111, abs=36) and cycle.seen[0] != 111
+    # A Y/N reply finds this place's snapshot, and the cooldown runs.
+    assert _alerted_ids(cycle.db) == [near.id]
+    await cycle.run()
+    assert cycle.sent == [near.id]
+
+
+async def test_a_sighting_at_one_of_their_places_has_that_place(cycle):
+    theirs = cycle.add(41.0, 5.0, recipient=THEM)
+    near = cycle.add(40.0, 5.0, sighting_km=200)
+    _sighting(cycle, lat=None, lon=None, subscription_id=theirs.id)
+    await cycle.run()
+    assert cycle.sent == [near.id]
+
+
+@pytest.mark.parametrize(
+    "sighting",
+    [
+        {"saw_aurora": False},
+        {"minutes_ago": 90},
+        {"recipient": PHONE},  # their own
+        {"recipient": None},
+        {"source": "report_api"},  # the JSON API can be open to anyone
+        {"source": "backfill"},
+        {"lat": None, "lon": None},
+    ],
+)
+async def test_what_is_no_news_of_a_sighting(cycle, sighting):
+    cycle.add(40.0, 5.0, sighting_km=500)
+    _sighting(cycle, **sighting)
+    await cycle.run()
+    assert cycle.sent == []
+
+
+@pytest.mark.parametrize("sky", [(0.0, 0.0), (1.0, 95.0)])
+async def test_a_sighting_does_not_overrule_daylight_or_overcast(cycle, sky):
+    cycle.add(40.0, 5.0, sighting_km=500)
+    cycle.sky[40.0] = sky
+    _sighting(cycle)
+    await cycle.run()
+    assert cycle.sent == []
+
+
+async def test_a_closed_accounts_sighting_alerts_nobody(cycle):
+    recipient_for(cycle.db, "sms", THEM).barred_at = utcnow()
+    cycle.add(40.0, 5.0, sighting_km=500)
+    _sighting(cycle)
+    await cycle.run()
+    assert cycle.sent == []
+
+
+async def test_an_ordinary_alert_does_not_mention_a_sighting(cycle):
+    cycle.add(40.0, 60.0, sighting_km=500)
+    _sighting(cycle)
+    await cycle.run()
+    assert cycle.seen == [None]

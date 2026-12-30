@@ -242,6 +242,10 @@ else.
 - Who is alerted is decided once per cycle in `cycle._select_alerts`, after every
   subscription is scored: threshold and cooldown, then one alert per (channel,
   recipient) per `RECIPIENT_ALERT_GAP_HOURS`, the best location winning.
+- **A sighting nearby** (`cycle._seen_nearby`, `Subscription.sighting_km`) stands in
+  for the threshold and nothing else: darkness, cooldown and the per-recipient
+  cap hold. Its place is blurred (`photos.blur`) before any distance is taken from
+  it, or a member with several places could work out where another lives.
 - Email replies need an exact sender check: IMAP `FROM` is a substring match.
 
 **inReach** replies go through Garmin's undocumented web form, and each delivered

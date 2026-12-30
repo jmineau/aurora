@@ -115,6 +115,8 @@
     var now = head.appendChild(el("span", "now"));
     var threshold = slider("Alert at", sub.threshold, 100, 1, "", 1);
     var drive = slider("Drive up to", sub.max_drive_minutes, 240, 15, "hours", 60);
+    var seen = slider("Seen within", sub.sighting_km, 500, 50, "km", 1);
+    seen.row.title = "Also alert me when someone reports seeing the aurora this near";
     var active = el("input");
     active.type = "checkbox";
     active.checked = sub.active;
@@ -126,6 +128,7 @@
     brief(sub);
     form.appendChild(threshold.row);
     form.appendChild(drive.row);
+    form.appendChild(seen.row);
     var foot = form.appendChild(el("div", "actions"));
     foot.appendChild(field("Alerts on", active)).className = "check";
     var save = el("button", "btn", "Save");
@@ -150,6 +153,7 @@
       api("PATCH", "/api/member/subscriptions/" + sub.id, {
         threshold: threshold.value(),
         max_drive_minutes: drive.value(),
+        sighting_km: seen.value(),
         active: active.checked
       }).then(function (s) { brief(s); say("Saved " + sub.address + "."); })
         .catch(function (e) { save.className = "btn main"; fail(e); });

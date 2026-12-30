@@ -57,6 +57,19 @@ def test_uncalibrated_moon_up_utc_fallback():
     _ok(text)
 
 
+def test_a_sighting_nearby_is_said_roughly():
+    text = messages.format_alert("N Utah", D, "America/Denver", 118.0)
+    assert text == (
+        "OpenNight aurora alert, N Utah: seen about 100 km away in the last hour, "
+        "72% chance. Kp 6.3, cloud 30%, moon 42% down. 01:10-01:40 MST. "
+        "Saw it? Reply Y or N"
+    )
+    _ok(text)
+    # Never nearer than the place is known.
+    assert "about 50 km away" in messages.format_alert("x", D, None, 3.0)
+    _ok(messages.format_alert("A very long place name, " * 5, D, None, 480.0))
+
+
 def test_detailed_factors_not_sent():
     text = messages.format_alert("N Utah", D, "America/Denver")
     for absent in ("AOD", "PWV", "Bortle", "orizon", "toward"):
