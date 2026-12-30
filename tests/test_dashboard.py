@@ -2200,6 +2200,20 @@ def _run_node(script: str) -> dict:
     return json.loads(out.stdout)
 
 
+def test_a_shared_photo_is_dated_where_it_was_taken():
+    seen = _run_node(
+        "process.env.TZ = 'America/Phoenix';"
+        + (common.STATIC_DIR / "photo_view.js").read_text()
+        + "const p = { observed_at: '2026-10-31T06:31:00Z', lat: 45.9, lon: -90.4,"
+        " saw_aurora: true, intensity: 2, kp: null };"
+        "const day = z => photoTime(Object.assign({ timezone: z }, p), { day: 'numeric' });"
+        "console.log(JSON.stringify([day('America/Chicago'), day(null),"
+        " photoCaption(Object.assign({ timezone: 'No/Zone' }, p)).includes('UTC')]));"
+    )
+    # Half past one at night there is still the day before in Arizona.
+    assert seen == ["31", "30", True]
+
+
 # As much of a page as nav.js touches: the links, and what is put before them.
 _HEADER = """
 const on = {}, attrs = {}, button = { setAttribute(k, v) { attrs[k] = v; },

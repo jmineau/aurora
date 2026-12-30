@@ -264,6 +264,8 @@ def main(argv: list[str] | None = None) -> None:
     folder = Path(settings.photo_dir)
     # A server that was updated and not yet started again has the old columns.
     init_db()
+    # Loads its data now (seconds on a Pi), not in write_public with the database locked.
+    site_timezone(0, 0)
     db = SessionLocal()
     try:
         shared = db.query(Observation).filter(Observation.photo_public_at.is_not(None))

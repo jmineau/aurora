@@ -160,7 +160,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     is not told: its link stops working and no new one arrives. Closing
     deletes nothing, the photo's files included.
   - [ ] A shared photo is dated in the time zone of its blurred place, which near a
-    zone line can be an hour off.
+    zone line or a coast can be an hour off.
   - [ ] A member can label every logged check of a night, and a reply and a
     report one check apart land on two snapshots. The fit counts each as
     an independent label. Only daylight is refused: a report in twilight is
