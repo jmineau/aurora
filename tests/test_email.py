@@ -322,10 +322,12 @@ class TestEmailReplies:
         assert [r.action for r in poll(imap)] == ["observation"]
         assert memory_db.query(Observation).one().saw_aurora is True
 
-    def test_reply_in_a_charset_python_does_not_know(self, memory_db, poll):
+    # Python does not know the first, and cannot read a text with the other two.
+    @pytest.mark.parametrize("charset", ["unknown-8bit", "idna", "undefined"])
+    def test_reply_in_a_charset_python_cannot_read(self, memory_db, poll, charset):
         _email_sub(memory_db)
         msg = reply("Y")
-        msg.set_param("charset", "unknown-8bit")
+        msg.set_param("charset", charset)
         imap = FakeImap({b"3": msg})
         assert [r.action for r in poll(imap)] == ["observation"]
         assert memory_db.query(Observation).one().saw_aurora is True

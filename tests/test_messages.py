@@ -132,6 +132,13 @@ def test_to_compact_text():
         ("Đakovo", "Dakovo"),
         ("Œting", "Oeting"),
         ("Bǿ", "Bo"),  # ø under an accent
+        ("Diyarbakır", "Diyarbakir"),
+        ("İstanbul", "Istanbul"),
+        ("Áŋŋel", "Annel"),
+        ("Ruoŧŧa", "Ruotta"),
+        ("Ħamrun", "Hamrun"),
+        ("Għargħur", "Gharghur"),
+        ("ŊŦ", "NT"),
     ],
 )
 def test_a_letter_without_an_accent_to_drop_keeps_its_place_in_the_name(place, written):

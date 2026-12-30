@@ -120,6 +120,8 @@ The page and its model: [Meteor showers](meteors.md).
   the one sent last. A mail held up by a Garmin outage can take that place, and
   the next alert then replies to an older message.
 - [ ] Email replies have not been exercised against a real mailbox.
+- [ ] An alert leaves out a place name in another script (Cyrillic, Greek)
+  whole: its text is ASCII, and only Latin letters are spelled in it.
 
 ## Web service (opennight.app)
 
@@ -355,4 +357,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - An alert is not sent again when its record cannot be saved, and one failed write no longer ends the check for everyone after it (#136).
 - Kp no lower than the last finished 3-hour block's, live and reconstructed, and light pollution read between the centres of the cells around a place instead of from a neighbouring cell (#137).
 - A new report no longer takes over, or deletes, the photo of the report it would replace (#138).
-- REVOKE and OPTOUT stop SMS alerts; a member who reported the aurora is not alerted that someone else saw it; an alert spells ø, þ, ł and the like instead of dropping them; an email reply in HTML with a style block, or in a charset Python does not know, is read (#140).
+- REVOKE and OPTOUT stop SMS alerts; a member who reported the aurora is not alerted that someone else saw it; an alert spells ø, þ, ł and the like instead of dropping them; an email reply in HTML with a style block, or in a charset Python cannot read, is read, and HTML mail is read in one pass (#140).

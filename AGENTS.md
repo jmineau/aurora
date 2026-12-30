@@ -263,11 +263,11 @@ else.
   recipient) per `RECIPIENT_ALERT_GAP_HOURS`, the best location winning.
 - **A sighting nearby** (`cycle._seen_nearby`, `Subscription.sighting_km`) stands in
   for the threshold and nothing else: darkness, cooldown and the per-recipient
-  cap hold. A recipient with a sighting of their own in that hour is not told
-  of another's. Its place is blurred (`photos.blur`) before any distance is taken from
-  it, or a member with several places could work out where another lives. Its
-  snapshot has `AlertLog.seen_km`, and the fit leaves it out: those labels exist
-  because there was something to see.
+  cap hold. Its place is blurred (`photos.blur`) before any distance is taken from
+  it, or a member with several places could work out where another lives. A
+  recipient with a sighting of their own in the last hour is not told of
+  another's. The alert's snapshot has `AlertLog.seen_km`, and the fit leaves it
+  out: those labels exist because there was something to see.
 - Email replies need an exact sender check: IMAP `FROM` is a substring match.
 
 **inReach** replies go through Garmin's undocumented web form, and each delivered
