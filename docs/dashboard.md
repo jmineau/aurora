@@ -26,7 +26,10 @@ The map fills the window, with cards on it.
   the score. If you are signed in, the page opens with your own first place, unless you asked for another in this tab.
 - **Tonight, hour by hour** for a checked point: an outlook for the coming
   night from NOAA's 3-hourly Kp forecast and the hourly cloud forecast, with the
-  best hour named and each hour's cloud in a strip under the scores. It is rougher than the live score (there is no forecast of
+  best hour named and each hour's cloud in a strip under the scores. Times are
+  on the checked place's clock, including minutes when a forecast falls between
+  local hours. Scroll the chart sideways if the hours do not all fit.
+  It is rougher than the live score (there is no forecast of
   the OVATION map, so a Kp-driven oval model stands in), and alerts never use
   it.
 - **Best spots within 3 h** of a checked point: a finer grid (about 25 km) of the

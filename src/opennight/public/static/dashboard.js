@@ -633,13 +633,6 @@
   }
 
   // ── Tonight: hourly outlook for the coming night ───────────────────────────
-  function hourText(iso, tz) {
-    var opts = { hour: "numeric" };
-    if (tz) opts.timeZone = tz;
-    try { return new Date(iso).toLocaleTimeString([], opts); }
-    catch (e) { return new Date(iso).toLocaleTimeString([], { hour: "numeric" }); }
-  }
-
   function showTonight(t, box) {
     box.textContent = "";
     box.appendChild(el("h3", "sec", "Tonight"));
