@@ -73,6 +73,7 @@ input { accent-color: var(--accent); }
   .tabs a[href="/sky"]::before { background: url(logo_sky.svg) center / contain; }
   .tabs a[href="/gallery"]::before { background: url(logo_gallery.svg) center / contain; }
   .tabs a[href="/account"]::before { background: url(logo_my_sky.svg) center / contain; }
+  .tabs a[href="/admin"]::before { background: url(logo_admin.svg) center / contain; }
 }
 
 /* ── Buttons and fields: soft fill, and .main for a card's one next step ── */
@@ -218,7 +219,7 @@ h3.sec { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
 .night li.best { color: var(--text); }
 .night li.best b { font-weight: 700; }
 .night li.best i { opacity: 1; }
-.night em { width: 100%; margin-top: 2px; border-radius: 2px; font-style: normal; text-align: center; }
+.night em { width: 100%; margin-top: 10px; color: var(--text); font-style: normal; text-align: center; }
 .night span { white-space: nowrap; overflow: hidden; }
 
 .spots { list-style: none; margin: 0; padding: 0; }

@@ -634,15 +634,15 @@
       // Bars share the night's own scale (at least 0–10) so a quiet night is still readable.
       bar.style.height = Math.max(2, Math.round(h.score / Math.max(top, 10) * 40)) + "px";
       li.appendChild(bar);
-      var cloud = el("em", null, long ? "\u00a0" : String(h.cloud));
-      cloud.style.background = rampColor(LAYERS.cloud, h.cloud) || "transparent";
-      cloud.style.color = h.cloud >= 50 ? "#000" : "var(--text)";
-      li.appendChild(cloud);
       li.appendChild(el("span", null, hourText(h.time, t.timezone).replace(/\s/g, "").toLowerCase()));
+      var cloud = el("em", null, long ? "\u00a0" : String(h.cloud));
+      cloud.style.background = "rgba(255, 255, 255, " + (0.04 + h.cloud / 400) + ")";   // dimmer than the score
+      li.appendChild(cloud);
       chart.appendChild(li);
     });
+    box.appendChild(el("p", "fine", t.calibrated ? "Chance to see it, %" : "Score out of 100"));
     box.appendChild(chart);
-    box.appendChild(el("p", "fine", "Top: score. Box: cloud" + (long ? ", lighter is more." : ", %.")));
+    box.appendChild(el("p", "fine", "Cloud cover" + (long ? ", lighter is more" : ", %")));
   }
 
   function loadTonight(p, box) {

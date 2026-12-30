@@ -437,7 +437,7 @@ class TestConditions:
         ]:
             named |= set(re.findall(r"logo\w*\.svg", page.read_text()))
         assert named == {p.name for p in common.STATIC_DIR.glob("logo*.svg")}
-        assert len(named) == 5
+        assert len(named) == 6
 
     def test_every_page_has_the_same_links(self, web, monkeypatch):
         """Each link is hidden until nav.js knows that its page is there for this visitor."""
