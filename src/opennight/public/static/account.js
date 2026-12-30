@@ -431,6 +431,7 @@
     // Two posts at once could both be stored for one logged time.
     var send = ev.target.querySelector('button[type="submit"]'), cancel = $("report-cancel");
     send.disabled = cancel.disabled = true;
+    problem("Sending…");  // the answer or the close replaces it
     // A second Esc closes a pop-up whatever "cancel" was told: the answer then
     // goes to the message line, and leaves a form opened since as it is.
     var form = forms;

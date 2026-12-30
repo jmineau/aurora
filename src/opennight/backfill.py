@@ -98,7 +98,13 @@ def parse_csv(path: Path) -> list[ObsRow]:
         lines = [ln for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
 
     rows: list[ObsRow] = []
-    reader = csv.reader(lines)
+    # A spreadsheet program saves a comment that holds a comma or a quote in
+    # quotes, so its line starts with '"': it is a comment by its first cell.
+    reader = (
+        record
+        for record in csv.reader(lines)
+        if not "".join(record[:1]).lstrip().startswith("#")
+    )
     try:
         header = [_norm_header(h) for h in next(reader)]
     except StopIteration:
@@ -125,7 +131,8 @@ def parse_csv(path: Path) -> list[ObsRow]:
                     notes=notes or None,
                 )
             )
-        except ValueError as exc:  # keep going on a bad row, as run() does
+        # Keep going on a bad row, as run() does.  OverflowError: int(float("inf")).
+        except (ValueError, OverflowError) as exc:
             print(f"  ERROR on {when}: {type(exc).__name__}: {exc}")
     return rows
 

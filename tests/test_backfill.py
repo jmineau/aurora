@@ -6,7 +6,9 @@ no network). The reconstruction fetchers hit the network and are covered by a
 manual smoke run, not here.
 """
 
+import csv
 import datetime as dt
+from pathlib import Path
 
 import pytest
 
@@ -62,13 +64,26 @@ class TestParseCsv:
         assert len(rows) == 1
         assert rows[0].observed_at_local == "2026-07-05 22:00"
 
-    def test_reads_a_file_saved_by_excel(self, tmp_path):
-        # "CSV UTF-8" starts with a byte-order mark, which sticks to the header.
+    def test_reads_a_file_with_a_byte_order_mark(self, tmp_path):
+        # Excel's "CSV UTF-8" starts with one, which sticks to the header.
         csv = (
             "\ufeffobserved_at_local,lat,lon,place,saw,intensity,notes\n"
             "2026-07-03 23:00,41.68,-112.71,,y,3,strong\n"
         )
         assert len(parse_csv(_write(tmp_path, csv))) == 1
+
+    def test_reads_the_template_saved_again_by_a_spreadsheet_program(self, tmp_path):
+        template = Path(__file__).parent.parent / "data" / "observations_template.csv"
+        with template.open(newline="", encoding="utf-8") as fh:
+            cells = list(csv.reader(fh))
+        mine = ["2026-07-03 23:00", "41.68", "-112.71", "", "y", "3", "strong"]
+        saved = tmp_path / "obs.csv"
+        with saved.open("w", newline="", encoding="utf-8-sig") as fh:
+            csv.writer(fh).writerows([*cells, mine])
+        # Its first legend line holds a comma and quotes, so it is in quotes now.
+        assert saved.read_text(encoding="utf-8-sig").startswith('"# ')
+        # The three example rows are skipped, and the header is found.
+        assert [(r.lat, r.notes) for r in parse_csv(saved)] == [(41.68, "strong")]
 
     def test_keeps_a_note_that_holds_the_word_example(self, tmp_path):
         csv = (
@@ -84,14 +99,16 @@ class TestParseCsv:
             "observed_at_local,lat,lon,place,saw,intensity,notes\n"
             "2026-07-03 23:00,64.8378N,-147.7164,,y,3,\n"
             "2026-07-04 23:00,64.8378,-147.7164,,y,bright,\n"
+            "2026-07-04 23:30,64.8378,-147.7164,,y,inf,\n"
             "2026-07-05 23:00,64.8378,-147.7164,,y,3,\n"
         )
         rows = parse_csv(_write(tmp_path, csv))
         assert [r.observed_at_local for r in rows] == ["2026-07-05 23:00"]
         said = capsys.readouterr().out.splitlines()
-        assert len(said) == 2
+        assert len(said) == 3
         assert said[0].startswith("  ERROR on 2026-07-03 23:00: ValueError: ")
         assert "64.8378N" in said[0] and "bright" in said[1]
+        assert said[2].startswith("  ERROR on 2026-07-04 23:30: OverflowError: ")
 
 
 class TestResolveUtc:

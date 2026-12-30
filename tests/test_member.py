@@ -7,6 +7,7 @@ No network and no mail: SMTP is the stub from the email tests.
 import asyncio
 import datetime as dt
 import io
+import json
 import math
 import re
 from email.message import EmailMessage
@@ -39,6 +40,7 @@ from opennight.private import admin, json_api, member
 from opennight.public import common
 from opennight.public.common import Budget
 
+from .test_dashboard import _run_node
 from .test_email import FakeSMTP
 
 BASE = "https://aurora.example.net"
@@ -1964,11 +1966,6 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     form = page[page.index('id="report-form"') :]
     assert form.index('id="share-about-open"') < form.index('type="submit"')
     assert """ev.target.querySelector('button[type="submit"]')""" in js
-    # While it is sent "Cancel" and Esc are off too, and its answer leaves a
-    # form that was opened after it alone.
-    assert "send.disabled = cancel.disabled = true;" in js
-    assert 'if ($("report-cancel").disabled) ev.preventDefault();' in js
-    assert 'if (form === forms) $("report-dialog").close();' in js
     # A new report starts empty, with the place to be chosen again.
     assert '$("report-form").reset();' in js and "ask.defaultSelected = true" in js
     # The token never goes into a URL or a cookie.
@@ -1976,6 +1973,109 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     # The drive limit the slider ends at is the one the server accepts.
     assert f"sub.max_drive_minutes, {lattice.MAX_DRIVE_MINUTES}, 15," in js
     assert "sub.sighting_km, 500, 50," in js and "sighting_km: seen.value()" in js
+
+
+# As much of a page as account.js touches on its way to the report form, signed
+# in, and a server that answers a POST only when the test says so.
+_ACCOUNT_PAGE = """
+const els = {}, posts = [];
+class El {
+  constructor() { this.on = {}; this.files = []; this.value = this.textContent = ""; }
+  addEventListener(type, f) { (this.on[type] = this.on[type] || []).push(f); }
+  fire(type) {
+    const ev = { target: this, stopped: false, preventDefault() { ev.stopped = true; } };
+    (this.on[type] || []).forEach(f => f(ev));
+    return ev;
+  }
+  appendChild(child) { return child; }
+  prepend() {} setAttribute() {} focus() {}
+  reset() { this.resets = (this.resets || 0) + 1; }
+  querySelector() { return this.button = this.button || new El(); }
+  get parentNode() { return this.parent = this.parent || new El(); }
+  showModal() { this.open = true; }
+  // As a browser does it: the close event comes after the call.
+  close() { if (this.open) { this.open = false; setTimeout(() => this.fire("close")); } }
+}
+const $ = id => els[id] = els[id] || new El();
+globalThis.window = globalThis;
+window.top = window.self = window;
+window.addEventListener = () => {};
+globalThis.location = { hash: "", pathname: "/account" };
+globalThis.localStorage = { getItem: () => "token", setItem() {}, removeItem() {} };
+globalThis.document = { getElementById: $, createElement: () => new El(), readyState: "complete" };
+globalThis.fetch = (path, opts) => new Promise(resolve => {
+  const answer = (status, body) => resolve({ status, ok: status < 300,
+    json: async () => body, headers: { get: () => "/api/member/observations/7" } });
+  if (opts.method === "POST") posts.push(answer);
+  else answer(200, path === "/api/member/me" ? { subscriptions: [], alerted_sites: [] } : []);
+});
+const tick = () => new Promise(done => setTimeout(done, 5));
+const dialog = () => $("report-dialog"), form = () => $("report-form");
+const state = () => ({ open: dialog().open, send: form().button.disabled,
+  cancel: $("report-cancel").disabled, problem: $("report-problem").textContent,
+  message: $("message").textContent, resets: form().resets || 0 });
+// A fresh page with a report sent and not yet answered.
+async function sending() {
+  for (const id in els) delete els[id];
+  new Function(ACCOUNT_JS)();
+  await tick();
+  $("report-open").fire("click");
+  $("report-when").value = "2026-12-24T22:30";
+  $("report-place").value = "other";
+  $("report-saw").value = "y3";
+  form().fire("submit");
+  await tick();
+}
+// A second Esc closes a pop-up whatever "cancel" was told; then the next form is opened.
+async function next() {
+  dialog().close();
+  await tick();
+  $("report-open").fire("click");
+}
+"""
+
+
+def test_the_answer_to_a_report_leaves_a_form_opened_after_it_alone():
+    seen = _run_node(
+        f"const ACCOUNT_JS = {json.dumps((common.STATIC_DIR / 'account.js').read_text())};"
+        + _ACCOUNT_PAGE
+        + """
+(async () => {
+  const out = {};
+  await sending();
+  out.sending = [state(), dialog().fire("cancel").stopped];
+  posts.pop()(409, { detail: "Not saved." });
+  await tick();
+  out.refused = [state(), dialog().fire("cancel").stopped];
+
+  await sending();
+  await next();
+  out.next = state();
+  posts.pop()(201, []);
+  await tick();
+  out.saved = state();
+
+  await sending();
+  await next();
+  posts.pop()(409, { detail: "Not saved." });
+  await tick();
+  out.refused_later = state();
+  console.log(JSON.stringify(out));
+})();
+"""
+    )
+    here = {"open": True, "send": True, "cancel": True, "message": "", "resets": 0}
+    # While it is sent the form says so, and "Cancel" and the first Esc are off.
+    assert seen["sending"] == [here | {"problem": "Sending…"}, True]
+    # A refusal shows in the form that sent it, which can be sent again or left.
+    free = {"send": False, "cancel": False}
+    assert seen["refused"] == [here | free | {"problem": "Not saved."}, False]
+    # A form opened after the first one was closed: emptied once, by that close.
+    later = here | {"problem": "", "resets": 1}
+    assert seen["next"] == later
+    # The answer neither closes it nor empties it, and a refusal is not written in it.
+    assert seen["saved"] == later | free | {"message": "Reported. Thank you."}
+    assert seen["refused_later"] == later | free | {"message": "Not saved."}
 
 
 # ── A photo of the night ──────────────────────────────────────────────────────
