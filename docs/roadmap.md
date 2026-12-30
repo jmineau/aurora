@@ -160,6 +160,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     is not told: its link stops working and no new one arrives. Closing
     deletes nothing, the photo's files included.
   - [ ] Shared photos are dated in the visitor's time zone, not the place's.
+  - [ ] A member can correct what they saw, but not a report's time or place, and
+    cannot delete a report.
   - [ ] A member can label every logged check of a night, and a reply and a
     report one check apart land on two snapshots. The fit counts each as
     an independent label. Only daylight is refused: a report in twilight is

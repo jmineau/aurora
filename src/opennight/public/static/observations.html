@@ -38,6 +38,15 @@
   <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
   <h2 id="detail-title"></h2>
   <dl id="detail-list"></dl>
+  <button type="button" class="btn" id="edit-open">Correct this report</button>
+  <form class="place" id="edit" hidden>
+    <label>What you saw <select id="edit-saw" required></select></label>
+    <label>The sky where you looked <select id="edit-clouds"></select></label>
+    <label class="grow">Note (optional) <input id="edit-note" type="text" maxlength="500"></label>
+    <button type="submit" class="btn main">Save</button>
+    <button type="button" class="btn" id="edit-cancel">Cancel</button>
+  </form>
+  <p class="notice" id="edit-problem" role="status"></p>
   <div id="photo-box" hidden>
     <img class="obs-photo" id="detail-photo" alt="Your photo of that night" hidden>
     <div class="actions">

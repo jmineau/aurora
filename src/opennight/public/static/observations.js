@@ -50,6 +50,12 @@
 
   // One observation in full: what was reported, and the sky the server has for it.
   function detail(o) {
+    facts(o);
+    photo(o);
+    editing(false);
+    $("detail").showModal();
+  }
+  function facts(o) {
     $("detail-title").textContent = when(o);
     var list = $("detail-list");
     list.textContent = "";
@@ -73,18 +79,63 @@
       if (sky.moon_illumination !== null) line("Moonlight", sky.moon_illumination ? percent(sky.moon_illumination * 100) : "None (moon down or new)");
       line("The sky then", sky.reconstructed ? "Looked up later from weather archives" : "Logged by the server that night");
     }
-    photo(o);
-    $("detail").showModal();
   }
+
+  // ── Correcting what was seen ──────────────────────────────────────────────
+  function choices(id, first, words) {
+    [["", first]].concat(Object.entries(words)).forEach(function (w) {
+      $(id).appendChild(el("option", "", w[1])).value = w[0];
+    });
+  }
+  choices("edit-saw", "Choose", SAW);
+  choices("edit-clouds", "Not sure", CLOUDS);
+  function editing(on) {
+    $("edit").hidden = !on;
+    $("edit-open").hidden = on;
+    $("edit-problem").textContent = "";
+  }
+  $("edit-open").addEventListener("click", function () {
+    var saw = (shown.saw_aurora ? "y" : "n") + shown.intensity;
+    // A Y or N reply has no strength: "Choose".
+    $("edit-saw").value = SAW[saw] ? saw : "";
+    $("edit-clouds").value = shown.clouds || "";
+    $("edit-note").value = shown.note || "";
+    editing(true);
+    $("edit-saw").focus();
+  });
+  $("edit-cancel").addEventListener("click", function () { editing(false); $("edit-open").focus(); });
+  $("edit").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var o = shown, button = ev.target.querySelector('button[type="submit"]');
+    var saw = $("edit-saw").value;  // "y" or "n", then the strength
+    var answer = {
+      saw_aurora: saw[0] === "y",
+      intensity: Number(saw[1]),
+      clouds: $("edit-clouds").value || null,
+      note: $("edit-note").value.trim() || null
+    };
+    button.disabled = true;
+    send("PUT", o, JSON.stringify(answer), "").then(function () {
+      Object.assign(o, answer);
+      draw();
+      if (shown !== o) return;
+      facts(o);
+      editing(false);
+      $("edit-problem").textContent = "Saved.";
+      $("edit-open").focus();
+    }).catch(function (e) {
+      if (shown === o) $("edit-problem").textContent = e.message;
+    }).then(function () { button.disabled = false; });
+  });
 
   // ── The report's one photo ────────────────────────────────────────────────
   var shown = null;          // the observation in the detail
   var turn = 0;              // counts what the box was asked to show: a late answer is dropped
-  // path: "" for the photo itself, "/public" for showing it to everyone.
+  // path: "" for the report, "/photo" for its photo, "/photo/public" for showing it to everyone.
   function send(method, o, body, path) {
     var headers = { Authorization: "Bearer " + token };
-    if (path) headers["Content-Type"] = "application/json";
-    return fetch("/api/member/observations/" + o.id + "/photo" + (path || ""), {
+    if (typeof body === "string") headers["Content-Type"] = "application/json";
+    return fetch("/api/member/observations/" + o.id + path, {
       method: method,
       headers: headers,
       body: body,
@@ -117,7 +168,7 @@
     if (!o.photo) return;
     // Fetched with the token and shown as a data: address: an <img> cannot
     // send the token, and the page's policy allows no blob: images.
-    send("GET", o).then(function (r) { return r.blob(); }).then(function (blob) {
+    send("GET", o, undefined, "/photo").then(function (r) { return r.blob(); }).then(function (blob) {
       var reader = new FileReader();
       reader.onload = function () {
         if (mine !== turn) return;
@@ -144,14 +195,14 @@
     this.value = "";
     if (!o || !file) return;
     busy(true, "Sending the photo...");
-    shrinkPhoto(file, 0.8).then(function (blob) { return send("PUT", o, blob); }).then(function () {
+    shrinkPhoto(file, 0.8).then(function (blob) { return send("PUT", o, blob, "/photo"); }).then(function () {
       settle(o, mine, true, "");
     }, function (e) { settle(o, mine, null, e.message); });
   });
   $("photo-remove").addEventListener("click", function () {
     var o = shown, mine = turn;
     busy(true, "Removing the photo...");
-    send("DELETE", o).then(function () {
+    send("DELETE", o, undefined, "/photo").then(function () {
       settle(o, mine, false, "");
     }, function (e) { settle(o, mine, null, e.message); });
   });
@@ -168,7 +219,7 @@
   $("photo-public").addEventListener("change", function () {
     var o = shown, mine = turn, on = this.checked;
     busy(true, "");
-    send(on ? "PUT" : "DELETE", o, on ? JSON.stringify({ agree: true }) : undefined, "/public").then(function () {
+    send(on ? "PUT" : "DELETE", o, on ? JSON.stringify({ agree: true }) : undefined, "/photo/public").then(function () {
       o.public = on;
       if (mine === turn) busy(false, on ? "Everyone can see this photo now." : "Only you can see this photo now.");
     }, function (e) {
@@ -207,6 +258,8 @@
   // All rows, or one place's: the part after # is the place's key on the map
   // (account.js), its coordinates to three decimals.
   function draw() {
+    var seen = all.filter(function (o) { return o.saw_aurora; }).length;
+    $("count").textContent = all.length + (all.length === 1 ? " report, " : " reports, ") + seen + " with aurora";
     var key = location.hash.slice(1);
     var rows = !key ? all : all.filter(function (o) {
       return o.lat !== null && o.lat.toFixed(3) + "," + o.lon.toFixed(3) === key;
@@ -229,8 +282,6 @@
   }).then(function (list) {
     if (!list) return;
     all = list;
-    var seen = all.filter(function (o) { return o.saw_aurora; }).length;
-    $("count").textContent = all.length + (all.length === 1 ? " report, " : " reports, ") + seen + " with aurora";
     draw();
   }).catch(function (e) { $("message").textContent = e.message; });
 })();

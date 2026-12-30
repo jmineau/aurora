@@ -314,9 +314,20 @@ class Spot(BaseModel):
     lon: float = Field(ge=-180, le=180)
 
 
-class ObservationIn(BaseModel):
+class AnswerIn(BaseModel):
+    """What the member saw: the part of a report they can correct later."""
+
     model_config = {"str_strip_whitespace": True}
 
+    saw_aurora: bool
+    intensity: int | None = Field(default=None, ge=0, le=3)
+    """0 nothing, 1 faint or camera only, 2 visible glow, 3 bright."""
+    clouds: Literal["clear", "partly", "cloudy"] | None = None
+    """The sky as they saw it."""
+    note: str | None = Field(default=None, max_length=500)
+
+
+class ObservationIn(AnswerIn):
     subscription_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
     """The place: one of the member's own subscriptions, or"""
     alert_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
@@ -327,12 +338,6 @@ class ObservationIn(BaseModel):
     """Where ``location`` is, when it was picked from the suggestions."""
     observed_at: dt.datetime
     """When they looked.  A time without a UTC offset is the local time at the place."""
-    saw_aurora: bool
-    intensity: int | None = Field(default=None, ge=0, le=3)
-    """0 nothing, 1 faint or camera only, 2 visible glow, 3 bright."""
-    clouds: Literal["clear", "partly", "cloudy"] | None = None
-    """The sky as they saw it."""
-    note: str | None = Field(default=None, max_length=500)
 
     @field_validator("observed_at", mode="before")
     @classmethod
@@ -1078,6 +1083,31 @@ def _my_observation(db: Session, member: Recipient, observation_id: int) -> Obse
     if obs is None:
         raise HTTPException(status_code=404, detail="No such report.")
     return obs
+
+
+@router.put(
+    "/observations/{observation_id}",
+    status_code=204,
+    summary="Correct what I saw in one of my reports.",
+)
+def correct_observation(
+    observation_id: int,
+    req: AnswerIn,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Replace the answer and the note; the time, the place and the photo stay.
+
+    So the report keeps the snapshot it is linked to, and stays its one label.
+    """
+    obs = _my_observation(db, member, observation_id)
+    obs.saw_aurora, obs.intensity = req.saw_aurora, req.intensity
+    obs.clouds, obs.note = req.clouds, req.note or None
+    shared = obs.photo_public_at is not None
+    db.commit()
+    if shared:
+        photos.refresh()  # its caption says what was seen
 
 
 async def _photo_body(

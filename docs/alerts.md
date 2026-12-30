@@ -107,7 +107,9 @@ a link to them. The map's tiles come from OpenStreetMap, as on the dashboard.
 the server gave at that time, and your note. Click a report's time for its
 detail: the place and its coordinates, the clouds you saw, your note, and the sky the server has
 for it (score, cloud toward the aurora, Kp, moonlight, and whether it was
-logged that night or looked up later).
+logged that night or looked up later). "Correct this report" there changes what
+you saw, the sky and the note. The time and the place stay as they were
+reported.
 
 (a-photo-of-the-night)=
 If the server's host keeps photos (`PHOTO_DIR`), a report can have one photo of

@@ -185,7 +185,8 @@ changing it:
   each came as a reply or as a report, or the fit would count that snapshot
   twice. A Y/N that agrees with the label leaves it as it is, and a report
   with its own `lat`/`lon` is always a new row. A new way for a subscriber to
-  answer goes through it.
+  answer goes through it. Correcting a report (`member.correct_observation`)
+  changes its row in place, never its time or place, which chose the snapshot.
 - A report from the member page at one of the member's places links to the
   home snapshot of that place nearest in time. It is refused, not stored,
   when none is within 3 h (an unlinked label does nothing) and when the sun

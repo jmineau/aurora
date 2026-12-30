@@ -147,6 +147,7 @@ def test_the_route_list_is_what_this_file_expects():
         ("POST", "/api/member/signin"),
         ("POST", "/api/member/subscriptions"),
         ("POST", "/api/member/token"),
+        ("PUT", "/api/member/observations/1"),
         ("PUT", "/api/member/observations/1/photo"),
         ("PUT", "/api/member/observations/1/photo/public"),
     ]
@@ -1764,7 +1765,7 @@ def test_the_page_of_all_observations_is_served_like_the_member_page(api, on, pe
     assert f"var PHOTO_BYTES = {member._PHOTO_BYTES};" in shrink
     assert f"{photos._SIDE} / Math.max(pic.width, pic.height)" in shrink
     assert "shrinkPhoto(file, 0.8)" in js
-    assert '"/api/member/observations/" + o.id + "/photo"' in js
+    assert '"/api/member/observations/" + o.id + path' in js
     assert 'canvas.toBlob(done, "image/jpeg", quality)' in shrink
     assert 'id="photo-file"' in r.text and 'accept="image/*"' in r.text
     # The file box is inside its label, which is drawn as a button.
@@ -2342,6 +2343,59 @@ def shown(api) -> list[str]:
     return [
         n for n in names if api.get(f"/api/public/photos/{n}.jpg").status_code == 200
     ]
+
+
+def test_a_report_can_be_corrected_by_its_member_only(api, on, people, memory_db):
+    who, place = people[ME]
+    logged = sky(memory_db, place, NIGHT)
+    obs = Observation(
+        observed_at=NIGHT,
+        saw_aurora=True,
+        intensity=2,
+        note="a guess",
+        recipient=ME,
+        subscription_id=place.id,
+        alert_log_id=logged.id,
+        source="member_page",
+    )
+    memory_db.add(obs)
+    memory_db.commit()
+    path = f"/api/member/observations/{obs.id}"
+    right = {"saw_aurora": False, "intensity": 1, "clouds": "partly", "note": " "}
+
+    assert api.put(path, json=right).status_code == 401
+    r = api.put(path, headers=bearer(people[OTHER][0]), json=right)
+    assert r.status_code == 404
+    for wrong in ({"intensity": 1}, right | {"intensity": 4}, right | {"clouds": "x"}):
+        assert api.put(path, headers=bearer(who), json=wrong).status_code == 422
+    memory_db.refresh(obs)
+    assert (obs.saw_aurora, obs.intensity, obs.note) == (True, 2, "a guess")
+
+    # Not the time or the place, which chose the sky it is linked to.
+    moved = right | {"observed_at": "2026-01-14T07:00:00Z", "location": "Snowville"}
+    assert api.put(path, headers=bearer(who), json=moved).status_code == 204
+    memory_db.refresh(obs)
+    assert (obs.saw_aurora, obs.intensity, obs.clouds) == (False, 1, "partly")
+    assert obs.note is None
+    assert (obs.observed_at, obs.alert_log_id) == (NIGHT, logged.id)
+    assert (obs.subscription_id, obs.place) == (place.id, None)
+    assert memory_db.query(Observation).count() == 1
+
+
+def test_a_corrected_report_corrects_its_shared_photo(
+    api, on, people, memory_db, monkeypatch, shared
+):
+    monkeypatch.setattr(photos, "SessionLocal", lambda: memory_db)
+    monkeypatch.setattr(memory_db, "close", lambda: None)
+    r = api.put(
+        f"/api/member/observations/{shared.id}",
+        headers=bearer(people[ME][0]),
+        json={"saw_aurora": False, "intensity": 1},
+    )
+    assert r.status_code == 204
+    (listed,) = api.get("/api/public/photos?days=0").json()
+    assert (listed["saw_aurora"], listed["intensity"]) == (False, 1)
+    assert shown(api) == [shared.photo]
 
 
 @pytest.mark.parametrize("fails", ["write_public", "remove"])
