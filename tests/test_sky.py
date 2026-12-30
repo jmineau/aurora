@@ -340,45 +340,7 @@ class TestStars:
         assert out["range"] == [[1, 5], [0, 2], None, [1, 4], [0, 1]]
 
 
-class TestFaintestStar:
-    def test_moonlight_matches_the_published_example(self):
-        """Check specsim's example: sky 20° and moon 70° from the zenith, 50° apart, phase 0.25, k = 0.15."""
-        nl = sky.moonlight(20.0, 70.0, 50.0, 45.0, extinction=0.15)
-        assert sky._mag_arcsec2(nl) == pytest.approx(19.855, abs=0.001)
-
-    def test_brightness_units_go_both_ways(self):
-        assert sky._mag_arcsec2(sky._nanolamberts(21.3)) == pytest.approx(21.3)
-
-    def test_a_moonless_sky_is_the_light_pollution_alone(self):
-        assert sky.sky_brightness(1.0, -5.0, 0.0) == pytest.approx(22.0)
-        assert sky.sky_brightness(4.0, -5.0, 0.0) == pytest.approx(21.3)
-        assert sky.sky_brightness(9.0, -5.0, 0.0) == pytest.approx(17.5)
-
-    def test_the_moon_brightens_a_dark_sky_more_than_a_city_sky(self):
-        full_high = sky.sky_brightness(1.0, 60.0, 0.0)
-        assert 17.0 < full_high < 18.5  # about four magnitudes brighter than no moon
-        assert sky.sky_brightness(1.0, 60.0, 90.0) > full_high  # a half moon: less
-        assert sky.sky_brightness(1.0, 10.0, 0.0) > full_high  # a low moon: less
-        assert 17.5 - sky.sky_brightness(9.0, 60.0, 0.0) < 1.0
-
-    def test_limiting_magnitude_matches_the_published_table(self):
-        """https://en.wikipedia.org/wiki/Limiting_magnitude, "Limiting magnitudes with F = 2"."""
-        for sky_mag, limit in ((18.5, 5.0), (19.5, 5.3), (20.5, 5.7), (21.5, 6.0)):
-            assert sky.limiting_magnitude(sky_mag, -30.0) == pytest.approx(
-                limit, abs=0.06
-            )
-
-    def test_twilight_only_ever_hides_stars(self):
-        night = sky.limiting_magnitude(21.5, -18.0)
-        limits = [sky.limiting_magnitude(21.5, alt) for alt in range(-18, 13)]
-        assert limits == sorted(limits, reverse=True) and limits[0] == night
-        assert sky.limiting_magnitude(21.5, -6.0) == pytest.approx(1.5)
-        assert sky.limiting_magnitude(21.5, 0.0) == pytest.approx(-2.5)
-        # A sky brighter than twilight's rule keeps its own limit.
-        assert sky.limiting_magnitude(10.0, -17.0) == sky.limiting_magnitude(
-            10.0, -40.0
-        )
-
+class TestStarsInReach:
     def test_stars_in_reach(self):
         assert sky.stars_in_reach(-2.0) == 0
         assert sky.stars_in_reach(3.0) == 92  # half of the 184 to magnitude 3

@@ -86,23 +86,30 @@ The page and its model: [Meteor showers](meteors.md).
 - [ ] **No check against counts.** The rates were never compared with what
   observers reported for a place and night (the IMO's visual database has
   such counts).
-- [ ] **City skies.** The limiting-magnitude formula is extrapolated below
-  18 mag/arcsec², and gives a milder loss than Bortle's own magnitudes.
+- [ ] **City skies and twilight.** The limiting-magnitude formula is
+  extrapolated below 18 mag/arcsec², and gives a milder loss than Bortle's own
+  magnitudes. Twilight alone is brighter than that from the sun 10° down. The
+  sky chart shows the same limit.
 - [ ] **Shower table is the 2026 working list.** The IMO revises it each year;
   nothing reminds anyone to update `SHOWERS`. Outbursts the calendar
   predicts for single years are not in it.
 - [ ] **Leonid and Lyrid activity slopes** are not from Jenniskens's table.
 - [ ] Left out of the model: sporadic meteors, radiant drift, zenith
   attraction, haze, terrain, twilight at low elevation (the fit is from a
-  2600 m site, where twilight is about 30% fainter).
+  2600 m site, where twilight is about 30% fainter; the sky chart uses it too).
 
 ## The night sky
 
 - [~] **Sky chart.** A first draft is built ([what it shows](sky-chart.md)).
   - [ ] The constellation figures are this project's own, for 56 of the 88
     constellations, and were checked by eye on four charts only.
-  - [ ] Twilight is a rule of thumb. A measured twilight sky brightness would
-    replace it.
+  - [ ] With the sun less than 5° below the horizon the twilight fit is used
+    beyond its measurements, and with the sun up the faintest star the API
+    returns means nothing.
+  - [ ] The chart and the meteor page work out the height of the sun and the
+    moon with different code, so their faintest star differs by up to about
+    0.8 magnitudes in the minutes around moonrise and moonset, and by about
+    0.3 around sunrise and sunset.
   - [ ] One limiting magnitude for the whole sky: no extinction toward the
     horizon, no glare near the moon, no haze, and the forecast cloud is a
     number beside the chart, not drawn on it.
@@ -366,4 +373,5 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - REVOKE and OPTOUT stop SMS alerts; a member who reported the aurora is not alerted that someone else saw it; an alert spells ø, þ, ł and the like instead of dropping them; an email reply in HTML with a style block, or in a charset Python cannot read, is read, and HTML mail is read in one pass (#140).
 - The map goes on updating when its haze refresh fails, with a haze forecast up to a day old; "Best spots" says when it was scored and leaves the map after half an hour, and the meteor page dates its night and loads again after an hour (#141).
 - Live scoring also looks toward the equator, so places poleward of the oval still see it (#100).
+- The meteor page and the sky chart take the faintest star from one model, with the measured twilight on the sky chart too (#142).
 - A report is no longer stored, or moved, for an address that changed while its place was looked up; an id too large for the database is refused; the answer to a report leaves a form opened after it alone; and `opennight import` reads its template saved again by a spreadsheet program (a byte-order mark, the legend line in quotes), keeps a row whose note holds the word "example", and names a row with a number it cannot read instead of stopping (#143).

@@ -64,9 +64,7 @@ def scalar(value):
 
 
 def elevation_angle(
-    ground_distance_m: float,
-    height_m: float = DEFAULT_EMISSION_M,
-    radius_m: float = R_EARTH_M,
+    ground_distance_m: float, height_m: float = DEFAULT_EMISSION_M
 ) -> float:
     """
     Elevation angle (degrees) of an emission layer above the observer's horizon.
@@ -76,34 +74,28 @@ def elevation_angle(
     90° directly overhead (distance 0), decreasing to 0° at the geometric horizon
     and negative beyond it (below the horizon — not visible).
     """
-    gamma = ground_distance_m / radius_m  # earth-centre angle, radians
-    r = radius_m + height_m
+    gamma = ground_distance_m / R_EARTH_M  # earth-centre angle, radians
+    r = R_EARTH_M + height_m
     # Observer at (radius, 0); emission point at (r cos gamma, r sin gamma).
-    up = r * math.cos(gamma) - radius_m  # component along local vertical
+    up = r * math.cos(gamma) - R_EARTH_M  # component along local vertical
     along = r * math.sin(gamma)  # component along local horizontal
     return math.degrees(math.atan2(up, along))
 
 
-def max_visible_distance(
-    height_m: float = DEFAULT_EMISSION_M, radius_m: float = R_EARTH_M
-) -> float:
+def max_visible_distance(height_m: float = DEFAULT_EMISSION_M) -> float:
     """
     Ground distance at which the emission layer sits exactly on the horizon.
 
     Beyond this the aurora is geometrically below the horizon.  ~1180 km for a
     110 km emission height.
     """
-    gamma = math.acos(radius_m / (radius_m + height_m))
-    return radius_m * gamma
+    gamma = math.acos(R_EARTH_M / (R_EARTH_M + height_m))
+    return R_EARTH_M * gamma
 
 
-def sample_distances(
-    height_m: float,
-    step_m: float = 100_000.0,
-    radius_m: float = R_EARTH_M,
-) -> list[float]:
+def sample_distances(height_m: float, step_m: float = 100_000.0) -> list[float]:
     """Sight-line sampling distances from 0 out to the geometric horizon."""
-    d_max = max_visible_distance(height_m, radius_m)
+    d_max = max_visible_distance(height_m)
     n = int(d_max // step_m)
     return [step_m * i for i in range(n + 1)] + [d_max]
 
@@ -152,7 +144,6 @@ def destination_point(
     lon: float,
     bearing_deg: float,
     distance_m: float,
-    radius_m: float = R_EARTH_M,
 ) -> tuple[float, float]:
     """
     Great-circle destination from (lat, lon) travelling *distance_m* on *bearing*.
@@ -160,7 +151,7 @@ def destination_point(
     Spherical model — valid over the ~1000 km poleward reach where a flat-Earth
     offset would drift badly.  Returns (lat, lon) in degrees, lon in [-180, 180].
     """
-    delta = distance_m / radius_m
+    delta = distance_m / R_EARTH_M
     brg = math.radians(bearing_deg)
     phi1 = math.radians(lat)
     lam1 = math.radians(lon)
@@ -239,7 +230,6 @@ def visible_aurora(
     profile: list[tuple[float, float]],
     horizon_deg: float = 0.0,
     height_m: float = DEFAULT_EMISSION_M,
-    radius_m: float = R_EARTH_M,
 ) -> tuple[float, float | None]:
     """
     Reduce an OVATION profile along one bearing to what the observer can see.
@@ -255,7 +245,7 @@ def visible_aurora(
     best_prob = 0.0
     best_elev: float | None = None
     for distance_m, prob in profile:
-        elev = elevation_angle(distance_m, height_m, radius_m)
+        elev = elevation_angle(distance_m, height_m)
         if elev <= 0.0 or elev < gate:
             continue
         seen = prob * low_elevation_attenuation(elev)
@@ -270,7 +260,6 @@ def best_visible_aurora(
     equatorward: list[tuple[float, float]],
     horizon_deg: float = 0.0,
     height_m: float = DEFAULT_EMISSION_M,
-    radius_m: float = R_EARTH_M,
 ) -> tuple[float, float | None, bool]:
     """
     Pick the better visible aurora from a poleward and an equatorward profile.
@@ -279,9 +268,9 @@ def best_visible_aurora(
     the equatorward sight line takes a flat 0° horizon).  Ties go to *poleward*.
     Return ``(visible_probability, elevation_deg, equatorward_won)``.
     """
-    prob, elev = visible_aurora(poleward, horizon_deg, height_m, radius_m)
+    prob, elev = visible_aurora(poleward, horizon_deg, height_m)
     if equatorward:
-        eq_prob, eq_elev = visible_aurora(equatorward, 0.0, height_m, radius_m)
+        eq_prob, eq_elev = visible_aurora(equatorward, 0.0, height_m)
         if eq_prob > prob:
             return eq_prob, eq_elev, True
     return prob, elev, False

@@ -136,15 +136,12 @@ class AuroraChecker:
 
     If a fitted calibration (data/calibration.json) is present it is loaded and
     used to report a calibrated P(saw aurora); otherwise scoring falls back to the
-    hand-tuned weighted product.  Call reload_calibration() after re-fitting.
+    hand-tuned weighted product.  The file is read once, here: restart the
+    server after a new fit.
     """
 
     def __init__(self) -> None:
         self.calibration: Calibration | None = Calibration.load()
-
-    def reload_calibration(self) -> None:
-        """Re-read data/calibration.json (e.g. after running opennight calibrate)."""
-        self.calibration = Calibration.load()
 
     async def prefetch(self, points: list[tuple[float, float]]) -> None:
         """
