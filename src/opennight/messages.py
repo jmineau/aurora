@@ -276,7 +276,7 @@ def format_email_changed(new_address: str, undo_link: str) -> str:
     """Body of the notice to the old address after a change; *new_address* is masked."""
     return (
         f"Your {NAME} aurora alerts now go to {new_address} and no longer to this "
-        "address.  The change was made from your alerts page and confirmed "
+        "address.  The change was made from your My sky page and confirmed "
         "from the new address.  Sign-in codes now go there too.\n\n"
         "If that is what you wanted, do nothing.\n\n"
         "If you did not do this, or it was a mistake, open this link within "
