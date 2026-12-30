@@ -834,6 +834,30 @@ class TestCycle:
         assert len(cycle.sent) == 1 and len(cycle.meteo.calls) == calls
         assert cycle.db.query(AlertLog).count() == 3
 
+    async def test_a_failed_reach_write_keeps_the_home_snapshot(self, cycle, locked):
+        cycle.add_sub()
+        locked("INSERT INTO reach_sites")
+        await cycle.run()
+        (row,) = cycle.db.query(AlertLog).all()
+        assert row.site_id is None and cycle.sent == []
+
+    async def test_the_site_is_read_before_the_thread_that_names_it(
+        self, cycle, monkeypatch
+    ):
+        # A read in that thread would leave the connection with its 30 s lock wait.
+        from sqlalchemy import inspect
+
+        unread, real = [], reach.site_label
+
+        def _label(pick):
+            unread.append(set(inspect(pick.site).expired_attributes))
+            return real(pick)
+
+        monkeypatch.setattr(reach, "site_label", _label)
+        cycle.add_sub()
+        await cycle.run()
+        assert unread == [set()]
+
     async def test_alert_gives_the_road_point(self, cycle, monkeypatch):
         monkeypatch.setattr(settings, "osrm_url", "http://osrm.test")
         cycle.add_sub()

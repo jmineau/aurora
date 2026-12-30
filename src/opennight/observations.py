@@ -150,7 +150,7 @@ def _replied_alert_snapshot(
         .order_by(AlertLog.checked_at.desc(), AlertLog.id.desc())
         .first()
     )
-    # Set on every attempt, just before that cycle's snapshot is logged.
+    # Set on every attempt, before the send; that cycle's snapshot is logged after it.
     last_attempt = (
         db.query(func.max(Subscription.last_alerted_at))
         .filter(Subscription.id.in_(sub_ids))
