@@ -125,6 +125,7 @@ select { padding: 6px 10px; }
   position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 900;
   display: flex; align-items: center; gap: 28px; padding: 10px 18px;
 }
+#dock .stat { align-self: flex-start; }   /* labels on one line: Kp has a link below that the oval lacks */
 #kp-chart { flex: 1 1 200px; min-width: 0; max-width: 560px; }
 .map-key { flex: 0 1 330px; margin-left: auto; font-size: 12px; }
 
@@ -157,6 +158,8 @@ select { padding: 6px 10px; }
 .swatch.oval { background: var(--oval); opacity: .55; }
 .legend-note { color: var(--text-2); margin-top: 4px; }
 .legend-note:empty { display: none; }
+#photos-row { display: grid; grid-template-columns: auto auto; }
+#photos-note { grid-column: 1 / -1; margin: 0; }
 #cloud-time { flex: none; min-width: 7em; text-align: right; }
 #photos-range { min-height: 32px; padding: 2px 6px; font-size: 12px; }
 
