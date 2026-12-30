@@ -66,7 +66,8 @@ The map fills the window, with cards on it.
   can answer "the map is being prepared" while it fetches the weather and scores
   every cell (about 10 seconds on a Raspberry Pi 4); the page retries by itself.
   The grid is then cached for 15 minutes, its cloud forecast for an hour and its
-  aerosol forecast for six. After a quiet spell the page shows the last map with
+  aerosol forecast for six (up to a day while Open-Meteo does not answer, so the
+  rest of the map still updates). After a quiet spell the page shows the last map with
   "Updating the map…" until the new one is ready.
 - **A cell is 28 km wide.** Cloud, ground height and light pollution are its own,
   but a valley narrower than that shows only when you check the point. The aurora

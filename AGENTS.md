@@ -405,7 +405,10 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   hour instead (`factors/gfs.py`), because Open-Meteo counts every cell as a call;
   only its haze comes from Open-Meteo, at coarse points kept for six hours.
 - A failed refresh falls back to the older forecast while it is under 6 h old and
-  covers the hour; the map serves its previous grid as stale instead. The next try
+  covers the hour; the map's haze while it is under a day old
+  (`grid.AOD_STALE_LIMIT_S`: a cache's `stale_limit_s` must be more than its
+  `ttl_s`, or no forecast ever stands in). When a build of the map fails, it
+  serves its previous grid as stale. The next try
   is a minute later, not at the next check of the cycle. A GFS file holds one
   hour, so the map marks a grid made with an older one as stale. The NOAA
   caches fall back the same way (OVATION 1 h, Kp 30 min, the Kp outlook 6 h).
