@@ -43,7 +43,7 @@ import logging
 import secrets
 import time
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import (
@@ -58,6 +58,7 @@ from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     Field,
     field_validator,
     model_validator,
@@ -314,6 +315,17 @@ class Spot(BaseModel):
     lon: float = Field(ge=-180, le=180)
 
 
+def _not_only_a_date(value: object) -> object:
+    # It would be read as midnight, an hour nobody gave.
+    if isinstance(value, str) and len(value.strip()) <= len("2026-01-15"):
+        raise ValueError("Give a date and a time.")
+    return value
+
+
+LookedAt = Annotated[dt.datetime, BeforeValidator(_not_only_a_date)]
+"""When they looked.  A time without a UTC offset is the local time at the place."""
+
+
 class AnswerIn(BaseModel):
     """What the member saw: the part of a report they can correct later."""
 
@@ -336,16 +348,7 @@ class ObservationIn(AnswerIn):
     """a place name or "lat,lon" anywhere else."""
     spot: Spot | None = None
     """Where ``location`` is, when it was picked from the suggestions."""
-    observed_at: dt.datetime
-    """When they looked.  A time without a UTC offset is the local time at the place."""
-
-    @field_validator("observed_at", mode="before")
-    @classmethod
-    def _not_only_a_date(cls, value: object) -> object:
-        # It would be read as midnight, an hour nobody gave.
-        if isinstance(value, str) and len(value.strip()) <= len("2026-01-15"):
-            raise ValueError("Give a date and a time.")
-        return value
+    observed_at: LookedAt
 
     @model_validator(mode="after")
     def _one_place(self) -> ObservationIn:
@@ -353,6 +356,15 @@ class ObservationIn(AnswerIn):
         if sum(p is not None for p in places) != 1:
             raise ValueError("Give subscription_id, alert_id or location: one of them.")
         return self
+
+
+class EditIn(AnswerIn):
+    """A corrected report.  Only one from somewhere else takes the time and the place."""
+
+    location: str | None = Field(default=None, min_length=2, max_length=200)
+    spot: Spot | None = None
+    observed_at: LookedAt | None = None
+    """Left out, as is the place, when it stays."""
 
 
 class SkyOut(BaseModel):
@@ -387,6 +399,8 @@ class ObservationOut(BaseModel):
     """Where they stood: the report's own place, else the subscription's."""
     sky: SkyOut | None
     """None while not linked."""
+    elsewhere: bool
+    """A report from a typed place: its time and place can be corrected."""
     id: int
     photo: bool | None
     """Whether the report has a photo; None when this server keeps no photos."""
@@ -569,6 +583,7 @@ def _observations_out(
                 linked=logged is not None,
                 lat=lat,
                 lon=lon,
+                elsewhere=_elsewhere(obs),
                 id=obs.id,
                 photo=obs.photo is not None if settings.photo_dir else None,
                 public=obs.photo_public_at is not None,
@@ -1071,6 +1086,10 @@ def _photos_away() -> HTTPException:
     return HTTPException(status_code=503, detail="Photos are not available right now.")
 
 
+def _elsewhere(obs: Observation) -> bool:
+    return obs.subscription_id is None and obs.lat is not None
+
+
 def _my_observation(db: Session, member: Recipient, observation_id: int) -> Observation:
     obs = (
         db.query(Observation)
@@ -1088,26 +1107,80 @@ def _my_observation(db: Session, member: Recipient, observation_id: int) -> Obse
 @router.put(
     "/observations/{observation_id}",
     status_code=204,
-    summary="Correct what I saw in one of my reports.",
+    summary="Correct one of my reports.",
 )
 def correct_observation(
     observation_id: int,
-    req: AnswerIn,
+    req: EditIn,
     member: Recipient = Depends(require_member),
     db: Session = Depends(get_db),
 ):
     """
-    Replace the answer and the note; the time, the place and the photo stay.
+    Replace the answer and the note, and the time and the place when given.
 
-    So the report keeps the snapshot it is linked to, and stays its one label.
+    Those two chose the sky the report is linked to, so only a report from
+    somewhere else takes them: it waits for its conditions again, as a new one.
     """
     obs = _my_observation(db, member, observation_id)
+    if req.observed_at is not None or req.location is not None:
+        _move_report(db, member, obs, req)
     obs.saw_aurora, obs.intensity = req.saw_aurora, req.intensity
     obs.clouds, obs.note = req.clouds, req.note or None
     db.commit()
     # Read again after the commit: the photo may have been shared meanwhile.
     if obs.photo_public_at is not None:
-        photos.refresh()  # its caption says what was seen
+        photos.refresh()  # it says what was seen, when and about where
+
+
+def _move_report(db: Session, member: Recipient, obs: Observation, req: EditIn) -> None:
+    """Give a report from somewhere else another time or place; the caller commits."""
+    if not _elsewhere(obs) or obs.lat is None or obs.lon is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Only a report from somewhere else can get another time or place. "
+            "Delete this one and report the night again.",
+        )
+    # As a new report, with what is not given as it was.
+    here = Spot(lat=obs.lat, lon=obs.lon)
+    _, lat, lon, when, *_rest = _place_and_time(
+        db,
+        member,
+        ObservationIn(
+            location=req.location or f"{obs.lat},{obs.lon}",
+            spot=req.spot if req.location else here,
+            observed_at=req.observed_at or obs.observed_at.replace(tzinfo=dt.UTC),
+            saw_aurora=req.saw_aurora,
+        ),
+    )
+    same_sky = observations.same_hour(db, member.address, lat, lon, when)
+    if same_sky.filter(Observation.id != obs.id).first():
+        raise HTTPException(
+            status_code=409,
+            detail="You already have a report for that place and hour. "
+            "Edit or delete that one.",
+        )
+    if same_sky.filter(Observation.id == obs.id).first() is None:
+        obs.alert_log_id = None  # backfill.link_pending looks the new sky up
+    obs.lat, obs.lon, obs.observed_at = lat, lon, when
+    obs.place = req.location or obs.place
+
+
+@router.delete(
+    "/observations/{observation_id}",
+    status_code=204,
+    summary="Delete one of my reports, and its photo.",
+)
+def delete_observation(
+    observation_id: int,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    with photos.lock:
+        obs = _my_observation(db, member, observation_id)
+        if obs.photo:
+            _remove_photo(db, obs, _photo_dir())
+        db.delete(obs)
+        db.commit()
 
 
 async def _photo_body(
@@ -1228,6 +1301,28 @@ def get_photo(
     return Response(data, media_type="image/jpeg", headers=_NO_STORE)
 
 
+def _remove_photo(db: Session, obs: Observation, folder: Path) -> None:
+    """Take *obs*'s photo off the list and the drive, or raise a 503; the caller commits."""
+    old, was_public = obs.photo, obs.photo_public_at is not None
+    obs.photo = obs.photo_public_at = None
+    db.flush()
+    try:
+        # The row last: while it names the photo, its member can try again.
+        if was_public:
+            photos.write_public(db, folder)
+        if old:
+            photos.remove(folder, old)
+    except OSError as exc:
+        db.rollback()
+        log.warning("Could not remove a photo from %s: %s", folder, exc)
+        if was_public:
+            # The report still says public, so the list must too, now and
+            # not whenever it is next written.
+            with contextlib.suppress(OSError):
+                photos.write_public(db, folder)
+        raise _photos_away() from None
+
+
 @router.delete(
     "/observations/{observation_id}/photo",
     status_code=204,
@@ -1242,24 +1337,7 @@ def delete_photo(
     folder = _photo_dir()
     with photos.lock:
         obs = _my_observation(db, member, observation_id)
-        old, was_public = obs.photo, obs.photo_public_at is not None
-        obs.photo = obs.photo_public_at = None
-        db.flush()
-        try:
-            # The row last: while it names the photo, its member can try again.
-            if was_public:
-                photos.write_public(db, folder)
-            if old:
-                photos.remove(folder, old)
-        except OSError as exc:
-            db.rollback()
-            log.warning("Could not remove a photo from %s: %s", folder, exc)
-            if was_public:
-                # The report still says public, so the list must too, now and
-                # not whenever it is next written.
-                with contextlib.suppress(OSError):
-                    photos.write_public(db, folder)
-            raise _photos_away() from None
+        _remove_photo(db, obs, folder)
         db.commit()
 
 
@@ -1361,35 +1439,10 @@ def _refuse_unusable(
         )
 
 
-@router.post(
-    "/observations",
-    response_model=list[ObservationOut],
-    status_code=201,
-    summary="Report whether I saw the aurora, at one of my places or elsewhere. Returns my last reports.",
-)
-def report_observation(
-    req: ObservationIn,
-    response: Response,
-    member: Recipient = Depends(require_member),
-    db: Session = Depends(get_db),
-):
-    """
-    Store what the member saw as a label for the conditions of that time.
-
-    At one of their own places the label goes on the snapshot logged for it
-    nearest in time, and replaces the member's earlier one on it.  At the site
-    an alert sent them to it goes on that alert's snapshot, as a Y/N reply
-    would.  Anywhere else nothing was logged: the report is stored with its
-    coordinates and ``backfill.link_pending`` reconstructs the conditions later.
-
-    Nothing is stored for a time the fit could not use: in the future, before
-    the weather archive starts, in daylight, or, at one of their places, with
-    no snapshot within reach (a place is logged only while its alerts are on).
-    At their places and an alert's site it must also be in the last 7 days.
-
-    ``Location`` names the stored report, for its photo: an old night is not
-    among the last reports in the answer.
-    """
+def _place_and_time(
+    db: Session, member: Recipient, req: ObservationIn
+) -> tuple[str, float, float, dt.datetime, Subscription | None, AlertLog | None]:
+    """Find where and when (UTC, naive) a report is about; 4xx when the fit could not use it."""
     observed_at = req.observed_at
     local = observed_at.tzinfo is None
     if local:
@@ -1434,6 +1487,39 @@ def report_observation(
             status_code=422,
             detail=f"The sun was up at {name} then. Check the date and the time.",
         )
+    return name, lat, lon, when, sub, alert
+
+
+@router.post(
+    "/observations",
+    response_model=list[ObservationOut],
+    status_code=201,
+    summary="Report whether I saw the aurora, at one of my places or elsewhere. Returns my last reports.",
+)
+def report_observation(
+    req: ObservationIn,
+    response: Response,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Store what the member saw as a label for the conditions of that time.
+
+    At one of their own places the label goes on the snapshot logged for it
+    nearest in time, and replaces the member's earlier one on it.  At the site
+    an alert sent them to it goes on that alert's snapshot, as a Y/N reply
+    would.  Anywhere else nothing was logged: the report is stored with its
+    coordinates and ``backfill.link_pending`` reconstructs the conditions later.
+
+    Nothing is stored for a time the fit could not use: in the future, before
+    the weather archive starts, in daylight, or, at one of their places, with
+    no snapshot within reach (a place is logged only while its alerts are on).
+    At their places and an alert's site it must also be in the last 7 days.
+
+    ``Location`` names the stored report, for its photo: an old night is not
+    among the last reports in the answer.
+    """
+    name, lat, lon, when, sub, alert = _place_and_time(db, member, req)
     if sub is not None and observations.nearest_snapshot(db, [sub.id], when) is None:
         raise HTTPException(
             status_code=409,

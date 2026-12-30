@@ -108,8 +108,10 @@ the server gave at that time, and your note. Click a report's time for its
 detail: the place and its coordinates, the clouds you saw, your note, and the sky the server has
 for it (score, cloud toward the aurora, Kp, moonlight, and whether it was
 logged that night or looked up later). "Edit" there changes what
-you saw, the sky and the note. The time and the place stay as they were
-reported.
+you saw, the sky and the note, and for a report from "Somewhere else" the time
+and the place too, by the same rules as a new report: with another hour or
+place it waits for its sky again. The other reports are tied to what the server
+logged at that time and place. "Delete" removes a report and its photo for good.
 
 (a-photo-of-the-night)=
 If the server's host keeps photos (`PHOTO_DIR`), a report can have one photo of

@@ -41,7 +41,7 @@ datetime-hygiene item in docs/roadmap.md).
 import datetime as dt
 
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
 
 from opennight.db import AlertLog, Observation, Subscription, utcnow
 
@@ -161,6 +161,34 @@ def _replied_alert_snapshot(
     return snapshot
 
 
+def same_hour(
+    db: Session,
+    recipient: str | None,
+    lat: float | None,
+    lon: float | None,
+    when: dt.datetime,
+) -> Query[Observation]:
+    """
+    Select the recipient's reports from somewhere else about one sky, newest first.
+
+    The archives are hourly and take the hour at or before a time
+    (openmeteo.hour_index), so one clock hour at one place is one sky.
+    """
+    hour = when.replace(minute=0, second=0, microsecond=0)
+    return (
+        db.query(Observation)
+        .filter(
+            Observation.recipient == recipient,
+            Observation.subscription_id.is_(None),
+            Observation.lat == lat,
+            Observation.lon == lon,
+            Observation.observed_at >= hour,
+            Observation.observed_at < hour + dt.timedelta(hours=1),
+        )
+        .order_by(Observation.id.desc())
+    )
+
+
 def record_observation(
     db: Session,
     *,
@@ -213,17 +241,8 @@ def record_observation(
         .order_by(Observation.id.desc())
     )
     if link == "later":
-        # Never a subscription's snapshot: this is somewhere else.  The
-        # archives are hourly and take the hour at or before a time
-        # (openmeteo.hour_index), so one clock hour is one sky.
-        hour = observed_at.replace(minute=0, second=0, microsecond=0)
-        earlier = mine.filter(
-            Observation.subscription_id.is_(None),
-            Observation.lat == lat,
-            Observation.lon == lon,
-            Observation.observed_at >= hour,
-            Observation.observed_at < hour + dt.timedelta(hours=1),
-        ).first()
+        # Never a subscription's snapshot: this is somewhere else.
+        earlier = same_hour(db, recipient, lat, lon, observed_at).first()
     elif alert is not None or link == "reply" or not names_place:
         # A "nearest" report that names its own place is not about any snapshot
         # logged here: it waits for its own (backfill.link_pending).

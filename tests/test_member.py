@@ -129,6 +129,7 @@ def sent() -> list:
 
 def test_the_route_list_is_what_this_file_expects():
     assert ROUTES == [
+        ("DELETE", "/api/member/observations/1"),
         ("DELETE", "/api/member/observations/1/photo"),
         ("DELETE", "/api/member/observations/1/photo/public"),
         ("DELETE", "/api/member/subscriptions/1"),
@@ -435,6 +436,7 @@ def test_a_report_labels_the_nearest_snapshot_of_that_place(
             "clouds": "partly",
             "note": "thin cloud",
             "linked": True,
+            "elsewhere": False,
             "id": memory_db.query(Observation).one().id,
             "photo": None,
             "public": False,
@@ -683,6 +685,7 @@ def test_a_report_somewhere_else_waits_for_its_conditions(
             "clouds": None,
             "note": "pillars",
             "linked": False,
+            "elsewhere": True,
             "id": memory_db.query(Observation).one().id,
             "photo": None,
             "public": False,
@@ -907,6 +910,7 @@ def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
             "clouds": None,
             "note": "mine 0",
             "linked": True,
+            "elsewhere": False,
             "id": memory_db.query(Observation).filter_by(note="mine 0").one().id,
             "photo": None,
             "public": False,
@@ -2373,14 +2377,88 @@ def test_a_report_can_be_corrected_by_its_member_only(api, on, people, memory_db
     assert (obs.saw_aurora, obs.intensity, obs.note) == (True, 2, "a guess")
 
     # Not the time or the place, which chose the sky it is linked to.
-    moved = right | {"observed_at": "2026-01-14T07:00:00Z", "location": "Snowville"}
-    assert api.put(path, headers=bearer(who), json=moved).status_code == 204
+    for moved in ({"observed_at": "2026-01-14T07:00:00Z"}, {"location": "Snowville"}):
+        r = api.put(path, headers=bearer(who), json=right | moved)
+        assert r.status_code == 422 and "somewhere else" in r.json()["detail"]
+    memory_db.refresh(obs)
+    assert obs.saw_aurora is True
+    assert api.put(path, headers=bearer(who), json=right).status_code == 204
     memory_db.refresh(obs)
     assert (obs.saw_aurora, obs.intensity, obs.clouds) == (False, 1, "partly")
     assert obs.note is None
     assert (obs.observed_at, obs.alert_log_id) == (NIGHT, logged.id)
     assert (obs.subscription_id, obs.place) == (place.id, None)
     assert memory_db.query(Observation).count() == 1
+
+
+def test_a_report_from_somewhere_else_can_be_moved(
+    api, on, night, places, people, memory_db
+):
+    who = people[ME][0]
+    (listed,) = elsewhere(api, who, intensity=1).json()
+    assert listed["elsewhere"] is True
+    obs = memory_db.query(Observation).one()
+    logged = AlertLog(checked_at=NIGHT, backfilled=True)
+    memory_db.add(logged)
+    memory_db.flush()
+    obs.alert_log_id = logged.id
+    memory_db.commit()
+
+    def move(status=204, **body):
+        r = api.put(
+            f"/api/member/observations/{obs.id}",
+            headers=bearer(who),
+            json={"saw_aurora": True, "intensity": 1} | body,
+        )
+        assert r.status_code == status, r.text
+        memory_db.refresh(obs)
+        return r
+
+    # The same clock hour is the same sky.
+    move(observed_at="2026-01-15T00:10")
+    assert obs.observed_at == NIGHT + dt.timedelta(minutes=10)
+    assert obs.alert_log_id == logged.id
+    # Another hour, and another place, wait for theirs.
+    move(observed_at="2026-01-14T22:30")
+    assert obs.observed_at == NIGHT - dt.timedelta(minutes=90)
+    assert (obs.alert_log_id, obs.lat, obs.lon) == (None, *SNOWVILLE)
+    obs.alert_log_id = logged.id
+    memory_db.commit()
+    spot = {"lat": 45.94, "lon": -90.45}
+    move(location="Park Falls", spot=spot, observed_at="2026-01-14T22:30")
+    # Half past ten there, an hour ahead of Utah.
+    assert obs.observed_at == NIGHT - dt.timedelta(minutes=150)
+    assert (obs.lat, obs.lon, obs.place) == (45.94, -90.45, "Park Falls")
+    assert obs.alert_log_id is None
+
+    # Held to the rules of a new report, and nothing is changed on a refusal.
+    kept = obs.observed_at
+    for wrong in ("2026-01-14T12:00", "2027-01-14T22:30", "1939-01-14T22:30"):
+        move(422, observed_at=wrong, saw_aurora=False)
+    move(422, observed_at="2026-01-14")
+    # One label for one place and hour.
+    elsewhere(api, who, "45.94,-90.45", NIGHT - 5 * HOUR)
+    r = move(409, observed_at=f"{(NIGHT - 5 * HOUR).isoformat()}Z")
+    assert "already have a report" in r.json()["detail"]
+    assert (obs.observed_at, obs.saw_aurora) == (kept, True)
+
+
+def test_a_report_can_be_deleted_by_its_member_only(
+    api, on, people, memory_db, shared, monkeypatch, tmp_path
+):
+    path = f"/api/member/observations/{shared.id}"
+    me, name = bearer(people[ME][0]), shared.photo
+    assert api.delete(path, headers=bearer(people[OTHER][0])).status_code == 404
+    # A photo that cannot be deleted keeps its report, still shown.
+    with monkeypatch.context() as failing:
+        failing.setattr(photos, "remove", broken)
+        assert api.delete(path, headers=me).status_code == 503
+    assert shown(api) == [name]
+
+    assert api.delete(path, headers=me).status_code == 204
+    assert memory_db.query(Observation).count() == 0
+    assert shown(api) == [] and not list(tmp_path.glob("*.jpg"))
+    assert api.delete(path, headers=me).status_code == 404
 
 
 def test_a_corrected_report_corrects_its_shared_photo(

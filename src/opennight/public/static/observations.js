@@ -91,10 +91,26 @@
   choices("edit-clouds", "Not sure", CLOUDS);
   function editing(on) {
     $("edit").hidden = !on;
-    $("edit-open").hidden = on;
+    $("edit-bar").hidden = on;
     $("edit-problem").textContent = "";
   }
+  // The time as the date box takes it, "2026-10-31T01:31": Swedish writes dates that way.
+  function boxed(o) {
+    try {
+      return new Date(o.observed_at).toLocaleString("sv-SE", {
+        dateStyle: "short", timeStyle: "short", timeZone: o.timezone || undefined
+      }).replace(" ", "T");
+    } catch (e) { return ""; }
+  }
   $("edit-open").addEventListener("click", function () {
+    // The other reports are tied to what the server logged at that time and place.
+    ["edit-where", "edit-when"].forEach(function (id) {
+      $(id).parentNode.hidden = !shown.elsewhere;
+      $(id).required = shown.elsewhere;
+    });
+    $("edit-where").value = shown.place;
+    $("edit-where").picked = null;
+    $("edit-when").value = boxed(shown);
     var saw = (shown.saw_aurora ? "y" : "n") + shown.intensity;
     // A Y or N reply has no strength: "Choose".
     $("edit-saw").value = SAW[saw] ? saw : "";
@@ -114,10 +130,21 @@
       clouds: $("edit-clouds").value || null,
       note: $("edit-note").value.trim() || null
     };
+    var where = $("edit-where").value.trim(), when = $("edit-when").value, picked = $("edit-where").picked;
+    var moved = where !== o.place || picked, saved = false;
+    if (o.elsewhere && (moved || when !== boxed(o))) {
+      // The time is local, so a new place needs it too.  An old one is not looked up again.
+      answer.observed_at = when;
+      if (moved) {
+        answer.location = where;
+        answer.spot = picked || undefined;
+      }
+    }
     button.disabled = true;
     send("PUT", o, JSON.stringify(answer), "").then(function () {
-      Object.assign(o, answer);
-      draw();
+      saved = true;
+      return load().catch(function () { throw new Error("Saved. Reload the page to see it."); });
+    }).then(function () {
       if (shown !== o) return;
       facts(o);
       editing(false);
@@ -125,8 +152,22 @@
       $("edit-open").focus();
     }).catch(function (e) {
       if (shown === o) $("edit-problem").textContent = e.message;
-      else $("message").textContent = "Your correction was not saved. " + e.message;
+      else $("message").textContent = (saved ? "" : "Your correction was not saved. ") + e.message;
     }).then(function () { button.disabled = false; });
+  });
+
+  $("delete").addEventListener("click", function () {
+    var o = shown;
+    if (!confirm("Delete this report" + (o.photo ? " and its photo" : "") + "? This cannot be undone.")) return;
+    this.disabled = true;
+    send("DELETE", o, undefined, "").then(function () {
+      all = all.filter(function (x) { return x.id !== o.id; });
+      draw();
+      if (shown === o) $("detail").close();
+      $("message").textContent = "Deleted your report of " + when(o) + ".";
+    }).catch(function (e) {
+      (shown === o ? $("edit-problem") : $("message")).textContent = "Not deleted. " + e.message;
+    }).then(function () { $("delete").disabled = false; });
   });
 
   // ── The report's one photo ────────────────────────────────────────────────
@@ -274,17 +315,23 @@
   // "Show all" and the back button change only the part after #.
   window.addEventListener("hashchange", draw);
 
-  fetch("/api/member/observations", {
-    headers: { Accept: "application/json", Authorization: "Bearer " + token },
-    cache: "no-store"
-  }).then(function (r) {
-    // /account signs out a token that no longer works, and shows the sign-in form.
-    if (r.status === 401) { location.replace("/account"); return null; }
-    if (!r.ok) throw new Error("That did not work (HTTP " + r.status + ").");
-    return r.json();
-  }).then(function (list) {
-    if (!list) return;
-    all = list;
-    draw();
-  }).catch(function (e) { $("message").textContent = e.message; });
+  // Read them all, into the objects that are already there: the detail holds one.
+  function load() {
+    return fetch("/api/member/observations", {
+      headers: { Accept: "application/json", Authorization: "Bearer " + token },
+      cache: "no-store"
+    }).then(function (r) {
+      // /account signs out a token that no longer works, and shows the sign-in form.
+      if (r.status === 401) { location.replace("/account"); return null; }
+      if (!r.ok) throw new Error("That did not work (HTTP " + r.status + ").");
+      return r.json();
+    }).then(function (list) {
+      if (!list) return;
+      var old = {};
+      all.forEach(function (o) { old[o.id] = o; });
+      all = list.map(function (o) { return Object.assign(old[o.id] || {}, o); });
+      draw();
+    });
+  }
+  load().catch(function (e) { $("message").textContent = e.message; });
 })();

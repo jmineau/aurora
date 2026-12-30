@@ -38,8 +38,13 @@
   <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
   <h2 id="detail-title"></h2>
   <dl id="detail-list"></dl>
-  <button type="button" class="btn" id="edit-open">Edit</button>
+  <div class="actions" id="edit-bar">
+    <button type="button" class="btn" id="edit-open">Edit</button>
+    <button type="button" class="btn" id="delete">Delete</button>
+  </div>
   <form class="place" id="edit" hidden>
+    <label class="grow">Where you stood <input id="edit-where" type="text" data-places autocomplete="off" minlength="2" maxlength="200"></label>
+    <label>When you looked (local time there) <input id="edit-when" type="datetime-local"></label>
     <label>What you saw <select id="edit-saw" required></select></label>
     <label>The sky where you looked <select id="edit-clouds"></select></label>
     <label class="grow">Note (optional) <input id="edit-note" type="text" maxlength="500"></label>
@@ -82,6 +87,7 @@
 </dialog>
 <script src="/static/nav.js"></script>
 <script src="/static/photo.js"></script>
+<script src="/static/places.js"></script>
 <script src="/static/observations.js"></script>
 </body>
 </html>

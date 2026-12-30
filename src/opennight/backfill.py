@@ -266,9 +266,12 @@ async def link_pending(
             lines.append(f"left out (the sun was up): {where}")
             continue
         try:
-            factors = await reconstruct_factors(
-                client, obs.lat, obs.lon, obs.observed_at
-            )
+            asked = (obs.lat, obs.lon, obs.observed_at)
+            factors = await reconstruct_factors(client, *asked)
+            # Its member may have moved or deleted the report meanwhile.
+            db.refresh(obs)
+            if (obs.lat, obs.lon, obs.observed_at) != asked:
+                raise ValueError("the report was changed")
             obs.alert_log_id = _reconstructed(db, obs.observed_at, factors).id
             db.commit()
         except Exception as exc:  # keep going; most often the archive lags

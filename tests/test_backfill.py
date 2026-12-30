@@ -228,6 +228,36 @@ class TestLinkPending:
         assert line.startswith("still waiting:") and "no archived cloud cover" in line
         assert row.alert_log_id is None and memory_db.query(AlertLog).count() == 0
 
+    @pytest.mark.parametrize("deleted", [False, True])
+    def test_a_report_changed_during_its_look_up_is_not_linked(
+        self, memory_db, monkeypatch, deleted
+    ):
+        import asyncio
+
+        import opennight.backfill as bf
+        from opennight.factors.weather import WeatherResult
+
+        _stub_fetches(monkeypatch, WeatherResult(0, 0, 0, 0, 6.0, 0, 0, 0, 0))
+        row = Observation(observed_at=JULY3, saw_aurora=False, lat=41.7, lon=-112.7)
+        memory_db.add(row)
+        memory_db.commit()
+        same = memory_db.query(Observation).filter_by(id=row.id)
+        answer = bf.fetch_weather_archive
+
+        async def its_member_was_faster(client, lat, lon, when):
+            if deleted:
+                same.delete(synchronize_session=False)
+            else:
+                same.update({"lat": 45.9}, synchronize_session=False)
+            memory_db.commit()
+            return await answer(client, lat, lon, when)
+
+        monkeypatch.setattr(bf, "fetch_weather_archive", its_member_was_faster)
+        (line,) = asyncio.run(link_pending(memory_db, None))
+        assert line.startswith("still waiting:")
+        assert memory_db.query(AlertLog).count() == 0
+        assert same.count() == (0 if deleted else 1)
+
     def test_a_report_is_not_linked_without_kp_or_in_daylight(
         self, memory_db, monkeypatch
     ):
