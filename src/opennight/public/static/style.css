@@ -63,7 +63,7 @@ input { accent-color: var(--accent); }
   .map-page .menu { box-shadow: var(--shadow); }
   .menu + .tabs {
     position: absolute; top: 62px; right: max(12px, env(safe-area-inset-right)); z-index: 3; flex-direction: column; min-width: 190px;
-    max-height: calc(100vh - 74px); overflow-y: auto; box-shadow: var(--shadow);
+    max-height: calc(100vh - 74px); max-height: calc(100dvh - 74px); overflow-y: auto; box-shadow: var(--shadow);
   }
   .menu[aria-expanded="false"] + .tabs { display: none; }
   .tabs a { flex: none; gap: 12px; font-size: 16px; }

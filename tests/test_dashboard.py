@@ -2144,7 +2144,7 @@ def _run_node(script: str) -> dict:
 # As much of a page as nav.js touches: the links, and what is put before them.
 _HEADER = """
 const on = {}, attrs = {}, button = { setAttribute(k, v) { attrs[k] = v; },
-  getAttribute: k => attrs[k], focus() { button.focused = true; } };
+  getAttribute: k => attrs[k], closest: () => null, focus() { button.focused = true; } };
 const nav = { querySelector: () => ({ textContent: "Sky chart" }),
   parentNode: { insertBefore(b, n) { if (b === button && n === nav) button.placed = true; } } };
 globalThis.document = { querySelector: () => nav, createElement: () => button,
@@ -2160,14 +2160,18 @@ def test_the_menu_opens_and_closes():
         + (common.STATIC_DIR / "nav.js").read_text()
         + "const seen = [], now = () => seen.push(attrs['aria-expanded']);"
         "now(); on.click({ target: button }); now(); on.click({ target: button }); now();"
-        "on.click({ target: button }); on.click({ target: nav }); now();"
+        "on.click({ target: button });"
+        "let stopped = 0; const tap = { target: { closest: s => s === '#map' },"
+        " stopPropagation() { stopped++; } };"
+        "on.click(tap); now(); on.click(tap);"  # the second tap is for the map
         "on.click({ target: button }); on.keydown({ key: 'Escape' }); now();"
         "console.log(JSON.stringify({ seen, text: button.textContent,"
-        " placed: button.placed, focused: button.focused }));"
+        " stopped, placed: button.placed, focused: button.focused }));"
     )
     assert seen == {
         "seen": ["false", "true", "false", "false", "false"],
         "text": "Sky chart",
+        "stopped": 1,
         "placed": True,
         "focused": True,
     }

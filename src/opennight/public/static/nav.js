@@ -52,7 +52,9 @@ var lastPlace = {
   nav.parentNode.insertBefore(menu, nav);
   // Anywhere else closes it, a link too: "back" may show this page as it was left.
   document.addEventListener("click", function (e) {
-    open(e.target === menu && menu.getAttribute("aria-expanded") === "false");
+    var was = menu.getAttribute("aria-expanded") === "true";
+    open(e.target === menu && !was);
+    if (was && e.target.closest("#map")) e.stopPropagation();   // a tap that closes the menu checks no point
   }, true);
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Escape" || menu.getAttribute("aria-expanded") === "false") return;
