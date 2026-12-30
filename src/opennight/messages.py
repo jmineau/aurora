@@ -123,7 +123,8 @@ def format_alert(
         details.append(f"Kp {d['kp_index']:.1f}")
     if d.get("cloud_cover_pct") is not None:
         details.append(f"cloud {d['cloud_cover_pct']:.0f}%")
-    if d.get("moon_illumination") is not None:
+    # Left out beside a sighting: the place's name needs the room.
+    if seen_km is None and d.get("moon_illumination") is not None:
         alt = d.get("moon_altitude_deg")
         down = " down" if alt is not None and alt <= 0 else ""
         details.append(f"moon {d['moon_illumination'] * 100:.0f}%{down}")

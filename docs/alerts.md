@@ -219,21 +219,25 @@ another subscriber sees the aurora within that distance (50 to 500 km), even whe
 your score is below your threshold:
 
 ```text
-OpenNight aurora alert, SLC: seen about 100 km away in the last hour, score 18/100. Kp 6.3, cloud 10%, moon 42% down. 01:10-01:40 MST. Saw it? Reply Y or N
+OpenNight aurora alert, SLC: seen about 100 km away in the last hour, score 18/100. Kp 6.3, cloud 10%. 01:10-01:40 MST. Saw it? Reply Y or N
 ```
 
 It is off until you set a distance. The aurora is 100 km up or more, so people
 hundreds of km apart can see the same one.
 
-- What counts is a Y reply to an alert, or a report on the member page, of a time
-  in the last hour. One person's word is enough, so it can be wrong.
-- It goes out with the next check (every `CHECK_INTERVAL_MINUTES`), only while it
-  is dark at your place and the sky towards the aurora is less than 80% clouded.
+- What counts is a Y reply to an alert sent in the last hour, or a report on the
+  member page of a time in the last hour. One person's word is enough, so it can
+  be wrong.
+- It goes out with the next check (every `CHECK_INTERVAL_MINUTES`), only while the sun
+  is at least 9° below the horizon at your place and the sky towards the aurora is less than 80% clouded.
 - The limits on [how often you hear](#how-often-you-hear-from-it) count it like
   any alert, so nobody who was just alerted hears again.
 - The alert never says who saw it or where, and the distance is measured to the
   middle of a square of about 50 km around them. If you set a distance of 50 km, a
   sighting that near can be missed.
+- Someone who gets alerts at two addresses can be alerted by their own reply: the
+  server cannot tell that both are the same person.
+- Your answer is kept, but the [calibration](calibration.md) does not learn from it.
 
 ## Replying
 
@@ -241,7 +245,9 @@ Reply **Y** if you saw the aurora, **N** if you looked and did not. Any channel
 works: an SMS reply, an email reply, or a message from the inReach. Each reply
 is stored as an observation and linked to the conditions of the alert it
 answers; this is the data the model is fitted on, and "N" replies matter as
-much as "Y". A night without an alert can be reported on the
+much as "Y". A Y within an hour of the alert can also
+[alert members nearby](#when-someone-nearby-sees-it), without saying who or where
+you are. A night without an alert can be reported on the
 [member page](#changing-your-alerts), or logged in a spreadsheet
 ([Collecting observations](collecting-observations.md)).
 

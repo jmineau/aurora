@@ -11,7 +11,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from opennight import channels
+from opennight import channels, lattice, photos
 from opennight.config import Settings
 from opennight.db import (
     AlertLog,
@@ -74,6 +74,7 @@ def cycle(memory_db, monkeypatch):
     def _db():
         yield memory_db
 
+    state.send_alert = cycle_module._send_alert  # the real one
     monkeypatch.setattr(cycle_module.checker, "check", _check)
     monkeypatch.setattr(cycle_module, "_send_alert", _send)
     monkeypatch.setattr(cycle_module, "get_db", _db)
@@ -337,7 +338,9 @@ async def test_a_sighting_nearby_alerts_below_the_threshold(cycle):
     await cycle.run()
     assert cycle.sent == [near.id]
     # The place is known to about 50 km only.
-    assert cycle.seen[0] == pytest.approx(111, abs=36) and cycle.seen[0] != 111
+    blurred = lattice.haversine_km(40.0, -111.0, *photos.blur(41.0, -111.0))
+    assert cycle.seen == [blurred] and abs(blurred - 111.2) > 1
+    assert [r.seen_km for r in cycle.db.query(AlertLog) if r.alerted] == [blurred]
     # A Y/N reply finds this place's snapshot, and the cooldown runs.
     assert _alerted_ids(cycle.db) == [near.id]
     await cycle.run()
@@ -371,8 +374,8 @@ async def test_what_is_no_news_of_a_sighting(cycle, sighting):
     assert cycle.sent == []
 
 
-@pytest.mark.parametrize("sky", [(0.0, 0.0), (1.0, 95.0)])
-async def test_a_sighting_does_not_overrule_daylight_or_overcast(cycle, sky):
+@pytest.mark.parametrize("sky", [(0.0, 0.0), (0.3, 0.0), (1.0, 95.0)])
+async def test_a_sighting_does_not_overrule_twilight_or_overcast(cycle, sky):
     cycle.add(40.0, 5.0, sighting_km=500)
     cycle.sky[40.0] = sky
     _sighting(cycle)
@@ -393,3 +396,40 @@ async def test_an_ordinary_alert_does_not_mention_a_sighting(cycle):
     _sighting(cycle)
     await cycle.run()
     assert cycle.seen == [None]
+
+
+@pytest.mark.parametrize("source", ["sms_reply", "email_reply", "inreach_reply"])
+@pytest.mark.parametrize(("alert_minutes_ago", "told"), [(40, True), (600, False)])
+async def test_a_reply_counts_only_for_a_fresh_alert(
+    cycle, source, alert_minutes_ago, told
+):
+    theirs = cycle.add(41.0, 5.0, recipient=THEM)
+    near = cycle.add(40.0, 5.0, sighting_km=200)
+    alert = AlertLog(
+        subscription_id=theirs.id,
+        alerted=True,
+        checked_at=utcnow() - dt.timedelta(minutes=alert_minutes_ago),
+    )
+    cycle.db.add(alert)
+    cycle.db.commit()
+    _sighting(
+        cycle,
+        lat=None,
+        lon=None,
+        source=source,
+        subscription_id=theirs.id,
+        alert_log_id=alert.id,
+    )
+    await cycle.run()
+    assert cycle.sent == ([near.id] if told else [])
+
+
+async def test_the_alert_says_how_far_away_it_was_seen(cycle, monkeypatch):
+    sub, bodies = cycle.add(40.0, 5.0), []
+    monkeypatch.setattr(
+        channels,
+        "deliver",
+        lambda *a: bodies.append(a[-1]) or channels.Delivery(ok=True, message_id="id"),
+    )
+    await cycle.send_alert(sub, {"visibility_score": 5.0}, None, 111.0)
+    assert "seen about 100 km away in the last hour, score 5/100" in bodies[0]

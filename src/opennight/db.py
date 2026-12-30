@@ -268,6 +268,10 @@ class AlertLog(Base):
     # NULL = home snapshot.
     site_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("reach_sites.id"))
 
+    # How far away, in km, the sighting was that this alert was sent for: the
+    # score alone would not have sent it.  The fit leaves these rows out.
+    seen_km: Mapped[float | None] = mapped_column(Float)
+
     subscription: Mapped["Subscription | None"] = relationship(back_populates="alerts")
     observations: Mapped[list["Observation"]] = relationship(back_populates="alert_log")
     site: Mapped["ReachSite | None"] = relationship()
@@ -482,7 +486,7 @@ def _migrate_new_columns(bind: Engine) -> None:
     a night: observations.photo, and sharing it: observations.photo_public_at,
     recipients.photo_terms_at and recipients.barred_at.  A place a member took
     off their page: subscriptions.removed_at.  Alerts from sightings nearby:
-    subscriptions.sighting_km.
+    subscriptions.sighting_km and alert_log.seen_km.
     """
     added = []
     for table, column, ddl in (
@@ -502,6 +506,7 @@ def _migrate_new_columns(bind: Engine) -> None:
         ("recipients", "barred_at", "DATETIME"),
         ("subscriptions", "removed_at", "DATETIME"),
         ("subscriptions", "sighting_km", "INTEGER"),
+        ("alert_log", "seen_km", "FLOAT"),
     ):
         cols = _columns(bind, table)
         if cols is None or column in cols:

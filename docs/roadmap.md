@@ -298,6 +298,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   altitude; layered cloud on the sight line; real water vapour.
 - Reach alerts; per-recipient send cap; STOP/START/HELP; one-segment alert text.
 - Reach alerts use drive times by road and skip sites with no road nearby (#37).
+- Alerts when another subscriber sees the aurora within a distance each member sets
+  (#105).
 - Channels: SMS, email, Garmin inReach; collect-only without credentials.
 - Dashboard, admin page, `/api/public/*`; elevation and horizon rasters; best
   spots; tonight's outlook.
@@ -338,5 +340,3 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - Meteor shower page at `/meteors`: the expected meteors an hour at a place,
   tonight and at each shower's peak, from the ZHR, the radiant's height, the
   sky's brightness and cloud (#97).
-- Alerts when another subscriber sees the aurora within a distance each member sets
-  (#105).

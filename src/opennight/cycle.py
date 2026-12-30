@@ -43,7 +43,10 @@ checker = AuroraChecker()
 # How long after someone saw the aurora others nearby are still told.
 _SIGHTING_AGE = dt.timedelta(hours=1)
 # What subscribers said themselves: not the JSON API, which can be open, nor an import.
-_SIGHTING_SOURCES = ("email_reply", "sms_reply", "inreach_reply", "member_page")
+_REPLIES = ("email_reply", "sms_reply", "inreach_reply")
+_SIGHTING_SOURCES = (*_REPLIES, "member_page")
+# The darkness from which it is worth sending someone out: the sun 9 degrees down.
+_DARK = 0.5
 # From this much cloud on the sight line, percent, a sighting elsewhere is no use.
 _OVERCAST = 80.0
 
@@ -194,7 +197,9 @@ async def check_all_subscriptions() -> None:
                 # The home snapshot is logged every cycle.  ``alerted`` marks the
                 # snapshot a sent alert was about (a Y/N reply links to it): the
                 # site's for a reach alert, else this one.
-                db.add(_snapshot(sub, result, alerted=sent and pick is None))
+                home = _snapshot(sub, result, alerted=sent and pick is None)
+                home.seen_km = entry.seen_km if sent else None
+                db.add(home)
                 if sent and pick is not None:
                     db.add(_snapshot(sub, pick.result, alerted=True, pick=pick))
 
@@ -298,6 +303,9 @@ def _recent_sightings(
     """
     Who saw the aurora within the last hour, and where: (recipient, lat, lon).
 
+    A reply carries the time it was written, so it counts only when its alert
+    is as recent: a Y at breakfast is about last night.
+
     The place is blurred to about 50 km, as for a public photo: with distances
     to the exact place, a member with a few places of their own could work out
     where someone lives.  A closed account's reports alert nobody.
@@ -305,10 +313,15 @@ def _recent_sightings(
     barred = select(Recipient.address).where(Recipient.barred_at.is_not(None))
     rows = (
         db.query(Observation)
+        .outerjoin(AlertLog, Observation.alert_log_id == AlertLog.id)
         .filter(
             Observation.saw_aurora.is_(True),
             Observation.source.in_(_SIGHTING_SOURCES),
             Observation.observed_at.between(now - _SIGHTING_AGE, now),
+            or_(
+                Observation.source.not_in(_REPLIES),
+                AlertLog.checked_at >= now - _SIGHTING_AGE,
+            ),
             Observation.recipient.is_not(None),
             Observation.recipient.not_in(barred),
         )
@@ -331,12 +344,12 @@ def _seen_nearby(
 
     The aurora is 100 km up or more, so people hundreds of km apart look at the
     same one.  The score may be too low where they see it; what a sighting
-    cannot overrule is daylight or an overcast at the subscriber's own place.
+    cannot overrule is twilight or an overcast at the subscriber's own place.
     """
     sub, result = entry.sub, entry.result
     if (
         not sub.sighting_km
-        or result.score.f_dark <= 0
+        or result.score.f_dark < _DARK
         or result.bundle.cloud_cover >= _OVERCAST
     ):
         return None

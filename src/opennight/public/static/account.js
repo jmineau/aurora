@@ -103,7 +103,7 @@
     i.addEventListener("input", function () { moved = true; show(Number(i.value)); });
     box.addEventListener("input", function () { moved = true; i.value = String(box.value * per); said(); });
     [el("span", "", label), i, box, after].forEach(function (n) { row.appendChild(n); });
-    return { row: row, box: box, value: function () { return !moved ? undefined : per === 1 ? Number(box.value) : Math.round(box.value * per); } };
+    return { row: row, box: box, set: function (v) { i.value = String(v); show(v); }, value: function () { return !moved ? undefined : per === 1 ? Number(box.value) : Math.round(box.value * per); } };
   }
 
   // A place is one line, and its settings open under it: one at a time, by the shared name.
@@ -153,9 +153,9 @@
       api("PATCH", "/api/member/subscriptions/" + sub.id, {
         threshold: threshold.value(),
         max_drive_minutes: drive.value(),
-        sighting_km: seen.value(),
+        sighting_km: seen.value() && Math.round(seen.value()),
         active: active.checked
-      }).then(function (s) { brief(s); say("Saved " + sub.address + "."); })
+      }).then(function (s) { brief(s); seen.set(s.sighting_km || 0); say("Saved " + sub.address + "."); })
         .catch(function (e) { save.className = "btn main"; fail(e); });
     });
     return item;

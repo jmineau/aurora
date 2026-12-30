@@ -348,6 +348,8 @@ def test_observations_gets_the_photo_column(tmp_path):
 def test_subscriptions_gets_the_removed_column(tmp_path):
     from sqlalchemy.orm import sessionmaker
 
+    from opennight.db import AlertLog
+
     engine = _pre_reach_db(tmp_path)
     assert "removed_at" not in {
         c["name"] for c in inspect(engine).get_columns("subscriptions")
@@ -360,6 +362,7 @@ def test_subscriptions_gets_the_removed_column(tmp_path):
     assert subs and all(s.removed_at is None for s in subs)
     # And alerts from sightings nearby are off.
     assert all(s.sighting_km is None for s in subs)
+    assert all(row.seen_km is None for row in db.query(AlertLog))
     db.close()
 
 

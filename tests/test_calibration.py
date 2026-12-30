@@ -323,6 +323,13 @@ class TestAssembleAndCalibrate:
         assert X.shape == (2, len(FACTOR_NAMES))
         assert set(y.tolist()) == {0.0, 1.0}
 
+    def test_an_alert_sent_for_a_sighting_nearby_teaches_nothing(self, db):
+        self._seed(db, [(0.0, True), (100.0, False)])
+        snap = db.query(AlertLog).order_by(AlertLog.id).first()
+        snap.seen_km = 100.0
+        db.commit()
+        assert assemble_dataset(db)[1].tolist() == [0.0]
+
     def test_assemble_empty(self, db):
         X, y = assemble_dataset(db)
         assert X.shape == (0, len(FACTOR_NAMES))

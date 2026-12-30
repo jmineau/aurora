@@ -139,10 +139,15 @@ def assemble_dataset(db: Session) -> tuple[np.ndarray, np.ndarray]:
 
     Only observations with a linked ``AlertLog`` contribute (they are the ones
     that carry a factor vector).  y = 1 if the aurora was seen.
+
+    Alerts sent because someone nearby saw it are left out: they pick low scores
+    out of the nights when there was something to see, which the logged factors
+    do not say, and would raise the chance of every low score.
     """
     rows = (
         db.query(Observation, AlertLog)
         .join(AlertLog, Observation.alert_log_id == AlertLog.id)
+        .filter(AlertLog.seen_km.is_(None))
         .all()
     )
     if not rows:
