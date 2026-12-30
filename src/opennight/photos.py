@@ -46,6 +46,7 @@ from opennight.db import (
     new_token,
     utcnow,
 )
+from opennight.messages import site_timezone
 
 log = logging.getLogger(__name__)
 
@@ -171,6 +172,8 @@ def write_public(db: Session, folder: Path) -> None:
                 "observed_at": obs.observed_at.isoformat() + "Z",
                 "lat": lat,
                 "lon": lon,
+                # Of the blurred place: the real one's could tell more about it.
+                "timezone": site_timezone(lat, lon),
                 "saw_aurora": obs.saw_aurora,
                 "intensity": obs.intensity,
                 "kp": logged.kp_index if logged else None,

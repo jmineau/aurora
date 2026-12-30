@@ -1010,6 +1010,8 @@ class PhotoOut(BaseModel):
     lat: float
     lon: float
     """The centre of a square of about 50 km that the place is in, not the place."""
+    timezone: str | None = None
+    """IANA zone of that centre, to show the time in."""
     saw_aurora: bool
     intensity: int | None
     kp: float | None

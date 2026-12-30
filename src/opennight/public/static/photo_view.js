@@ -3,12 +3,18 @@ function coord(lat, lon) {
   return Math.abs(lat).toFixed(1) + "°" + (lat >= 0 ? "N" : "S") + ", " +
          Math.abs(lon).toFixed(1) + "°" + (lon >= 0 ? "E" : "W");
 }
+// The time at the place, not the visitor's. A browser may not know a new zone's name.
+function photoTime(p, opts) {
+  var d = new Date(p.observed_at);
+  try { return d.toLocaleString([], Object.assign({ timeZone: p.timezone || undefined }, opts)); }
+  catch (e) { return d.toLocaleString([], Object.assign({ timeZone: "UTC" }, opts)) + " UTC"; }
+}
 // The member page's words for what was seen (observations.js).
 var SAW = ["Saw nothing", "Only the camera saw it", "Faint, by eye", "Plain glow, easy to see", "Rays, pillars or movement"];
 function photoCaption(p) {
   // As on the member page: a Y reply has no strength and counts as faint.
   var step = !p.saw_aurora ? (p.intensity === 1 ? 1 : 0) : (p.intensity || 1) + 1;
-  return new Date(p.observed_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) +
+  return photoTime(p, { dateStyle: "medium", timeStyle: "short" }) +
     ", near " + coord(p.lat, p.lon) + ". " + SAW[step] + (p.kp === null ? "." : ". Kp " + p.kp.toFixed(1) + ".");
 }
 // Fill `grid` with small pictures; `open` gets the photo that was pressed.
@@ -25,7 +31,7 @@ function photoThumbs(grid, photos, open) {
     // The large grid of the gallery shows it (style.css).
     var note = button.appendChild(document.createElement("span"));
     note.setAttribute("aria-hidden", "true");  // the picture's alt says it
-    note.textContent = new Date(p.observed_at).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) + ", near " + coord(p.lat, p.lon);
+    note.textContent = photoTime(p, { month: "short", day: "numeric", year: "numeric" }) + ", near " + coord(p.lat, p.lon);
     button.addEventListener("click", function () { open(p); });
   });
 }

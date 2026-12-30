@@ -2216,6 +2216,7 @@ def test_a_shared_photo_is_public_with_a_blurred_place_until_it_is_not(
             # Logan is at 41.7, -111.8.
             "lat": photos.blur(41.7, -111.8)[0],
             "lon": photos.blur(41.7, -111.8)[1],
+            "timezone": "America/Denver",
             "saw_aurora": True,
             "intensity": 3,
             "kp": 5.3,
