@@ -338,4 +338,5 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - Meteor shower page at `/meteors`: the expected meteors an hour at a place,
   tonight and at each shower's peak, from the ZHR, the radiant's height, the
   sky's brightness and cloud (#97).
-- Alerts when another subscriber sees the aurora within a distance each member sets.
+- Alerts when another subscriber sees the aurora within a distance each member sets
+  (#105).
