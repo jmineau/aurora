@@ -16,7 +16,8 @@ names what takes the most away.
 - **Tonight**: the expected meteors an hour from all active showers, as bars,
   with the height of the main shower's radiant and of the moon, twilight, and
   the cloud forecast. The best hour is named. A table under the chart has the
-  same numbers.
+  same numbers. The heading has the night's date, and a tab you come back to
+  after an hour works the night out again.
 - **Each shower**: the ZHR and the rate in the best hour within a day of the
   peak, and when that hour is. Under "Details": its activity dates, the peak at
   the place's clock, where the radiant stands in the best hour, the moon, and a factor for each thing that lowers the rate. For

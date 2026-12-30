@@ -33,7 +33,10 @@ The map fills the window, with cards on it.
   area within a three-hour drive, coloured by any layer. Each cell is scored at
   the place in it with the lowest horizon toward the pole, then the darkest
   sky, and the best cells are listed with coordinates, score and estimated
-  drive time. The choice knows nothing about roads, lakes or access.
+  drive time. The choice knows nothing about roads, lakes or access. The area
+  is scored once, and the list says when: the map goes on updating every few
+  minutes, so after half an hour the page takes the area's cells and the list
+  away until you ask again.
 - Light-pollution, elevation and terrain-horizon layers drawn from rasters
   (about 10 km per pixel), if the server has built them.
 - A chart of Kp over the last three days with NOAA's three-day forecast, and

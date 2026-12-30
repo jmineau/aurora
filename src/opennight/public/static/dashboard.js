@@ -540,6 +540,7 @@
       getJSON("/api/public/grid").then(function (g) {
         state.grid = g;
         state.noRaster.cloud = false;   // it may be back
+        dropOldNear();
         drawAll(); showUpdated();
       }).catch(note("Map")),
       getJSON("/api/public/oval").then(function (o) { state.oval = o; drawOval(); }).catch(note("Oval")),
@@ -690,7 +691,8 @@
     $("near-sec").hidden = !n;
     list.textContent = "";
     if (!n) return;
-    $("near-title").textContent = "Best within 3 h of " + (origin || coord(n.lat, n.lon));
+    $("near-title").textContent = "Best within 3 h of " + (origin || coord(n.lat, n.lon)) +
+      ", scored at " + clock(n.computed_at);
     var good = n.sites.filter(function (s) { return s.score >= 1; })
       .sort(function (a, b) { return b.score - a.score || a.drive_minutes - b.drive_minutes; });
     if (!good.length) {
@@ -710,6 +712,18 @@
       li.appendChild(b);
       list.appendChild(li);
     });
+  }
+
+  // The area is scored once: a search draws on a small budget of the whole server, so the
+  // page does not ask again by itself.  Its cells leave a map that has moved on since.
+  var NEAR_MAX_MS = 30 * 60 * 1000;
+  function dropOldNear() {
+    var n = state.near;
+    if (!n || Date.now() - new Date(n.computed_at).getTime() < NEAR_MAX_MS) return;
+    state.near = null;
+    $("near").textContent = "";
+    $("near").appendChild(el("li", "hint",
+      "Too old to show with the map as it is now. Press \"Best spots within 3 h\" to score the area again."));
   }
 
   function loadNear(lat, lon, origin) {

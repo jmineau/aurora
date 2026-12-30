@@ -2357,6 +2357,89 @@ def test_cloud_falls_back_to_the_cells_when_an_hour_does_not_load():
     assert seen == {"drawn": [0, 1], "off": True}
 
 
+# As much of an element as the pages' scripts use here: its text and what was put in it.
+_ELEMENTS = """
+function node() {
+  return { kids: [], hidden: false, text: "", appendChild(k) { this.kids.push(k); },
+    set textContent(t) { this.text = t; this.kids = []; }, get textContent() { return this.text; } };
+}
+var els = {};
+function $(id) { return els[id] || (els[id] = node()); }
+function el(tag, cls, text) { var n = node(); n.textContent = text; return n; }
+"""
+
+
+def test_best_spots_say_when_they_were_scored_and_leave_a_map_that_moved_on():
+    """Left open, the tab drew the scores of 8 PM into a map updated at 11 PM."""
+    js = (common.STATIC_DIR / "dashboard.js").read_text()
+    # Dropped where a new map arrives, before it is drawn around the old cells.
+    assert js.count("        dropOldNear();\n        drawAll(); showUpdated();") == 1
+    near = js[
+        js.index("  function showNear(origin)") : js.index("  function loadNear(")
+    ]
+    seen = _run_node(
+        _ELEMENTS + "function clock(iso) { return '<' + iso + '>'; }"
+        "function at(min) { return new Date(Date.now() - min * 60000).toISOString(); }"
+        "var scored = at(29);"
+        "var state = { near: { computed_at: scored, lat: 41.7, lon: -111.8, sites: [] } };"
+        + near
+        + "showNear('Logan'); var out = { title: $('near-title').text === "
+        "'Best within 3 h of Logan, scored at <' + scored + '>' };"
+        "dropOldNear(); out.kept = state.near !== null;"
+        "state.near.computed_at = at(31); dropOldNear();"
+        "out.near = state.near; out.hidden = $('near-sec').hidden;"
+        "out.said = $('near').kids.map(function (k) { return k.text; });"
+        "console.log(JSON.stringify(out));"
+    )
+    (said,) = seen.pop("said")
+    assert said.startswith("Too old to show") and "score the area again" in said
+    assert seen == {"title": True, "kept": True, "near": None, "hidden": False}
+
+
+def test_the_meteor_page_asks_again_when_seen_an_hour_later():
+    """It never loaded again: the next day it still told of last night."""
+    js = (common.STATIC_DIR / "meteors.js").read_text()
+    place = js[js.index("  var asked = 0;") : js.index("  // The same search as")]
+    seen = _run_node(
+        "var calls = [], on = {}, kept = 0, now = 1e12; Date.now = () => now;"
+        "var document = { hidden: false, addEventListener: (e, f) => { on[e] = f; } };"
+        "var history = { replaceState() { kept++; } }, lastPlace = { set() { kept++; } };"
+        "function $() { return {}; }"
+        "function getJSON(url) { calls.push(url); return new Promise(function () {}); }"
+        + place
+        + "show(40.76, -111.89, 'Salt Lake City');"
+        "now += 59 * 60000; on.visibilitychange();"  # too soon
+        "now += 2 * 60000; document.hidden = true; on.visibilitychange();"
+        "var hidden = calls.length; document.hidden = false; on.visibilitychange();"
+        "on.visibilitychange();"  # asked a moment ago
+        "console.log(JSON.stringify({ calls, hidden, kept }));"
+    )
+    assert seen == {
+        "calls": ["/api/public/meteors?lat=40.8&lon=-111.9"] * 2,
+        "hidden": 1,
+        "kept": 2,  # the address bar and the kept place are written once
+    }
+
+
+def test_the_meteor_page_dates_its_night():
+    js = (common.STATIC_DIR / "meteors.js").read_text()
+    tonight = js[
+        js.index("  function showTonight(d)") : js.index("  // ── Each shower")
+    ]
+    seen = _run_node(
+        _ELEMENTS
+        + "function drawNight() {} function day(iso) { return 'day of ' + iso; }"
+        + tonight
+        + "var d = { showers: [], hours: [], cloud_forecast: true, bortle: 4, computed_at: 'now' };"
+        "showTonight(d); var out = [$('tonight-title').text];"
+        "d.hours = [{ time: 'dusk', sun_alt: 0, rate: 0 }];"
+        "showTonight(d); out.push($('tonight-title').text);"
+        "console.log(JSON.stringify(out));"
+    )
+    # The night's first hour, or today where the sun does not set.
+    assert seen == ["Tonight, day of now", "Tonight, day of dusk"]
+
+
 def test_the_installed_app_is_dark(api):
     """Without a manifest Android puts the see-through logo on a white tile."""
     manifest = api.get("/static/manifest.webmanifest").json()
