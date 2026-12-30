@@ -9,29 +9,40 @@
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Pyrefly](https://img.shields.io/badge/types-pyrefly-blue.svg)](https://pyrefly.org)
 
-OpenNight is a Python server that alerts you when there's a good chance of
-seeing the aurora borealis at one or more locations.  Conditions are evaluated
-on a configurable schedule using a physics-motivated composite visibility model
-that goes well beyond simple geomagnetic indices.
+OpenNight is an open-source server for the night sky that you can host
+yourself. It works out what you can really *see* from where you are, counting
+clouds, moonlight, light pollution and how dark it is:
 
-Alerts go out by **SMS** (Twilio, the everyday channel), by **email** (SMTP,
-free), or to a **Garmin inReach** satellite messenger (for trips out of cell
-range).  Every alert is one short line that fits a single SMS segment and a
-single inReach message:
+- **Aurora**: a live map of where it can be seen right now (North America unless
+  you change it), a check of any point, the best spots within a three-hour
+  drive, and alerts when your chance is good.
+- **Meteor showers**: how many meteors to expect from your place, hour by hour
+  tonight and at the peak of each of the year's main showers.
+- **Sky chart**: the stars, constellations, planets and moon over any place and
+  night, and how many of the stars its sky lets you see.
+
+See it running at **<https://opennight.app>**. The documentation is at
+**<https://docs.opennight.app/>**.
+
+It runs on a Raspberry Pi or any machine with Docker, and email alerts cost
+nothing. The host can also have a gallery of members' photos and an admin page.
+
+## Alerts
+
+Alerts are for the aurora; there are none for meteor showers yet. They go out by
+**email** (SMTP), by **SMS** (Twilio) or to a **Garmin inReach** satellite
+messenger, for trips out of cell range. When home is cloudy but a place within
+the drive you chose is clear, the alert names that place. Every alert is one
+short line that fits a single SMS or inReach message:
 
 ```
 OpenNight aurora alert, N Utah: 72% chance. Kp 6.3, cloud 30%, moon 42% down. 01:10-01:40 MST. Saw it? Reply Y or N
 ```
 
-Y/N replies on any channel are stored as ground truth to calibrate the model.
+The replies, and the sightings people log themselves, are used to fit the model
+to what people really saw.
 
-The server also serves a **public dashboard** at `/` (a map of where the aurora
-can be seen right now) and an optional **admin page** at `/admin`.
-
-**Documentation: <https://docs.opennight.app/>** (the dashboard, alerts,
-running your own, configuration, the model and the HTTP API).
-
-## How the scoring model works
+## How the aurora score works
 
 The score is the chance of *seeing* the aurora, split into whether it is there
 and whether the sky lets you see it:
@@ -52,6 +63,10 @@ a calibrated percent chance. Details:
 [The visibility model](https://docs.opennight.app/scoring-model.html) and
 [Calibration](https://docs.opennight.app/calibration.html).
 
+How the other two pages get their numbers, and how far to trust them:
+[Meteor showers](https://docs.opennight.app/meteors.html) and
+[The sky chart](https://docs.opennight.app/sky-chart.html).
+
 ## Quick start
 
 **With Docker** (any machine, including a Raspberry Pi):
@@ -65,7 +80,7 @@ docker compose run --rm opennight python data/download_bortle.py   # light-pollu
 ```
 
 Then open `http://<this machine>:8000/`. With an unedited `.env` it is
-collect-only: it serves the dashboard and logs conditions but sends nothing.
+collect-only: it serves the pages and logs conditions but sends nothing.
 The full guide, with the other two rasters, locking the API and the ways to
 expose it, is [Run your own](https://docs.opennight.app/self-hosting.html)
 ([docs/self-hosting.md](docs/self-hosting.md)).
@@ -90,6 +105,8 @@ filled in: see [Channels](https://docs.opennight.app/channels.html) and
 Elevation data: Mapzen terrain tiles on the AWS Open Data registry (SRTM,
 GMTED2010, ETOPO1 and others; see <https://github.com/tilezen/joerd/blob/master/docs/attribution.md>).
 Light pollution: NASA Earth Observatory, Earth at Night 2016 (VIIRS night lights).
+Meteor showers: the International Meteor Organization's 2026 calendar. Stars: the
+Bright Star Catalogue, 5th edition, with names from the IAU (CC BY).
 
 ## Development
 

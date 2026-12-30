@@ -20,11 +20,12 @@ Describe how things are now. History belongs in git, and each fact in one place.
 
 ## What this is
 
-A server that alerts subscribers when the chance of *seeing* the aurora at their
-location is good, by SMS, email or Garmin inReach. Other tools surface raw Kp or
-the OVATION probability; this one combines OVATION with what decides whether a
-person on the ground can see it: clouds, aerosol, moon, light pollution, terrain
-and elevation.
+A server for the night sky that anyone can host: an aurora map with alerts, meteor
+showers and a sky chart. The aurora is its core: it alerts subscribers when the
+chance of *seeing* it at their location is good, by SMS, email or Garmin inReach.
+Other tools surface raw Kp or the OVATION probability; this one combines OVATION
+with what decides whether a person on the ground can see it: clouds, aerosol,
+moon, light pollution, terrain and elevation.
 
 The long-term goal is to be *better calibrated than the alternatives* by fitting
 the model to real observations. Prefer changes that make the model measurable,

@@ -1,7 +1,7 @@
 [project]
 name = "opennight"
 version = "0.1.0"
-description = "Aurora borealis alert server – texts users when viewing conditions are favorable"
+description = "A server you can host yourself for the night sky: aurora map and alerts, meteor showers and a sky chart"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

@@ -1,4 +1,4 @@
-# OpenNight, an aurora alert server.  Build and run with docker compose: see docs/self-hosting.md.
+# OpenNight, a server for the night sky.  Build and run with docker compose: see docs/self-hosting.md.
 # Multi-arch base (amd64 and arm64, so it builds on a Raspberry Pi as it is).
 # Pinned to the uv that CI uses (pyproject.toml requires >=0.12); Dependabot moves it.
 # Astral stopped the bookworm images at uv 0.9.30, hence trixie (Debian 13).

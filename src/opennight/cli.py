@@ -32,7 +32,7 @@ def main(argv: list[str] | None = None) -> None:
     argv = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(
         prog="opennight",
-        description="OpenNight, an aurora alert server.",
+        description="OpenNight, a server for the night sky: aurora alerts, meteor showers and a sky chart.",
         epilog="`opennight COMMAND --help` shows the arguments of a command.",
     )
     commands = parser.add_subparsers(metavar="COMMAND", dest="command", required=True)
