@@ -348,3 +348,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   place kept from page to page (#104).
 - The map scored at 28 km, every node of NOAA's GFS file, in one call on arrays (#109).
 - A report's time is read, and shown, in the time zone of the place (#111).
+- A member can correct what they saw, the sky and the note of a report (#113).
