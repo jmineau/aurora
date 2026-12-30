@@ -880,21 +880,26 @@ async def nearby(
 
 _RASTER_MAX_LAT = 75.0
 # Bins and colours of the page's layers: keep in step with LAYERS in dashboard.js.
+# Last, the row a latitude is in: a light-pollution cell begins at a multiple of
+# 0.1°, an elevation or horizon cell is centred on one.
 _RASTERS = {
     "bortle": (
         light_pollution._load_grid,
         (3, 4, 5, 6, 7),
         ("#5a2a08", "#84400f", "#b35c18", "#e08a3c", "#fbc98f"),
+        np.floor,
     ),
     "elevation": (
         terrain.load_raster,
         (250, 500, 1000, 1500, 2500),
         ("#0c3d37", "#14605a", "#23877c", "#55b8aa", "#a8e6da"),
+        np.round,
     ),
     "horizon": (
         terrain.load_horizon_raster,
         (0.5, 1, 2, 4, 7),
         ("#4a1a3c", "#6e2a5a", "#96447e", "#c275a8", "#e8b5d6"),
+        np.round,
     ),
 }
 
@@ -903,7 +908,7 @@ _RASTERS = {
 def _raster_png(name: str) -> bytes | None:
     from PIL import Image
 
-    load, bins, colours = _RASTERS[name]
+    load, bins, colours, row = _RASTERS[name]
     raster = load()
     if raster is None:
         return None
@@ -914,7 +919,7 @@ def _raster_png(name: str) -> bytes | None:
     rows = int(round(width * y_max / np.pi))  # square Mercator pixels
     y = np.linspace(y_max, -y_max, rows)
     lat = np.degrees(np.arctan(np.sinh(y)))
-    idx = np.clip(np.round((90.0 - lat) / 180.0 * height).astype(int), 0, height - 1)
+    idx = np.clip(row((90.0 - lat) / 180.0 * height).astype(int), 0, height - 1)
     steps = np.digitize(raster[idx, :], bins).astype(
         np.uint8
     )  # 0 = under the first bin

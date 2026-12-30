@@ -64,5 +64,6 @@ whatever the year.
 Space weather (OVATION probability, Kp) is reconstructed from the archived Kp
 index plus an auroral-oval model (`kp_oval.py`), so backfilled rows carry a
 full factor vector. It's a proxy for the real OVATION grid — good enough to
-condition storm-vs-quiet nights. Build the light-pollution raster first
+condition storm-vs-quiet nights. The Kp stored is the higher of the block's
+and of the 3-hour block before, as a [live check's](scoring-model.md#kp) is. Build the light-pollution raster first
 (`uv run python data/download_bortle.py`) so Bortle isn't a constant.
