@@ -22,6 +22,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from opennight.config import DATA_DIR
+from opennight.geometry import scalar
 
 log = logging.getLogger(__name__)
 
@@ -67,12 +68,9 @@ def fetch_light_pollution(lat: float, lon: float) -> LightPollutionResult:
     if grid is None:
         return LightPollutionResult(bortle=_BORTLE_DEFAULT)
 
-    lat_idx = int(round((90.0 - lat) / 0.1))
-    lon_idx = int(round((lon + 180.0) / 0.1))
+    # Clipped to valid indices.  Arrays of places work too (the map).
+    lat_idx = np.clip(np.rint((90.0 - lat) / 0.1), 0, grid.shape[0] - 1).astype(int)
+    lon_idx = np.clip(np.rint((lon + 180.0) / 0.1), 0, grid.shape[1] - 1).astype(int)
 
-    # Clamp to valid indices.
-    lat_idx = max(0, min(lat_idx, grid.shape[0] - 1))
-    lon_idx = max(0, min(lon_idx, grid.shape[1] - 1))
-
-    bortle = float(np.clip(grid[lat_idx, lon_idx], 1.0, 9.0))
+    bortle = scalar(np.clip(grid[lat_idx, lon_idx], 1.0, 9.0))
     return LightPollutionResult(bortle=bortle)

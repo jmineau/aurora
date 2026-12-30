@@ -12,10 +12,12 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 
 from opennight.config import DATA_DIR
+from opennight.geometry import scalar
 from opennight.score import FACTOR_NAMES, transmittances
 
 # Transmittances of 0 would send log() to -inf; floor them.
@@ -51,10 +53,10 @@ class Calibration:
 
 
 def feature_vector(transmittances: dict[str, float]) -> np.ndarray:
-    """Log-transmittance feature vector x_i = log(f_i), ordered by FACTOR_NAMES."""
-    return np.array(
-        [np.log(max(transmittances[name], _FLOOR)) for name in FACTOR_NAMES],
-        dtype=float,
+    """Log-transmittance feature vector x_i = log(f_i), ordered by FACTOR_NAMES (last axis)."""
+    return np.stack(
+        [np.log(np.maximum(transmittances[name], _FLOOR)) for name in FACTOR_NAMES],
+        axis=-1,
     )
 
 
@@ -82,7 +84,8 @@ def probability_from_bundle(bundle, cal: Calibration) -> float:
     coef = np.array(
         [cal.coefficients.get(name, 0.0) for name in FACTOR_NAMES], dtype=float
     )
-    return float(predict_proba(x, cal.intercept, coef)[0])
+    p = predict_proba(x, cal.intercept, coef)
+    return float(p[0]) if x.ndim == 1 else cast(Any, p)  # arrays: see compute_score
 
 
 def apply_calibration(breakdown, bundle, cal: Calibration):
@@ -98,5 +101,7 @@ def apply_calibration(breakdown, bundle, cal: Calibration):
     breakdown.heuristic_score = breakdown.visibility_score
     breakdown.probability = p
     breakdown.is_calibrated = True
-    breakdown.visibility_score = max(0.0, min(100.0, breakdown.f_dark * p * 100.0))
+    breakdown.visibility_score = scalar(
+        np.clip(breakdown.f_dark * p * 100.0, 0.0, 100.0)
+    )
     return breakdown

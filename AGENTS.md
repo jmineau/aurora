@@ -154,6 +154,10 @@ this structure.** Easy to get wrong:
   `visible_aurora`, so the profile reaches the right horizon.
 - **`AlertLog` stores the bundle**, the exact inputs the score used, because the
   fit trains on those columns.
+- **The map scores 78,000 places in one call** (`grid.score_fine`): `compute_score`,
+  the `f_*` functions, the cloud functions and `apply_calibration` also take
+  arrays. Use `np.maximum`, `np.clip` and the like there, not `max`, `if` or
+  `math`, and return through `geometry.scalar`.
 - **Don't fork the scoring.** The map, reach, nearby and tonight gather inputs
   their own way and then use the same path (`assemble`, or for the map
   `visible_aurora` → `FactorBundle` → `compute_score` → `apply_calibration`).

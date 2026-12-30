@@ -205,7 +205,7 @@ the query.
 |---|---|
 | `GET /api/public/conditions` | Kp, OVATION summary, calibration status |
 | `GET /api/public/pages` | Which pages the header links to: `gallery`, whether the server keeps photos, and `member`, whether the member page is at this address. Needs no upstream data |
-| `GET /api/public/grid` | The visibility grid: score, aurora in view, cloud, darkness, light pollution, moonlight, haze and elevation per cell |
+| `GET /api/public/grid` | The visibility grid: score, aurora in view, cloud, darkness, light pollution, moonlight, haze and elevation per cell. `fine` has the score and the cloud again at 0.25° (28 km); it is null when the map's box is too large for it |
 | `GET /api/public/oval` | The OVATION oval, thinned to 2° cells |
 | `GET /api/public/point?lat=&lon=` | A full check at one point (rounded to 0.1°) |
 | `GET /api/public/tonight?lat=&lon=` | Hourly outlook for the coming night at a point |

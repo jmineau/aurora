@@ -18,13 +18,18 @@ What differs is where the inputs come from:
   a call, and haze varies over much longer distances than cloud.
 * Bortle: the local raster.  Moon and darkness: local ephemeris.
 
+On top of the cells, ``score_fine`` scores every GFS node (0.25°, 28 km) with the
+node's own cloud, water vapour, ground height and light pollution.  The page draws
+that score and cloud; the other layers and the cell values come from the cells.
+
 Approximations, stated so they can be improved (a map cell is ~100 km wide):
 
 * The poleward horizon is taken as flat (0°).  Terrain is a property of a site,
   not of a cell.
-* The cell's mean cloud stands for both the overhead and the poleward line of
-  sight.  A subscription samples a second point 60 km poleward, which is within
-  a cell's width.
+* A cell's mean cloud stands for both the overhead and the poleward line of
+  sight.  The fine score samples a second point 60 km poleward, as an alert does.
+* The fine score interpolates the aurora in view, the darkness and the moonlight
+  between the cell centres.
 * Bortle is the median of five points in the cell, so one city under the cell
   centre does not blacken the whole cell.
 
@@ -41,12 +46,14 @@ import datetime as dt
 import functools
 import logging
 import math
-import statistics
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from typing import Any, cast
 
 import httpx
 import numpy as np
 from scipy.interpolate import RegularGridInterpolator
+from scipy.ndimage import map_coordinates
 
 from opennight import geometry, openmeteo
 from opennight.calibration import model as cal_module
@@ -56,18 +63,22 @@ from opennight.factors import aod as aod_module
 from opennight.factors import gfs, light_pollution
 from opennight.factors import ovation as ovation_module
 from opennight.factors import terrain as terrain_module
+from opennight.factors.gfs import GfsFields
 from opennight.factors.kp import fetch_kp
 from opennight.factors.light_pollution import fetch_light_pollution
 from opennight.factors.moon import fetch_moon
-from opennight.factors.weather import WeatherResult
+from opennight.factors.weather import _CLOUD_SAMPLE_M, WeatherResult
 from opennight.score import FactorBundle, compute_score, sightline_cloud_cover
 
 log = logging.getLogger(__name__)
+
+Axis = Sequence[float] | np.ndarray  # latitudes or longitudes, ascending
 
 _OVAL_STEP_DEG = 2
 _OVAL_MIN_PROB = 10.0  # percent; also the "oval reaches down to" threshold
 GRID_TTL_S = 15 * 60  # how long a computed grid is served before a rebuild
 AOD_REFRESH_S = 6 * 3600  # how long the hourly AOD forecast is reused
+_GFS_STEP = 0.25  # degrees between the nodes of the GFS file
 _AOD_MAX_POINTS = 400  # about; each one costs a call of the allowance alerts share
 # Spacing (lat, lon, degrees) of the points AOD is fetched at, unless the cells
 # are coarser or the box needs more than ``_AOD_MAX_POINTS`` of them.  The model
@@ -205,6 +216,16 @@ class CellWeather:
     weather: list[WeatherResult]
     aod: list[float]
     elevation_m: list[float]
+    gfs: GfsFields | None = None  # what the cells were averaged from, for the fine grid
+
+
+def _interpolate(
+    field: np.ndarray, at: tuple[Axis, Axis], to: tuple[Axis, Axis]
+) -> np.ndarray:
+    """Move a [lat][lon] field to other latitudes and longitudes, linearly (pure)."""
+    # Past the outermost point its value is kept.
+    rows = np.array([np.interp(to[1], at[1], row) for row in field])
+    return np.array([np.interp(to[0], at[0], col) for col in rows.T]).T
 
 
 def _cell_mean_weights(cells: np.ndarray, step: float, nodes: np.ndarray) -> np.ndarray:
@@ -212,7 +233,7 @@ def _cell_mean_weights(cells: np.ndarray, step: float, nodes: np.ndarray) -> np.
     # The difference is taken around the circle: the file counts longitude 0-360.
     apart = np.abs((nodes[None, :] - cells[:, None] + 180.0) % 360.0 - 180.0)
     # Half a node spacing at least, so that a cell finer than GFS still has a node.
-    inside = apart <= max(step, 0.25) / 2 + 1e-6
+    inside = apart <= max(step, _GFS_STEP) / 2 + 1e-6
     return inside / inside.sum(axis=1, keepdims=True)
 
 
@@ -231,10 +252,11 @@ async def _cell_aod(client: httpx.AsyncClient, spec: GridSpec) -> list[float]:
     forecasts = await _aod_forecasts.get(client, coarse.points())
     field = np.array([aod_module._parse_aod(loc, now).aod for loc in forecasts])
     field = field.reshape(len(coarse.lats()), len(coarse.lons()))
-    # Linear along each axis; past the outermost point its value is kept.
-    rows = np.array([np.interp(spec.lons(), coarse.lons(), row) for row in field])
-    cols = np.array([np.interp(spec.lats(), coarse.lats(), col) for col in rows.T])
-    return cols.T.ravel().tolist()
+    return (
+        _interpolate(field, (coarse.lats(), coarse.lons()), (spec.lats(), spec.lons()))
+        .ravel()
+        .tolist()
+    )
 
 
 async def fetch_cell_weather(client: httpx.AsyncClient, spec: GridSpec) -> CellWeather:
@@ -263,6 +285,7 @@ async def fetch_cell_weather(client: httpx.AsyncClient, spec: GridSpec) -> CellW
         ],
         aod=await _cell_aod(client, spec),
         elevation_m=[max(z, 0.0) for z in cells(f.terrain_m)],
+        gfs=f,
     )
 
 
@@ -285,7 +308,7 @@ async def fetch_elevation(
 
 
 # The raster does not change while the server runs, so the last answer is kept.
-@functools.lru_cache(maxsize=1)
+@functools.lru_cache(maxsize=2)  # the cells and the fine grid
 def cell_bortle(spec: GridSpec) -> list[float]:
     """Median Bortle class of five points in each cell (centre + four offsets)."""
     if not light_pollution._RASTER_PATH.exists():
@@ -293,15 +316,24 @@ def cell_bortle(spec: GridSpec) -> list[float]:
         return [fetch_light_pollution(0.0, 0.0).bortle] * len(spec.points())
     dlat, dlon = spec.lat_step / 4, spec.lon_step / 4
     offsets = [(0.0, 0.0), (dlat, dlon), (dlat, -dlon), (-dlat, dlon), (-dlat, -dlon)]
-    return [
-        statistics.median(
-            fetch_light_pollution(la + a, lo + b).bortle for a, b in offsets
-        )
-        for la, lo in spec.points()
-    ]
+    lat, lon = np.array(spec.points()).T
+    bortle = np.median(
+        [fetch_light_pollution(lat + a, lon + b).bortle for a, b in offsets], axis=0
+    )
+    return np.broadcast_to(bortle, lat.shape).tolist()  # one value without a raster
 
 
 # ── Scoring the grid (pure) ───────────────────────────────────────────────────
+
+
+@dataclass
+class FineScore:
+    """The score and total cloud at every GFS node of the box, [lat][lon]."""
+
+    lats: list[float]
+    lons: list[float]
+    score: list[list[int]]
+    cloud: list[list[int]]
 
 
 @dataclass
@@ -321,8 +353,111 @@ class GridSnapshot:
     weather_at: dt.datetime
     forecast_time: dt.datetime
     calibrated: bool
+    fine: FineScore | None = None  # None for a box too large for it
     stale: bool = False  # made without some live data, or older than it should be
     updating: bool = False  # a newer one is being built
+
+
+# shortcut: a box with more nodes than this (the default has 78,000) keeps the
+# coarse cells; send every second node when someone hosts a larger area.
+_FINE_MAX_CELLS = 100_000
+
+
+@functools.lru_cache(maxsize=1)
+def _fine_static(
+    lats: tuple[float, ...], lons: tuple[float, ...]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Bortle class of every node, and how far (Δlat, Δlon) its poleward cloud is."""
+    half = _GFS_STEP / 2
+    bortle = cell_bortle(
+        GridSpec(
+            lats[0] - half, lats[-1] + half, _GFS_STEP,
+            lons[0] - half, lons[-1] + half, _GFS_STEP,
+        )
+    )  # fmt: skip
+    shift = []
+    for la in lats:
+        for lo in lons:
+            bearing = geometry.geomagnetic_pole_bearing(la, lo)
+            plat, plon = geometry.destination_point(la, lo, bearing, _CLOUD_SAMPLE_M)
+            shift.append((plat - la, (plon - lo + 180.0) % 360.0 - 180.0))
+    return np.array(bortle), np.array(shift).T
+
+
+def score_fine(
+    spec: GridSpec,
+    f: GfsFields,
+    smooth: np.ndarray,
+    kp: float,
+    when: dt.datetime,
+    calibration: Calibration | None = None,
+    cfg: Settings = settings,
+) -> FineScore | None:
+    """
+    Score every GFS node of the box (0.25°, 28 km) in one step.  No I/O.
+
+    Cloud, water vapour, ground height and light pollution are the node's own.
+    *smooth* holds what changes little within a map cell, as [quantity][lat][lon] at
+    the cell centres: visible aurora (%), its elevation (°), the darkness gate,
+    moonlight and AOD.  They are interpolated.  OVATION's own grid is 1°.
+    """
+    in_lat = np.flatnonzero((f.lats >= spec.lat_min) & (f.lats <= spec.lat_max))
+    all_lons = spec.lon_min + (f.lons - spec.lon_min) % 360.0  # the file counts 0-360
+    in_lon = np.flatnonzero(all_lons <= spec.lon_max)
+    if not 0 < in_lat.size * in_lon.size <= _FINE_MAX_CELLS:
+        return None
+    lats, lons = f.lats[in_lat], all_lons[in_lon]
+    bortle, shift = _fine_static(tuple(lats.tolist()), tuple(lons.tolist()))
+    aurora, elev, dark, moon, aod = (
+        _interpolate(q, (spec.lats(), spec.lons()), (lats, lons)).ravel()
+        for q in smooth
+    )
+    row, col = (a.ravel() for a in np.meshgrid(in_lat, in_lon, indexing="ij"))
+    # Where the sight line meets the cloud, in rows and columns of the file; past
+    # its edge the outermost value counts.
+    poleward = np.array([row, col]) + shift / _GFS_STEP
+    layers = (f.low_cloud, f.mid_cloud, f.high_cloud, f.cloud_cover)
+    # The bundle and the functions it goes through take arrays; their annotations
+    # name the usual case, one place.
+    bundle = FactorBundle(
+        **cast(
+            dict[str, Any],
+            {
+                "ovation_prob": aurora,
+                "kp_index": np.full(row.size, kp),
+                "cloud_cover": sightline_cloud_cover(
+                    tuple(x[row, col] for x in layers),
+                    tuple(
+                        map_coordinates(x, poleward, order=1, mode="nearest")
+                        for x in layers
+                    ),
+                    cast(Any, elev),
+                ),
+                "aod": aod,
+                "elevation_m": f.terrain_m[row, col],
+                "moon_illumination": moon,
+                "bortle": bortle,
+                "pwv_mm": f.pwv_mm[row, col],
+                "horizon_deg": np.zeros(row.size),
+                "lat": lats[row - in_lat[0]],
+                "lon": lons[col - in_lon[0]],
+                "when": when,
+            },
+        )
+    )
+    s = compute_score(bundle, cfg, f_dark=cast(Any, dark))
+    if calibration is not None:
+        cal_module.apply_calibration(s, bundle, calibration)
+
+    def rows(values: Any) -> list[list[int]]:
+        return np.rint(values).astype(int).reshape(lats.size, lons.size).tolist()
+
+    return FineScore(
+        lats=lats.tolist(),
+        lons=lons.tolist(),
+        score=rows(s.visibility_score),
+        cloud=rows(np.clip(f.cloud_cover[row, col], 0.0, 100.0)),
+    )
 
 
 def compute_grid(
@@ -339,6 +474,7 @@ def compute_grid(
     distances = geometry.sample_distances(cfg.aurora_emission_km * 1000.0)
     height_m = cfg.aurora_emission_km * 1000.0
     score, aurora, cloud, dark, moon, aod = [], [], [], [], [], []
+    smooth = []
     profiles = ovation_module.sample_poleward_profiles(
         sw.interp, spec.points(), distances
     )
@@ -370,6 +506,18 @@ def compute_grid(
             s = compute_score(bundle, cfg)
             if calibration is not None:
                 cal_module.apply_calibration(s, bundle, calibration)
+            smooth.append(
+                (
+                    visible_prob,
+                    # Nothing in view scores 0 whatever the elevation.
+                    geometry.DEFAULT_AURORA_ELEVATION_DEG
+                    if visible_elev is None
+                    else visible_elev,
+                    s.f_dark,
+                    bundle.moon_illumination,
+                    bundle.aod,
+                )
+            )
             row_s.append(int(round(s.visibility_score)))
             row_a.append(int(round(visible_prob)))
             row_c.append(int(round(w.cloud_cover)))
@@ -383,6 +531,10 @@ def compute_grid(
         dark.append(row_d)
         moon.append(row_m)
         aod.append(row_h)
+    fine = None
+    if weather.gfs is not None:
+        by_quantity = np.array(smooth).T.reshape(-1, len(lats), len(lons))
+        fine = score_fine(spec, weather.gfs, by_quantity, sw.kp, when, calibration, cfg)
     return GridSnapshot(
         spec=spec,
         lats=lats,
@@ -408,6 +560,7 @@ def compute_grid(
         weather_at=weather.fetched_at,
         forecast_time=sw.forecast_time,
         calibrated=calibration is not None,
+        fine=fine,
     )
 
 
@@ -436,6 +589,7 @@ def reset_caches() -> None:
             _build_task.cancel()
     _grid_cache = _build_task = None
     cell_bortle.cache_clear()
+    _fine_static.cache_clear()
     _last_failure = None
 
 

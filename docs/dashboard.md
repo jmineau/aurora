@@ -7,7 +7,7 @@ no account and no configuration.
 
 The map fills the window, with cards on it.
 
-- The **visibility score** in cells of 1° (about 100 km), with the **auroral oval** (NOAA
+- The **visibility score** in cells of 0.25° (28 km), with the **auroral oval** (NOAA
   OVATION) drawn over it. The list in the bottom bar shows each input on its own
   instead: the aurora in view, cloud, darkness, light pollution, moonlight, haze
   and elevation.
@@ -59,7 +59,7 @@ The map fills the window, with cards on it.
   card. A place in the address comes first, and a member's own place last.
 - **The Cloud layer comes from Environment Canada**, straight to your browser, which
   asks for it only while that layer is shown. When the service does not answer,
-  the page shows the forecast the score uses, one value for each map cell. The
+  the page shows the forecast the score uses, in the score's cells. The
   model covers North America and most of the northern hemisphere's high
   latitudes; elsewhere the layer is empty.
 - **The map is built on demand.** The first visit after the server restarts
@@ -68,9 +68,11 @@ The map fills the window, with cards on it.
   The grid is then cached for 15 minutes, its cloud forecast for an hour and its
   aerosol forecast for six. After a quiet spell the page shows the last map with
   "Updating the map…" until the new one is ready.
-- **A cell is an average.** Its cloud and ground height are the mean over about
-  100 km, so a clear valley under a cloudy cell shows only when you check the
-  point.
+- **A cell is 28 km wide.** Cloud, ground height and light pollution are its own,
+  but a valley narrower than that shows only when you check the point. The aurora
+  in view, moonlight and haze come from cells of 1° (about 100 km), and
+  those layers show them that way. A host's map of a much larger area shows the
+  score in the large cells too.
 - **The score is "now", not "tonight".** Away from the hourly outlook, every
   number is for the current moment, and it is zero wherever the sun is up.
 - **Point, nearby and place searches have a budget** shared by everyone using

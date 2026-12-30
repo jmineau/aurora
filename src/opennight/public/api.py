@@ -34,6 +34,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import functools
+import gzip
 import io
 import json
 import logging
@@ -106,6 +107,17 @@ class PagesOut(BaseModel):
     """True at the address the member page is opened at."""
 
 
+class FineOut(BaseModel):
+    """The score and the total cloud at 0.25° (28 km), indexed [lat][lon]."""
+
+    lat_step: float
+    lon_step: float
+    lats: list[float]
+    lons: list[float]
+    score: list[list[int]]
+    cloud: list[list[int]]
+
+
 class GridOut(BaseModel):
     computed_at: dt.datetime
     weather_at: dt.datetime
@@ -134,7 +146,9 @@ class GridOut(BaseModel):
     aod: list[list[float]]
     """Aerosol optical depth (haze, smoke)."""
     elevation: list[list[int]]
-    """Cell-centre ground elevation, metres."""
+    """Ground elevation, metres."""
+    fine: FineOut | None
+    """Null when the map's box is too large for it."""
 
 
 class OvalOut(BaseModel):
@@ -360,7 +374,7 @@ def pages(request: Request, response: Response):
 
 
 @api.get("/grid", response_model=GridOut, summary="Coarse visibility grid for the map.")
-async def visibility_grid(request: Request, response: Response):
+async def visibility_grid(request: Request):
     try:
         g = await grid_module.get_grid(request.app.state.checker.calibration)
     except grid_module.GridUnavailable as exc:
@@ -376,11 +390,7 @@ async def visibility_grid(request: Request, response: Response):
             ),
             headers={"Retry-After": "15" if warming else "120"},
         ) from exc
-    if g.updating:
-        response.headers["Cache-Control"] = "no-store"
-    else:
-        _cache(response, 60)
-    return GridOut(
+    grid = GridOut(
         computed_at=g.computed_at,
         weather_at=g.weather_at,
         forecast_time=g.forecast_time,
@@ -399,7 +409,28 @@ async def visibility_grid(request: Request, response: Response):
         moon=g.moon,
         aod=g.aod,
         elevation=g.elevation,
+        fine=None
+        if g.fine is None
+        else FineOut(
+            lat_step=grid_module._GFS_STEP,
+            lon_step=grid_module._GFS_STEP,
+            lats=g.fine.lats,
+            lons=g.fine.lons,
+            score=g.fine.score,
+            cloud=g.fine.cloud,
+        ),
     )
+    body, headers = grid.model_dump_json().encode(), {"Vary": "Accept-Encoding"}
+    # 0.6 MB as text, 90 kB compressed: a host's upload line is often slow.
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        body = gzip.compress(body, compresslevel=1)
+        headers["Content-Encoding"] = "gzip"
+    response = Response(body, media_type="application/json", headers=headers)
+    if g.updating:
+        response.headers["Cache-Control"] = "no-store"
+    else:
+        _cache(response, 60)
+    return response
 
 
 @api.get(

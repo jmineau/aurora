@@ -250,64 +250,85 @@
     return step ? layer.colors[step - 1] : null;
   }
 
-  function cellWhy(g, i, j) {
-    if (g.dark[i][j] <= 0) return "Daylight";
-    if (g.aurora[i][j] < 1) return "No aurora in view";
-    if (g.cloud[i][j] >= 80) return "Cloudy";
-    return g.dark[i][j] < 1 ? "Twilight" : "";
+  function cellWhy(dark, aurora, cloud) {
+    if (dark <= 0) return "Daylight";
+    if (aurora < 1) return "No aurora in view";
+    if (cloud >= 80) return "Cloudy";
+    return dark < 1 ? "Twilight" : "";
   }
 
-  function cellTip(g, i, j) {
+  // The row or column of a grid that a latitude or longitude falls in.
+  function cellIndex(axis, step, value) {
+    return Math.max(0, Math.min(axis.length - 1, Math.round((value - axis[0]) / step)));
+  }
+
+  // d holds the score and cloud: the fine grid, or g itself where there is none.
+  function cellTip(g, d, at) {
+    var i = cellIndex(g.lats, g.lat_step, at.lat), j = cellIndex(g.lons, g.lon_step, at.lng);
+    var m = cellIndex(d.lats, d.lat_step, at.lat), n = cellIndex(d.lons, d.lon_step, at.lng);
     var box = el("div");
     var head = el("div");
-    head.appendChild(el("b", null, String(g.score[i][j])));
+    head.appendChild(el("b", null, String(d.score[m][n])));
     head.appendChild(document.createTextNode(g.calibrated ? "% chance" : " / 100"));
-    var why = cellWhy(g, i, j);
+    var why = cellWhy(g.dark[i][j], g.aurora[i][j], d.cloud[m][n]);
     if (why) head.appendChild(document.createTextNode(" · " + why));
     box.appendChild(head);
-    box.appendChild(el("div", null, "Aurora in view " + g.aurora[i][j] + "% · cloud " + g.cloud[i][j] + "%"));
-    box.appendChild(el("div", null, coord(g.lats[i], g.lons[j]) + " · click for a full check"));
+    box.appendChild(el("div", null, "Aurora in view " + g.aurora[i][j] + "% · cloud " + d.cloud[m][n] + "%"));
+    box.appendChild(el("div", null, coord(d.lats[m], d.lons[n]) + " · click for a full check"));
     return box;
+  }
+
+  function mercator(lat) { return Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)); }
+
+  function cellBounds(d) {
+    var hl = d.lat_step / 2, hw = d.lon_step / 2;
+    return [[d.lats[0] - hl, d.lons[0] - hw], [d.lats[d.lats.length - 1] + hl, d.lons[d.lons.length - 1] + hw]];
+  }
+
+  // The cells of a layer as one picture: tens of thousands are too many shapes for a phone.
+  function drawCells(d, layer) {
+    var b = cellBounds(d), top = mercator(b[1][0]), high = top - mercator(b[0][0]), wide = b[1][1] - b[0][1];
+    var size = Math.max(4, Math.round(1600 / d.lons.length));   // pixels across a cell
+    var canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
+    canvas.width = size * d.lons.length;
+    canvas.height = Math.round(canvas.width * high / (wide * Math.PI / 180));   // square Mercator pixels
+    function y(lat) { return Math.round((top - mercator(lat)) / high * canvas.height); }
+    function x(lon) { return Math.round((lon - b[0][1]) / wide * canvas.width); }
+    d.lats.forEach(function (lat, i) {
+      var from = y(lat + d.lat_step / 2), to = y(lat - d.lat_step / 2);
+      d.lons.forEach(function (lon, j) {
+        var color = rampColor(layer, layer.value(d, i, j));
+        if (!color) return;
+        ctx.fillStyle = color;
+        ctx.fillRect(j * size, from, size, to - from);
+      });
+    });
+    var near = nearBounds();   // "best spots" draws its own cells there
+    if (near) {
+      ctx.clearRect(x(near.getWest()), y(near.getNorth()),
+        x(near.getEast()) - x(near.getWest()), y(near.getSouth()) - y(near.getNorth()));
+    }
+    L.imageOverlay(canvas.toDataURL(), b, { opacity: 0.72, interactive: false, className: "raster" }).addTo(gridLayer);
   }
 
   function drawGrid() {
     var g = state.grid, layer = LAYERS[state.layer];
     gridLayer.clearLayers();
     if (!g) return;
-    var hl = g.lat_step / 2, hw = g.lon_step / 2, fine = nearBounds();
-    var south = g.lats[0] - hl, west = g.lons[0] - hw;
-    // Neighbours of one colour in a row are drawn as one rectangle: a phone redraws
-    // hundreds of them easily, but not thousands.
-    for (var i = 0; i < g.lats.length && !rasterLayer(); i++) {
-      var from = 0, color = null;
-      for (var j = 0; j <= g.lons.length; j++) {
-        var next = null;
-        if (j < g.lons.length &&
-            !(fine && fine.intersects([[g.lats[i] - hl, g.lons[j] - hw], [g.lats[i] + hl, g.lons[j] + hw]]))) {
-          next = rampColor(layer, layer.value(g, i, j));   // none under the fine grid
-        }
-        if (next === color) continue;
-        if (color) L.rectangle([[g.lats[i] - hl, west + from * g.lon_step], [g.lats[i] + hl, west + j * g.lon_step]],
-          { stroke: false, fillColor: color, fillOpacity: 0.72, smoothFactor: 0, interactive: false }).addTo(gridLayer);
-        from = j; color = next;
-      }
-    }
+    var d = g.fine || g;   // the fine grid has the score and the cloud
+    if (!rasterLayer()) drawCells(g.fine && g.fine[state.layer] ? g.fine : g, layer);
     // One clear rectangle over the whole grid says what is under the pointer, coloured or
-    // not, also where the fine grid leaves a gap.  Over the cloud picture, a cell's own cloud would contradict what is drawn.
+    // not, also where "best spots" leaves a gap.  Over the cloud picture, a cell's own
+    // cloud would contradict what is drawn.
     if (state.layer !== "cloud" || !rasterLayer()) {
-      var hit = L.rectangle([[south, west], [south + g.lats.length * g.lat_step, west + g.lons.length * g.lon_step]],
-        { stroke: false, fillOpacity: 0 });
+      var hit = L.rectangle(cellBounds(d), { stroke: false, fillOpacity: 0 });
       hit.bindTooltip("", { sticky: true, className: "cell-tip", direction: "top" });
-      hit.on("mouseover mousemove", function (e) {
-        var i = Math.floor((e.latlng.lat - south) / g.lat_step), j = Math.floor((e.latlng.lng - west) / g.lon_step);
-        hit.setTooltipContent(cellTip(g, Math.max(0, Math.min(i, g.lats.length - 1)), Math.max(0, Math.min(j, g.lons.length - 1))));
-      });
-      hit.addTo(gridLayer).bringToBack();   // the fine grid's own cells come first
+      hit.on("mouseover mousemove", function (e) { hit.setTooltipContent(cellTip(g, d, e.latlng)); });
+      hit.addTo(gridLayer).bringToBack();   // the cells of "best spots" come first
     }
     if (!state.fitted) {
       state.fitted = true;
-      map.fitBounds([[g.lats[0] - hl, g.lons[0] - hw],
-                     [g.lats[g.lats.length - 1] + hl, g.lons[g.lons.length - 1] + hw]], free());
+      map.fitBounds(cellBounds(g), free());
     }
   }
 

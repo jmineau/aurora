@@ -34,7 +34,10 @@ Approximations (documented so they can be improved — see docs/roadmap.md):
 
 from __future__ import annotations
 
+import functools
 import math
+
+import numpy as np
 
 R_EARTH_M = 6_371_000.0
 # Green-line (557.7 nm) emission peaks near 110 km and dominates visual aurora.
@@ -47,6 +50,15 @@ DEFAULT_EMISSION_M = 110_000.0
 # dipole is an approximation; corrected geomagnetic (AACGM) would be more exact.
 NORTH_GEOMAGNETIC_POLE = (80.65, -72.68)  # lat, lon
 SOUTH_GEOMAGNETIC_POLE = (-80.65, 107.32)
+
+
+def scalar(value):
+    """
+    Return a float for one number, and an array as it is.
+
+    The map scores its cells as arrays, through the functions that score one place.
+    """
+    return float(value) if np.ndim(value) == 0 else value
 
 
 def elevation_angle(
@@ -182,8 +194,8 @@ def line_of_sight_cloud(
     aurora's elevation is unknown.
     """
     theta = DEFAULT_AURORA_ELEVATION_DEG if elevation_deg is None else elevation_deg
-    w_overhead = max(0.0, min(1.0, math.sin(math.radians(theta))))
-    return w_overhead * overhead_cover + (1.0 - w_overhead) * poleward_cover
+    w_overhead = np.clip(np.sin(np.radians(theta)), 0.0, 1.0)
+    return scalar(w_overhead * overhead_cover + (1.0 - w_overhead) * poleward_cover)
 
 
 # ── Losses on a low sight line ────────────────────────────────────────────────
@@ -202,10 +214,12 @@ def airmass(elevation_deg: float) -> float:
 
     1.0 at the zenith, ~5.6 at 10°, ~10.3 at 5°, ~38 on the horizon.
     """
-    h = max(0.0, min(90.0, elevation_deg))
-    return 1.0 / (math.sin(math.radians(h)) + 0.50572 * (h + 6.07995) ** -1.6364)
+    h = np.clip(elevation_deg, 0.0, 90.0)
+    return scalar(1.0 / (np.sin(np.radians(h)) + 0.50572 * (h + 6.07995) ** -1.6364))
 
 
+# Every point asks for the same few elevations, one per sampling distance.
+@functools.lru_cache(maxsize=256)
 def low_elevation_attenuation(elevation_deg: float) -> float:
     """
     Fraction of auroral light left after clear-air extinction on a low sight line.

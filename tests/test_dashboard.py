@@ -17,19 +17,24 @@ import sys
 import time
 
 import httpx
+import numpy as np
 import pytest
 from PIL import Image
 
-from opennight import openmeteo
-from opennight.calibration.model import Calibration
+from opennight import geometry, openmeteo
+from opennight.calibration.model import Calibration, apply_calibration
 from opennight.config import Settings, settings
 from opennight.db import AlertLog, InReachConversation, Observation, Subscription
-from opennight.factors import kp_outlook
+from opennight.factors import kp_outlook, ovation
+from opennight.factors.gfs import GfsFields
+from opennight.factors.light_pollution import LightPollutionResult
+from opennight.factors.moon import fetch_moon
 from opennight.factors.ovation import _build_interpolator
 from opennight.factors.weather import WeatherResult
 from opennight.private import admin, member
 from opennight.public import api as public_api
 from opennight.public import common, grid, nearby
+from opennight.score import FactorBundle, compute_score, sightline_cloud_cover
 
 NIGHT = dt.datetime(2026, 12, 10, 8, 0, tzinfo=dt.UTC)  # 01:00 MST
 DAY = dt.datetime(2026, 12, 10, 20, 0, tzinfo=dt.UTC)  # 13:00 MST
@@ -264,11 +269,6 @@ class TestComputeGrid:
 
     def test_matches_the_alert_scorer(self):
         """A cell is scored by compute_score itself, not a re-implementation."""
-        from opennight import geometry
-        from opennight.factors import ovation
-        from opennight.factors.moon import fetch_moon
-        from opennight.score import FactorBundle, compute_score
-
         g = self._grid()
         lat, lon = g.lats[1], g.lons[0]
         height_m = settings.aurora_emission_km * 1000.0
@@ -293,6 +293,95 @@ class TestComputeGrid:
             when=NIGHT,
         )
         assert g.score[1][0] == round(compute_score(bundle, settings).visibility_score)
+
+
+class TestFineScore:
+    """The 28 km score, against the functions that score one place."""
+
+    @pytest.fixture(autouse=True)
+    def _dark_ground(self, monkeypatch):
+        grid.reset_caches()
+        monkeypatch.setattr(
+            grid, "fetch_light_pollution", lambda lat, lon: LightPollutionResult(3.0)
+        )
+        yield
+        grid.reset_caches()
+
+    def _gfs(self) -> GfsFields:
+        lats, lons = np.arange(40, 50.1, 0.25), np.arange(240, 260.1, 0.25)
+        lat = np.repeat(lats[:, None], lons.size, axis=1)
+        low = 8 * (lat - 40)  # linear, so the cloud toward the pole is known exactly
+        zero = np.zeros_like(lat)
+        return GfsFields(
+            NIGHT, lats, lons, low, zero, zero, low, zero + 20.0, 100 * (lat - 40)
+        )
+
+    def _grid(self, calibration=None):
+        n = len(SPEC.points())
+        weather = dataclasses.replace(make_weather(n), gfs=self._gfs())
+        return grid.compute_grid(
+            SPEC, make_sw(), weather, [3.0] * n, NIGHT, calibration
+        )
+
+    @pytest.mark.parametrize("calibrated", [False, True])
+    def test_a_node_scores_like_a_place(self, calibrated):
+        cal = (
+            Calibration(0.4, {"ovation": 0.9, "cloud": 1.2}, {}, 1.0, 40, 12)
+            if calibrated
+            else None
+        )
+        g = self._grid(cal)
+        # A cell centre, where nothing is interpolated between cells.
+        lat, lon = 47.5, -115.0
+        height_m = settings.aurora_emission_km * 1000.0
+        visible, elev = geometry.visible_aurora(
+            ovation.sample_poleward_profile(
+                make_sw().interp, lat, lon, geometry.sample_distances(height_m)
+            ),
+            horizon_deg=0.0,
+            height_m=height_m,
+        )
+        poleward, _ = geometry.destination_point(
+            lat, lon, geometry.geomagnetic_pole_bearing(lat, lon), 60_000.0
+        )
+        here, there = 8 * (lat - 40), 8 * (poleward - 40)
+        bundle = FactorBundle(
+            ovation_prob=visible,
+            kp_index=6.33,
+            cloud_cover=sightline_cloud_cover(
+                (here, 0.0, 0.0, here), (there, 0.0, 0.0, there), elev
+            ),
+            aod=0.05,
+            elevation_m=750.0,
+            moon_illumination=fetch_moon(NIGHT, lat, lon).effective_illumination,
+            bortle=3.0,
+            pwv_mm=20.0,
+            horizon_deg=0.0,
+            lat=lat,
+            lon=lon,
+            when=NIGHT,
+        )
+        s = compute_score(bundle, settings)
+        if cal:
+            apply_calibration(s, bundle, cal)
+        i, j = g.fine.lats.index(lat), g.fine.lons.index(lon)
+        assert s.visibility_score > 3
+        assert g.fine.score[i][j] == round(s.visibility_score)
+        assert g.fine.cloud[i][j] == 60
+
+    def test_covers_the_box_and_each_node_has_its_own_cloud(self):
+        fine = self._grid().fine
+        assert (fine.lats[0], fine.lats[-1], len(fine.lats)) == (40.0, 50.0, 41)
+        assert (fine.lons[0], fine.lons[-1], len(fine.lons)) == (-120.0, -100.0, 81)
+        assert fine.cloud[0][0] == 0 and fine.cloud[-1][0] == 80
+
+    def test_a_large_box_keeps_the_cells(self, monkeypatch):
+        monkeypatch.setattr(grid, "_FINE_MAX_CELLS", 41 * 81 - 1)
+        g = self._grid()
+        assert g.fine is None and g.score[1][0] > 0
+
+    def test_a_server_without_the_raster_has_a_value_for_each_cell(self):
+        assert grid.cell_bortle(SPEC) == [3.0] * 4
 
 
 class TestOvalSummary:
@@ -509,6 +598,14 @@ class TestGridEndpoint:
         again = web.get("/api/public/grid").json()
         assert again["computed_at"] == d["computed_at"]
         assert web.calls == {"sw": 1, "weather": 1, "elevation": 0, "fail": False}
+
+    def test_is_compressed_only_for_who_can_read_it(self, web):
+        packed = web.get("/api/public/grid", headers={"Accept-Encoding": "gzip"})
+        plain = web.get("/api/public/grid", headers={"Accept-Encoding": "identity"})
+        assert packed.headers["content-encoding"] == "gzip"
+        assert "content-encoding" not in plain.headers
+        assert packed.json() == plain.json()
+        assert "max-age=60" in packed.headers["cache-control"]
 
     def test_upstream_down_with_nothing_cached_is_503(self, web):
         web.calls["fail"] = True

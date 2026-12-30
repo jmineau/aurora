@@ -142,18 +142,18 @@ def _darkness(lat: float, lon: float, when: dt.datetime) -> float:
 
 
 def f_ovation(ovation_prob: float) -> float:
-    return float(np.clip(ovation_prob / 100.0, 0.0, 1.0))
+    return geometry.scalar(np.clip(ovation_prob / 100.0, 0.0, 1.0))
 
 
 def f_kp(kp_index: float) -> float:
     # 0.1 at Kp=0 (quiet), 1.0 at Kp>=5 (minor storm).
-    return float(np.clip(0.1 + 0.9 * kp_index / 5.0, 0.0, 1.0))
+    return geometry.scalar(np.clip(0.1 + 0.9 * kp_index / 5.0, 0.0, 1.0))
 
 
 def f_cloud(cloud_cover: float) -> float:
     # cloud_cover is the effective opaque cover (see effective_cloud_cover), so
     # this is the mean cloud transmission along the line of sight.
-    return float(1.0 - np.clip(cloud_cover / 100.0, 0.0, 1.0))
+    return geometry.scalar(1.0 - np.clip(cloud_cover / 100.0, 0.0, 1.0))
 
 
 # ── Cloud transmission (Beer-Lambert per layer) ───────────────────────────────
@@ -196,21 +196,21 @@ def effective_cloud_cover(
     as it is (every cloud opaque).
     """
     if low is None and mid is None and high is None:
-        return float(np.clip(total or 0.0, 0.0, 100.0))
+        return geometry.scalar(np.clip(0.0 if total is None else total, 0.0, 100.0))
     theta = (
         geometry.DEFAULT_AURORA_ELEVATION_DEG
         if elevation_deg is None
         else elevation_deg
     )
-    m = min(CLOUD_MAX_AIRMASS, geometry.airmass(theta))
+    m = np.minimum(CLOUD_MAX_AIRMASS, geometry.airmass(theta))
     transmission = 1.0
     for name, cover in (("low", low), ("mid", mid), ("high", high)):
-        c = float(np.clip((cover or 0.0) / 100.0, 0.0, 1.0))
-        transmission *= 1.0 - c * (1.0 - float(np.exp(-CLOUD_LAYER_TAU[name] * m)))
+        c = np.clip((0.0 if cover is None else cover) / 100.0, 0.0, 1.0)
+        transmission *= 1.0 - c * (1.0 - np.exp(-CLOUD_LAYER_TAU[name] * m))
     effective = 100.0 * (1.0 - transmission)
     if total is not None:
-        effective = min(effective, float(np.clip(total, 0.0, 100.0)))
-    return float(effective)
+        effective = np.minimum(effective, np.clip(total, 0.0, 100.0))
+    return geometry.scalar(effective)
 
 
 def sightline_cloud_cover(
@@ -234,32 +234,34 @@ def sightline_cloud_cover(
 
 def f_aod(aod: float) -> float:
     # Beer-Lambert, airmass ~ 2 at 30 deg elevation.
-    return float(np.exp(-np.clip(aod, 0.0, 5.0) * 2.0))
+    return geometry.scalar(np.exp(-np.clip(aod, 0.0, 5.0) * 2.0))
 
 
 def f_elev(elevation_m: float) -> float:
     # 0.5 at sea level, asymptotic toward 1.0 above ~3 km.
-    return float(0.5 + 0.5 * (1.0 - np.exp(-max(elevation_m, 0.0) / 1500.0)))
+    return geometry.scalar(
+        0.5 + 0.5 * (1.0 - np.exp(-np.maximum(elevation_m, 0.0) / 1500.0))
+    )
 
 
 def f_moon(moon_illumination: float) -> float:
     # 1.0 at new moon, 0.2 at full moon.
-    return float(np.clip(1.0 - 0.8 * moon_illumination, 0.0, 1.0))
+    return geometry.scalar(np.clip(1.0 - 0.8 * moon_illumination, 0.0, 1.0))
 
 
 def f_lp(bortle: float) -> float:
     # 1.0 at Bortle 1 (darkest), 0.11 at Bortle 9 (city centre).
-    return float(np.clip((10.0 - bortle) / 9.0, 0.05, 1.0))
+    return geometry.scalar(np.clip((10.0 - bortle) / 9.0, 0.05, 1.0))
 
 
 def f_pwv(pwv_mm: float) -> float:
     # Humidity proxy (haze, thin cloud), not line absorption: water vapour is
     # nearly transparent at 557.7 nm.  1.0 for a dry column, 0.61 at 20 mm.
-    return float(np.exp(-max(pwv_mm, 0.0) / 40.0))
+    return geometry.scalar(np.exp(-np.maximum(pwv_mm, 0.0) / 40.0))
 
 
 def f_horiz(horizon_deg: float) -> float:
-    return float(np.clip(1.0 - horizon_deg / 20.0, 0.0, 1.0))
+    return geometry.scalar(np.clip(1.0 - horizon_deg / 20.0, 0.0, 1.0))
 
 
 # Canonical factor order.  The weight for each is settings.weight_<name>.
@@ -310,16 +312,22 @@ VISIBILITY_FACTORS: tuple[str, ...] = tuple(
 )
 
 
-def compute_score(bundle: FactorBundle, settings: Settings) -> ScoreBreakdown:
+def compute_score(
+    bundle: FactorBundle, settings: Settings, f_dark: float | None = None
+) -> ScoreBreakdown:
     """
     Compute the visibility score, 100 × P(present) × P(visible | present).
 
     Returns a ScoreBreakdown with the final score, the two conditional terms and
     all intermediate factor values so callers can explain what drove the result.
     ``f_dark`` is a hard gate: if the sun is up the score is 0 regardless of the
-    other factors.
+    other factors.  It is worked out for the bundle's place and time unless given.
+
+    The bundle may hold arrays, one value per place, with *f_dark* given: the map
+    scores its cells that way, and the breakdown then holds arrays too.
     """
-    f_dark = _darkness(bundle.lat, bundle.lon, bundle.when)
+    if f_dark is None:
+        f_dark = _darkness(bundle.lat, bundle.lon, bundle.when)
     t = transmittances(bundle)
 
     def weighted(names: tuple[str, ...]) -> float:
@@ -327,7 +335,7 @@ def compute_score(bundle: FactorBundle, settings: Settings) -> ScoreBreakdown:
 
     present = weighted(PRESENCE_FACTORS)
     visible = f_dark * weighted(VISIBILITY_FACTORS)
-    score = float(np.clip(present * visible * 100.0, 0.0, 100.0))
+    score = geometry.scalar(np.clip(present * visible * 100.0, 0.0, 100.0))
 
     return ScoreBreakdown(
         visibility_score=score,
