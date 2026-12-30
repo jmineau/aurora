@@ -15,6 +15,9 @@ Legend: `[ ]` to do · `[~]` partly built
   to improve on the hand weights.
   - [ ] Backfilled rows take `ovation_prob` from an archived-Kp oval model, not
     from OVATION, so a fit on live and backfilled rows together has some skew.
+    That model (`kp_oval.py`, also used by tonight's outlook) has only an
+    equatorward edge, so inside the polar cap (poleward of the oval) it
+    approaches 100 % rather than rolling off like live OVATION.
     One model for both (OvationPyme) would remove it, but its `aacgmv2`
     C extension did not install on Python 3.14.
   - [ ] A reply sent after a *later* alert at another place is attributed to the
@@ -41,6 +44,9 @@ Legend: `[ ]` to do · `[~]` partly built
   - [ ] 630 nm red aurora at 200–400 km is visible farther and extinguished less
     than the green line assumed here.
   - [ ] AACGM coordinates instead of the centred dipole.
+  - [ ] Terrain horizon and the 60 km cloud sample are fetched poleward only;
+    when the aurora lies toward the equator, the horizon is taken as flat 0°
+    and overhead cloud stands in.
 - [~] **Reach: "worth the drive" alerts.** Built ([how it works](alerts.md#worth-the-drive)),
   not yet run against live Open-Meteo.
   - [ ] **Live check.** First cycle of a new 3 h subscription: about 150 sites, 8
@@ -260,7 +266,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   GFZ) or calibrated VIIRS radiance.
 - [ ] **Horizon raster limits.** ~1 km tile pixels smooth narrow ridges (angles
   read low), and a cell median hides the valley-floor/summit difference.
-- [ ] **Map approximations** (`grid.py` docstring): flat poleward horizon,
+- [ ] **Map approximations** (`grid.py` docstring): flat horizon,
   median-of-five Bortle, haze interpolated from points 2.5° × 5° apart, and the
   aurora in view, darkness and moonlight interpolated between cells of 1°.
 - [ ] **Map tiles** come from OpenStreetMap's public servers (light use only),
@@ -366,4 +372,5 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - A new report no longer takes over, or deletes, the photo of the report it would replace (#138).
 - REVOKE and OPTOUT stop SMS alerts; a member who reported the aurora is not alerted that someone else saw it; an alert spells ø, þ, ł and the like instead of dropping them; an email reply in HTML with a style block, or in a charset Python cannot read, is read, and HTML mail is read in one pass (#140).
 - The map goes on updating when its haze refresh fails, with a haze forecast up to a day old; "Best spots" says when it was scored and leaves the map after half an hour, and the meteor page dates its night and loads again after an hour (#141).
+- Live scoring also looks toward the equator, so places poleward of the oval still see it (#100).
 - The meteor page and the sky chart take the faintest star from one model, with the measured twilight on the sky chart too (#142).

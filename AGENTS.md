@@ -50,9 +50,11 @@ physical reasoning and the assumption you are making; don't silently "fix" a
 factor. The formulas are in [scoring-model.md](docs/scoring-model.md).
 
 - **Aurora is emitted at ~100–400 km altitude**, so at mid-latitudes you see it
-  low on the poleward horizon, not overhead. `f_ovation` uses the OVATION value
-  along the poleward profile that clears the terrain (`geometry.visible_aurora`),
-  never the overhead value.
+  low on the poleward horizon, not overhead. `f_ovation` takes the best visible
+  OVATION value along the poleward and equatorward profiles
+  (`geometry.best_visible_aurora`), never overhead alone. Terrain and the 60 km
+  cloud sample are fetched poleward only, so the equatorward side uses a flat 0°
+  horizon and overhead cloud when it wins.
 - **OVATION "aurora probability" is P(aurora present)**, not P(a person sees it).
   The other factors are P(visible | present).
 - **Kp and OVATION are correlated**: both come from the solar wind, so
@@ -90,7 +92,7 @@ src/opennight/
   cycle.py           the check cycle: score every subscription, who is alerted, send, log
   checker.py         AuroraChecker: check() fetches the factors, assemble() scores fetched ones (no I/O)
   score.py           the score, the f_* conversions, the cloud layer model
-  geometry.py        poleward projection, sight-line extinction, visible_aurora()
+  geometry.py        poleward and equatorward projection, sight-line extinction, best_visible_aurora()
   factors/           one module per input, each with fetch_*() -> *Result
   openmeteo.py       every Open-Meteo caller: rate limiter, HourlyCache, retries
   reach.py           "worth the drive": sites in the database, batched weather, site choice
@@ -159,7 +161,7 @@ this structure.** Easy to get wrong:
   `backfill.reconstruct_factors` call the same functions, and
   `TestLiveAndBackfillAgree` holds them together. Change one, change the other.
 - **Pass the same emission height** in metres to `sample_distances` and
-  `visible_aurora`, so the profile reaches the right horizon.
+  `visible_aurora` / `best_visible_aurora`, so the profile reaches the right horizon.
 - **`AlertLog` stores the bundle**, the exact inputs the score used, because the
   fit trains on those columns.
 - **The map scores 78,000 places in one call** (`grid.score_fine`): `compute_score`,
@@ -168,7 +170,7 @@ this structure.** Easy to get wrong:
   `math`, and return through `geometry.scalar`.
 - **Don't fork the scoring.** The map, reach, nearby and tonight gather inputs
   their own way and then use the same path (`assemble`, or for the map
-  `visible_aurora` → `FactorBundle` → `compute_score` → `apply_calibration`).
+  `best_visible_aurora` → `FactorBundle` → `compute_score` → `apply_calibration`).
 
 ## Calibration
 

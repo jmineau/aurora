@@ -5,10 +5,11 @@ OVATION ingests real-time solar wind data from DSCOVR and produces a 1°×1°
 global grid of aurora probability (0–100) updated every ~30 minutes.
 
 Rather than sampling the probability directly overhead the observer (which
-under-predicts what mid-latitude viewers see), we sample a *poleward profile* —
-the probability at a series of ground points marching toward the pole — and let
-opennight.geometry decide which of those are geometrically above the observer's
-horizon given the emission altitude.  See opennight.geometry for the reasoning.
+under-predicts what mid-latitude viewers see), we sample *poleward* and
+*equatorward* profiles — the probability at ground points marching toward and
+away from the geomagnetic pole — and let opennight.geometry decide which point
+is best above the observer's horizon given the emission altitude.  See
+opennight.geometry for the reasoning.
 
 The fitted interpolator (not just the raw JSON) is cached for CACHE_TTL_SECONDS,
 so repeated location checks in a cycle reuse one download *and* one grid build.
@@ -54,13 +55,17 @@ _cache: tuple[RegularGridInterpolator, dt.datetime, dt.datetime, dt.datetime] | 
 )
 
 
+Profile = list[tuple[float, float]]
+
+
 @dataclass
 class OVATIONResult:
     probability: float  # OVATION probability directly overhead, 0–100
     observation_time: dt.datetime
     forecast_time: dt.datetime
-    # Poleward samples: list of (ground_distance_m, probability).
-    poleward_profile: list[tuple[float, float]] = field(default_factory=list)
+    # Poleward and equatorward samples: lists of (ground_distance_m, probability).
+    poleward_profile: Profile = field(default_factory=list)
+    equatorward_profile: Profile = field(default_factory=list)
     # Geometry-aware fields, filled in by the checker once terrain is known.
     visible_probability: float | None = None  # best prob above the horizon, 0–100
     visible_elevation_deg: float | None = None  # elevation it appears at
@@ -111,34 +116,44 @@ def sample_poleward_profile(
     lat: float,
     lon: float,
     distances: list[float],
-) -> list[tuple[float, float]]:
+) -> Profile:
     """OVATION probability at each poleward ground point (pure; no I/O)."""
-    return sample_poleward_profiles(interp, [(lat, lon)], distances)[0]
+    return sample_profiles(interp, [(lat, lon)], distances)[0][0]
 
 
-def sample_poleward_profiles(
+def sample_profiles(
     interp: RegularGridInterpolator,
     points: list[tuple[float, float]],
     distances: list[float],
-) -> list[list[tuple[float, float]]]:
-    """``sample_poleward_profile`` of many points; one interpolation serves them all."""
+) -> list[tuple[Profile, Profile]]:
+    """Poleward and equatorward profiles of many points; one interpolation serves them all."""
+    if not points or not distances:
+        return [([], []) for _ in points]
     query = []
     for lat, lon in points:
         bearing = geometry.geomagnetic_pole_bearing(lat, lon)
-        for d in distances:
-            plat, plon = geometry.destination_point(lat, lon, bearing, d)
-            query.append((plon % 360.0, plat))
-    probs = np.clip(interp(np.array(query)), 0.0, 100.0)
+        for offset in (0.0, 180.0):
+            for d in distances:
+                plat, plon = geometry.destination_point(
+                    lat, lon, (bearing + offset) % 360.0, d
+                )
+                query.append((plon % 360.0, plat))
+    probs = np.clip(interp(np.array(query)), 0.0, 100.0).reshape(
+        len(points), 2, len(distances)
+    )
     return [
-        list(zip(distances, map(float, row), strict=True))
-        for row in probs.reshape(len(points), len(distances))
+        (
+            list(zip(distances, map(float, pole), strict=True)),
+            list(zip(distances, map(float, eq), strict=True)),
+        )
+        for pole, eq in probs
     ]
 
 
 async def fetch_ovation(
     client: httpx.AsyncClient, lat: float, lon: float
 ) -> OVATIONResult:
-    """Fetch the latest OVATION grid and sample it overhead and poleward at (lat, lon)."""
+    """Fetch the latest OVATION grid and sample it overhead, poleward and equatorward."""
     global _cache, _retry_at
 
     async with _lock:
@@ -191,11 +206,12 @@ async def fetch_ovation(
     lon_norm = lon % 360.0
     overhead = float(np.clip(interp([[lon_norm, lat]])[0], 0.0, 100.0))
     distances = geometry.sample_distances(settings.aurora_emission_km * 1000.0)
-    profile = sample_poleward_profile(interp, lat, lon, distances)
+    poleward, equatorward = sample_profiles(interp, [(lat, lon)], distances)[0]
 
     return OVATIONResult(
         probability=overhead,
         observation_time=obs_time,
         forecast_time=fcast_time,
-        poleward_profile=profile,
+        poleward_profile=poleward,
+        equatorward_profile=equatorward,
     )

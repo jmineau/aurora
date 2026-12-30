@@ -20,7 +20,7 @@
     aurora: {
       title: function () { return "Aurora above the horizon (OVATION %)"; },
       bins: [1, 10, 25, 50, 75], labels: ["1+", "10+", "25+", "50+", "75+"],
-      note: "The aurora probability that clears the poleward horizon, before cloud, moon or daylight.",
+      note: "The aurora probability that clears the horizon, before cloud, moon or daylight.",
       value: function (g, i, j) { return g.aurora[i][j]; },
       colors: ["#0f4a2a", "#1a6e3c", "#2a9552", "#52c47a", "#a5f0bf"]
     },

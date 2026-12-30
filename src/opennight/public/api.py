@@ -139,7 +139,7 @@ class GridOut(BaseModel):
     score: list[list[int]]
     """Visibility score 0–100, indexed [lat][lon]."""
     aurora: list[list[int]]
-    """OVATION probability visible above the poleward horizon, percent."""
+    """OVATION probability visible above the horizon, percent."""
     cloud: list[list[int]]
     dark: list[list[float]]
     """Darkness gate: 0 in daylight, 1 at night."""

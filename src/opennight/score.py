@@ -11,8 +11,8 @@ to let you see it.  The score keeps those apart:
     score                 = 100 × P(aurora present) × P(visible | present)
 
 f_ovation leads the first term: OVATION's "aurora probability" *is* the
-probability that aurora is present (above the observer's poleward horizon, after
-geometry.visible_aurora).  Every factor in the second term is a transmittance-
+probability that aurora is present (above the observer's horizon, after
+geometry.best_visible_aurora).  Every factor in the second term is a transmittance-
 like quantity in [0, 1] conditional on the aurora being there.  The split is
 exposed as ``ScoreBreakdown.p_present`` / ``p_visible`` and the factor groups as
 PRESENCE_FACTORS / VISIBILITY_FACTORS.
@@ -67,7 +67,7 @@ from opennight.config import Settings
 class FactorBundle:
     """All raw atmospheric and geophysical inputs required to compute a score."""
 
-    ovation_prob: float  # OVATION probability visible above the poleward horizon, 0–100
+    ovation_prob: float  # OVATION probability visible above the horizon, 0–100
     kp_index: float  # NOAA Kp geomagnetic index, 0–9
     cloud_cover: float  # Effective opaque cloud cover on the sight line, 0–100 %
     aod: float  # Aerosol optical depth at 550 nm

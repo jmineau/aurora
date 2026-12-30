@@ -94,12 +94,16 @@ Sampling OVATION directly overhead therefore badly under-predicts what
 mid-latitude viewers see.
 
 So the model walks **poleward** from the observer (toward the geomagnetic pole,
-since the oval is organised around it). The emission height (`AURORA_EMISSION_KM`,
-110 km by default for the green line) determines how far out to sample and how
-high in the sky the aurora at each point appears. A higher layer is visible
-farther away. Points below the terrain horizon are dropped. Each
-remaining point's OVATION probability is scaled by clear-air extinction on its
-sight line, relative to a sight line 10° up:
+since the oval is organised around it) and, for live OVATION scoring,
+**equatorward** as well (180° opposite), so an observer inside the polar cap or
+poleward of a storm-shifted oval still sees it. The emission height
+(`AURORA_EMISSION_KM`, 110 km by default for the green line) determines how far
+out to sample and how high in the sky the aurora at each point appears. A higher
+layer is visible farther away. Points below the terrain horizon are dropped
+(on the equatorward profile the horizon is taken as flat 0°, since terrain is
+only fetched toward the pole). Each remaining point's OVATION probability is
+scaled by clear-air extinction on its sight line, relative to a sight line 10°
+up:
 
 $$
 \exp\!\big(-0.12\,[X(\text{elev}) - X(10°)]\big)
@@ -127,7 +131,9 @@ $$
 
 This is computed for the sky overhead and for the sky toward the pole, then
 blended by where the aurora appears: weight $\sin(\text{elev})$ on the overhead
-value, the rest on the poleward one. The result, as an "effective opaque
+value, the rest on the poleward one. When the visible aurora lies toward the
+equator instead, overhead cloud stands in for the horizon sample (the second
+cloud point is only fetched poleward). The result, as an "effective opaque
 cover", is what $f_\text{cloud}$ uses. The alert text still reports plain
 overhead cloud cover, because that is what people recognise.
 
