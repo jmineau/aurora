@@ -1516,6 +1516,8 @@ def report_observation(
     an alert sent them to it goes on that alert's snapshot, as a Y/N reply
     would.  Anywhere else nothing was logged: the report is stored with its
     coordinates and ``backfill.link_pending`` reconstructs the conditions later.
+    Wherever it is, a report that would replace one with a photo is refused
+    (409): that one is corrected with "Edit" instead.
 
     Nothing is stored for a time the fit could not use: in the future, before
     the weather archive starts, in daylight, or, at one of their places, with
@@ -1542,17 +1544,28 @@ def report_observation(
         "clouds": req.clouds,
         "note": req.note or None,
         "source": "member_page",
+        "new": True,
     }
-    if alert is not None:
-        obs = observations.record_observation(db, alert=alert, **answer)
-    elif sub is not None:
-        obs = observations.record_observation(
-            db, subscription_id=sub.id, link="nearest", **answer
-        )
-    else:
-        obs = observations.record_observation(
-            db, lat=lat, lon=lon, place=name, link="later", **answer
-        )
+    try:
+        if alert is not None:
+            obs = observations.record_observation(db, alert=alert, **answer)
+        elif sub is not None:
+            obs = observations.record_observation(
+                db, subscription_id=sub.id, link="nearest", **answer
+            )
+        else:
+            obs = observations.record_observation(
+                db, lat=lat, lon=lon, place=name, link="later", **answer
+            )
+    except observations.HasPhoto:
+        # Storing it would put that photo on this answer, and a photo sent
+        # with this one would delete it.
+        raise HTTPException(
+            status_code=409,
+            detail="Not saved: you already have a report with a photo for that "
+            'place and time. Open it under "Table" and choose "Edit" to change '
+            "what you saw.",
+        ) from None
     response.headers["Location"] = f"/api/member/observations/{obs.id}"
     return _observations_out(db, member)
 
