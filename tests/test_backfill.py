@@ -258,6 +258,33 @@ class TestLinkPending:
         assert memory_db.query(AlertLog).count() == 0
         assert same.count() == (0 if deleted else 1)
 
+    def test_a_report_deleted_during_another_look_up_is_passed_over(
+        self, memory_db, monkeypatch
+    ):
+        import asyncio
+
+        import opennight.backfill as bf
+        from opennight.factors.weather import WeatherResult
+
+        _stub_fetches(monkeypatch, WeatherResult(0, 0, 0, 0, 6.0, 0, 0, 0, 0))
+        rows = [
+            Observation(observed_at=JULY3, saw_aurora=False, lat=lat, lon=-112.7)
+            for lat in (41.7, 42.7, 43.7)
+        ]
+        memory_db.add_all(rows)
+        memory_db.commit()
+        second = memory_db.query(Observation).filter_by(id=rows[1].id)
+        answer = bf.fetch_weather_archive
+
+        async def deletes_the_second(client, lat, lon, when):
+            second.delete(synchronize_session=False)
+            memory_db.commit()
+            return await answer(client, lat, lon, when)
+
+        monkeypatch.setattr(bf, "fetch_weather_archive", deletes_the_second)
+        lines = asyncio.run(link_pending(memory_db, None))
+        assert [line.split(":")[0] for line in lines] == ["linked", "linked"]
+
     def test_a_report_is_not_linked_without_kp_or_in_daylight(
         self, memory_db, monkeypatch
     ):

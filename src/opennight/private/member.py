@@ -66,6 +66,7 @@ from pydantic import (
 from sqlalchemy import or_, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.orm.query import RowReturningQuery
 from starlette.requests import ClientDisconnect
 
@@ -1146,7 +1147,7 @@ def _move_report(db: Session, member: Recipient, obs: Observation, req: EditIn) 
         db,
         member,
         ObservationIn(
-            location=req.location or f"{obs.lat},{obs.lon}",
+            location=req.location or obs.place or f"{obs.lat},{obs.lon}",
             spot=req.spot if req.location else here,
             observed_at=req.observed_at or obs.observed_at.replace(tzinfo=dt.UTC),
             saw_aurora=req.saw_aurora,
@@ -1161,6 +1162,9 @@ def _move_report(db: Session, member: Recipient, obs: Observation, req: EditIn) 
         )
     if same_sky.filter(Observation.id == obs.id).first() is None:
         obs.alert_log_id = None  # backfill.link_pending looks the new sky up
+        # Written even if it was None when read: link_pending may have linked the
+        # old sky while the place was searched for.
+        flag_modified(obs, "alert_log_id")
     obs.lat, obs.lon, obs.observed_at = lat, lon, when
     obs.place = req.location or obs.place
 
@@ -1178,6 +1182,8 @@ def delete_observation(
     with photos.lock:
         obs = _my_observation(db, member, observation_id)
         if obs.photo:
+            if not settings.photo_dir:
+                raise _photos_away()  # its file could not be deleted
             _remove_photo(db, obs, _photo_dir())
         db.delete(obs)
         db.commit()

@@ -158,7 +158,7 @@
 
   $("delete").addEventListener("click", function () {
     var o = shown;
-    if (!confirm("Delete this report" + (o.photo ? " and its photo" : "") + "? This cannot be undone.")) return;
+    if (!confirm("Delete this report, and its photo if it has one? This cannot be undone.")) return;
     this.disabled = true;
     send("DELETE", o, undefined, "").then(function () {
       all = all.filter(function (x) { return x.id !== o.id; });

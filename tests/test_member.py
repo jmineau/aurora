@@ -2443,6 +2443,38 @@ def test_a_report_from_somewhere_else_can_be_moved(
     assert (obs.observed_at, obs.saw_aurora) == (kept, True)
 
 
+def test_a_report_moved_while_its_old_sky_is_linked_waits_again(
+    sessions, places, monkeypatch
+):
+    """The daily look-up runs in its own session while the new place is searched for."""
+    monkeypatch.setattr(member, "utcnow", lambda: NIGHT + HOUR)
+    with sessions() as db:
+        obs = Observation(
+            observed_at=NIGHT, saw_aurora=True, recipient=ME, lat=45.9, lon=-90.4
+        )
+        db.add(obs)
+        db.commit()
+        obs_id = obs.id
+
+    def search(place, spot):
+        with sessions() as other:
+            logged = AlertLog(checked_at=NIGHT, backfilled=True)
+            other.add(logged)
+            other.flush()
+            other.get(Observation, obs_id).alert_log_id = logged.id
+            other.commit()
+        return SNOWVILLE
+
+    monkeypatch.setattr(member, "_locate", search)
+    with sessions() as db:
+        who = db.query(Recipient).one()
+        moved = member.EditIn(saw_aurora=True, location="Snowville")
+        member.correct_observation(obs_id, moved, who, db)
+    with sessions() as db:
+        obs = db.query(Observation).one()
+        assert (obs.lat, obs.lon, obs.alert_log_id) == (*SNOWVILLE, None)
+
+
 def test_a_report_can_be_deleted_by_its_member_only(
     api, on, people, memory_db, shared, monkeypatch, tmp_path
 ):
@@ -2452,6 +2484,8 @@ def test_a_report_can_be_deleted_by_its_member_only(
     # A photo that cannot be deleted keeps its report, still shown.
     with monkeypatch.context() as failing:
         failing.setattr(photos, "remove", broken)
+        assert api.delete(path, headers=me).status_code == 503
+        failing.setattr(settings, "photo_dir", "")
         assert api.delete(path, headers=me).status_code == 503
     assert shown(api) == [name]
 

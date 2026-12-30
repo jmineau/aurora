@@ -249,7 +249,7 @@ async def link_pending(
     oldest first.
     """
     waiting = (
-        db.query(Observation)
+        db.query(Observation.id)
         .filter(
             Observation.alert_log_id.is_(None),
             Observation.lat.is_not(None),
@@ -260,7 +260,10 @@ async def link_pending(
         .all()
     )
     lines = []
-    for obs in waiting:
+    for (obs_id,) in waiting:
+        obs = db.get(Observation, obs_id)
+        if obs is None:
+            continue  # its member deleted it during an earlier look-up
         where = f"{obs.observed_at:%Y-%m-%d %H:%M} UTC @ {obs.lat:.3f},{obs.lon:.3f}"
         if _darkness(obs.lat, obs.lon, obs.observed_at) == 0:
             lines.append(f"left out (the sun was up): {where}")
@@ -268,11 +271,22 @@ async def link_pending(
         try:
             asked = (obs.lat, obs.lon, obs.observed_at)
             factors = await reconstruct_factors(client, *asked)
-            # Its member may have moved or deleted the report meanwhile.
-            db.refresh(obs)
-            if (obs.lat, obs.lon, obs.observed_at) != asked:
+            snapshot = _reconstructed(db, obs.observed_at, factors)
+            # Its member may have moved or deleted the report meanwhile: one
+            # statement checks and links, so nothing can come in between.
+            linked = (
+                db.query(Observation)
+                .filter(
+                    Observation.id == obs_id,
+                    Observation.lat == asked[0],
+                    Observation.lon == asked[1],
+                    Observation.observed_at == asked[2],
+                    Observation.alert_log_id.is_(None),
+                )
+                .update({"alert_log_id": snapshot.id}, synchronize_session=False)
+            )
+            if not linked:
                 raise ValueError("the report was changed")
-            obs.alert_log_id = _reconstructed(db, obs.observed_at, factors).id
             db.commit()
         except Exception as exc:  # keep going; most often the archive lags
             db.rollback()

@@ -164,7 +164,9 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   - [ ] A report at one of a member's places, or at an alert's site, cannot get another
     time or place: delete it and report again, which at a place works for 7 days.
   - [ ] A deleted or moved report leaves the conditions that were looked up for it
-    in the database, without a place.
+    in the database, without a place. Its number can go to the next new report, so a
+    page left open from before would change that one.
+  - [ ] Importing a CSV file again brings back a report from it that was moved or deleted.
   - [ ] A member can label every logged check of a night, and a reply and a
     report one check apart land on two snapshots. The fit counts each as
     an independent label. Only daylight is refused: a report in twilight is
