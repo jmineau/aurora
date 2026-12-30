@@ -175,7 +175,7 @@ class TestReachAlertText:
             "Tromsø", SITE_D, "Bodø", HOME_D, 30.0, "Europe/Oslo", (69.65, 18.96)
         )
         _one_line(text)
-        assert "Troms 69.650,18.960 (30min)" in text
+        assert "Tromso 69.650,18.960 (30min)" in text and "Bodo 15%" in text
 
     def test_no_name_falls_back_to_coordinates(self):
         text = messages.format_reach_alert(
