@@ -63,6 +63,7 @@
       <span class="stat-label">Kp now</span>
       <span class="stat-value" id="kp">–</span>
       <span class="stat-note" id="kp-level"></span>
+      <button type="button" class="linklike" id="kp-days-open">Next 27 days</button>
     </div>
     <div id="kp-chart" class="chart"></div>
     <div class="stat" id="edge-stat" title="Most equatorward latitude where NOAA OVATION gives at least a 10% chance of aurora overhead">
@@ -86,6 +87,10 @@
         <button type="button" class="linklike" id="about-open">How to read this</button>
       </div>
       <div class="legend-ramp" id="ramp"></div>
+      <div class="legend-row place" id="cloud-row" hidden>
+        <input type="range" id="cloud-hour" min="0" max="48" step="1" value="0" aria-label="Hours ahead">
+        <output id="cloud-time" for="cloud-hour">Now</output>
+      </div>
       <div class="legend-row">
         <label><input type="checkbox" id="oval-toggle" checked> <span class="swatch oval"></span>Oval</label>
         <span class="legend-row" id="photos-row" hidden>
@@ -121,9 +126,20 @@
   <p id="about-model"></p>
   <p>The hours of tonight are a forecast, and rougher than the score now.</p>
   <p><b id="legend-title"></b>. <span id="legend-note"></span></p>
-  <p class="fine">Data: NOAA SWPC (OVATION, Kp); Open-Meteo (cloud, aerosol and elevation, CC BY 4.0); elevation map
+  <p class="fine">Data: NOAA SWPC (OVATION, Kp); Open-Meteo (cloud, aerosol and elevation, CC BY 4.0); Environment
+  and Climate Change Canada (the cloud layer of the map); elevation map
   from Mapzen terrain tiles (SRTM, GMTED2010, ETOPO1 and others); place search by OpenStreetMap Nominatim and komoot's Photon; map ©
   OpenStreetMap contributors. <a href="https://github.com/opennight/opennight" rel="noopener">Source on GitHub</a></p>
+  <form method="dialog"><button class="btn">Close</button></form>
+</dialog>
+
+<dialog id="kp-days" aria-labelledby="kp-days-title">
+  <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
+  <h2 id="kp-days-title">Kp, the next 27 days</h2>
+  <p>The highest Kp NOAA expects on each day (UTC). It mostly repeats what the sun did one rotation ago and cannot
+  foresee eruptions: use it to pick trip dates, not a night.</p>
+  <dl class="factors" id="kp-days-list" aria-live="polite"></dl>
+  <p class="fine" id="kp-days-issued"></p>
   <form method="dialog"><button class="btn">Close</button></form>
 </dialog>
 

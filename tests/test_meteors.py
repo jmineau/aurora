@@ -541,7 +541,10 @@ class TestPage:
         )  # the corner and the tab's icon
         assert web.get("/static/logo_meteors.svg").status_code == 200
         # A member's own place stays out of the address bar.
-        assert "if (!home) history.replaceState" in js and "mine.address, true)" in js
+        assert (
+            "if (!home) {\n      history.replaceState" in js
+            and "mine.address, true)" in js
+        )
 
     def test_names_every_source_it_uses(self, web):
         page = web.get("/meteors").text

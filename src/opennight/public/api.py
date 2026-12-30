@@ -51,7 +51,7 @@ from pydantic import BaseModel
 from opennight import lattice, openmeteo
 from opennight.config import settings
 from opennight.factors import aod, light_pollution, terrain, weather
-from opennight.factors.kp_outlook import fetch_kp_outlook
+from opennight.factors.kp_outlook import fetch_kp_days, fetch_kp_outlook
 from opennight.geocoding import geocode, suggest
 from opennight.messages import site_timezone
 from opennight.public import grid as grid_module
@@ -236,6 +236,18 @@ class KpStepOut(BaseModel):
 class KpOutlookOut(BaseModel):
     now: dt.datetime
     steps: list[KpStepOut]
+
+
+class KpDayOut(BaseModel):
+    date: dt.date
+    """UTC."""
+    kp: int
+    """The largest 3-hourly Kp expected that day."""
+
+
+class KpDaysOut(BaseModel):
+    issued: dt.datetime
+    days: list[KpDayOut]
 
 
 class LocateOut(BaseModel):
@@ -916,6 +928,27 @@ async def kp_outlook(response: Response):
             if s.time >= now - _OUTLOOK_PAST
         ],
     )
+
+
+@api.get(
+    "/kp-27-day",
+    response_model=KpDaysOut,
+    summary="NOAA's 27-day outlook: the largest Kp of each day from today.",
+)
+async def kp_27_day(response: Response):
+    today = dt.datetime.now(dt.UTC).date()
+    try:
+        async with httpx.AsyncClient() as client:
+            outlook = await fetch_kp_days(client)  # cached 6 h
+        days = [KpDayOut(date=d, kp=kp) for d, kp in outlook.days if d >= today]
+        if not days:
+            raise ValueError("every day of the outlook has passed")
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503, detail="The 27-day outlook is unavailable right now."
+        ) from exc
+    _cache(response, 3600)
+    return KpDaysOut(issued=outlook.issued, days=days)
 
 
 # ── Place search ──────────────────────────────────────────────────────────────

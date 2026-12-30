@@ -247,10 +247,14 @@
   function show(lat, lon, label, home) {
     choice++;
     lat = Math.round(lat * 10) / 10; lon = Math.round(lon * 10) / 10;   // as the server rounds: about 10 km
-    label = label || lat + ", " + lon;
+    var given = label;
+    label = label === "Your location" ? "your location" : label || lat + ", " + lon;
     var mine = ++asked;
     // A member's own place opens by itself and stays out of the address bar, which people copy.
-    if (!home) history.replaceState(null, "", "#" + lat + "," + lon);
+    if (!home) {
+      history.replaceState(null, "", "#" + lat + "," + lon);
+      lastPlace.set(lat, lon, given);
+    }
     $("message").textContent = "Working out the sky at " + label + "…";
     getJSON("/api/public/meteors?lat=" + lat + "&lon=" + lon).then(function (d) {
       if (mine !== asked) return;
@@ -308,21 +312,27 @@
     navigator.geolocation.getCurrentPosition(function (pos) {
       if (mine !== choice) return;
       searchMsg("");
-      show(pos.coords.latitude, pos.coords.longitude, "your location");
+      show(pos.coords.latitude, pos.coords.longitude, "Your location");
     }, function () {
       if (mine !== choice) return;
       searchMsg("Location was not shared. Search for a place instead.");
     }, { maximumAge: 600000, timeout: 15000 });
   });
 
-  // ── Start: the place in the address, else a signed-in member's first place ──
+  // ── Start: the place in the address, else the last one, else a member's first ──
   function fromHash() {
     var m = /^#(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(location.hash);
-    if (m && Math.abs(+m[1]) <= 90 && Math.abs(+m[2]) <= 180) { show(+m[1], +m[2]); return true; }
+    if (m && Math.abs(+m[1]) <= 90 && Math.abs(+m[2]) <= 180) {
+      show(+m[1], +m[2], lastPlace.label(+m[1], +m[2]));
+      return true;
+    }
     return false;
   }
   window.addEventListener("hashchange", fromHash);
-  if (!fromHash()) {
+  if (fromHash()) return;
+  var last = lastPlace.get();
+  if (last) show(last.lat, last.lon, last.label);
+  else {
     navMember.then(function (me) {
       var mine = me && me.subscriptions.filter(function (s) { return s.active; })[0];
       if (mine && !choice) show(mine.lat, mine.lon, mine.address, true);

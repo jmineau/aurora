@@ -173,6 +173,10 @@ ingress:
   set `OSRM_URL=` (blank) to turn it off, or point it at your own OSRM server.
 - **Map tiles** come from OpenStreetMap's public servers, which are for light
   use. A busy public site should use a tile provider with fitting terms.
+- **The Cloud layer** comes from Environment and Climate Change Canada's GeoMet,
+  free for any use with the credit the map shows. It asks sites that make more
+  than 86,400 requests a day to get in touch first
+  ([usage policy](https://eccc-msc.github.io/open-data/en/usage-policy/)).
 - **SMS costs money** per text and needs Twilio's A2P 10DLC registration in the
   US. Email is free. inReach messages count against the device owner's plan.
 - **The score is uncalibrated** until you collect at least ten sightings and ten

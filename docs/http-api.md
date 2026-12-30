@@ -213,6 +213,7 @@ the query.
 | `GET /api/public/nearby?lat=&lon=` | Sites on a ~25 km grid within a 3 h drive, scored with local cloud |
 | `GET /api/public/sky?lat=&lon=&date=` | [The sky chart](sky-chart.md)'s night at a point (rounded to 0.1°): for each 15 minutes from noon to noon, the sidereal time, the sun's height, the height and direction of the moon and five planets, and the faintest star the sky shows with and without light pollution. `date` is the local date the night begins on, 1800 to 2050; today's if left out. Needs no upstream data |
 | `GET /api/public/kp-outlook` | Observed and predicted 3-hourly Kp |
+| `GET /api/public/kp-27-day` | NOAA's 27-day outlook: `issued`, and for each day from today (UTC) its `date` and the largest `kp` expected |
 | `GET /api/public/locate?q=` | Coordinates of a place name |
 | `GET /api/public/places?q=` | Up to five places whose name starts like `q` (3 characters or more), each with `label`, `lat` and `lon`: the suggestions under a search box. 429 past the server-wide limit, 502 when Photon does not answer |
 | `GET /api/public/photos?days=` | The photos members share, newest first, at most 500: `name`, `observed_at`, `lat` and `lon` (the centre of a square of about 50 km, not the place), `saw_aurora`, `intensity`, `kp`. `days` is how far back (default 1; 0 for all). 404 when `PHOTO_DIR` is unset |

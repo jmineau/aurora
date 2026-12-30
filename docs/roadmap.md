@@ -338,3 +338,5 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - Meteor shower page at `/meteors`: the expected meteors an hour at a place,
   tonight and at each shower's peak, from the ZHR, the radiant's height, the
   sky's brightness and cloud (#97).
+- Hourly cloud on the map from a 10 km weather model, NOAA's 27-day Kp outlook, and a
+  place kept from page to page.

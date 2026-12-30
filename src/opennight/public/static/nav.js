@@ -20,3 +20,19 @@ var navMember = (function () {
     return me;
   });
 })();
+
+/* The place asked for last, for the other pages: kept until the tab is closed.
+   A page opens at the place in its address, else at this one, else at a
+   signed-in member's own. */
+var lastPlace = {
+  get: function () { try { return JSON.parse(sessionStorage.getItem("opennight-place")); } catch (e) { return null; } },
+  set: function (lat, lon, label) {
+    try { sessionStorage.setItem("opennight-place", JSON.stringify({ lat: lat, lon: lon, label: label })); } catch (e) {}
+  },
+  forget: function () { try { sessionStorage.removeItem("opennight-place"); } catch (e) {} },
+  // The name it was found by, when these are its coordinates.
+  label: function (lat, lon) {
+    var p = this.get();
+    return p && p.lat === lat && p.lon === lon ? p.label : undefined;
+  }
+};

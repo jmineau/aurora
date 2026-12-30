@@ -27,9 +27,9 @@
     cloud: {
       title: function () { return "Cloud cover (%)"; },
       bins: [10, 30, 50, 70, 90], labels: ["10+", "30+", "50+", "70+", "90+"],
-      note: "No colour: clear sky (under 10%).",
+      note: "Environment Canada's 10 km weather model (RDPS), a new run every six hours. The score uses another forecast, so the two can differ.",
       value: function (g, i, j) { return g.cloud[i][j]; },
-      colors: ["#30353c", "#4a5059", "#6b727c", "#979ea8", "#d0d5db"]
+      colors: ["#292929", "#575757", "#868686", "#bdbdbd", "#ebebeb"]
     },
     dark: {
       title: function () { return "Darkness (sun below the horizon)"; },
@@ -143,16 +143,46 @@
   var lpOverlay = null;      // a raster image, shown instead of cells on the layers that have one
   var state = { grid: null, oval: null, layer: "score", fitted: false, point: null, near: null, noRaster: {} };
   var LP_BOUNDS = [[-75, -180], [75, 180]];
-  var RASTERS = { bortle: "lightpollution.png", elevation: "elevation.png", horizon: "horizon.png" };
+  // Cloud comes as map tiles from Environment Canada, straight to the browser.
+  var CLOUD_WMS = "https://geo.weather.gc.ca/geomet";
+  var RASTERS = { cloud: CLOUD_WMS, bortle: "lightpollution.png", elevation: "elevation.png", horizon: "horizon.png" };
   var KM_PER_DEG = 111.195;
 
   // True when the current layer is drawn from a raster image.
   function rasterLayer() { return !!RASTERS[state.layer] && !state.noRaster[state.layer]; }
 
+  // The whole UTC hour that many hours from now.
+  function cloudHour() { return new Date(Math.floor(Date.now() / 3600000 + Number($("cloud-hour").value)) * 3600000); }
+  function showCloudHour() {
+    var k = Number($("cloud-hour").value);
+    $("cloud-time").textContent = k ? cloudHour().toLocaleString([], { weekday: "short", hour: "numeric" }) : "Now";
+    $("cloud-hour").style.setProperty("--at", k / $("cloud-hour").max * 100 + "%");
+    $("cloud-hour").setAttribute("aria-valuetext", $("cloud-time").textContent);
+  }
+  function wmsTime() { return cloudHour().toISOString().slice(0, 19) + "Z"; }
+
+  function drawCloud() {
+    var loaded = false;
+    var tiles = lpOverlay = L.tileLayer.wms(CLOUD_WMS, {
+      layers: "RDPS_10km_TotalCloudCover", styles: "CLOUD", pane: "overlayPane", format: "image/png", transparent: true, version: "1.3.0",
+      time: wmsTime(), opacity: 0.75, maxZoom: 10, tileSize: 512,   // fewer requests, which the service counts
+      attribution: 'Data Source: <a href="https://eccc-msc.github.io/open-data/en/licence/">Environment and Climate Change Canada</a>'
+    });
+    tiles.on("tileload", function () { loaded = true; });
+    tiles.on("tileerror", function () {   // the service is down: fall back to the cells
+      if (loaded || tiles !== lpOverlay) return;
+      state.noRaster.cloud = true;
+      drawAll();
+    });
+    tiles.addTo(map);
+  }
+
   function drawRaster() {
     if (lpOverlay) { lpOverlay.remove(); lpOverlay = null; }
+    $("cloud-row").hidden = state.layer !== "cloud" || !rasterLayer();
     if (!rasterLayer()) return;
     var name = state.layer;
+    if (name === "cloud") { showCloudHour(); drawCloud(); return; }
     lpOverlay = L.imageOverlay("/api/public/" + RASTERS[name], LP_BOUNDS,
       { opacity: 0.75, interactive: false, className: "raster" });
     lpOverlay.on("error", function () {      // no raster on this server: fall back to the cells
@@ -242,7 +272,9 @@
     gridLayer.clearLayers();
     if (!g) return;
     var hl = g.lat_step / 2, hw = g.lon_step / 2, fine = nearBounds();
-    for (var i = 0; i < g.lats.length; i++) {
+    // Over the cloud picture, a cell's own cloud would contradict what is drawn.
+    var hidden = state.layer === "cloud" && rasterLayer();
+    for (var i = 0; i < g.lats.length && !hidden; i++) {
       for (var j = 0; j < g.lons.length; j++) {
         var color = rasterLayer() ? null : rampColor(layer, layer.value(g, i, j));
         var bounds = [[g.lats[i] - hl, g.lons[j] - hw], [g.lats[i] + hl, g.lons[j] + hw]];
@@ -278,7 +310,8 @@
   function drawLegend() {
     var layer = LAYERS[state.layer], ramp = $("ramp");
     $("legend-title").textContent = ramp.title = layer.title(state.grid);
-    $("legend-note").textContent = layer.note;
+    $("legend-note").textContent = state.layer === "cloud" && !rasterLayer()
+      ? "The cloud map did not answer. Shown instead: the forecast the score uses, one value for each map cell." : layer.note;
     ramp.textContent = "";
     for (var i = 0; i < 5; i++) {
       var d = el("div");
@@ -290,7 +323,19 @@
     }
   }
 
-  $("layer").addEventListener("change", function () { state.layer = $("layer").value; drawAll(); });
+  $("layer").addEventListener("change", function () {
+    state.layer = $("layer").value;
+    state.noRaster.cloud = false;   // it may be back
+    drawAll();
+  });
+  var cloudTimer = null;
+  $("cloud-hour").addEventListener("input", function () {
+    showCloudHour();
+    clearTimeout(cloudTimer);       // tiles only where the slider rests
+    cloudTimer = setTimeout(function () {
+      if (state.layer === "cloud" && lpOverlay) lpOverlay.setParams({ time: wmsTime() });
+    }, 200);
+  });
   $("oval-toggle").addEventListener("change", drawOval);
 
   // ── Conditions ─────────────────────────────────────────────────────────────────
@@ -392,6 +437,28 @@
     box.appendChild(root);
     box.appendChild(tip);
   }
+
+  // The 27-day outlook: one Kp a day, asked for when it is opened.
+  $("kp-days-open").addEventListener("click", function () {
+    var d = $("kp-days"), list = $("kp-days-list");
+    list.textContent = "Loading…";
+    if (d.showModal) d.showModal(); else d.setAttribute("open", "");
+    getJSON("/api/public/kp-27-day").then(function (o) {
+      list.textContent = "";
+      o.days.forEach(function (day) {
+        // A UTC date, not a moment: shown as it is, in any time zone.
+        list.appendChild(el("dt", null, new Date(day.date + "T00:00Z").toLocaleDateString([],
+          { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })));
+        var m = el("div", "meter"), bar = el("i");
+        bar.style.width = Math.round(day.kp / 9 * 100) + "%";
+        m.appendChild(bar);
+        list.appendChild(m);
+        list.appendChild(el("dd", null, "Kp " + day.kp));
+      });
+      $("kp-days-issued").textContent = "Issued by NOAA " + new Date(o.issued).toLocaleDateString() + ".";
+    }).catch(function (err) { list.textContent = err.message; });
+  });
+  $("kp-days").addEventListener("click", closeOutside);
 
   // ── Data ───────────────────────────────────────────────────────────────────
   function getJSON(url) {
@@ -544,10 +611,15 @@
       // Bars share the night's own scale (at least 0–10) so a quiet night is still readable.
       bar.style.height = Math.max(2, Math.round(h.score / Math.max(top, 10) * 40)) + "px";
       li.appendChild(bar);
+      var cloud = el("em", null, String(h.cloud));
+      cloud.style.background = rampColor(LAYERS.cloud, h.cloud) || "transparent";
+      cloud.style.color = h.cloud >= 50 ? "#000" : "";
+      li.appendChild(cloud);
       li.appendChild(el("span", null, hourText(h.time, t.timezone).replace(/\s/g, "").toLowerCase()));
       chart.appendChild(li);
     });
     box.appendChild(chart);
+    box.appendChild(el("p", "fine", "Top: score. Box: cloud, %."));
   }
 
   function loadTonight(p, box) {
@@ -618,6 +690,7 @@
     drawGrid(); drawNear(); showNear();
     if (marker) { marker.remove(); marker = null; }
     history.replaceState(null, "", location.pathname + location.search);
+    lastPlace.forget();
     $("point").hidden = true;
     $("map").focus();
   }
@@ -639,7 +712,10 @@
     $("sheet").scrollTop = $("point").scrollTop = 0;
     if (!home) state.fitted = true;  // or the first grid would zoom back out
     if (pan) map.fitBounds([[lat, lon], [lat, lon]], Object.assign({ maxZoom: Math.max(map.getZoom(), 5) }, free()));
-    if (!home) history.replaceState(null, "", "#" + lat + "," + lon);
+    if (!home) {
+      history.replaceState(null, "", "#" + lat + "," + lon);
+      lastPlace.set(lat, lon, label);
+    }
     var token = state.point;
     getJSON("/api/public/point?lat=" + lat + "&lon=" + lon).then(function (p) {
       if (state.point !== token) return;
@@ -790,7 +866,10 @@
       $("photos-range").value = "0";
       state.fitted = true;  // or the first grid would zoom back out
       map.fitBounds([[+m[2], +m[3]], [+m[2], +m[3]]], Object.assign({ maxZoom: 7 }, free()));
-    } else selectPoint(+m[2], +m[3], true);
+    } else selectPoint(+m[2], +m[3], true, lastPlace.label(+m[2], +m[3]));
+  } else if (lastPlace.get()) {
+    var last = lastPlace.get();
+    selectPoint(last.lat, last.lon, true, last.label);
   } else {
     // A signed-in member starts at their own first place.
     navMember.then(function (me) {

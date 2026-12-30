@@ -137,6 +137,7 @@ select { padding: 6px 10px; }
 .swatch.oval { background: var(--oval); opacity: .55; }
 .legend-note { color: var(--text-2); margin-top: 4px; }
 .legend-note:empty { display: none; }
+#cloud-time { flex: none; min-width: 7em; text-align: right; }
 #photos-range { min-height: 32px; padding: 2px 6px; font-size: 12px; }
 
 /* Photos that members share: a soft patch, since the place is only known to
@@ -197,6 +198,7 @@ h3.sec { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
 .night li.best { color: var(--text); }
 .night li.best b { font-weight: 700; }
 .night li.best i { opacity: 1; }
+.night em { width: 100%; margin-top: 2px; border-radius: 2px; font-style: normal; text-align: center; }
 .night span { white-space: nowrap; overflow: hidden; }
 
 .spots { list-style: none; margin: 0; padding: 0; }

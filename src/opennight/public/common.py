@@ -19,7 +19,8 @@ from opennight.geocoding import geocode
 STATIC_DIR = Path(__file__).parent / "static"
 
 # For the HTML pages.  Everything they load: their own files, Leaflet from
-# unpkg (pinned by SRI in the markup) and OpenStreetMap tiles.  No inline script
+# unpkg (pinned by SRI in the markup), OpenStreetMap tiles and Environment
+# Canada's cloud tiles.  No inline script
 # or style attribute is allowed, so the pages must not grow one (tested).
 # Leaflet positions elements through the CSSOM, which style-src does not govern.
 CONTENT_SECURITY_POLICY = "; ".join(
@@ -27,7 +28,8 @@ CONTENT_SECURITY_POLICY = "; ".join(
         "default-src 'self'",
         "script-src 'self' https://unpkg.com",
         "style-src 'self' https://unpkg.com",
-        "img-src 'self' data: https://tile.openstreetmap.org https://unpkg.com",
+        "img-src 'self' data: https://tile.openstreetmap.org https://unpkg.com"
+        " https://geo.weather.gc.ca",
         "connect-src 'self'",
         "object-src 'none'",
         "base-uri 'none'",

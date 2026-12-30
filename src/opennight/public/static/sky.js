@@ -322,7 +322,10 @@
     lon = Math.round(lon * 10) / 10;
     state.place = { lat: lat, lon: lon, label: label };
     // A member's own place opens by itself and stays out of the address bar, which people copy.
-    if (!quiet) history.replaceState(null, "", "#" + lat + "," + lon);
+    if (!quiet) {
+      history.replaceState(null, "", "#" + lat + "," + lon);
+      lastPlace.set(lat, lon, label);
+    }
     load();
   }
 
@@ -380,7 +383,10 @@
   // ── Start ──────────────────────────────────────────────────────────────────
   function fromHash() {
     var m = /^#(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(location.hash);
-    if (m && Math.abs(+m[1]) <= 90 && Math.abs(+m[2]) <= 180) { selectPlace(+m[1], +m[2]); return true; }
+    if (m && Math.abs(+m[1]) <= 90 && Math.abs(+m[2]) <= 180) {
+      selectPlace(+m[1], +m[2], lastPlace.label(+m[1], +m[2]));
+      return true;
+    }
     return false;
   }
   getJSON("/static/sky_stars.json").then(function (catalog) {
@@ -388,6 +394,8 @@
     window.addEventListener("hashchange", fromHash);
     if (state.place) { load(); return; }   // searched for while the list was loading
     if (fromHash()) return;
+    var last = lastPlace.get();
+    if (last) { selectPlace(last.lat, last.lon, last.label); return; }
     // A signed-in member starts at their own first place.
     navMember.then(function (me) {
       var mine = me && me.subscriptions.filter(function (s) { return s.active; })[0];

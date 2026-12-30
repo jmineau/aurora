@@ -11,6 +11,9 @@ The map fills the window, with cards on it.
   OVATION) drawn over it. The list in the bottom bar shows each input on its own
   instead: the aurora in view, cloud, darkness, light pollution, moonlight, haze
   and elevation.
+- **Cloud, hour by hour**: the Cloud layer is the total cloud cover of Environment
+  Canada's 10 km weather model (RDPS), with a slider for the next 48 hours. The
+  score uses another forecast (Open-Meteo), so the two can differ.
 - In the bottom bar, current **Kp** and how far toward the equator the oval
   reaches.
 - At the top, **links to the other pages**: [meteor showers](meteors.md), the [sky chart](sky-chart.md), the gallery where the host keeps
@@ -22,7 +25,7 @@ The map fills the window, with cards on it.
   the score. If you are signed in, the page opens with your own first place.
 - **Tonight, hour by hour** for a checked point: an outlook for the coming
   night from NOAA's 3-hourly Kp forecast and the hourly cloud forecast, with the
-  best hour named. It is rougher than the live score (there is no forecast of
+  best hour named and each hour's cloud under it. It is rougher than the live score (there is no forecast of
   the OVATION map, so a Kp-driven oval model stands in), and alerts never use
   it.
 - **Best spots within 3 h** of a checked point: a finer grid (about 25 km) of the
@@ -32,7 +35,10 @@ The map fills the window, with cards on it.
   drive time. The choice knows nothing about roads, lakes or access.
 - Light-pollution, elevation and terrain-horizon layers drawn from rasters
   (about 10 km per pixel), if the server has built them.
-- A chart of Kp over the last three days with NOAA's three-day forecast.
+- A chart of Kp over the last three days with NOAA's three-day forecast, and
+  "Next 27 days": NOAA's outlook of the highest Kp of each day. It rests on the
+  sun's 27-day rotation and cannot foresee eruptions, so it is for picking trip
+  dates. Nothing else on the site uses it.
 - "How to read this": a picture of the line of sight, what the score needs, and
   the data sources.
 - **Photos** that members chose to share, on the map and in a gallery at
@@ -44,6 +50,14 @@ The map fills the window, with cards on it.
 
 ## Things to know
 
+- **The place you asked for last is kept for the other pages.** The map, the meteor
+  showers and the sky chart open at it until you close the tab or the point's
+  card. A place in the address comes first, and a member's own place last.
+- **The Cloud layer comes from Environment Canada**, straight to your browser, which
+  asks for it only while that layer is shown. When the service does not answer,
+  the page shows the forecast the score uses, one value for each map cell. The
+  model covers North America and most of the northern hemisphere's high
+  latitudes; elsewhere the layer is empty.
 - **The map is built on demand.** The first visit after the server restarts
   answers "the map is being prepared" for about a minute while it fetches the
   weather for every cell; the page retries by itself. The grid is then cached

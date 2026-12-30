@@ -3,7 +3,7 @@
 `/meteors` shows, for a place you pick, how many meteors you can expect to see:
 tonight hour by hour, and in the best hour around the next peak of each of the
 year's main showers. Search for a place, use your location, or open
-`/meteors#41.7,-111.8`; a signed-in member starts at their first place.
+`/meteors#41.7,-111.8`. It opens at the place you last asked for on another page, else at a signed-in member's first place.
 
 The "Perfect sky" number of a shower is its **ZHR**, the zenithal hourly rate: what an
 ideal observer would count under a perfectly clear sky that shows stars to

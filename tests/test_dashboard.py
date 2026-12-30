@@ -469,6 +469,17 @@ class TestConditions:
         assert 'id="member-link" href="/account" hidden' in web.get("/").text
 
     @pytest.mark.parametrize("name", ["dashboard", "meteors", "sky"])
+    def test_a_place_is_kept_for_the_other_pages(self, web, name):
+        js = web.get(f"/static/{name}.js").text
+        assert js.count("lastPlace.set(lat, lon, ") == 1
+        assert js.count("lastPlace.get()") >= 1 and js.count("lastPlace.label(") == 1
+
+    def test_the_cloud_tiles_are_allowed_by_the_page(self, web):
+        host = "https://geo.weather.gc.ca"
+        assert host in web.get("/static/dashboard.js").text
+        assert host in web.get("/").headers["content-security-policy"]
+
+    @pytest.mark.parametrize("name", ["dashboard", "meteors", "sky"])
     def test_a_slow_lookup_does_not_replace_a_newer_place(self, web, name):
         """Found or failed, a name search and a location each check that nothing newer was asked for."""
         js = web.get(f"/static/{name}.js").text
@@ -900,6 +911,67 @@ class TestKpOutlook:
         assert web.get("/api/public/kp-outlook").status_code == 503
 
 
+def _outlook_27_day(first: dt.date, kps: list[int]) -> str:
+    rows = "".join(
+        f"{first + dt.timedelta(days=i):%Y %b %d}     105           5          {kp}\n"
+        for i, kp in enumerate(kps)
+    )
+    return (
+        ":Product: 27-day Space Weather Outlook Table 27DO.txt\n"
+        ":Issued: 2026 Dec 28 0739 UTC\n"
+        "# Prepared by the US Dept. of Commerce, NOAA, Space Weather Prediction Center\n"
+        "#   UTC      Radio Flux   Planetary   Largest\n" + rows
+    )
+
+
+class TestKp27Day:
+    @pytest.fixture(autouse=True)
+    def _empty_cache(self, monkeypatch):
+        monkeypatch.setattr(kp_outlook, "_days_cache", None)
+
+    def test_parses_noaas_table(self):
+        got = kp_outlook._parse_days(_outlook_27_day(dt.date(2026, 12, 28), [2, 5]))
+        assert got.issued == dt.datetime(2026, 12, 28, 7, 39, tzinfo=dt.UTC)
+        assert got.days == [(dt.date(2026, 12, 28), 2), (dt.date(2026, 12, 29), 5)]
+        with pytest.raises(ValueError):
+            kp_outlook._parse_days("<html>Not Found</html>")
+
+    def test_a_failed_refresh_keeps_the_last_outlook(self, monkeypatch):
+        answers = [
+            httpx.Response(200, text=_outlook_27_day(dt.date(2026, 12, 28), [2])),
+            httpx.Response(503),
+        ]
+        transport = httpx.MockTransport(lambda request: answers.pop(0))
+
+        async def run():
+            async with httpx.AsyncClient(transport=transport) as client:
+                first = await kp_outlook.fetch_kp_days(client)
+                assert await kp_outlook.fetch_kp_days(client) is first  # cached
+                past = dt.datetime.now(dt.UTC) - dt.timedelta(seconds=1)
+                monkeypatch.setattr(kp_outlook, "_days_cache", (first, past))
+                assert await kp_outlook.fetch_kp_days(client) is first  # NOAA is down
+                assert (
+                    await kp_outlook.fetch_kp_days(client) is first
+                )  # not asked again
+
+        asyncio.run(run())
+        assert not answers
+
+    def test_endpoint_leaves_out_days_that_have_passed(self, web, monkeypatch):
+        today = dt.datetime.now(dt.UTC).date()
+        text = _outlook_27_day(today - dt.timedelta(days=1), [3, 4])
+
+        async def fake(client):
+            return kp_outlook._parse_days(text)
+
+        monkeypatch.setattr(public_api, "fetch_kp_days", fake)
+        assert web.get("/api/public/kp-27-day").json()["days"] == [
+            {"date": today.isoformat(), "kp": 4}
+        ]
+        text = _outlook_27_day(today - dt.timedelta(days=9), [3])
+        assert web.get("/api/public/kp-27-day").status_code == 503
+
+
 class TestLocate:
     @pytest.fixture
     def geocoder(self, web, monkeypatch):
@@ -1032,9 +1104,9 @@ class TestPage:
         # Loaded with everything else every few minutes, and opened by Enter.
         assert js.count("loadPhotos();") == 1 and "loadPhotos();   // on its own" in js
         assert 'if (e.originalEvent.key === "Enter") open();' in js
-        # Both pop-ups close from an X at the top and by a click outside them.
-        assert r.text.count('<button class="x" aria-label="Close">') == 2
-        assert js.count('.addEventListener("click", closeOutside);') == 2
+        # Every pop-up closes from an X at the top and by a click outside it.
+        assert r.text.count('<button class="x" aria-label="Close">') == 3
+        assert js.count('.addEventListener("click", closeOutside);') == 3
         for path in (
             "/static/dashboard.js",
             "/static/style.css",
@@ -1122,7 +1194,7 @@ class TestPage:
         # The first grid fits the map to itself unless told that it is placed already.
         assert js.count("state.fitted = true;") == 3
         # A member's own place opens by itself and stays out of the address bar.
-        assert "if (!home) history.replaceState" in js
+        assert "if (!home) {\n      history.replaceState" in js
         assert "mine.address, true)" in js
         # The dock scrolls inside the phone's sheet, so the sheet's height is what covers the map.
         assert (

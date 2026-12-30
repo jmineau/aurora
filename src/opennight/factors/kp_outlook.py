@@ -6,8 +6,13 @@ forecast, which is what the dashboard's Kp chart shows.  It is display-only: the
 score uses the 1-minute estimate in ``kp.py`` and stays a nowcast (see
 docs/roadmap.md, "Nowcast, not forecast").
 
-Data source:
+NOAA's 27-day outlook (``fetch_kp_days``) gives one Kp a day, once a week.  It
+rests on the sun's 27-day rotation, so it knows nothing of eruptions: for trip
+dates only.
+
+Data sources:
   https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json
+  https://services.swpc.noaa.gov/text/27-day-outlook.txt
 """
 
 import datetime as dt
@@ -80,3 +85,58 @@ async def fetch_kp_outlook(client: httpx.AsyncClient) -> list[KpStep]:
             f"{_STALE_LIMIT_SECONDS // 3600} h: NOAA refreshes keep failing."
         )
     return _cache[0]
+
+
+# ── The 27-day outlook ────────────────────────────────────────────────────────
+
+_DAYS_URL = "https://services.swpc.noaa.gov/text/27-day-outlook.txt"
+_DAYS_TTL_SECONDS = 6 * 3600  # a new one comes once a week
+
+
+@dataclass(frozen=True)
+class KpDays:
+    issued: dt.datetime
+    days: list[tuple[dt.date, int]]  # UTC date, the largest Kp expected that day
+
+
+_days_cache: tuple[KpDays, dt.datetime] | None = None  # (outlook, ask again at)
+
+
+def _parse_days(text: str) -> KpDays:
+    """Rows are ``2026 Dec 28     105           5          2``: flux, A index, Kp."""
+    issued = None
+    days = []
+    for line in text.splitlines():
+        if line.startswith(":Issued:"):
+            stamp = " ".join(line.split()[1:5])
+            issued = dt.datetime.strptime(stamp, "%Y %b %d %H%M").replace(tzinfo=dt.UTC)
+        elif line[:1].isdigit():
+            year, month, day, _, _, kp = line.split()
+            date = dt.datetime.strptime(f"{year} {month} {day}", "%Y %b %d").date()
+            days.append((date, int(kp)))
+    if issued is None or not days:
+        raise ValueError("no Kp value in the SWPC 27-day outlook")
+    return KpDays(issued, days)
+
+
+async def fetch_kp_days(client: httpx.AsyncClient) -> KpDays:
+    """NOAA's 27-day outlook (cached 6 h; the last copy if NOAA fails)."""
+    global _days_cache
+    now = dt.datetime.now(dt.UTC)
+    if _days_cache is None or now >= _days_cache[1]:
+        try:
+            resp = await client.get(_DAYS_URL, timeout=20.0)
+            resp.raise_for_status()
+            _days_cache = (
+                _parse_days(resp.text),
+                now + dt.timedelta(seconds=_DAYS_TTL_SECONDS),
+            )
+        except (httpx.HTTPError, ValueError) as exc:
+            if _days_cache is None:
+                raise
+            _days_cache = (
+                _days_cache[0],
+                now + dt.timedelta(seconds=_RETRY_AFTER_SECONDS),
+            )
+            log.warning("27-day Kp outlook refresh failed: %r", exc)
+    return _days_cache[0]
