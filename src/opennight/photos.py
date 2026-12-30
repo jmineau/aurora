@@ -46,6 +46,7 @@ from opennight.db import (
     new_token,
     utcnow,
 )
+from opennight.messages import site_timezone
 
 log = logging.getLogger(__name__)
 
@@ -172,6 +173,8 @@ def write_public(db: Session, folder: Path) -> None:
                 "observed_at": obs.observed_at.isoformat() + "Z",
                 "lat": lat,
                 "lon": lon,
+                # Of the blurred place: the real one's could tell more about it.
+                "timezone": site_timezone(lat, lon),
                 "saw_aurora": obs.saw_aurora,
                 "intensity": obs.intensity,
                 "kp": logged.kp_index if logged else None,
@@ -262,6 +265,8 @@ def main(argv: list[str] | None = None) -> None:
     folder = Path(settings.photo_dir)
     # A server that was updated and not yet started again has the old columns.
     init_db()
+    # Loads its data now (seconds on a Pi), not in write_public with the database locked.
+    site_timezone(0, 0)
     db = SessionLocal()
     try:
         shared = db.query(Observation).filter(Observation.photo_public_at.is_not(None))
