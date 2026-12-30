@@ -10,7 +10,8 @@ draft.
 - **The sky as you see it looking up.** North is at the top and east on the
   left, the edge is the horizon and the middle is overhead.
 - **A place and a night.** Search for a place, type `lat, lon` or use your
-  location; the place is in the address as `#lat,lon`, as on the map. The page
+  location; the place is in the address as `#lat,lon`, as on the map, and
+  [kept for the other pages](dashboard.md#things-to-know). The page
   opens at the present time, or once it is dark if it is still day (at the
   darkest time, in a night that never gets dark). Pick another night
   with the date, and move through it with the slider, in 15-minute steps from

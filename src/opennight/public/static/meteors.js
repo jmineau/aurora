@@ -248,7 +248,7 @@
     choice++;
     lat = Math.round(lat * 10) / 10; lon = Math.round(lon * 10) / 10;   // as the server rounds: about 10 km
     var given = label;
-    label = label === "Your location" ? "your location" : label || lat + ", " + lon;
+    label = label || lat + ", " + lon;
     var mine = ++asked;
     // A member's own place opens by itself and stays out of the address bar, which people copy.
     if (!home) {
@@ -312,7 +312,7 @@
     navigator.geolocation.getCurrentPosition(function (pos) {
       if (mine !== choice) return;
       searchMsg("");
-      show(pos.coords.latitude, pos.coords.longitude, "Your location");
+      show(pos.coords.latitude, pos.coords.longitude, "your location");
     }, function () {
       if (mine !== choice) return;
       searchMsg("Location was not shared. Search for a place instead.");

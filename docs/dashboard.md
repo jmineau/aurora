@@ -22,7 +22,7 @@ The map fills the window, with cards on it.
   `PUBLIC_BASE_URL`, and the admin page for the admin.
 - A **full check at one point**: click the map, search for a place, or use your
   location, and a card opens. Each factor gets a bar, so you can see what limits
-  the score. If you are signed in, the page opens with your own first place.
+  the score. If you are signed in, the page opens with your own first place, unless you asked for another in this tab.
 - **Tonight, hour by hour** for a checked point: an outlook for the coming
   night from NOAA's 3-hourly Kp forecast and the hourly cloud forecast, with the
   best hour named and each hour's cloud under it. It is rougher than the live score (there is no forecast of

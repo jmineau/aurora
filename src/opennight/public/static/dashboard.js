@@ -27,7 +27,7 @@
     cloud: {
       title: function () { return "Cloud cover (%)"; },
       bins: [10, 30, 50, 70, 90], labels: ["10+", "30+", "50+", "70+", "90+"],
-      note: "Environment Canada's 10 km weather model (RDPS), a new run every six hours. The score uses another forecast, so the two can differ.",
+      note: "Environment Canada's 10 km weather model (RDPS), a new run every six hours. No colour: clear sky, or outside the model, which covers North America and the far north. The slider is in your time. The score uses another forecast, so the two can differ.",
       value: function (g, i, j) { return g.cloud[i][j]; },
       colors: ["#292929", "#575757", "#868686", "#bdbdbd", "#ebebeb"]
     },
@@ -140,6 +140,7 @@
   var gridLayer = L.layerGroup().addTo(map);
   var nearLayer = L.layerGroup().addTo(map);
   var marker = null;
+  var cloudLoaded = false;   // whether a tile of the chosen hour came
   var lpOverlay = null;      // a raster image, shown instead of cells on the layers that have one
   var state = { grid: null, oval: null, layer: "score", fitted: false, point: null, near: null, noRaster: {} };
   var LP_BOUNDS = [[-75, -180], [75, 180]];
@@ -162,15 +163,15 @@
   function wmsTime() { return cloudHour().toISOString().slice(0, 19) + "Z"; }
 
   function drawCloud() {
-    var loaded = false;
+    cloudLoaded = false;
     var tiles = lpOverlay = L.tileLayer.wms(CLOUD_WMS, {
       layers: "RDPS_10km_TotalCloudCover", styles: "CLOUD", pane: "overlayPane", format: "image/png", transparent: true, version: "1.3.0",
       time: wmsTime(), opacity: 0.75, maxZoom: 10, tileSize: 512,   // fewer requests, which the service counts
       attribution: 'Data Source: <a href="https://eccc-msc.github.io/open-data/en/licence/">Environment and Climate Change Canada</a>'
     });
-    tiles.on("tileload", function () { loaded = true; });
+    tiles.on("tileload", function () { cloudLoaded = true; });
     tiles.on("tileerror", function () {   // the service is down: fall back to the cells
-      if (loaded || tiles !== lpOverlay) return;
+      if (cloudLoaded || tiles !== lpOverlay) return;
       state.noRaster.cloud = true;
       drawAll();
     });
@@ -215,7 +216,8 @@
     nearLayer.clearLayers();
     if (!n) return;
     var hl = n.spacing_km / KM_PER_DEG / 2;
-    n.sites.forEach(function (s) {
+    // Not over the cloud picture: their cloud is another forecast's, and for now.
+    if (state.layer !== "cloud" || !rasterLayer()) n.sites.forEach(function (s) {
       var hw = hl / Math.cos(s.lat * Math.PI / 180);
       var color = rasterLayer() ? null : rampColor(layer, s[state.layer]);
       var rect = L.rectangle([[s.lat - hl, s.lon - hw], [s.lat + hl, s.lon + hw]], color
@@ -333,7 +335,9 @@
     showCloudHour();
     clearTimeout(cloudTimer);       // tiles only where the slider rests
     cloudTimer = setTimeout(function () {
-      if (state.layer === "cloud" && lpOverlay) lpOverlay.setParams({ time: wmsTime() });
+      if (state.layer !== "cloud" || !lpOverlay) return;
+      cloudLoaded = false;          // an hour that does not load must not look like a clear one
+      lpOverlay.setParams({ time: wmsTime() });
     }, 200);
   });
   $("oval-toggle").addEventListener("change", drawOval);
@@ -491,7 +495,9 @@
     return Promise.all([
       getJSON("/api/public/conditions").then(showConditions).catch(note("Conditions")),
       getJSON("/api/public/grid").then(function (g) {
-        state.grid = g; drawAll(); showUpdated();
+        state.grid = g;
+        state.noRaster.cloud = false;   // it may be back
+        drawAll(); showUpdated();
       }).catch(note("Map")),
       getJSON("/api/public/oval").then(function (o) { state.oval = o; drawOval(); }).catch(note("Oval")),
       getJSON("/api/public/kp-outlook").then(drawKp).catch(function (e) {
@@ -600,7 +606,7 @@
       ? "Best around " + hourText(t.best, t.timezone) + "."
       : "No hour scores above 1 tonight."));
     var top = Math.max.apply(null, t.hours.map(function (h) { return h.score; }));
-    var chart = el("ol", "night");
+    var chart = el("ol", "night"), long = t.hours.length > 16;   // no room for "100" in each box
     t.hours.forEach(function (h) {
       var li = el("li", h.time === t.best ? "best" : null);
       li.title = hourText(h.time, t.timezone) + ": " + h.score + (t.calibrated ? "%" : " / 100") +
@@ -611,15 +617,15 @@
       // Bars share the night's own scale (at least 0–10) so a quiet night is still readable.
       bar.style.height = Math.max(2, Math.round(h.score / Math.max(top, 10) * 40)) + "px";
       li.appendChild(bar);
-      var cloud = el("em", null, String(h.cloud));
+      var cloud = el("em", null, long ? "\u00a0" : String(h.cloud));
       cloud.style.background = rampColor(LAYERS.cloud, h.cloud) || "transparent";
-      cloud.style.color = h.cloud >= 50 ? "#000" : "";
+      cloud.style.color = h.cloud >= 50 ? "#000" : "var(--text)";
       li.appendChild(cloud);
       li.appendChild(el("span", null, hourText(h.time, t.timezone).replace(/\s/g, "").toLowerCase()));
       chart.appendChild(li);
     });
     box.appendChild(chart);
-    box.appendChild(el("p", "fine", "Top: score. Box: cloud, %."));
+    box.appendChild(el("p", "fine", "Top: score. Box: cloud" + (long ? ", lighter is more." : ", %.")));
   }
 
   function loadTonight(p, box) {

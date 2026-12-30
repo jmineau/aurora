@@ -27,6 +27,7 @@ var navMember = (function () {
 var lastPlace = {
   get: function () { try { return JSON.parse(sessionStorage.getItem("opennight-place")); } catch (e) { return null; } },
   set: function (lat, lon, label) {
+    if (/^your location$/i.test(label)) label = undefined;   // they may be elsewhere by the next page
     try { sessionStorage.setItem("opennight-place", JSON.stringify({ lat: lat, lon: lon, label: label })); } catch (e) {}
   },
   forget: function () { try { sessionStorage.removeItem("opennight-place"); } catch (e) {} },

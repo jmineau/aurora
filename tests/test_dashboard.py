@@ -10,6 +10,7 @@ import dataclasses
 import datetime as dt
 import json
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -2126,3 +2127,59 @@ class TestViewpoint:
             node.lat,
             node.lon,
         )
+
+
+def _run_node(script: str) -> dict:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    out = subprocess.run(
+        [node, "-e", script], capture_output=True, text=True, check=True
+    )
+    return json.loads(out.stdout)
+
+
+def test_the_kept_place_is_forgotten_and_a_device_location_loses_its_name():
+    nav = (common.STATIC_DIR / "nav.js").read_text()
+    kept = _run_node(
+        "const s = {};"
+        "globalThis.localStorage = { getItem: () => null };"
+        "globalThis.sessionStorage = { getItem: k => s[k] ?? null,"
+        " setItem: (k, v) => { s[k] = v; }, removeItem: k => { delete s[k]; } };"
+        "globalThis.fetch = () => Promise.resolve({ ok: false });"
+        + nav
+        + "lastPlace.set(41.9, 12.5, 'Rome');"
+        "const out = { name: lastPlace.label(41.9, 12.5), other: lastPlace.label(1, 2) ?? null };"
+        "lastPlace.set(40.8, -111.9, 'Your location');"
+        "out.here = lastPlace.get(); lastPlace.forget(); out.gone = lastPlace.get();"
+        "console.log(JSON.stringify(out));"
+    )
+    assert kept == {
+        "name": "Rome",
+        "other": None,
+        "here": {"lat": 40.8, "lon": -111.9},
+        "gone": None,
+    }
+
+
+def test_cloud_falls_back_to_the_cells_when_an_hour_does_not_load():
+    """Run the page's own drawCloud and slider handler against a stand-in for Leaflet."""
+    js = (common.STATIC_DIR / "dashboard.js").read_text()
+    draw = js[js.index("  function drawCloud()") : js.index("  function drawRaster()")]
+    slide = js[js.index("  var cloudTimer = null;") : js.index('  $("oval-toggle")')]
+    seen = _run_node(
+        "var on = {}, map = {}, input, drawn = 0, cloudLoaded, lpOverlay, CLOUD_WMS = '';"
+        "var state = { layer: 'cloud', noRaster: {} };"
+        "function drawAll() { drawn++; } function showCloudHour() {}"
+        "function wmsTime() { return ''; }"
+        "function setTimeout(f) { f(); } function clearTimeout() {}"
+        "function $() { return { addEventListener: (_, f) => { input = f; } }; }"
+        "var L = { tileLayer: { wms: () => ({ on: (e, f) => { on[e] = f; },"
+        " addTo() {}, setParams() {} }) } };"
+        + draw
+        + slide
+        + "drawCloud(); on.tileload(); on.tileerror();"  # one lost tile is no outage
+        "var out = [drawn]; input(); on.tileerror(); out.push(drawn);"
+        "console.log(JSON.stringify({ drawn: out, off: state.noRaster.cloud }));"
+    )
+    assert seen == {"drawn": [0, 1], "off": True}
