@@ -222,9 +222,6 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   - [ ] The member page's mails have the aurora mailbox as `Reply-To`, like an
     alert, so a subscriber's reply to one that starts with yes or no is read as
     a sighting label.
-  - [ ] A JSON body with a bare `NaN` makes FastAPI's own 422 answer fail (a 500
-    and a traceback in the log). `POST /api/member/code` is the first route
-    where that needs no credentials.
 - [ ] **Phase 3: public email sign-up**: double opt-in, caps, privacy page.
   Needs a sending domain with SPF/DKIM.
 - [~] **Count the daily Open-Meteo allowance.** The calls of the last

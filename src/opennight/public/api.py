@@ -72,6 +72,10 @@ from opennight.score import FACTOR_NAMES, effective_cloud_cover
 
 log = logging.getLogger(__name__)
 
+# Reading the certificate store takes 30 ms on a Raspberry Pi, and most requests
+# that open a client never use it: their answer is in a cache.  Read it once.
+_TLS = httpx.create_ssl_context()
+
 router = APIRouter()
 api = APIRouter(prefix="/api/public", tags=["public"])
 
@@ -329,7 +333,7 @@ def _cache(response: Response, seconds: int) -> None:
 )
 async def conditions(request: Request, response: Response):
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(verify=_TLS) as client:
             sw = await grid_module.space_weather(
                 client
             )  # NOAA, behind 15 min / 5 min caches
@@ -390,12 +394,47 @@ async def visibility_grid(request: Request):
             ),
             headers={"Retry-After": "15" if warming else "120"},
         ) from exc
+    global _grid_body
+    # Read once: another request may change them while the answer is written.
+    stale, updating = g.stale, g.updating
+    async with _grid_body_lock:
+        hit = _grid_body
+        if hit is None or hit[0] is not g or hit[1:3] != (stale, updating):
+            hit = _grid_body = (
+                g,
+                stale,
+                updating,
+                *await asyncio.to_thread(_grid_bodies, g, stale, updating),
+            )
+    body, zipped = hit[3:]
+    headers = {"Vary": "Accept-Encoding"}
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        body = zipped
+        headers["Content-Encoding"] = "gzip"
+    response = Response(body, media_type="application/json", headers=headers)
+    if updating:
+        response.headers["Cache-Control"] = "no-store"
+    else:
+        _cache(response, 60)
+    return response
+
+
+# The answer for a grid as it was last sent: 160,000 numbers take 80 ms to write
+# and compress on a Raspberry Pi, and the grid changes every few minutes.
+_grid_body: tuple[grid_module.GridSnapshot, bool, bool, bytes, bytes] | None = None
+_grid_body_lock = asyncio.Lock()
+
+
+def _grid_bodies(
+    g: grid_module.GridSnapshot, stale: bool, updating: bool
+) -> tuple[bytes, bytes]:
+    """Write the grid as JSON, plain and compressed."""
     grid = GridOut(
         computed_at=g.computed_at,
         weather_at=g.weather_at,
         forecast_time=g.forecast_time,
-        stale=g.stale,
-        updating=g.updating,
+        stale=stale,
+        updating=updating,
         calibrated=g.calibrated,
         lat_step=g.spec.lat_step,
         lon_step=g.spec.lon_step,
@@ -420,17 +459,9 @@ async def visibility_grid(request: Request):
             cloud=g.fine.cloud,
         ),
     )
-    body, headers = grid.model_dump_json().encode(), {"Vary": "Accept-Encoding"}
+    body = grid.model_dump_json().encode()
     # 0.6 MB as text, 90 kB compressed: a host's upload line is often slow.
-    if "gzip" in request.headers.get("accept-encoding", ""):
-        body = gzip.compress(body, compresslevel=1)
-        headers["Content-Encoding"] = "gzip"
-    response = Response(body, media_type="application/json", headers=headers)
-    if g.updating:
-        response.headers["Cache-Control"] = "no-store"
-    else:
-        _cache(response, 60)
-    return response
+    return body, gzip.compress(body, compresslevel=1)
 
 
 @api.get(
@@ -440,7 +471,7 @@ async def visibility_grid(request: Request):
 )
 async def oval(response: Response):
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(verify=_TLS) as client:
             sw = await grid_module.space_weather(client)
     except Exception as exc:
         raise HTTPException(
@@ -518,6 +549,8 @@ def _allowance_wait() -> int | None:
 
 def reset_caches() -> None:
     """Forget cached responses and the budgets (tests)."""
+    global _grid_body
+    _grid_body = None
     _point_cache.clear()
     _tonight_cache.clear()
     _meteors_cache.clear()
@@ -626,7 +659,7 @@ async def tonight(
     checker = request.app.state.checker
     now = dt.datetime.now(dt.UTC)
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(verify=_TLS) as client:
 
             async def site():
                 if checked is not None:
@@ -739,7 +772,7 @@ async def meteors(
     cloud: dict[str, float] = {}
     if _allowance_wait() is None:
         try:
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(verify=_TLS) as client:
                 hourly = (await weather.fetch_forecast(client, *key))[0]["hourly"]
             cloud = _cloud_by_hour(hourly)
         except Exception as exc:
@@ -817,7 +850,7 @@ async def nearby(
             raise too_many(wait, "nearby searches")
         checker = request.app.state.checker
         try:
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(verify=_TLS) as client:
                 sites = await nearby_module.sites_near(client, checker, *key)
         except Exception as exc:
             log.warning("Public nearby search failed at %s: %s", key, exc)
@@ -895,8 +928,13 @@ def _raster_png(name: str) -> bytes | None:
     return buf.getvalue()
 
 
+# Drawing one takes seconds and 170 MB: one at a time, and once for all who ask together.
+_raster_lock = asyncio.Lock()
+
+
 async def _raster_response(name: str) -> Response:
-    png = await asyncio.to_thread(_raster_png, name)
+    async with _raster_lock:
+        png = await asyncio.to_thread(_raster_png, name)
     if png is None:
         raise HTTPException(status_code=404, detail="This server has no such raster.")
     return Response(
@@ -948,7 +986,7 @@ _OUTLOOK_PAST = dt.timedelta(days=3)
 )
 async def kp_outlook(response: Response):
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(verify=_TLS) as client:
             steps = await fetch_kp_outlook(client)  # cached 30 min
     except Exception as exc:
         raise HTTPException(
@@ -974,7 +1012,7 @@ async def kp_outlook(response: Response):
 async def kp_27_day(response: Response):
     today = dt.datetime.now(dt.UTC).date()
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(verify=_TLS) as client:
             outlook = await fetch_kp_days(client)  # cached 6 h
         days = [KpDayOut(date=d, kp=kp) for d, kp in outlook.days if d >= today]
         if not days:

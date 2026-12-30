@@ -609,6 +609,16 @@ class TestGridEndpoint:
         assert packed.json() == plain.json()
         assert "max-age=60" in packed.headers["cache-control"]
 
+    def test_the_answer_is_written_once_for_a_grid(self, web, monkeypatch):
+        written = []
+        write = public_api._grid_bodies
+        monkeypatch.setattr(
+            public_api, "_grid_bodies", lambda *a: written.append(a) or write(*a)
+        )
+        first = web.get("/api/public/grid")
+        assert web.get("/api/public/grid").content == first.content
+        assert len(written) == 1
+
     def test_upstream_down_with_nothing_cached_is_503(self, web):
         web.calls["fail"] = True
         r = web.get("/api/public/grid")
@@ -945,6 +955,7 @@ class TestKpOutlook:
                     await kp_outlook.fetch_kp_outlook(client)
             assert len(asked) == 3
             monkeypatch.setattr(kp_outlook, "_cache", None)
+            monkeypatch.setattr(kp_outlook, "_retry_at", now)  # the minute is over
             with pytest.raises((httpx.HTTPError, TypeError, ValueError)):
                 await kp_outlook.fetch_kp_outlook(client)
 
@@ -1920,6 +1931,26 @@ class TestNearby:
 
 
 class TestLightPollutionOverlay:
+    async def test_drawn_once_for_all_who_ask_together(self, web, monkeypatch):
+        loads = []
+
+        def load():
+            loads.append(1)
+            time.sleep(0.05)  # so that the requests overlap
+            return np.full((18, 36), 5.0, dtype=np.float32)
+
+        bins_and_colours = public_api._RASTERS["bortle"][1:]
+        monkeypatch.setitem(public_api._RASTERS, "bortle", (load, *bins_and_colours))
+        monkeypatch.setattr(public_api, "_raster_lock", asyncio.Lock())
+        public_api._raster_png.cache_clear()
+        transport = httpx.ASGITransport(app=web.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+            answers = await asyncio.gather(
+                *(c.get("/api/public/lightpollution.png") for _ in range(4))
+            )
+        public_api._raster_png.cache_clear()
+        assert [r.status_code for r in answers] == [200] * 4 and len(loads) == 1
+
     def test_png_in_mercator_rows(self, web, monkeypatch):
         import io
 

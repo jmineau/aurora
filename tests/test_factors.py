@@ -6,12 +6,14 @@ terrain geometry).  Network-dependent factor functions are covered by
 testing the scoring model inputs in test_score.py.
 """
 
+import asyncio
 import datetime as dt
 
+import httpx
 import pytest
 
 from opennight.factors import kp as kp_module
-from opennight.factors import ovation
+from opennight.factors import kp_outlook, ovation
 from opennight.factors.kp import _parse_latest_kp, _select_kp
 from opennight.factors.moon import fetch_moon
 from opennight.factors.weather import (
@@ -390,10 +392,14 @@ def _age_cache(module, minutes):
 
 _TRUNCATED = (200, b'{"Observation Time": "2026-12-18T17:00:00Z", "coord')
 _NO_CELLS = (200, b'{"coordinates": []}')
+_NO_TIME = (200, b'{"coordinates": [[0, 0, 1]], "Observation Time": null}')
 
 
 class TestOvationStaleFallback:
-    @pytest.mark.parametrize("response", [(500, b""), _TRUNCATED, _NO_CELLS])
+    @pytest.mark.parametrize(
+        "response",
+        [(500, b""), _TRUNCATED, _NO_CELLS, _NO_TIME, (200, b"null"), (200, b"[]")],
+    )
     async def test_failed_refresh_uses_the_last_grid(self, monkeypatch, response):
         import httpx
 
@@ -460,7 +466,14 @@ class TestKpStaleFallback:
         monkeypatch.setattr(kp_module, "_retry_at", None)
 
     @pytest.mark.parametrize(
-        "response", [(503, b""), (200, b'[{"time_tag": "2026-'), (200, b"[]")]
+        "response",
+        [
+            (503, b""),
+            (200, b'[{"time_tag": "2026-'),
+            (200, b"[]"),
+            (200, b"null"),
+            (200, b'{"error": 1}'),
+        ],
     )
     async def test_failed_refresh_uses_the_last_value(
         self, monkeypatch, cached_kp, response
@@ -514,6 +527,89 @@ class TestKpStaleFallback:
             else:
                 with pytest.raises(ValueError, match="Kp feed stopped"):
                     await kp_module.fetch_kp(client)
+
+
+def _feed(name):
+    """A NOAA feed: its module, lock, cache, fetch and a good answer."""
+    stamp = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:00")
+    days = ":Issued: 2026 Dec 28 0230 UTC\n2026 Dec 28     105           5          2\n"
+    return {
+        "ovation": (
+            ovation,
+            "_lock",
+            "_cache",
+            lambda client: ovation.fetch_ovation(client, 45, -100),
+            {"json": _ovation_payload(lambda lon: 10.0)},
+        ),
+        "kp": (
+            kp_module,
+            "_lock",
+            "_cache",
+            kp_module.fetch_kp,
+            {"json": [{"time_tag": stamp, "estimated_kp": 3.0}]},
+        ),
+        "outlook": (
+            kp_outlook,
+            "_lock",
+            "_cache",
+            kp_outlook.fetch_kp_outlook,
+            {"json": [{"time_tag": stamp, "kp": 3.0, "observed": "observed"}]},
+        ),
+        "days": (
+            kp_outlook,
+            "_days_lock",
+            "_days_cache",
+            kp_outlook.fetch_kp_days,
+            {"text": days},
+        ),
+    }[name]
+
+
+@pytest.mark.parametrize("name", ["ovation", "kp", "outlook", "days"])
+class TestNoaaFeedsWithManyAsking:
+    async def test_one_download_for_all_who_ask_together(self, monkeypatch, name):
+        module, lock, cache, fetch, answer = _feed(name)
+        monkeypatch.setattr(module, cache, None)
+        monkeypatch.setattr(module, lock, asyncio.Lock())
+        asked = []
+
+        async def handler(request):
+            asked.append(request)
+            await asyncio.sleep(0.01)  # let the other requests in
+            return httpx.Response(200, **answer)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await asyncio.gather(*(fetch(client) for _ in range(5)))
+        assert len(asked) == 1
+
+    async def test_a_failed_first_download_is_not_tried_again_at_once(
+        self, monkeypatch, name
+    ):
+        module, _, cache, fetch, _ = _feed(name)
+        monkeypatch.setattr(module, cache, None)
+        asked = []
+        async with httpx.AsyncClient(transport=_failing(asked, (503, b""))) as client:
+            with pytest.raises(httpx.HTTPStatusError):
+                await fetch(client)
+            with pytest.raises(RuntimeError):
+                await fetch(client)
+        assert len(asked) == 1
+
+    async def test_a_download_that_never_ends_is_given_up(self, monkeypatch, name):
+        """NOAA sends a little now and then: no read is late, and the lock is held."""
+        module, lock, cache, fetch, _ = _feed(name)
+        monkeypatch.setattr(module, cache, None)
+        monkeypatch.setattr(module, lock, asyncio.Lock())
+        monkeypatch.setattr(module, "_DOWNLOAD_SECONDS", 0.01)
+
+        async def handler(request):
+            await asyncio.sleep(5)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            results = await asyncio.gather(
+                *(fetch(client) for _ in range(3)), return_exceptions=True
+            )
+        assert [type(r) for r in results] == [TimeoutError, RuntimeError, RuntimeError]
 
 
 # ── Light-pollution raster: night lights spread into sky glow ─────────────────

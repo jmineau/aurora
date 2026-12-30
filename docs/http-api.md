@@ -16,6 +16,11 @@ There are three kinds of endpoint:
 - **Public** endpoints, under `/api/public/`, feed the dashboard. They are
   always open, cached, and never touch the database.
 
+A request body may be 64 kB at most (a photo 3 MB); a larger one gets a 413.
+A 422 for a request that does not fit lists each fault with its `type`, where
+it is (`loc`) and a sentence (`msg`). The value that was refused is not sent
+back.
+
 ## Private endpoints
 
 ### Subscribe
@@ -233,4 +238,6 @@ when one runs out, with the seconds to wait in `Retry-After`. Repeating a
 `/nearby` search of one of the last ten areas within 50 minutes takes no turn.
 `/sky` costs processor time for a night it has not worked out yet, so those
 are limited to 30 a minute for the whole server, and the last 100 are kept.
-The nights under way or beginning within a day are free and always kept.
+The nights under way or beginning within a day take no turn of those and are
+always kept. A chart for a place and night that is not among the last 500 asked
+for is limited as well, tonight's too, to 120 a minute for the whole server.
