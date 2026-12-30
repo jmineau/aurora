@@ -373,7 +373,7 @@ def pages(request: Request, response: Response):
 # ── Grid and oval ─────────────────────────────────────────────────────────────
 
 
-@api.get("/grid", response_model=GridOut, summary="Coarse visibility grid for the map.")
+@api.get("/grid", response_model=GridOut, summary="Visibility grid for the map.")
 async def visibility_grid(request: Request):
     try:
         g = await grid_module.get_grid(request.app.state.checker.calibration)

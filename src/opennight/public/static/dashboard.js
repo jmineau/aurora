@@ -202,8 +202,10 @@
     var n = state.near;
     if (!n || !n.sites.length) return null;
     var lats = n.sites.map(function (s) { return s.lat; }), lons = n.sites.map(function (s) { return s.lon; });
-    return L.latLngBounds([Math.min.apply(null, lats), Math.min.apply(null, lons)],
-                          [Math.max.apply(null, lats), Math.max.apply(null, lons)]);
+    var south = Math.min.apply(null, lats), north = Math.max.apply(null, lats);
+    var hl = n.spacing_km / KM_PER_DEG / 2, hw = hl / Math.cos((south + north) * Math.PI / 360);   // to the cells' edges
+    return L.latLngBounds([south - hl, Math.min.apply(null, lons) - hw],
+                          [north + hl, Math.max.apply(null, lons) + hw]);
   }
 
   function driveText(min) {
@@ -278,7 +280,11 @@
     return box;
   }
 
-  function mercator(lat) { return Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)); }
+  // Clamped like Leaflet's own projection, which has no poles.
+  function mercator(lat) {
+    lat = Math.max(-85.0511287798, Math.min(85.0511287798, lat));
+    return Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+  }
 
   function cellBounds(d) {
     var hl = d.lat_step / 2, hw = d.lon_step / 2;

@@ -70,7 +70,7 @@ The map fills the window, with cards on it.
   "Updating the map…" until the new one is ready.
 - **A cell is 28 km wide.** Cloud, ground height and light pollution are its own,
   but a valley narrower than that shows only when you check the point. The aurora
-  in view, moonlight and haze come from cells of 1° (about 100 km), and
+  in view, darkness, moonlight and haze come from cells of 1° (about 100 km), and
   those layers show them that way. A host's map of a much larger area shows the
   score in the large cells too.
 - **The score is "now", not "tonight".** Away from the hourly outlook, every

@@ -310,7 +310,8 @@ class TestFineScore:
     def _gfs(self) -> GfsFields:
         lats, lons = np.arange(40, 50.1, 0.25), np.arange(240, 260.1, 0.25)
         lat = np.repeat(lats[:, None], lons.size, axis=1)
-        low = 8 * (lat - 40)  # linear, so the cloud toward the pole is known exactly
+        # Linear, so the cloud toward the pole is known exactly.
+        low = 4 * (lat - 40) + 15 * (lons - 245)
         zero = np.zeros_like(lat)
         return GfsFields(
             NIGHT, lats, lons, low, zero, zero, low, zero + 20.0, 100 * (lat - 40)
@@ -341,10 +342,10 @@ class TestFineScore:
             horizon_deg=0.0,
             height_m=height_m,
         )
-        poleward, _ = geometry.destination_point(
+        plat, plon = geometry.destination_point(
             lat, lon, geometry.geomagnetic_pole_bearing(lat, lon), 60_000.0
         )
-        here, there = 8 * (lat - 40), 8 * (poleward - 40)
+        here, there = 30.0, 4 * (plat - 40) + 15 * (plon + 115)
         bundle = FactorBundle(
             ovation_prob=visible,
             kp_index=6.33,
@@ -367,13 +368,14 @@ class TestFineScore:
         i, j = g.fine.lats.index(lat), g.fine.lons.index(lon)
         assert s.visibility_score > 3
         assert g.fine.score[i][j] == round(s.visibility_score)
-        assert g.fine.cloud[i][j] == 60
+        assert g.fine.cloud[i][j] == 30
 
     def test_covers_the_box_and_each_node_has_its_own_cloud(self):
         fine = self._grid().fine
         assert (fine.lats[0], fine.lats[-1], len(fine.lats)) == (40.0, 50.0, 41)
         assert (fine.lons[0], fine.lons[-1], len(fine.lons)) == (-120.0, -100.0, 81)
-        assert fine.cloud[0][0] == 0 and fine.cloud[-1][0] == 80
+        at_115w = [row[fine.lons.index(-115.0)] for row in fine.cloud]
+        assert (at_115w[0], at_115w[-1]) == (0, 40)
 
     def test_a_large_box_keeps_the_cells(self, monkeypatch):
         monkeypatch.setattr(grid, "_FINE_MAX_CELLS", 41 * 81 - 1)
