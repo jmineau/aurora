@@ -158,6 +158,7 @@ select { padding: 6px 10px; }
 .swatch.oval { background: var(--oval); opacity: .55; }
 .legend-note { color: var(--text-2); margin-top: 4px; }
 .legend-note:empty { display: none; }
+.legend-row:has(> #photos-row) { align-items: baseline; }   /* Oval stays level with Photos when the note shows */
 #photos-row { display: grid; grid-template-columns: auto auto; }
 #photos-note { grid-column: 1 / -1; margin: 0; }
 #cloud-time { flex: none; min-width: 7em; text-align: right; }
