@@ -37,3 +37,26 @@ var lastPlace = {
     return p && p.lat === lat && p.lon === lon ? p.label : undefined;
   }
 };
+
+/* Where the links do not fit in a row they are a list under one button, which
+   says the page's name (style.css shows it only there). */
+(function () {
+  "use strict";
+  var nav = document.querySelector(".tabs"), menu = document.createElement("button");
+  function open(on) { menu.setAttribute("aria-expanded", String(on)); }
+  menu.type = "button";
+  menu.className = "btn menu";
+  menu.textContent = nav.querySelector("[aria-current]").textContent;
+  menu.setAttribute("aria-label", menu.textContent + ", all pages");
+  open(false);
+  nav.parentNode.insertBefore(menu, nav);
+  // Anywhere else closes it, a link too: "back" may show this page as it was left.
+  document.addEventListener("click", function (e) {
+    open(e.target === menu && menu.getAttribute("aria-expanded") === "false");
+  }, true);
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || menu.getAttribute("aria-expanded") === "false") return;
+    open(false);
+    menu.focus();
+  });
+})();

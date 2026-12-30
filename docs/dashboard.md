@@ -46,7 +46,8 @@ The map fills the window, with cards on it.
 - A link to the dashboard or the gallery shows a card with a picture where it is
   shared. A self-hosted copy loads that picture from opennight.app.
 - One dark theme, to be read at night. On a phone the cards are a sheet at the
-  bottom, or on the left when the phone is on its side.
+  bottom, or on the left when the phone is on its side, and the links to the other
+  pages are a list under a button.
 
 ## Things to know
 

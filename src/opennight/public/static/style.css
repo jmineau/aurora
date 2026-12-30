@@ -54,6 +54,24 @@ input { accent-color: var(--accent); }
 }
 .tabs a:hover { color: var(--text); }
 .tabs a[aria-current] { color: var(--text); background: var(--fill); }
+/* Where the row does not fit, the links are a list under a button (nav.js). */
+.btn.menu { display: none; }
+@media (max-width: 1050px), (max-height: 500px) {
+  .top { position: relative; }
+  .top .btn.menu { display: inline-flex; gap: 10px; margin-left: auto; background: var(--surface); }
+  .menu::after { content: ""; width: 7px; height: 7px; margin-top: -4px; border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+  .map-page .menu { box-shadow: var(--shadow); }
+  .menu + .tabs {
+    position: absolute; top: 62px; right: max(12px, env(safe-area-inset-right)); z-index: 3; flex-direction: column; min-width: 190px;
+    max-height: calc(100vh - 74px); overflow-y: auto; box-shadow: var(--shadow);
+  }
+  .menu[aria-expanded="false"] + .tabs { display: none; }
+  .tabs a { flex: none; gap: 12px; font-size: 16px; }
+  .tabs a::before { content: ""; width: 24px; height: 24px; }
+  .tabs a[href="/"]::before { background: url(logo.svg) center / contain; }
+  .tabs a[href="/meteors"]::before { background: url(logo_meteors.svg) center / contain; }
+  .tabs a[href="/sky"]::before { background: url(logo_sky.svg) center / contain; }
+}
 
 /* ── Buttons and fields: soft fill, and .main for a card's one next step ── */
 .btn, select {
@@ -254,9 +272,6 @@ dialog p { margin: 0 0 10px; }
 @media (max-width: 800px), (max-height: 500px) {
   .top { flex-wrap: wrap; }
   .brand { margin: 0 4px 0 2px; }
-  .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .tabs { max-width: calc(100% - 48px); overflow-x: auto; }
-  .tabs a { padding: 0 11px; }
   #search { order: 1; width: 100%; }
   .search input { font-size: 16px; }  /* smaller, and iOS zooms the page in on focus */
   /* The cards are one sheet at the bottom: the point, then the conditions. */
@@ -425,7 +440,8 @@ dialog dd { margin: 0; overflow-wrap: anywhere; }
 /* Phone: the page scrolls, the map on top, then its key, then the places. */
 @media (max-width: 800px), (max-height: 500px) {
   .member { display: flex; flex-direction: column; height: auto; min-height: 100%; overflow: visible; }
-  .member .top, #places-map, .side, #seen { position: static; width: auto; }
+  #places-map, .side, #seen { position: static; width: auto; }
+  .member .top { position: relative; }
   #places-map { position: relative; flex: none; height: 38vh; }
   #seen, .side { max-height: none; overflow: visible; border-radius: 0; box-shadow: none; }
   .side { order: 1; }

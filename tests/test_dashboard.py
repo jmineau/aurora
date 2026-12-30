@@ -2141,6 +2141,38 @@ def _run_node(script: str) -> dict:
     return json.loads(out.stdout)
 
 
+# As much of a page as nav.js touches: the links, and what is put before them.
+_HEADER = """
+const on = {}, attrs = {}, button = { setAttribute(k, v) { attrs[k] = v; },
+  getAttribute: k => attrs[k], focus() { button.focused = true; } };
+const nav = { querySelector: () => ({ textContent: "Sky chart" }),
+  parentNode: { insertBefore(b, n) { if (b === button && n === nav) button.placed = true; } } };
+globalThis.document = { querySelector: () => nav, createElement: () => button,
+  addEventListener: (e, f) => { on[e] = f; } };
+"""
+
+
+def test_the_menu_opens_and_closes():
+    seen = _run_node(
+        "globalThis.localStorage = { getItem: () => null };"
+        "globalThis.fetch = () => Promise.resolve({ ok: false });"
+        + _HEADER
+        + (common.STATIC_DIR / "nav.js").read_text()
+        + "const seen = [], now = () => seen.push(attrs['aria-expanded']);"
+        "now(); on.click({ target: button }); now(); on.click({ target: button }); now();"
+        "on.click({ target: button }); on.click({ target: nav }); now();"
+        "on.click({ target: button }); on.keydown({ key: 'Escape' }); now();"
+        "console.log(JSON.stringify({ seen, text: button.textContent,"
+        " placed: button.placed, focused: button.focused }));"
+    )
+    assert seen == {
+        "seen": ["false", "true", "false", "false", "false"],
+        "text": "Sky chart",
+        "placed": True,
+        "focused": True,
+    }
+
+
 def test_the_kept_place_is_forgotten_and_a_device_location_loses_its_name():
     nav = (common.STATIC_DIR / "nav.js").read_text()
     kept = _run_node(
@@ -2149,6 +2181,7 @@ def test_the_kept_place_is_forgotten_and_a_device_location_loses_its_name():
         "globalThis.sessionStorage = { getItem: k => s[k] ?? null,"
         " setItem: (k, v) => { s[k] = v; }, removeItem: k => { delete s[k]; } };"
         "globalThis.fetch = () => Promise.resolve({ ok: false });"
+        + _HEADER
         + nav
         + "lastPlace.set(41.9, 12.5, 'Rome');"
         "const out = { name: lastPlace.label(41.9, 12.5), other: lastPlace.label(1, 2) ?? null };"
