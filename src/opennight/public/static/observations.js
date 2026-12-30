@@ -32,9 +32,14 @@
     return SAW[(o.saw_aurora ? "y" : "n") + o.intensity] || (o.saw_aurora ? "Saw it" : "Saw nothing");
   }
   var CLOUDS = { clear: "Clear", partly: "Partly cloudy", cloudy: "Cloudy" };
-  // Local time at the place, as the report form takes it.
+  // Local time at a place, as the report form takes it.  A browser may not know a new zone's name.
+  function local(iso, zone, opts) {
+    var d = new Date(iso);
+    try { return d.toLocaleString([], Object.assign({ timeZone: zone || undefined }, opts)); }
+    catch (e) { return d.toLocaleString([], Object.assign({ timeZone: "UTC" }, opts)) + " UTC"; }
+  }
   function when(o) {
-    return new Date(o.observed_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: o.timezone || undefined });
+    return local(o.observed_at, o.timezone, { dateStyle: "medium", timeStyle: "short" });
   }
   function percent(x) { return Math.round(x) + "%"; }
   // A percent chance with a calibration loaded, else points out of 100: the

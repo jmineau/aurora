@@ -334,6 +334,14 @@ class ObservationIn(BaseModel):
     """The sky as they saw it."""
     note: str | None = Field(default=None, max_length=500)
 
+    @field_validator("observed_at", mode="before")
+    @classmethod
+    def _not_only_a_date(cls, value: object) -> object:
+        # It would be read as midnight, an hour nobody gave.
+        if isinstance(value, str) and len(value.strip()) <= len("2026-01-15"):
+            raise ValueError("Give a date and a time.")
+        return value
+
     @model_validator(mode="after")
     def _one_place(self) -> ObservationIn:
         places = (self.subscription_id, self.alert_id, self.location)
@@ -1295,6 +1303,34 @@ def unshare_photo(
         _share(db, _my_observation(db, member, observation_id), folder, False)
 
 
+def _refuse_unusable(
+    req: ObservationIn, at: dt.datetime, margin: dt.timedelta = dt.timedelta(0)
+) -> None:
+    """Raise a 422 when *at* is more than *margin* outside the times a report may have."""
+    # Before converting it: a time at the edge of the calendar cannot be made UTC.
+    age = utcnow().replace(tzinfo=dt.UTC) - at
+    if age < -_CLOCK_SLACK - margin:
+        raise HTTPException(
+            status_code=422,
+            detail="That time is in the future. Check the date and the time.",
+        )
+    if req.location is not None:
+        if at < ARCHIVE_START - margin:
+            raise HTTPException(
+                status_code=422,
+                detail="Reports are taken from January 1, 1940 (UTC) on, where the "
+                "weather archive starts.",
+            )
+    # An alert's site has its own rule (_ALERT_NIGHT): an older time there is a
+    # typo, and must not be sent to "Somewhere else", which would take it.
+    elif req.subscription_id is not None and age > _REPORT_WINDOW + margin:
+        raise HTTPException(
+            status_code=422,
+            detail="Give a time in the last 7 days here. For an older night choose "
+            '"Somewhere else" and type the place.',
+        )
+
+
 @router.post(
     "/observations",
     response_model=list[ObservationOut],
@@ -1324,7 +1360,15 @@ def report_observation(
     ``Location`` names the stored report, for its photo: an old night is not
     among the last reports in the answer.
     """
-    sub = alert = site = None
+    observed_at = req.observed_at
+    local = observed_at.tzinfo is None
+    if local:
+        # No zone is a day from UTC: a hopeless time is refused before it costs
+        # a place search.
+        _refuse_unusable(req, observed_at.replace(tzinfo=dt.UTC), dt.timedelta(days=1))
+    else:
+        _refuse_unusable(req, observed_at)
+    sub = alert = None
     if req.subscription_id is not None:
         sub = _own_subscription(db, member, req.subscription_id)
         name, lat, lon = sub.address, sub.lat, sub.lon
@@ -1338,43 +1382,21 @@ def report_observation(
     else:
         name = req.location or ""  # the validator left exactly one of the two
         lat, lon = _locate(name, req.spot)
-    observed_at = req.observed_at
-    if observed_at.tzinfo is None:
-        # In the hour that comes twice in autumn, the first one.
+    sent = alert and alert.checked_at.replace(tzinfo=dt.UTC)
+    if local:
         zone = messages.site_timezone(lat, lon) or "UTC"
         observed_at = observed_at.replace(tzinfo=ZoneInfo(zone))
-    # Before converting it: a time at the edge of the calendar cannot be made UTC.
-    age = utcnow().replace(tzinfo=dt.UTC) - observed_at
-    if age < -_CLOCK_SLACK:
-        raise HTTPException(
-            status_code=422,
-            detail="That time is in the future. Check the date and the time.",
-        )
-    if req.location is not None:
-        if observed_at < ARCHIVE_START:
-            raise HTTPException(
-                status_code=422,
-                detail="Reports are taken from January 1, 1940 (UTC) on, where the "
-                "weather archive starts.",
-            )
-    # An alert's site has its own rule below: an older time there is a typo, and
-    # must not be sent to "Somewhere else", which would take it.
-    elif req.subscription_id is not None and age > _REPORT_WINDOW:
-        raise HTTPException(
-            status_code=422,
-            detail="Give a time in the last 7 days here. For an older night choose "
-            '"Somewhere else" and type the place.',
-        )
-    when = observed_at.astimezone(dt.UTC).replace(tzinfo=None)
+        # The hour that comes twice in autumn: the first, unless the alert came later.
+        if sent and observed_at < sent:
+            observed_at = observed_at.replace(fold=1)
+        _refuse_unusable(req, observed_at)
     # The label goes on the sky logged when the alert was sent.
-    if (
-        alert is not None
-        and not -_CLOCK_SLACK <= when - alert.checked_at <= _ALERT_NIGHT
-    ):
+    if sent and not -_CLOCK_SLACK <= observed_at - sent <= _ALERT_NIGHT:
         raise HTTPException(
             status_code=422,
             detail=f"Give a time in the 12 hours after the alert for {name}.",
         )
+    when = observed_at.astimezone(dt.UTC).replace(tzinfo=None)
     # The fit has no feature for daylight, so a "saw nothing" at noon would
     # teach it that those conditions hide the aurora.  Also catches am for pm.
     if _darkness(lat, lon, observed_at) == 0:

@@ -22,6 +22,7 @@ sent; they are logged in every ``AlertLog`` snapshot.
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import re
 import unicodedata
 from zoneinfo import ZoneInfo
@@ -225,6 +226,7 @@ def format_reach_alert(
 _tf = None
 
 
+@functools.lru_cache(maxsize=1024)  # a member's reports repeat a few places
 def site_timezone(lat: float, lon: float) -> str | None:
     """IANA zone name at a site (timezonefinder: local data, no network)."""
     global _tf

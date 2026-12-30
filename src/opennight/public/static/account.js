@@ -189,6 +189,12 @@
       }
     }
   };
+  // Local time at a place, as the report form takes it.  A browser may not know a new zone's name.
+  function local(iso, zone, opts) {
+    var d = new Date(iso);
+    try { return d.toLocaleString([], Object.assign({ timeZone: zone || undefined }, opts)); }
+    catch (e) { return d.toLocaleString([], Object.assign({ timeZone: "UTC" }, opts)) + " UTC"; }
+  }
   // 0 nothing, 1 camera only, 2 faint (a Y reply has no strength), 3 glow, 4 rays.
   function strength(o) {
     if (!o.saw_aurora) return o.intensity === 1 ? 1 : 0;
@@ -207,7 +213,7 @@
       var box = el("div");
       box.appendChild(el("b", "", p.name));
       box.appendChild(el("div", "", p.n + (p.n === 1 ? " report, " : " reports, ") + p.seen + " with aurora"));
-      box.appendChild(el("div", "", "Last: " + new Date(p.latest).toLocaleDateString([], { dateStyle: "medium", timeZone: p.zone })));
+      box.appendChild(el("div", "", "Last: " + local(p.latest, p.zone, { dateStyle: "medium" })));
       box.appendChild(el("a", "", p.n === 1 ? "See it" : "See them")).href = "/account/observations#" + p.key;
       spot(p.lat, p.lon, box, { radius: 8, weight: 1, fillOpacity: 0.9, className: "obs-dot r" + (by.step(p) + 1) }, dots);
     });
@@ -238,7 +244,7 @@
         // One spot is about 100 m; observations.js reads the same key.
         var key = o.lat.toFixed(3) + "," + o.lon.toFixed(3);
         var p = byKey[key];
-        if (!p) spots.push(p = byKey[key] = { key: key, lat: o.lat, lon: o.lon, name: o.place, zone: o.timezone || undefined, n: 0, seen: 0, best: 0, latest: 0 });
+        if (!p) spots.push(p = byKey[key] = { key: key, lat: o.lat, lon: o.lon, name: o.place, zone: o.timezone, n: 0, seen: 0, best: 0, latest: 0 });
         p.n += 1;
         if (o.saw_aurora) p.seen += 1;
         p.best = Math.max(p.best, strength(o));
@@ -293,7 +299,7 @@
     }
     group("My places", me.subscriptions.map(function (s) { return ["s" + s.id, s.address]; }));
     group("Where an alert sent me", me.alerted_sites.map(function (a) {
-      var sent = new Date(a.sent_at).toLocaleString([], { timeZone: a.timezone || undefined, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      var sent = local(a.sent_at, a.timezone, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
       return ["a" + a.id, a.place + " (alert " + sent + ")"];
     }));
     pick.appendChild(el("option", "", "Somewhere else")).value = "other";
@@ -413,9 +419,9 @@
     var saw = $("report-saw").value;  // "y" or "n", then the strength
     var sky = $("report-clouds").value;
     // Sent as typed, without an offset: the server reads it as local time at the place.
-    var when = $("report-when").value;
+    var when = $("report-when").value.trim();
     // A browser without a date and time picker shows a plain text field.
-    if (!/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d$/.test(when)) { problem("Enter the date and time like 2026-12-24T22:30."); return; }
+    if (!/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(when)) { problem("Enter the date and time like 2026-12-24T22:30."); return; }
     // Two posts at once could both be stored for one logged time.
     var send = ev.target.querySelector('button[type="submit"]');
     send.disabled = true;

@@ -507,6 +507,7 @@ def test_a_report_the_fit_could_not_use_is_refused_and_not_stored(
 @pytest.mark.parametrize(
     "body",
     [
+        {"observed_at": "2026-01-15"},  # no time
         # The ends of the calendar, which have no UTC time.
         {"observed_at": "9999-12-31T23:59:59-23:59"},
         {"observed_at": "0001-01-01T00:00:00+23:59"},
@@ -615,6 +616,8 @@ def test_a_report_at_the_site_an_alert_sent_me_to_labels_that_alert(
         ({"alert_id": alert.id, "observed_at": "2026-01-15T04:00:00Z"}, 422, "12 h"),
         # In time for last night's alert, but the sun was up at the site.
         ({"alert_id": last_night.id, "observed_at": noon}, 422, "sun was up"),
+        ({"alert_id": alert.id, "observed_at": "2026-01-14T20:00"}, 422, "12 h"),
+        ({"alert_id": alert.id, "observed_at": "0001-01-01T00:00"}, 422, "12 h"),
     ):
         r = report(api, who, None, **body)
         assert r.status_code == status and why in r.text, body
@@ -643,6 +646,21 @@ def places(monkeypatch):
 
 def elsewhere(api, who, where="Snowville", when=NIGHT, **body):
     return report(api, who, None, when, location=where, **body)
+
+
+def test_the_repeated_hour_after_an_alert_is_the_one_after_it(
+    api, on, people, memory_db, monkeypatch
+):
+    """Sent at the second 1:15 AM of the night the clocks go back."""
+    sent = dt.datetime(2025, 11, 2, 8, 15)
+    monkeypatch.setattr(member, "utcnow", lambda: sent + HOUR)
+    who, home = people[ME]
+    alert = drive_alert(memory_db, home, sent)
+    r = report(api, who, None, alert_id=alert.id, observed_at="2025-11-02T01:45")
+    assert r.status_code == 201
+    assert memory_db.query(Observation).one().observed_at == dt.datetime(
+        2025, 11, 2, 8, 45
+    )
 
 
 def test_a_report_somewhere_else_waits_for_its_conditions(
@@ -704,6 +722,14 @@ def test_a_report_somewhere_else_waits_for_its_conditions(
         ("45.94,-90.45", "2024-10-10T22:00", (2024, 10, 11, 3), "America/Chicago"),
         ("50.11,-89.39", "2022-07-17T01:06", (2022, 7, 17, 5, 6), "America/Toronto"),
         ("33.45,-112.07", "2024-05-10T22:00", (2024, 5, 11, 5), "America/Phoenix"),
+        # The hour that comes twice, and the one that is skipped.
+        (
+            "41.93,-112.71",
+            "2025-11-02T01:30:00",
+            (2025, 11, 2, 7, 30),
+            "America/Denver",
+        ),
+        ("41.93,-112.71", "2025-03-09 02:30", (2025, 3, 9, 9, 30), "America/Denver"),
     ],
 )
 def test_a_time_without_an_offset_is_local_time_at_the_place(
@@ -793,6 +819,8 @@ def test_place_searches_come_out_of_one_allowance(
     assert elsewhere(api, who, "41.93,-112.71", NIGHT - 2 * HOUR).status_code == 201
     # A time that is refused anyway does not use it up.
     assert elsewhere(api, who, when=dt.datetime(1939, 12, 31, 7)).status_code == 422
+    for typed in ("1939-12-30T22:00", "2027-01-15T22:00"):
+        assert elsewhere(api, who, observed_at=typed).status_code == 422
     assert memory_db.query(Observation).count() == 2
 
 
