@@ -68,6 +68,23 @@ Legend: `[ ]` to do · `[~]` partly built
     and 3 hours, and the oval model has no local-time structure. Log outlook
     against the later nowcast before any "tonight" *alert* is built on it.
 
+## Comets
+
+The page and its model: [Comets](comets.md).
+
+- [ ] **Observed brightness.** The magnitude is JPL's forecast, which was much
+  too faint for C/2023 A3 at its best. Observers' reports
+  (COBS, the Comet Observation Database) would fix that; its licence has to be
+  read first.
+- [ ] **Browser check.** The page was written without a browser: the drawings,
+  the phone layout and a screen reader are untried.
+- [ ] **The coma's magnitude is assumed.** A comet is asked to be one magnitude
+  brighter than a star to show by eye; nothing was measured.
+- [ ] **Alerts** when a comet becomes visible by eye from a subscriber's place.
+- [ ] The comet on the [sky chart](sky-chart.md), and photos of it in the gallery.
+- [ ] Left out of the model: the glow toward the set sun, forward scattering,
+  the tail, terrain, planets' pull on the orbit.
+
 ## Meteor showers
 
 The page and its model: [Meteor showers](meteors.md).
@@ -355,3 +372,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - An alert is not sent again when its record cannot be saved, and one failed write no longer ends the check for everyone after it (#136).
 - Kp no lower than the last finished 3-hour block's, live and reconstructed, and light pollution read between the centres of the cells around a place instead of from a neighbouring cell (#137).
 - A new report no longer takes over, or deletes, the photo of the report it would replace (#138).
+- Comets page at `/comets`: when, where and with what a bright comet can be seen from a place, from JPL's orbits; its link shows only while one is expected to be brighter than magnitude 7, and always for the admin.

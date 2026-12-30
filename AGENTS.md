@@ -73,6 +73,11 @@ factor. The formulas are in [scoring-model.md](docs/scoring-model.md).
   twilight ([meteors.md](docs/meteors.md)). The shower table is the IMO's
   working list: change a value only from a source, and name it. A peak is a
   solar longitude, never a stored date.
+- **A comet's magnitude is the whole coma's light, and a forecast.**
+  `public/comets.py` asks a comet to be `COMA_MAGNITUDES` brighter than the
+  faintest star the sky shows there: an assumption, marked as one
+  ([comets.md](docs/comets.md)). JPL's M1 and K1 can be magnitudes off; don't
+  tune them or the threshold by hand, bring in observed magnitudes.
 - **It is a nowcast.** Alerts score conditions *now*, only where it is dark now.
   The one forecast is the dashboard's hourly outlook (`tonight.py`), which has no
   OVATION forecast and drives the Kp oval model with NOAA's Kp forecast. Alerts
@@ -117,6 +122,7 @@ src/opennight/
     nearby.py        dashboard "best spots within 3 h": the reach lattice around a point
     tonight.py       dashboard hourly outlook at a point
     meteors.py       meteor showers at a point: the shower table, peak times, the expected rate (pure)
+    comets.py        comets at a point: the orbit, the expected brightness, what the sky needs; the daily copy of JPL's list
     sky.py           the sky chart: moon and planet positions, the faintest visible star, /api/public/sky
     common.py        what every page shares: security policy, static folder, Budget
     static/          every page: plain HTML, JS and CSS, no build step; nav.js is the header's links
@@ -417,6 +423,10 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   others wait and read its copy, so a download has a limit for the whole of
   it (`_DOWNLOAD_SECONDS`). A failed one is not tried again for a minute, or
   for 5 s when there is no copy to fall back on.
+- **JPL's comet list is one request a day**, by the server's job
+  (`comets.refresh_job`): 4,100 orbits, of which the 30 brightest of the
+  coming month are kept in memory. Nothing asks JPL per request or per cycle.
+  A failed download keeps the old copy, which is used for 30 days.
 - **Reach** pre-screens sites with a clear-sky score and fetches weather only for
   those that could still win, so a quiet night costs nothing. A new factor must
   be set to its clearest value in that screen, or good sites are dropped.

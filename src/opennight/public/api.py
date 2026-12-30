@@ -25,7 +25,7 @@ internet (see docs/service-design.md):
   token or log row, because nothing here opens a session.
 * Every response is a Pydantic model; add fields deliberately.
 * Every endpoint is cached, and those that can trigger upstream calls per request
-  (``/point``, ``/tonight``, ``/meteors``, ``/nearby``, ``/locate``, ``/places``)
+  (``/point``, ``/tonight``, ``/meteors``, ``/comets``, ``/nearby``, ``/locate``, ``/places``)
   take from server-wide budgets.
 """
 
@@ -55,6 +55,7 @@ from opennight.factors import aod, light_pollution, terrain, weather
 from opennight.factors.kp_outlook import fetch_kp_days, fetch_kp_outlook
 from opennight.geocoding import geocode, suggest
 from opennight.messages import site_timezone
+from opennight.public import comets as comets_module
 from opennight.public import grid as grid_module
 from opennight.public import meteors as meteors_module
 from opennight.public import nearby as nearby_module
@@ -107,6 +108,8 @@ class ConditionsOut(BaseModel):
 class PagesOut(BaseModel):
     gallery: bool
     """Whether this server keeps photos."""
+    comets: bool
+    """Whether a comet is expected to be bright enough now for the comets page."""
     member: bool
     """True at the address the member page is opened at."""
 
@@ -366,6 +369,7 @@ def pages(request: Request, response: Response):
     _cache(response, 60)
     return PagesOut(
         gallery=bool(settings.photo_dir),
+        comets=comets_module.any_bright(dt.datetime.now(dt.UTC)),
         # Only at the PUBLIC_BASE_URL address: a host may publish the
         # dashboard under another name and keep /account off it.
         member=settings.member_enabled
@@ -534,6 +538,8 @@ _point_budget = Budget(per_minute=10, per_day=500)
 _nearby_budget = Budget(per_minute=2, per_day=30)
 # A place costs 2 coordinates and half a second of processor time.
 _meteors_budget = Budget(per_minute=10, per_day=500)
+# The same 2 coordinates, and 0.1 s of processor time a comet.
+_comets_budget = Budget(per_minute=10, per_day=500)
 # Nominatim allows one request a second.
 _locate_budget = Budget(per_minute=10, per_day=500)
 # Photon asks for fair use and names no number.  A typed name takes one to three.
@@ -555,6 +561,9 @@ def reset_caches() -> None:
     _tonight_cache.clear()
     _meteors_cache.clear()
     _meteors_clear_cache.clear()
+    _comets_cache.clear()
+    _comets_clear_cache.clear()
+    comets_module.reset_caches()
     _locate_cache.clear()
     _places_cache.clear()
     _nearby_cache.clear()
@@ -564,6 +573,7 @@ def reset_caches() -> None:
     for budget in (
         _point_budget,
         _meteors_budget,
+        _comets_budget,
         _locate_budget,
         _places_budget,
         _nearby_budget,
@@ -750,6 +760,19 @@ def _cloud_by_hour(hourly: dict) -> dict[str, float]:
     }
 
 
+async def _cloud_at(key: tuple[float, float]) -> dict[str, float]:
+    """Return the cloud forecast at a point by hour; empty when it could not be had."""
+    if _allowance_wait() is not None:
+        return {}
+    try:
+        async with httpx.AsyncClient(verify=_TLS) as client:
+            hourly = (await weather.fetch_forecast(client, *key))[0]["hourly"]
+        return _cloud_by_hour(hourly)
+    except Exception as exc:
+        log.warning("No cloud forecast at %s: %s", key, exc)
+        return {}
+
+
 @api.get(
     "/meteors",
     response_model=MeteorsOut,
@@ -769,14 +792,7 @@ async def meteors(
     if wait is not None:
         raise too_many(wait, "meteor lookups")
 
-    cloud: dict[str, float] = {}
-    if _allowance_wait() is None:
-        try:
-            async with httpx.AsyncClient(verify=_TLS) as client:
-                hourly = (await weather.fetch_forecast(client, *key))[0]["hourly"]
-            cloud = _cloud_by_hour(hourly)
-        except Exception as exc:
-            log.warning("No cloud forecast for the meteors at %s: %s", key, exc)
+    cloud = await _cloud_at(key)
     now = dt.datetime.now(dt.UTC)
     bortle = light_pollution.fetch_light_pollution(*key).bortle
     report = await asyncio.to_thread(
@@ -800,6 +816,90 @@ async def meteors(
         _cache(response, 600)
     else:
         _meteors_clear_cache.put(key, out)
+        _cache(response, _NO_FORECAST_TTL_S)
+    return out
+
+
+# ── Comets ────────────────────────────────────────────────────────────────────
+
+
+class CometsOut(BaseModel):
+    lat: float
+    lon: float
+    computed_at: dt.datetime
+    timezone: str | None
+    bortle: float
+    cloud_forecast: bool
+    """False when no cloud forecast could be had."""
+    elements_at: dt.datetime
+    """When the orbits were last read from JPL."""
+    bright_magnitude: float
+    """A comet expected to be brighter than this puts the page in the header."""
+    comets: list[comets_module.CometReport]
+    """The bright comets, at most three; with none bright, the one that comes closest."""
+
+
+_comets_cache: PointCache[CometsOut] = PointCache(_TONIGHT_TTL_S, _POINT_CACHE_MAX)
+_comets_clear_cache: PointCache[CometsOut] = PointCache(
+    _NO_FORECAST_TTL_S, _POINT_CACHE_MAX
+)
+
+
+@api.get(
+    "/comets",
+    response_model=CometsOut,
+    summary="The bright comets at one point (rounded to 0.1°): the coming nights and where to look.",
+)
+async def comets(
+    response: Response,
+    lat: float = Query(ge=-90, le=90),
+    lon: float = Query(ge=-180, le=180),
+):
+    key = (round(lat, 1), round(lon, 1))
+    hit = _comets_cache.get(key) or _comets_clear_cache.get(key)
+    if hit is not None:
+        _cache(response, 600 if hit.cloud_forecast else _NO_FORECAST_TTL_S)
+        return hit
+    now = dt.datetime.now(dt.UTC)
+    kept = comets_module.kept(now)
+    if kept is None:
+        raise HTTPException(
+            status_code=503,
+            detail="The comets' orbits have not been read yet. Try again later.",
+            headers={"Retry-After": "600"},
+        )
+    wait = _comets_budget.take()
+    if wait is not None:
+        raise too_many(wait, "comet lookups")
+
+    cloud = await _cloud_at(key)
+    bortle = light_pollution.fetch_light_pollution(*key).bortle
+    zone = site_timezone(*key)
+    reports = await asyncio.to_thread(
+        comets_module.report,
+        comets_module.pick(now),
+        *key,
+        now,
+        bortle,
+        zone,
+        lambda when: cloud.get(when.strftime("%Y-%m-%dT%H:00")),
+    )
+    out = CometsOut(
+        lat=key[0],
+        lon=key[1],
+        computed_at=now,
+        timezone=zone,
+        bortle=round(bortle, 1),
+        cloud_forecast=bool(cloud),
+        elements_at=kept.fetched_at,
+        bright_magnitude=comets_module.BRIGHT_MAGNITUDE,
+        comets=reports,
+    )
+    if out.cloud_forecast:
+        _comets_cache.put(key, out)
+        _cache(response, 600)
+    else:
+        _comets_clear_cache.put(key, out)
         _cache(response, _NO_FORECAST_TTL_S)
     return out
 
@@ -1216,6 +1316,11 @@ def meteors_page():
 @router.get("/sky", include_in_schema=False)
 def sky_chart():
     return _page("sky.html")
+
+
+@router.get("/comets", include_in_schema=False)
+def comets_page():
+    return _page("comets.html")
 
 
 class _RecheckedStaticFiles(StaticFiles):

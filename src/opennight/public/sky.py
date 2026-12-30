@@ -93,6 +93,40 @@ def _centuries(when: dt.datetime) -> float:
     return julian.julianday_2000(when) / 36525.0
 
 
+def to_ecliptic(
+    x: float, y: float, w: float, node: float, inc: float
+) -> tuple[float, float, float]:
+    """
+    Turn a position in an orbit's plane into the ecliptic the elements are on.
+
+    *x* points to the perihelion; the argument of perihelion, the node and the
+    inclination are in radians.
+    """
+    cw, sw = math.cos(w), math.sin(w)
+    co, so = math.cos(node), math.sin(node)
+    ci, si = math.cos(inc), math.sin(inc)
+    return (
+        (cw * co - sw * so * ci) * x + (-sw * co - cw * so * ci) * y,
+        (cw * so + sw * co * ci) * x + (-sw * so + cw * co * ci) * y,
+        sw * si * x + cw * si * y,
+    )
+
+
+def equatorial(gx: float, gy: float, gz: float) -> tuple[float, float]:
+    """Right ascension and declination (degrees, J2000) of a direction in the J2000 ecliptic."""
+    y = math.cos(_OBLIQUITY) * gy - math.sin(_OBLIQUITY) * gz
+    z = math.sin(_OBLIQUITY) * gy + math.cos(_OBLIQUITY) * gz
+    return (
+        math.degrees(math.atan2(y, gx)) % 360.0,
+        math.degrees(math.asin(z / math.hypot(gx, gy, gz))),
+    )
+
+
+def earth(when: dt.datetime) -> tuple[float, float, float]:
+    """Position of the Earth-Moon barycentre in the J2000 ecliptic (au)."""
+    return _heliocentric("Earth", _centuries(when))
+
+
 def _heliocentric(name: str, t: float) -> tuple[float, float, float]:
     """Position in the J2000 ecliptic (au), by the steps of the JPL page."""
     a, e, inc, mean_lon, peri, node = (
@@ -105,14 +139,7 @@ def _heliocentric(name: str, t: float) -> tuple[float, float, float]:
         ecc += (m - (ecc - e * math.sin(ecc))) / (1.0 - e * math.cos(ecc))
     x = a * (math.cos(ecc) - e)
     y = a * math.sqrt(1.0 - e * e) * math.sin(ecc)
-    cw, sw = math.cos(w), math.sin(w)
-    co, so = math.cos(math.radians(node)), math.sin(math.radians(node))
-    ci, si = math.cos(math.radians(inc)), math.sin(math.radians(inc))
-    return (
-        (cw * co - sw * so * ci) * x + (-sw * co - cw * so * ci) * y,
-        (cw * so + sw * co * ci) * x + (-sw * so + cw * co * ci) * y,
-        sw * si * x + cw * si * y,
-    )
+    return to_ecliptic(x, y, w, math.radians(node), math.radians(inc))
 
 
 def _planet_magnitude(name: str, r: float, delta: float, phase: float) -> float:
@@ -153,13 +180,7 @@ def planet(name: str, when: dt.datetime) -> tuple[float, float, float]:
     r, delta = math.hypot(*p), math.hypot(gx, gy, gz)
     cos_phase = (p[0] * gx + p[1] * gy + p[2] * gz) / (r * delta)
     phase = math.degrees(math.acos(max(-1.0, min(1.0, cos_phase))))
-    y = math.cos(_OBLIQUITY) * gy - math.sin(_OBLIQUITY) * gz
-    z = math.sin(_OBLIQUITY) * gy + math.cos(_OBLIQUITY) * gz
-    return (
-        math.degrees(math.atan2(y, gx)) % 360.0,
-        math.degrees(math.asin(z / delta)),
-        _planet_magnitude(name, r, delta, phase),
-    )
+    return (*equatorial(gx, gy, gz), _planet_magnitude(name, r, delta, phase))
 
 
 def precession(when: dt.datetime) -> np.ndarray:

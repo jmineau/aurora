@@ -21,6 +21,8 @@ dark it is:
   tonight and at the peak of each of the year's main showers.
 - **Sky chart**: the stars, constellations, planets and moon over any place and
   night, and how many of the stars its sky lets you see.
+- **Comets**: while one is bright, when and where to look from your place, and
+  whether it takes binoculars.
 
 See it running at **<https://opennight.app>**. The documentation is at
 **<https://docs.opennight.app/>**.
@@ -68,9 +70,10 @@ calibrated percent chance; before that it is a relative index. Details:
 [The visibility model](https://docs.opennight.app/scoring-model.html) and
 [Calibration](https://docs.opennight.app/calibration.html).
 
-How the other two pages get their numbers, and how far to trust them:
-[Meteor showers](https://docs.opennight.app/meteors.html) and
-[The sky chart](https://docs.opennight.app/sky-chart.html).
+How the other pages get their numbers, and how far to trust them:
+[Meteor showers](https://docs.opennight.app/meteors.html),
+[The sky chart](https://docs.opennight.app/sky-chart.html) and
+[Comets](https://docs.opennight.app/comets.html).
 
 ## Quick start
 
