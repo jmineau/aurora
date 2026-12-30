@@ -44,6 +44,7 @@ import secrets
 import time
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import (
     APIRouter,
@@ -56,7 +57,6 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import (
-    AwareDatetime,
     BaseModel,
     Field,
     field_validator,
@@ -325,8 +325,8 @@ class ObservationIn(BaseModel):
     """a place name or "lat,lon" anywhere else."""
     spot: Spot | None = None
     """Where ``location`` is, when it was picked from the suggestions."""
-    observed_at: AwareDatetime
-    """When they looked.  A time without a UTC offset is refused: it would link to the wrong hour."""
+    observed_at: dt.datetime
+    """When they looked.  A time without a UTC offset is the local time at the place."""
     saw_aurora: bool
     intensity: int | None = Field(default=None, ge=0, le=3)
     """0 nothing, 1 faint or camera only, 2 visible glow, 3 bright."""
@@ -359,6 +359,8 @@ class SkyOut(BaseModel):
 class ObservationOut(BaseModel):
     observed_at: dt.datetime
     """UTC, with its offset."""
+    timezone: str | None
+    """IANA zone of the place, to show the time in; None without coordinates."""
     place: str
     """The place as the member typed it, in the report or when subscribing, or the site an alert sent them to."""
     saw_aurora: bool
@@ -385,6 +387,8 @@ class AlertedSiteOut(BaseModel):
     place: str
     sent_at: dt.datetime
     """UTC, with its offset."""
+    timezone: str | None
+    """IANA zone of the site."""
 
 
 class MemberOut(BaseModel):
@@ -477,6 +481,7 @@ def _member_out(db: Session, member: Recipient) -> MemberOut:
                 id=alert.id,
                 place=_site_name(site),
                 sent_at=alert.checked_at.replace(tzinfo=dt.UTC),
+                timezone=messages.site_timezone(site.lat, site.lon),
             )
             for alert, site in _site_alerts(db, member).limit(_LAST_SITES)
         ],
@@ -535,6 +540,7 @@ def _observations_out(
         out.append(
             ObservationOut(
                 observed_at=obs.observed_at.replace(tzinfo=dt.UTC),
+                timezone=None if lat is None else messages.site_timezone(lat, lon),
                 # "?": a row put in by hand with a snapshot and no place.
                 # Its own coordinates before home's name: POST /report with a
                 # place links to home's sky, and the dot is not at home.
@@ -1318,15 +1324,34 @@ def report_observation(
     ``Location`` names the stored report, for its photo: an old night is not
     among the last reports in the answer.
     """
+    sub = alert = site = None
+    if req.subscription_id is not None:
+        sub = _own_subscription(db, member, req.subscription_id)
+        name, lat, lon = sub.address, sub.lat, sub.lon
+    elif req.alert_id is not None:
+        found = _site_alerts(db, member).filter(AlertLog.id == req.alert_id).first()
+        if found is None:
+            # The same for one that does not exist, is too old or is someone else's.
+            raise HTTPException(status_code=404, detail="No such alert.")
+        alert, site = found
+        name, lat, lon = _site_name(site), site.lat, site.lon
+    else:
+        name = req.location or ""  # the validator left exactly one of the two
+        lat, lon = _locate(name, req.spot)
+    observed_at = req.observed_at
+    if observed_at.tzinfo is None:
+        # In the hour that comes twice in autumn, the first one.
+        zone = messages.site_timezone(lat, lon) or "UTC"
+        observed_at = observed_at.replace(tzinfo=ZoneInfo(zone))
     # Before converting it: a time at the edge of the calendar cannot be made UTC.
-    age = utcnow().replace(tzinfo=dt.UTC) - req.observed_at
+    age = utcnow().replace(tzinfo=dt.UTC) - observed_at
     if age < -_CLOCK_SLACK:
         raise HTTPException(
             status_code=422,
             detail="That time is in the future. Check the date and the time.",
         )
     if req.location is not None:
-        if req.observed_at < ARCHIVE_START:
+        if observed_at < ARCHIVE_START:
             raise HTTPException(
                 status_code=422,
                 detail="Reports are taken from January 1, 1940 (UTC) on, where the "
@@ -1340,30 +1365,19 @@ def report_observation(
             detail="Give a time in the last 7 days here. For an older night choose "
             '"Somewhere else" and type the place.',
         )
-    when = req.observed_at.astimezone(dt.UTC).replace(tzinfo=None)
-    sub = alert = None
-    if req.subscription_id is not None:
-        sub = _own_subscription(db, member, req.subscription_id)
-        name, lat, lon = sub.address, sub.lat, sub.lon
-    elif req.alert_id is not None:
-        found = _site_alerts(db, member).filter(AlertLog.id == req.alert_id).first()
-        if found is None:
-            # The same for one that does not exist, is too old or is someone else's.
-            raise HTTPException(status_code=404, detail="No such alert.")
-        alert, site = found
-        name, lat, lon = _site_name(site), site.lat, site.lon
-        # The label goes on the sky logged when the alert was sent.
-        if not -_CLOCK_SLACK <= when - alert.checked_at <= _ALERT_NIGHT:
-            raise HTTPException(
-                status_code=422,
-                detail=f"Give a time in the 12 hours after the alert for {name}.",
-            )
-    else:
-        name = req.location or ""  # the validator left exactly one of the two
-        lat, lon = _locate(name, req.spot)
+    when = observed_at.astimezone(dt.UTC).replace(tzinfo=None)
+    # The label goes on the sky logged when the alert was sent.
+    if (
+        alert is not None
+        and not -_CLOCK_SLACK <= when - alert.checked_at <= _ALERT_NIGHT
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Give a time in the 12 hours after the alert for {name}.",
+        )
     # The fit has no feature for daylight, so a "saw nothing" at noon would
     # teach it that those conditions hide the aurora.  Also catches am for pm.
-    if _darkness(lat, lon, req.observed_at) == 0:
+    if _darkness(lat, lon, observed_at) == 0:
         raise HTTPException(
             status_code=422,
             detail=f"The sun was up at {name} then. Check the date and the time.",

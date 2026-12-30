@@ -32,8 +32,9 @@
     return SAW[(o.saw_aurora ? "y" : "n") + o.intensity] || (o.saw_aurora ? "Saw it" : "Saw nothing");
   }
   var CLOUDS = { clear: "Clear", partly: "Partly cloudy", cloudy: "Cloudy" };
+  // Local time at the place, as the report form takes it.
   function when(o) {
-    return new Date(o.observed_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+    return new Date(o.observed_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short", timeZone: o.timezone || undefined });
   }
   function percent(x) { return Math.round(x) + "%"; }
   // A percent chance with a calibration loaded, else points out of 100: the

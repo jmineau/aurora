@@ -415,7 +415,7 @@ def test_a_report_labels_the_nearest_snapshot_of_that_place(
         api,
         who,
         place.id,
-        # The page sends UTC; any offset is the same instant.
+        # Any offset is the same instant.
         observed_at="2026-01-15T00:00:00-07:00",
         saw_aurora=False,
         intensity=0,
@@ -427,6 +427,7 @@ def test_a_report_labels_the_nearest_snapshot_of_that_place(
     assert r.json() == [
         {
             "observed_at": "2026-01-15T07:00:00Z",
+            "timezone": "America/Denver",
             "place": "Logan, UT",
             "saw_aurora": False,
             "intensity": 0,
@@ -506,7 +507,6 @@ def test_a_report_the_fit_could_not_use_is_refused_and_not_stored(
 @pytest.mark.parametrize(
     "body",
     [
-        {"observed_at": NIGHT.isoformat()},  # no offset: which midnight?
         # The ends of the calendar, which have no UTC time.
         {"observed_at": "9999-12-31T23:59:59-23:59"},
         {"observed_at": "0001-01-01T00:00:00+23:59"},
@@ -578,11 +578,17 @@ def test_a_report_at_the_site_an_alert_sent_me_to_labels_that_alert(
     me = api.get("/api/member/me", headers=bearer(who)).json()
     # A site that has no name yet goes by its coordinates.
     assert me["alerted_sites"] == [
-        {"id": alert.id, "place": "Snowville, UT", "sent_at": "2026-01-15T05:00:00Z"},
+        {
+            "id": alert.id,
+            "place": "Snowville, UT",
+            "sent_at": "2026-01-15T05:00:00Z",
+            "timezone": "America/Denver",
+        },
         {
             "id": last_night.id,
             "place": "41.93, -112.71",
             "sent_at": "2026-01-14T07:00:00Z",
+            "timezone": "America/Denver",
         },
     ]
 
@@ -651,6 +657,7 @@ def test_a_report_somewhere_else_waits_for_its_conditions(
     assert r.json() == [
         {
             "observed_at": "2026-01-15T07:00:00Z",
+            "timezone": "America/Denver",
             "place": "Snowville",
             "saw_aurora": True,
             "intensity": 3,
@@ -691,6 +698,34 @@ def test_a_report_somewhere_else_waits_for_its_conditions(
 
 
 @pytest.mark.parametrize(
+    "where,typed,utc,zone",
+    [
+        ("45.94,-90.45", "2025-11-12T22:00", (2025, 11, 13, 4), "America/Chicago"),
+        ("45.94,-90.45", "2024-10-10T22:00", (2024, 10, 11, 3), "America/Chicago"),
+        ("50.11,-89.39", "2022-07-17T01:06", (2022, 7, 17, 5, 6), "America/Toronto"),
+        ("33.45,-112.07", "2024-05-10T22:00", (2024, 5, 11, 5), "America/Phoenix"),
+    ],
+)
+def test_a_time_without_an_offset_is_local_time_at_the_place(
+    api, on, night, people, memory_db, where, typed, utc, zone
+):
+    """Not the time zone of whoever reports it, or of the server."""
+    r = elsewhere(api, people[ME][0], where, observed_at=typed)
+    assert r.status_code == 201
+    assert memory_db.query(Observation).one().observed_at == dt.datetime(*utc)
+    assert r.json()[0]["timezone"] == zone
+
+
+def test_a_time_without_an_offset_at_one_of_my_places(
+    api, on, night, people, memory_db
+):
+    who, place = people[ME]
+    sky(memory_db, place, NIGHT)
+    assert report(api, who, place.id, observed_at="2026-01-15T00:00").status_code == 201
+    assert memory_db.query(Observation).one().observed_at == NIGHT
+
+
+@pytest.mark.parametrize(
     "where,when,status",
     [
         ("Nowhere at all", NIGHT, 422),
@@ -702,6 +737,8 @@ def test_a_report_somewhere_else_waits_for_its_conditions(
         # The ends of the calendar, which have no UTC time.
         ("Snowville", "0001-01-01T00:00:00+23:59", 422),
         ("Snowville", "9999-12-31T23:59:59-23:59", 422),
+        ("Snowville", "0001-01-01T00:00", 422),
+        ("Snowville", "9999-12-31T23:59", 422),
         ("The search is down", NIGHT, 502),
     ],
 )
@@ -834,6 +871,7 @@ def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
         assert [o["note"] for o in listed] == [f"mine {i}" for i in range(10)]
         assert listed[0] == {
             "observed_at": "2026-01-15T07:00:00Z",
+            "timezone": "America/Denver",
             "place": "Logan, UT",
             "saw_aurora": True,
             "intensity": None,
