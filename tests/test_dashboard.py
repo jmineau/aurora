@@ -2361,6 +2361,7 @@ def test_cloud_falls_back_to_the_cells_when_an_hour_does_not_load():
 _ELEMENTS = """
 function node() {
   return { kids: [], hidden: false, text: "", appendChild(k) { this.kids.push(k); },
+    scrollIntoView() {},
     set textContent(t) { this.text = t; this.kids = []; }, get textContent() { return this.text; } };
 }
 var els = {};
@@ -2375,25 +2376,39 @@ def test_best_spots_say_when_they_were_scored_and_leave_a_map_that_moved_on():
     # Dropped where a new map arrives, before it is drawn around the old cells.
     assert js.count("        dropOldNear();\n        drawAll(); showUpdated();") == 1
     near = js[
-        js.index("  function showNear(origin)") : js.index("  function loadNear(")
+        js.index("  function showNear(origin)") : js.index("  function clearPoint()")
     ]
     seen = _run_node(
         _ELEMENTS + "function clock(iso) { return '<' + iso + '>'; }"
+        "function coord(lat, lon) { return lat + ', ' + lon; }"
+        "var drawn = 0; function drawGrid() { drawn++; } function drawNear() {}"
+        "function getJSON() { return new Promise(function () {}); }"
         "function at(min) { return new Date(Date.now() - min * 60000).toISOString(); }"
-        "var scored = at(29);"
-        "var state = { near: { computed_at: scored, lat: 41.7, lon: -111.8, sites: [] } };"
+        "function said() { return $('near').kids.map(function (k) { return k.text; }); }"
+        "var scored = at(29), old = { computed_at: scored, lat: 41.7, lon: -111.8, sites: [] };"
+        "var state = { point: {}, near: old };"
         + near
         + "showNear('Logan'); var out = { title: $('near-title').text === "
         "'Best within 3 h of Logan, scored at <' + scored + '>' };"
         "dropOldNear(); out.kept = state.near !== null;"
-        "state.near.computed_at = at(31); dropOldNear();"
-        "out.near = state.near; out.hidden = $('near-sec').hidden;"
-        "out.said = $('near').kids.map(function (k) { return k.text; });"
+        "old.computed_at = at(31); dropOldNear();"
+        "out.near = state.near; out.hidden = $('near-sec').hidden; out.said = said();"
+        # Searched again before the old answer was dropped, and a new map comes meanwhile.
+        "state.near = old; loadNear(41.7, -111.8, 'Logan'); out.forgotten = state.near;"
+        "out.drawn = drawn; dropOldNear(); out.searching = said();"
         "console.log(JSON.stringify(out));"
     )
     (said,) = seen.pop("said")
     assert said.startswith("Too old to show") and "score the area again" in said
-    assert seen == {"title": True, "kept": True, "near": None, "hidden": False}
+    assert seen.pop("searching") == ["Scoring the area around 41.7, -111.8…"]
+    assert seen == {
+        "title": True,
+        "kept": True,
+        "near": None,
+        "hidden": False,
+        "forgotten": None,
+        "drawn": 1,  # without the cells of the answer before
+    }
 
 
 def test_the_meteor_page_asks_again_when_seen_an_hour_later():
@@ -2401,43 +2416,76 @@ def test_the_meteor_page_asks_again_when_seen_an_hour_later():
     js = (common.STATIC_DIR / "meteors.js").read_text()
     place = js[js.index("  var asked = 0;") : js.index("  // The same search as")]
     seen = _run_node(
-        "var calls = [], on = {}, kept = 0, now = 1e12; Date.now = () => now;"
+        _ELEMENTS + "var calls = [], waiting = [], on = {}, kept = 0, now = 1e12, zone;"
+        "Date.now = () => now;"
         "var document = { hidden: false, addEventListener: (e, f) => { on[e] = f; } };"
         "var history = { replaceState() { kept++; } }, lastPlace = { set() { kept++; } };"
-        "function $() { return {}; }"
-        "function getJSON(url) { calls.push(url); return new Promise(function () {}); }"
+        "function getJSON(url) { calls.push(url);"
+        " return new Promise((ok, no) => waiting.push({ ok, no })); }"
+        "function showTonight() { $('tonight').hidden = false; }"
+        "var tick = () => new Promise(done => setTimeout(done));"
+        "$('tonight').hidden = $('showers-sec').hidden = true;"
         + place
-        + "show(40.76, -111.89, 'Salt Lake City');"
+        + "(async function () {"
+        "show(40.76, -111.89, 'Salt Lake City');"
+        "waiting.shift().ok({ timezone: null, showers: [] }); await tick();"
         "now += 59 * 60000; on.visibilitychange();"  # too soon
         "now += 2 * 60000; document.hidden = true; on.visibilitychange();"
-        "var hidden = calls.length; document.hidden = false; on.visibilitychange();"
-        "on.visibilitychange();"  # asked a moment ago
-        "console.log(JSON.stringify({ calls, hidden, kept }));"
+        "var out = { hidden: calls.length }, chosen = choice;"
+        "document.hidden = false; on.visibilitychange();"
+        # Nobody chose a place: a lookup that waits still counts, and nothing is said.
+        "out.quiet = choice === chosen; out.said = [$('message').text];"
+        "on.visibilitychange(); out.once = calls.length;"  # asked a moment ago
+        # No signal at a dark site: what is shown stays, and the next look asks again.
+        "waiting.shift().no(new Error('offline')); await tick();"
+        "out.said.push($('message').text);"
+        "out.shown = !$('tonight').hidden && !$('showers-sec').hidden;"
+        "on.visibilitychange(); out.calls = calls; out.kept = kept;"
+        "console.log(JSON.stringify(out)); })();"
     )
     assert seen == {
-        "calls": ["/api/public/meteors?lat=40.8&lon=-111.9"] * 2,
         "hidden": 1,
+        "quiet": True,
+        "said": ["Showing Salt Lake City."] * 2,
+        "once": 2,
+        "shown": True,
+        "calls": ["/api/public/meteors?lat=40.8&lon=-111.9"] * 3,
         "kept": 2,  # the address bar and the kept place are written once
     }
 
 
 def test_the_meteor_page_dates_its_night():
+    """A night has the date of its evening, in the place's zone, after midnight too."""
     js = (common.STATIC_DIR / "meteors.js").read_text()
+    words = js[js.index("  var zone = null;") : js.index("  // A rate is an estimate")]
     tonight = js[
         js.index("  function showTonight(d)") : js.index("  // ── Each shower")
     ]
     seen = _run_node(
         _ELEMENTS
-        + "function drawNight() {} function day(iso) { return 'day of ' + iso; }"
+        + "function drawNight() {}"
+        + words
         + tonight
-        + "var d = { showers: [], hours: [], cloud_forecast: true, bortle: 4, computed_at: 'now' };"
-        "showTonight(d); var out = [$('tonight-title').text];"
-        "d.hours = [{ time: 'dusk', sun_alt: 0, rate: 0 }];"
-        "showTonight(d); out.push($('tonight-title').text);"
-        "console.log(JSON.stringify(out));"
+        + "zone = 'America/Denver';"  # seven hours behind UTC in winter
+        "function title(first, now) { showTonight({ showers: [], cloud_forecast: true,"
+        " bortle: 4, hours: first ? [{ time: first, sun_alt: -30, rate: 0 }] : [],"
+        " computed_at: now }); return $('tonight-title').text; }"
+        # Noon there on a day is that day in any language of the machine.
+        "function noon(date) { return 'Tonight, ' + day(date + 'T19:00:00Z'); }"
+        "console.log(JSON.stringify({"
+        " evening: title('2026-12-31T04:00:00Z') === noon('2026-12-30'),"  # 9 PM
+        " late: title('2026-12-31T08:00:00Z') === noon('2026-12-30'),"  # 1 AM
+        " next: title('2027-01-01T01:00:00Z') === noon('2026-12-31'),"  # 6 PM
+        " midnight_sun: title(null, '2026-12-31T04:00:00Z') === noon('2026-12-30'),"
+        " differ: noon('2026-12-30') !== noon('2026-12-31') }));"
     )
-    # The night's first hour, or today where the sun does not set.
-    assert seen == ["Tonight, day of now", "Tonight, day of dusk"]
+    assert seen == {
+        "evening": True,
+        "late": True,
+        "next": True,
+        "midnight_sun": True,  # today's date where the sun does not set
+        "differ": True,
+    }
 
 
 def test_the_installed_app_is_dark(api):

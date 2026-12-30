@@ -162,8 +162,10 @@
     }
     text = text.trim();
     if (d.hours.length && !d.cloud_forecast) text += " No cloud forecast could be had: this assumes a clear sky.";
-    // With its date: a tab found again the next day must not pass for that night.
-    $("tonight-title").textContent = "Tonight, " + day((d.hours[0] || { time: d.computed_at }).time);
+    // With its date: a tab found again the next day must not pass for that night.  A night
+    // has the date of its evening, after midnight too: the day half a day before its first hour.
+    $("tonight-title").textContent = "Tonight, " + day(d.hours.length
+      ? new Date(d.hours[0].time) - 12 * 3600 * 1000 : d.computed_at);
     $("tonight-text").textContent = text;
     $("sky-text").textContent = "Light pollution: Bortle " + d.bortle + " of 9. Face the darkest part of the sky.";
     drawNight(d);
@@ -247,10 +249,11 @@
   var asked = 0;
   var choice = 0;   // counts the places asked for: a slow lookup must not replace a newer one
   var shown = null;   // the place last asked for, and when
-  function show(lat, lon, label, home) {
-    choice++;
+  // `again` asks once more for the place that is shown.  Nobody chose it: a lookup that
+  // is still waiting stays good, and if no answer comes nothing is said or taken away.
+  function show(lat, lon, label, home, again) {
     lat = Math.round(lat * 10) / 10; lon = Math.round(lon * 10) / 10;   // as the server rounds: about 10 km
-    var given = label;
+    var given = label, before = shown;
     shown = { lat: lat, lon: lon, label: given, at: Date.now() };
     label = label || lat + ", " + lon;
     var mine = ++asked;
@@ -259,7 +262,10 @@
       history.replaceState(null, "", "#" + lat + "," + lon);
       lastPlace.set(lat, lon, given);
     }
-    $("message").textContent = "Working out the sky at " + label + "…";
+    if (!again) {
+      choice++;
+      $("message").textContent = "Working out the sky at " + label + "…";
+    }
     getJSON("/api/public/meteors?lat=" + lat + "&lon=" + lon).then(function (d) {
       if (mine !== asked) return;
       zone = d.timezone;
@@ -271,6 +277,7 @@
       $("showers-sec").hidden = false;
     }).catch(function (err) {
       if (mine !== asked) return;
+      if (again) { shown.at = before.at; return; }   // the next time the tab is seen tries once more
       $("tonight").hidden = $("showers-sec").hidden = true;   // they are of the place before
       $("message").textContent = err.status === 429
         ? "Too many places were looked up just now. Try again later."
@@ -281,7 +288,7 @@
   // A tab that comes back into view an hour later asks again: "tonight" may be another
   // night by now.  As a member's own place does, it leaves the address bar as it is.
   document.addEventListener("visibilitychange", function () {
-    if (!document.hidden && shown && Date.now() - shown.at > 3600 * 1000) show(shown.lat, shown.lon, shown.label, true);
+    if (!document.hidden && shown && Date.now() - shown.at > 3600 * 1000) show(shown.lat, shown.lon, shown.label, true, true);
   });
 
   // The same search as the map's: a name, or "lat, lon".

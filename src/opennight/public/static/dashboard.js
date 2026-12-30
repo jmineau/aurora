@@ -728,6 +728,9 @@
 
   function loadNear(lat, lon, origin) {
     var token = state.point;
+    // The answer before goes now, or a new map could call it too old in place of the line below.
+    state.near = null;
+    drawGrid(); drawNear();
     $("near-sec").hidden = false;
     $("near-title").textContent = "Best within 3 h";
     $("near").textContent = "";
