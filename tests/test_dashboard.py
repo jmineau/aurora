@@ -8,6 +8,7 @@ httpx.MockTransport for the batched fetchers), and the geocoder is stubbed.
 import asyncio
 import dataclasses
 import datetime as dt
+import io
 import json
 import re
 import shutil
@@ -17,6 +18,7 @@ import time
 
 import httpx
 import pytest
+from PIL import Image
 
 from opennight import openmeteo
 from opennight.calibration.model import Calibration
@@ -2183,3 +2185,16 @@ def test_cloud_falls_back_to_the_cells_when_an_hour_does_not_load():
         "console.log(JSON.stringify({ drawn: out, off: state.noRaster.cloud }));"
     )
     assert seen == {"drawn": [0, 1], "off": True}
+
+
+def test_the_installed_app_is_dark(api):
+    """Without a manifest Android puts the see-through logo on a white tile."""
+    manifest = api.get("/static/manifest.webmanifest").json()
+    assert manifest["background_color"] == manifest["theme_color"] == "#15181d"
+    assert "--surface: #15181d;" in api.get("/static/style.css").text
+    for icon in manifest["icons"]:
+        picture = Image.open(io.BytesIO(api.get(icon["src"]).content))
+        assert "x".join(map(str, picture.size)) == icon["sizes"]
+        assert picture.mode == "RGB"  # nothing to see through
+    for page in common.STATIC_DIR.glob("*.html"):
+        assert 'rel="manifest"' in page.read_text(), page.name

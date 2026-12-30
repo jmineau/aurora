@@ -50,6 +50,8 @@ The map fills the window, with cards on it.
 
 ## Things to know
 
+- **It installs like an app.** "Install app" or "Add to Home screen" in a phone's
+  browser menu gives it an icon and a window of its own. It still needs a connection.
 - **The place you asked for last is kept for the other pages.** The map, the meteor
   showers and the sky chart open at it until you close the tab or the point's
   card. A place in the address comes first, and a member's own place last.
