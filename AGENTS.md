@@ -354,6 +354,15 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   `admin.page`, which is open when `ADMIN_EMAIL` is a way in: the page must
   stay free of data, and a route that returns data goes on `admin.router`. The
   legacy JSON API takes the password only (`require_admin_if_enabled`).
+- **A request body is at most 64 kB** (`main.BodyLimit`), because FastAPI reads
+  and parses a body on the event loop before the route is asked. A route that
+  takes more reads the body itself with its own limit, as the photo upload
+  does, and is excepted there by name. The 422 answer (`main.invalid_request`)
+  never sends the refused input back.
+- **An answer that many visitors ask for is made once and kept**, not once per
+  request: the map's body with its grid, a sky chart per place and night. A
+  public route that takes more than a few milliseconds of processor per
+  request needs a cache, a `Budget` or both.
 - Every page runs under `public.common.CONTENT_SECURITY_POLICY`: no inline script,
   style or event handler, and a new external host must be added to the policy.
 - Build the DOM with `textContent`, never `innerHTML`: inReach messages and place
@@ -392,6 +401,10 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   file NOAA stopped updating is a failed refresh, however well it downloads.
   OVATION's time is the one its grid is for, about an hour after its
   observation, so a frozen grid is used until about 2 h after that observation.
+  Each NOAA feed is downloaded by one caller at a time (a lock per feed); the
+  others wait and read its copy, so a download has a limit for the whole of
+  it (`_DOWNLOAD_SECONDS`). A failed one is not tried again for a minute, or
+  for 5 s when there is no copy to fall back on.
 - **Reach** pre-screens sites with a clear-sky score and fetches weather only for
   those that could still win, so a quiet night costs nothing. A new factor must
   be set to its clearest value in that screen, or good sites are dropped.

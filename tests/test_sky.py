@@ -464,6 +464,7 @@ class TestEndpoint:
         monkeypatch.setattr(
             sky.light_pollution, "_load_grid", lambda: np.full((1800, 3600), 8.0)
         )
+        sky.reset_caches()  # a server reads its map once, so a chart is kept
         d = chart(lat=40.8, lon=-111.9, date="2026-12-28").json()
         assert d["bortle_mapped"] is True and d["bortle"] == 8.0 and d["sky"] == 18.0
         # A city sky shows fewer stars than a dark one in the middle of the night.
@@ -518,6 +519,16 @@ class TestEndpoint:
         )
         assert chart(lat=10, lon=0, date="2026-01-04").status_code == 200
         assert len(sky._nights) == 1
+
+    def test_a_chart_is_kept_and_new_ones_are_limited(self, chart, monkeypatch):
+        monkeypatch.setattr(
+            sky, "_answer_budget", common.Budget(per_minute=1, per_day=10**9)
+        )
+        assert chart(lat=10, lon=0).status_code == 200
+        r = chart(lat=20, lon=0)
+        assert r.status_code == 429 and 0 < int(r.headers["retry-after"]) <= 61
+        # The one that is kept still answers, also for a place that rounds to it.
+        assert chart(lat=10.04, lon=0).status_code == 200
 
     def test_tonight_costs_nothing_and_is_never_dropped(self, chart, monkeypatch):
         monkeypatch.setattr(

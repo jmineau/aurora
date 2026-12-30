@@ -15,6 +15,7 @@ Data sources:
   https://services.swpc.noaa.gov/text/27-day-outlook.txt
 """
 
+import asyncio
 import datetime as dt
 import logging
 from dataclasses import dataclass
@@ -30,7 +31,14 @@ _CACHE_TTL_SECONDS = 30 * 60
 # again, or every visitor of the dashboard would wait for its timeout.
 _STALE_LIMIT_SECONDS = 6 * 3600
 _RETRY_AFTER_SECONDS = 60
+# With no copy to fall back on the wait is short: every caller fails meanwhile.
+_RETRY_FIRST_SECONDS = 5
+# For the whole download: httpx's own limit is per read, and the lock is held.
+_DOWNLOAD_SECONDS = 30
 _retry_at: dt.datetime | None = None
+# One download for all who find a copy expired together; the rest wait for it.
+_lock = asyncio.Lock()
+_days_lock = asyncio.Lock()
 
 _cache: tuple[list["KpStep"], dt.datetime] | None = None  # (steps, fetched_at)
 
@@ -59,26 +67,32 @@ def _parse_outlook(data: list) -> list[KpStep]:
 async def fetch_kp_outlook(client: httpx.AsyncClient) -> list[KpStep]:
     """Observed + predicted 3-hourly Kp (cached 30 min; an older copy if NOAA fails)."""
     global _cache, _retry_at
-    now = dt.datetime.now(dt.UTC)
-    expired = _cache is None or (now - _cache[1]).total_seconds() >= _CACHE_TTL_SECONDS
-    if expired and (_cache is None or _retry_at is None or now >= _retry_at):
-        try:
-            resp = await client.get(_URL, timeout=20.0)
-            resp.raise_for_status()
-            steps = _parse_outlook(resp.json())
-            if not steps:
-                raise ValueError("no Kp value in the SWPC outlook")
-            _cache, _retry_at = (steps, now), None
-        except (httpx.HTTPError, TypeError, ValueError) as exc:
-            # TypeError: JSON that is no list, such as null.
-            if _cache is None:
-                raise
-            _retry_at = now + dt.timedelta(seconds=_RETRY_AFTER_SECONDS)
-            log.warning(
-                "Kp outlook refresh failed (%r); the last one is from %.0f min ago.",
-                exc,
-                (now - _cache[1]).total_seconds() / 60,
-            )
+    async with _lock:
+        now = dt.datetime.now(dt.UTC)
+        expired = (
+            _cache is None or (now - _cache[1]).total_seconds() >= _CACHE_TTL_SECONDS
+        )
+        if expired and (_retry_at is None or now >= _retry_at):
+            try:
+                async with asyncio.timeout(_DOWNLOAD_SECONDS):
+                    resp = await client.get(_URL, timeout=20.0)
+                resp.raise_for_status()
+                steps = _parse_outlook(resp.json())
+                if not steps:
+                    raise ValueError("no Kp value in the SWPC outlook")
+                _cache, _retry_at = (steps, now), None
+            except (httpx.HTTPError, TimeoutError, TypeError, ValueError) as exc:
+                # TypeError: JSON that is no list, such as null.
+                _retry_at = dt.datetime.now(dt.UTC) + dt.timedelta(
+                    seconds=_RETRY_AFTER_SECONDS if _cache else _RETRY_FIRST_SECONDS
+                )
+                if _cache is None:
+                    raise
+                log.warning(
+                    "Kp outlook refresh failed (%r); the last one is from %.0f min ago.",
+                    exc,
+                    (now - _cache[1]).total_seconds() / 60,
+                )
     if _cache is None or (now - _cache[1]).total_seconds() > _STALE_LIMIT_SECONDS:
         raise RuntimeError(
             "No Kp outlook younger than "
@@ -100,6 +114,7 @@ class KpDays:
 
 
 _days_cache: tuple[KpDays, dt.datetime] | None = None  # (outlook, ask again at)
+_days_retry_at: dt.datetime | None = None  # after a failure with no copy to keep
 
 
 def _parse_days(text: str) -> KpDays:
@@ -121,22 +136,28 @@ def _parse_days(text: str) -> KpDays:
 
 async def fetch_kp_days(client: httpx.AsyncClient) -> KpDays:
     """NOAA's 27-day outlook (cached 6 h; the last copy if NOAA fails)."""
-    global _days_cache
-    now = dt.datetime.now(dt.UTC)
-    if _days_cache is None or now >= _days_cache[1]:
-        try:
-            resp = await client.get(_DAYS_URL, timeout=20.0)
-            resp.raise_for_status()
-            _days_cache = (
-                _parse_days(resp.text),
-                now + dt.timedelta(seconds=_DAYS_TTL_SECONDS),
-            )
-        except (httpx.HTTPError, ValueError) as exc:
-            if _days_cache is None:
-                raise
-            _days_cache = (
-                _days_cache[0],
-                now + dt.timedelta(seconds=_RETRY_AFTER_SECONDS),
-            )
-            log.warning("27-day Kp outlook refresh failed: %r", exc)
-    return _days_cache[0]
+    global _days_cache, _days_retry_at
+    async with _days_lock:
+        now = dt.datetime.now(dt.UTC)
+        if _days_cache is None and _days_retry_at is not None and now < _days_retry_at:
+            raise RuntimeError("No 27-day Kp outlook yet: NOAA did not answer.")
+        if _days_cache is None or now >= _days_cache[1]:
+            try:
+                async with asyncio.timeout(_DOWNLOAD_SECONDS):
+                    resp = await client.get(_DAYS_URL, timeout=20.0)
+                resp.raise_for_status()
+                _days_cache = (
+                    _parse_days(resp.text),
+                    now + dt.timedelta(seconds=_DAYS_TTL_SECONDS),
+                )
+            except (httpx.HTTPError, TimeoutError, ValueError) as exc:
+                after = dt.datetime.now(dt.UTC)
+                if _days_cache is None:
+                    _days_retry_at = after + dt.timedelta(seconds=_RETRY_FIRST_SECONDS)
+                    raise
+                _days_cache = (
+                    _days_cache[0],
+                    after + dt.timedelta(seconds=_RETRY_AFTER_SECONDS),
+                )
+                log.warning("27-day Kp outlook refresh failed: %r", exc)
+        return _days_cache[0]

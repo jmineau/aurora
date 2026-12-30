@@ -80,9 +80,12 @@ class Budget:
             self._calls.popleft()
         if len(self._calls) >= self.per_day:
             return int(86_400 - (now - self._calls[0])) + 1
-        recent = [t for t in self._calls if now - t < 60.0]
-        if len(recent) >= self.per_minute:
-            return int(60.0 - (now - recent[0])) + 1
+        # The calls are in order of time: a full minute shows in the newest few,
+        # so a refusal does not read the whole day.
+        if len(self._calls) >= self.per_minute:
+            first = self._calls[-self.per_minute]
+            if now - first < 60.0:
+                return int(60.0 - (now - first)) + 1
         self._calls.append(now)
         return None
 

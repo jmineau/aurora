@@ -52,6 +52,7 @@ def _offline_open_meteo(monkeypatch):
     import httpx
 
     from opennight import geocoding, openmeteo, roads
+    from opennight.factors import kp, kp_outlook, ovation
 
     async def _refuse(self, request):
         raise httpx.ConnectError("network is disabled in tests", request=request)
@@ -60,6 +61,10 @@ def _offline_open_meteo(monkeypatch):
     monkeypatch.setattr(openmeteo, "COST_PER_MINUTE", 10**9)
     monkeypatch.setattr(roads, "_PAUSE_S", 0.0)
     monkeypatch.setattr(geocoding._nominatim, "min_delay_seconds", 0)
+    # A NOAA feed that fails is not asked again for a minute: not into the next test.
+    for module in (ovation, kp, kp_outlook):
+        monkeypatch.setattr(module, "_retry_at", None)
+    monkeypatch.setattr(kp_outlook, "_days_retry_at", None)
     openmeteo.reset()
     roads.reset()
     yield

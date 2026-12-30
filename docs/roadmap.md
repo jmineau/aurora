@@ -222,9 +222,6 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   - [ ] The member page's mails have the aurora mailbox as `Reply-To`, like an
     alert, so a subscriber's reply to one that starts with yes or no is read as
     a sighting label.
-  - [ ] A JSON body with a bare `NaN` makes FastAPI's own 422 answer fail (a 500
-    and a traceback in the log). `POST /api/member/code` is the first route
-    where that needs no credentials.
 - [ ] **Phase 3: public email sign-up**: double opt-in, caps, privacy page.
   Needs a sending domain with SPF/DKIM.
 - [~] **Count the daily Open-Meteo allowance.** The calls of the last
@@ -354,3 +351,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The map scored at 28 km, every node of NOAA's GFS file, in one call on arrays (#109).
 - A report's time is read, and shown, in the time zone of the place (#111), and so are the dates of shared photos (#112).
 - A member can correct a report (#113), and move or delete it (#114).
+- A request body is limited to 64 kB, and the map answer, a sky chart, a NOAA download and a map overlay are each made once for all who ask together (#135).
