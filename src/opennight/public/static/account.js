@@ -155,7 +155,7 @@
         max_drive_minutes: drive.value(),
         sighting_km: seen.value() && Math.round(seen.value()),
         active: active.checked
-      }).then(function (s) { brief(s); seen.set(s.sighting_km || 0); say("Saved " + sub.address + "."); })
+      }).then(function (s) { brief(s); if (save.className === "btn") seen.set(s.sighting_km || 0); say("Saved " + sub.address + "."); })
         .catch(function (e) { save.className = "btn main"; fail(e); });
     });
     return item;

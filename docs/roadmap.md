@@ -164,6 +164,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     report one check apart land on two snapshots. The fit counts each as
     an independent label. Only daylight is refused: a report in twilight is
     kept, and the fit has no feature for how dark it was.
+  - [ ] A report on the member page after an alert for a sighting nearby can land on
+    the next check's snapshot, which the fit does learn from, unlike the alert's own.
   - [ ] A report or reply about a "worth the drive" alert counts with the sky
     logged at the site when the alert was sent, which can be hours before
     the person got there.
