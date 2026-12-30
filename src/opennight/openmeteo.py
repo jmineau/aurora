@@ -38,6 +38,7 @@ CHUNK = 100  # coordinates per request
 FORECAST_TTL_S = 3600
 # When a refresh fails, the oldest forecast still used.  Beyond a few hours an
 # old cloud forecast says little more than climatology, so the check fails instead.
+# A cache of something slower than cloud passes its own limit.
 STALE_LIMIT_S = 6 * 3600
 # How long the older forecasts stand in before the next try: every check of a cycle
 # asks for its own, and an upstream that hangs would cost each of them a timeout.
@@ -131,7 +132,9 @@ class HourlyCache:
     Hourly forecasts of one endpoint, per coordinate, fetched in batches.
 
     An answer missing one of the *hourly* variables is refused rather than kept
-    for the whole TTL, unless the variable is in *optional*.
+    for the whole TTL, unless the variable is in *optional*.  *stale_limit_s* is
+    the oldest forecast that stands in for a failed refresh: more than *ttl_s*,
+    or none ever does.
     """
 
     def __init__(
@@ -140,8 +143,10 @@ class HourlyCache:
         hourly: str,
         ttl_s: float = FORECAST_TTL_S,
         optional: tuple[str, ...] = (),
+        stale_limit_s: float = STALE_LIMIT_S,
     ) -> None:
         self.url, self.hourly, self.ttl_s = url, hourly, ttl_s
+        self.stale_limit_s = stale_limit_s
         self._required = [v for v in hourly.split(",") if v not in optional]
         self._data: dict[
             tuple[float, float], tuple[float, dict]
@@ -160,9 +165,8 @@ class HourlyCache:
         if key not in self._data:
             return False
         fetched, loc = self._data[key]
-        return now - fetched < STALE_LIMIT_S and loc["hourly"]["time"][-1] >= _hour_key(
-            dt.datetime.now(dt.UTC)
-        )
+        covers_now = loc["hourly"]["time"][-1] >= _hour_key(dt.datetime.now(dt.UTC))
+        return now - fetched < self.stale_limit_s and covers_now
 
     def cached(self, coord: tuple[float, float]) -> dict | None:
         """Return the location already held for *coord*, if still usable.  No request."""
@@ -177,7 +181,7 @@ class HourlyCache:
 
         Only coordinates with no forecast, or one older than the cache's TTL, are
         requested (CHUNK per request).  If that request fails, a forecast less
-        than STALE_LIMIT_S old that still covers the current hour is used
+        than the cache's stale limit old that still covers the current hour is used
         instead: a network blip then costs some freshness, not the check.  For
         the next RETRY_AFTER_S such forecasts are used without a new request.
         """

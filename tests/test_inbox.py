@@ -8,6 +8,7 @@ unknown conversations are pending pairings.  IMAP is a stub server.
 
 import datetime as dt
 import ssl
+import time
 from email.message import EmailMessage
 from email.utils import format_datetime
 
@@ -139,6 +140,46 @@ class TestMessageText:
         text = inbox.message_text(garmin_mail("N", html=True))
         assert text.startswith("N")
         assert f"extId={TOKEN1}" in text
+
+    @staticmethod
+    def _html(body: str) -> EmailMessage:
+        msg = EmailMessage()
+        msg.set_content(body, subtype="html")
+        return msg
+
+    def test_html_keeps_only_the_message(self):
+        text = inbox.message_text(
+            self._html(
+                "<html><head><title>Re: alert</title><style>P {margin:0}</style></head>"
+                "<body><div>Y<br>saw&amp;heard it</div>"
+                "<A HREF=https://inreachlink.com/ABC>reply</A></body></html>"
+            )
+        )
+        assert text.splitlines()[0] == "Y"
+        assert text.split()[1:] == [
+            "saw&heard",
+            "it",
+            "https://inreachlink.com/ABC",
+            "reply",
+        ]
+
+    def test_html_comment_is_not_text(self):
+        assert inbox.message_text(self._html("<body><!-- a > b --><p>Y</p>")) == "Y"
+
+    def test_html_with_a_head_that_is_not_closed(self):
+        text = inbox.message_text(
+            self._html("<head><meta charset=utf-8><body><p>Y</p>")
+        )
+        assert text == "Y"
+
+    @pytest.mark.parametrize("piece", ["<style ", "<a x"])
+    def test_a_large_mail_of_tags_that_never_close_is_read_at_once(self, piece):
+        # The time must grow with the size, not with its square: reading a mail
+        # may not hold up the server.
+        msg = self._html("<p>Y</p>" + piece * (200_000 // len(piece)))
+        start = time.perf_counter()
+        assert inbox.message_text(msg) == "Y"
+        assert time.perf_counter() - start < 2
 
 
 class TestProcessMessage:

@@ -14,7 +14,8 @@ What differs is where the inputs come from:
   box (``factors/gfs.py``), averaged over each cell.  Subscriptions and the
   point check read Open-Meteo instead, so a cell and a point in it can differ.
 * AOD: Open-Meteo at coarse points (``_AOD_STEP``), interpolated to the cells
-  and reused for six hours (``AOD_REFRESH_S``).  Open-Meteo counts each point as
+  and reused for six hours (``AOD_REFRESH_S``), or for a day while Open-Meteo
+  does not answer (``AOD_STALE_LIMIT_S``).  Open-Meteo counts each point as
   a call, and haze varies over much longer distances than cloud.
 * Bortle: the local raster.  Moon and darkness: local ephemeris.
 
@@ -79,6 +80,13 @@ _OVAL_STEP_DEG = 2
 _OVAL_MIN_PROB = 10.0  # percent; also the "oval reaches down to" threshold
 GRID_TTL_S = 15 * 60  # how long a computed grid is served before a rebuild
 AOD_REFRESH_S = 6 * 3600  # how long the hourly AOD forecast is reused
+# The oldest AOD forecast a build uses when Open-Meteo does not answer.  It must be
+# more than AOD_REFRESH_S, or no forecast is ever young enough to stand in.  A day:
+# the forecast still holds this hour (three days are fetched).  Assumed: haze at
+# points 2.5 by 5 degrees apart changes little enough in a day that a map with
+# yesterday's forecast of it and this hour's aurora and cloud is nearer the truth
+# than the last map.  Smoke from a new fire is where that fails.
+AOD_STALE_LIMIT_S = 24 * 3600
 _GFS_STEP = 0.25  # degrees between the nodes of the GFS file
 _AOD_MAX_POINTS = 400  # about; each one costs a call of the allowance alerts share
 # Spacing (lat, lon, degrees) of the points AOD is fetched at, unless the cells
@@ -205,7 +213,10 @@ def oval_cells(
 # The map keeps its own forecast: a coarse point can use an older one than an
 # alert, which is what keeps the grid's share of the Open-Meteo allowance small.
 _aod_forecasts = openmeteo.HourlyCache(
-    aod_module._URL, aod_module._HOURLY_VARS, ttl_s=AOD_REFRESH_S
+    aod_module._URL,
+    aod_module._HOURLY_VARS,
+    ttl_s=AOD_REFRESH_S,
+    stale_limit_s=AOD_STALE_LIMIT_S,
 )
 
 

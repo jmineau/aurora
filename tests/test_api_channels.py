@@ -278,7 +278,18 @@ def _inbound(api, body):
 
 class TestSmsInbound:
     @pytest.mark.parametrize(
-        "word", ["STOP", "stop", "StopAll", "UNSUBSCRIBE", "cancel", "END", "quit."]
+        "word",
+        [
+            "STOP",
+            "stop",
+            "StopAll",
+            "UNSUBSCRIBE",
+            "cancel",
+            "END",
+            "quit.",
+            "REVOKE",
+            "optout",
+        ],
     )
     def test_stop_deactivates_without_deleting(self, api, memory_db, word):
         _sms_subs(memory_db)
