@@ -58,6 +58,10 @@ factor. The formulas are in [scoring-model.md](docs/scoring-model.md).
 - **Kp and OVATION are correlated**: both come from the solar wind, so
   multiplying them counts the driver twice. `score.REDUNDANT_FACTORS` marks Kp;
   the hand model keeps it at exponent 0.5 and the fit can drop it.
+- **Kp belongs to a 3-hour block of UTC**, and NOAA's one-minute estimate
+  starts near zero with each block. The Kp used is never lower than the last
+  finished block's (`factors/kp.py`), and `backfill.reconstruct_factors` logs
+  the same. Change one, change the other.
 - **Clouds are not equally opaque.** Low and mid decks block, cirrus dims. The
   cloud input is an effective opaque cover per layer, not total cover.
 - **Water vapour does not absorb at the auroral lines.** `f_pwv` is a humidity
@@ -424,6 +428,11 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   or `ReachSite`. The Bortle class is read from the raster every cycle and the
   stored copy updated, so rebuilding `data/bortle.npy` reaches existing rows after a restart (the
   raster is loaded once per process).
+- **The rasters do not share a layout.** A cell of `bortle.npy` is a pixel of
+  NASA's image and begins at a multiple of 0.1°, so its centre is half a cell
+  on: `fetch_light_pollution` interpolates between the four centres around a
+  place, and the overlay draws a row with `floor`. A cell of `elevation.npy` or
+  `horizon.npy` is centred on a multiple (`round`).
 
 ## Conventions
 

@@ -7,9 +7,16 @@ OVATION already incorporates geomagnetic conditions but Kp provides an
 independent, real-time sanity check: if Kp is very low (< 1) the aurora
 may be confined to polar latitudes regardless of the OVATION forecast.
 
-The feed's 1-minute estimates jump by a unit or more between minutes, so the
-value used is the mean of the last ``_WINDOW_MIN`` of them: enough to smooth
-the noise without hiding the onset of a storm for long.
+Kp belongs to a 3-hour block of UTC (00-03, 03-06, ...): it measures the
+largest disturbance within the block.  The feed's 1-minute value is the
+estimate for the block under way, so it starts near zero at every block change
+and mostly rises until the next.  Early in a block it is a lower bound, not a
+calm sky.  The value used is therefore the higher of the last finished block's
+final estimate and the current block's (the mean of its last ``_WINDOW_MIN``
+values, which smooths the feed's jumps without hiding the onset of a storm for
+long).  The cost: a block's Kp is kept for three hours after the block, so a
+disturbance early in one counts for nearly six hours, while OVATION, which has
+no such blocks, still follows the aurora.
 
 Data source:
   https://services.swpc.noaa.gov/json/planetary_k_index_1m.json
@@ -28,6 +35,7 @@ log = logging.getLogger(__name__)
 _URL = "https://services.swpc.noaa.gov/json/planetary_k_index_1m.json"
 _CACHE_TTL_SECONDS = 5 * 60  # re-fetch at most every 5 minutes
 _WINDOW_MIN = 15  # estimates averaged (one a minute)
+_BLOCK = dt.timedelta(hours=3)  # what one Kp value covers
 # When a refresh fails (on 2026-12-18 the feed came back as truncated JSON), keep
 # using a value up to this old instead of failing every check in the cycle.  The age
 # is that of the newest estimate in it, so a feed that stops updating ends too: in
@@ -53,26 +61,34 @@ class KpResult:
 
 def _parse_latest_kp(data: list[dict]) -> tuple[float, dt.datetime]:
     """
-    Mean of the newest ``_WINDOW_MIN`` estimated Kp values, and the newest's time.
+    Kp now, and the time of the newest estimate.
+
+    Kp now is the higher of the last finished 3-hour block's final estimate and
+    the mean of the newest ``_WINDOW_MIN`` estimates of the block under way.
 
     Each entry is a dict: {"time_tag", "kp_index", "estimated_kp", "kp"}.  Prefer
     the real-time estimated Kp; fall back to the integer kp_index; skip entries
     with neither.  No value at all is a ValueError: it does not mean a quiet sky.
     """
-    values = []
-    newest = {}
+    values: list[tuple[dt.datetime, float]] = []
     for entry in data:
         kp = entry.get("estimated_kp")
         if kp is None:
             kp = entry.get("kp_index")
         if kp is not None:
-            values.append(float(kp))
-            newest = entry
+            # The feed's times are UTC without saying so.
+            time = dt.datetime.fromisoformat(entry["time_tag"]).replace(tzinfo=dt.UTC)
+            values.append((time, float(kp)))
     if not values:
         raise ValueError("no Kp value in the SWPC feed")
-    # The feed's times are UTC without saying so.
-    time = dt.datetime.fromisoformat(newest["time_tag"]).replace(tzinfo=dt.UTC)
-    return statistics.fmean(values[-_WINDOW_MIN:]), time
+    newest = values[-1][0]
+    start = newest.replace(
+        hour=newest.hour - newest.hour % 3, minute=0, second=0, microsecond=0
+    )
+    current = [kp for time, kp in values if time >= start]
+    before = [kp for time, kp in values if start - _BLOCK <= time < start]
+    kp = statistics.fmean(current[-_WINDOW_MIN:])
+    return max(kp, before[-1]) if before else kp, newest
 
 
 async def fetch_kp(client: httpx.AsyncClient) -> KpResult:
@@ -151,6 +167,8 @@ async def fetch_kp_archive(
     Definitive Kp for the 3-hour window containing *when* (UTC), from GFZ.
 
     Returns None if the archive is unreachable or has no data for the date.
+    What a live check would have logged also looks at the window before
+    (``backfill.reconstruct_factors``).
     """
     when = when if when.tzinfo is None else when.astimezone(dt.UTC).replace(tzinfo=None)
     day = when.date()
