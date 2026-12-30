@@ -2173,6 +2173,7 @@ def test_cloud_falls_back_to_the_cells_when_an_hour_does_not_load():
         "var on = {}, map = {}, input, drawn = 0, cloudLoaded, lpOverlay, CLOUD_WMS = '';"
         "var state = { layer: 'cloud', noRaster: {} };"
         "function drawAll() { drawn++; } function showCloudHour() {}"
+        "var said; function banner(t) { said = t; }"
         "function wmsTime() { return ''; }"
         "function setTimeout(f) { f(); } function clearTimeout() {}"
         "function $() { return { addEventListener: (_, f) => { input = f; } }; }"
@@ -2182,8 +2183,9 @@ def test_cloud_falls_back_to_the_cells_when_an_hour_does_not_load():
         + slide
         + "drawCloud(); on.tileload(); on.tileerror();"  # one lost tile is no outage
         "var out = [drawn]; input(); on.tileerror(); out.push(drawn);"
-        "console.log(JSON.stringify({ drawn: out, off: state.noRaster.cloud }));"
+        "console.log(JSON.stringify({ drawn: out, off: state.noRaster.cloud, said }));"
     )
+    assert seen.pop("said").startswith("The cloud map did not answer.")
     assert seen == {"drawn": [0, 1], "off": True}
 
 

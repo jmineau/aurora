@@ -174,6 +174,7 @@
       if (cloudLoaded || tiles !== lpOverlay) return;
       state.noRaster.cloud = true;
       drawAll();
+      banner("The cloud map did not answer. Showing the cloud now, one value for each map cell.");
     });
     tiles.addTo(map);
   }
