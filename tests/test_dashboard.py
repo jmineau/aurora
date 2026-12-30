@@ -490,6 +490,17 @@ class TestConditions:
         assert js.count("var mine = ++choice;") == 2
         assert js.count("if (mine !== choice) return;") == 4
 
+    def test_every_logo_a_page_names_is_there(self):
+        """A missing one leaves a gap in the menu and no error."""
+        named = set()
+        for page in [
+            *common.STATIC_DIR.glob("*.html"),
+            common.STATIC_DIR / "style.css",
+        ]:
+            named |= set(re.findall(r"logo\w*\.svg", page.read_text()))
+        assert named == {p.name for p in common.STATIC_DIR.glob("logo*.svg")}
+        assert len(named) == 5
+
     def test_every_page_has_the_same_links(self, web, monkeypatch):
         """Each link is hidden until nav.js knows that its page is there for this visitor."""
         links = {"/": "Aurora", "/meteors": "Meteors", "/sky": "Sky chart"}
