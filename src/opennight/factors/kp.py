@@ -10,12 +10,13 @@ may be confined to polar latitudes regardless of the OVATION forecast.
 Kp belongs to a 3-hour block of UTC (00-03, 03-06, ...): it measures the
 largest disturbance within the block.  The feed's 1-minute value is the
 estimate for the block under way, so it starts near zero at every block change
-and can only rise until the next.  Early in a block it is a lower bound, not a
+and mostly rises until the next.  Early in a block it is a lower bound, not a
 calm sky.  The value used is therefore the higher of the last finished block's
 final estimate and the current block's (the mean of its last ``_WINDOW_MIN``
 values, which smooths the feed's jumps without hiding the onset of a storm for
-long).  The cost: Kp stays up for as long as three hours after a storm ends,
-while OVATION, which has no such blocks, still follows the aurora.
+long).  The cost: a block's Kp is kept for three hours after the block, so a
+disturbance early in one counts for nearly six hours, while OVATION, which has
+no such blocks, still follows the aurora.
 
 Data source:
   https://services.swpc.noaa.gov/json/planetary_k_index_1m.json

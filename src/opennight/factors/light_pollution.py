@@ -3,7 +3,8 @@ Light pollution lookup from a pre-processed Bortle-class raster.
 
 The raster is stored as a numpy array at data/bortle.npy (generated once by
 data/download_bortle.py).  Grid resolution is 0.1° with shape (1800, 3600)
-covering latitudes −90 to +90 and longitudes −180 to +180.
+covering latitudes −90 to +90 and longitudes −180 to +180.  It is sky glow, a
+smooth field, so a place reads it between the centres of the cells around it.
 
 If the file is missing (e.g. before the download script has been run) the
 module returns a conservative default of Bortle 4 (rural/suburban sky) with
@@ -28,7 +29,6 @@ log = logging.getLogger(__name__)
 
 _RASTER_PATH = DATA_DIR / "bortle.npy"
 _BORTLE_DEFAULT = 4.0  # fallback when raster is unavailable
-_ON_THE_LINE = 1e-6  # of a cell: about a centimetre
 _grid: np.ndarray | None = None
 _warned = False  # the missing-raster warning is logged once, not per lookup
 
@@ -59,7 +59,7 @@ class LightPollutionResult:
 
 def fetch_light_pollution(lat: float, lon: float) -> LightPollutionResult:
     """
-    Return the Bortle class at (lat, lon) from the pre-built raster.
+    Return the Bortle class at (lat, lon), interpolated from the pre-built raster.
 
     Grid layout (matches download_bortle.py output): the pixels of NASA's image.
       axis 0 – latitude  row 0 from 90°N to 89.9°N, row 1799 ends at 90°S
@@ -71,14 +71,22 @@ def fetch_light_pollution(lat: float, lon: float) -> LightPollutionResult:
     if grid is None:
         return LightPollutionResult(bortle=_BORTLE_DEFAULT)
 
-    # The cell the place is in, clipped to valid indices.  Arrays of places work
-    # too (the map).  A place on the line between two cells (the 0.1° nodes that
-    # the map and "best spots" ask for) gets the one to its south-east, always:
-    # without the small step the division's last bit would choose.
-    lat_idx = np.floor((90.0 - lat) / 0.1 + _ON_THE_LINE)
-    lon_idx = np.floor((lon + 180.0) / 0.1 + _ON_THE_LINE)
-    lat_idx = np.clip(lat_idx, 0, grid.shape[0] - 1).astype(int)
-    lon_idx = np.clip(lon_idx, 0, grid.shape[1] - 1).astype(int)
-
-    bortle = scalar(np.clip(grid[lat_idx, lon_idx], 1.0, 9.0))
+    # Between the centres of the four cells around the place, by distance.  A
+    # place on a 0.1° node, which is all the public pages ask for (they round
+    # the place), gets the mean of the four cells that touch it.  Arrays of
+    # places work too (the map).  Longitude wraps; a pole repeats its last row.
+    rows, cols = grid.shape
+    y = np.clip((90.0 - lat) / 0.1 - 0.5, 0, rows - 1)
+    x = (lon + 180.0) / 0.1 - 0.5
+    north, west = np.floor(y).astype(int), np.floor(x).astype(int)
+    south, east = np.minimum(north + 1, rows - 1), (west + 1) % cols
+    down, right = y - north, x - west
+    west = west % cols
+    value = (
+        grid[north, west] * (1 - down) * (1 - right)
+        + grid[north, east] * (1 - down) * right
+        + grid[south, west] * down * (1 - right)
+        + grid[south, east] * down * right
+    )
+    bortle = scalar(np.clip(value, 1.0, 9.0))
     return LightPollutionResult(bortle=bortle)

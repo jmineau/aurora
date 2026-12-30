@@ -1977,6 +1977,27 @@ class TestLightPollutionOverlay:
         assert abs(lit[:, 0].mean() - row) < 15
         assert (px == 0).mean() > 0.99  # dark sky is transparent
 
+    def test_a_row_is_drawn_where_its_cell_is(self, web, monkeypatch):
+        # A light-pollution cell begins at a multiple of 0.1 degrees: row 490
+        # runs from 41.0 N down to 40.9 N, not from 41.05 to 40.95.
+        import io
+
+        from PIL import Image
+
+        from opennight.factors import light_pollution
+
+        raster = np.full((1800, 3600), 1.0, dtype=np.float32)
+        raster[490, :] = 8.0
+        monkeypatch.setattr(light_pollution, "_grid", raster)
+        public_api._raster_png.cache_clear()
+        r = web.get("/api/public/lightpollution.png")
+        public_api._raster_png.cache_clear()
+        px = np.asarray(Image.open(io.BytesIO(r.content)))
+        y_max = np.arcsinh(np.tan(np.radians(75.0)))
+        lat = np.degrees(np.arctan(np.sinh(np.linspace(y_max, -y_max, px.shape[0]))))
+        lit = lat[px[:, 0] == 5]
+        assert len(lit) and lit.max() <= 41.0 and lit.min() >= 40.9
+
     def test_no_raster_is_404(self, web, monkeypatch):
         from opennight.factors import light_pollution
 
@@ -2113,6 +2134,12 @@ class TestHorizonRaster:
         )
 
 
+def _around(node):
+    """The four light-pollution cells that touch a 0.1 degree node: a cell begins at one."""
+    row, col = node
+    return slice(row - 1, row + 1), slice(col - 1, col + 1)
+
+
 class TestViewpoint:
     """nearby.viewpoint: the best raster cell inside a lattice cell (no I/O)."""
 
@@ -2148,7 +2175,7 @@ class TestViewpoint:
 
     def test_darkest_cell_wins_when_every_horizon_is_clear(self, rasters):
         nearby, node, bortle, horizon, _, cell = rasters
-        bortle[cell(1, -1)] = 2.0
+        bortle[_around(cell(1, -1))] = 2.0
         horizon[cell(1, -1)] = 1.9  # under 2 deg: still "clear"
         lat, lon = nearby.viewpoint(node)
         assert (lat, lon) == (
@@ -2158,7 +2185,7 @@ class TestViewpoint:
 
     def test_a_blocked_horizon_loses_to_a_brighter_open_one(self, rasters):
         nearby, node, bortle, horizon, _, cell = rasters
-        bortle[cell(1, 0)] = 2.0
+        bortle[_around(cell(1, 0))] = 2.0
         horizon[cell(1, 0)] = 8.0  # dark but behind a ridge
         assert nearby.viewpoint(node) != (
             round(round(node.lat, 1) + 0.1, 1),
@@ -2167,7 +2194,7 @@ class TestViewpoint:
 
     def test_no_horizon_data_loses_to_a_known_horizon(self, rasters):
         nearby, node, bortle, horizon, _, cell = rasters
-        bortle[cell(1, 0)] = 1.0
+        bortle[_around(cell(1, 0))] = 1.0
         horizon[cell(1, 0)] = -0.1  # outside the raster's box: no data
         assert nearby.viewpoint(node) != (
             round(round(node.lat, 1) + 0.1, 1),
@@ -2176,13 +2203,13 @@ class TestViewpoint:
 
     def test_stays_inside_the_lattice_cell(self, rasters):
         nearby, node, bortle, *_, cell = rasters
-        bortle[cell(3, 0)] = 1.0  # 0.3 deg north: outside a 25 km cell
+        bortle[_around(cell(3, 0))] = 1.0  # 0.3 deg north: outside a 25 km cell
         lat, _ = nearby.viewpoint(node)
         assert abs(lat - node.lat) <= 0.113
 
     def test_open_water_is_skipped(self, rasters):
         nearby, node, bortle, _, elevation, cell = rasters
-        bortle[cell(0, 1)] = 1.0
+        bortle[_around(cell(0, 1))] = 1.0
         elevation[cell(0, 1)] = 0
         assert nearby.viewpoint(node) != (
             round(node.lat, 1),
@@ -2205,7 +2232,7 @@ class TestViewpoint:
 
     def test_nearby_scores_and_fetches_cloud_at_the_viewpoint(self, near, rasters):
         nearby, node, bortle, _, _, cell = rasters
-        bortle[cell(1, 0)] = 2.0
+        bortle[_around(cell(1, 0))] = 2.0
         d = near.get("/api/public/nearby", params={"lat": 41.7, "lon": -111.8}).json()
         site = min(
             d["sites"],

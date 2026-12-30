@@ -10,7 +10,7 @@ data, which suits a 0.1 degree raster.  About 256 small PNG downloads.
 Output: data/elevation.npy
   dtype  : int16, metres above sea level (sea and below-sea-level land = 0)
   shape  : (1800, 3600)  – row 0 = 90°N, row 1799 = 89.9°S; col 0 = 180°W
-  The same layout as data/bortle.npy, so both rasters index alike.
+  A cell is centred on a multiple of 0.1°.  (A cell of data/bortle.npy begins at one.)
   Web Mercator ends at 85.05°: rows poleward of that are 0.
 
 Usage:  uv run python data/download_elevation.py

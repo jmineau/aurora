@@ -426,9 +426,10 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   stored copy updated, so rebuilding `data/bortle.npy` reaches existing rows after a restart (the
   raster is loaded once per process).
 - **The rasters do not share a layout.** A cell of `bortle.npy` is a pixel of
-  NASA's image and begins at a multiple of 0.1°: a place reads the cell it is in
-  (`floor`). A cell of `elevation.npy` or `horizon.npy` is centred on a multiple
-  (`round`). The overlays in `public/api.py` follow the same rule.
+  NASA's image and begins at a multiple of 0.1°, so its centre is half a cell
+  on: `fetch_light_pollution` interpolates between the four centres around a
+  place, and the overlay draws a row with `floor`. A cell of `elevation.npy` or
+  `horizon.npy` is centred on a multiple (`round`).
 
 ## Conventions
 

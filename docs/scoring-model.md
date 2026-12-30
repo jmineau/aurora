@@ -45,13 +45,15 @@ hour).
 
 Kp belongs to a 3-hour block of UTC (00–03, 03–06 and so on): it measures the
 largest disturbance within the block. NOAA's one-minute feed gives the estimate
-for the block under way, which starts near zero at each block change and can
-only rise until the next. Early in a block it is a lower bound, not a calm sky.
+for the block under way, which starts near zero at each block change and
+mostly rises until the next. Early in a block it is a lower bound, not a calm
+sky.
 
 The Kp used is the higher of the last finished block's final estimate and the
 current block's (the mean of its last 15 minutes). A storm that starts counts
-at once. One that ends keeps its Kp for as long as three hours; OVATION, cloud
-and darkness still follow the sky in that time. A reconstructed past night
+at once. The cost is at the other end: a block's Kp is kept for three hours
+after the block, so a disturbance early in one counts for nearly six hours.
+OVATION, cloud and darkness still follow the sky in that time. A reconstructed past night
 takes the higher of the archived Kp of its block and of the block before, so
 both mean the same to the fit.
 
@@ -72,7 +74,10 @@ steps from NASA's 2016 night-lights image, 0.1° a cell:
    and the total read against approximate zenith brightness for each class.
 
 A cell of this raster is a pixel of NASA's image: it begins at a multiple of
-0.1° and a place reads the cell it is in.
+0.1°, and its centre is half a cell on. Sky glow is a smooth field, so a place
+reads it between the centres of the four cells around it, by distance. The
+public pages round a place to 0.1° first, which is where four cells meet: they
+get the mean of the four.
 
 The exponent, the scale and the class boundaries are set by hand and
 spot-checked at about twenty places in the western US, not fitted or compared

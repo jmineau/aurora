@@ -639,9 +639,12 @@ class TestNoaaFeedsWithManyAsking:
 
 
 class TestLightPollutionLookup:
+    """A cell begins at a multiple of 0.1 degrees; its centre is half a cell on."""
+
+    CENTRE = (40.65, -111.85)  # of row 493, column 681
+
     @pytest.fixture()
     def one_lit_cell(self, monkeypatch):
-        """Row 493, column 681: from 40.7 to 40.6 N and from 111.9 to 111.8 W."""
         from opennight.factors import light_pollution
 
         grid = np.ones((1800, 3600), dtype=np.float32)
@@ -649,40 +652,44 @@ class TestLightPollutionLookup:
         monkeypatch.setattr(light_pollution, "_grid", grid)
         return lambda lat, lon: light_pollution.fetch_light_pollution(lat, lon).bortle
 
-    def test_a_place_reads_the_cell_it_is_in(self, one_lit_cell):
-        centre = (40.65, -111.85)
-        for dlat, dlon in [(0.04, 0.04), (0.04, -0.04), (-0.04, 0.04), (-0.04, -0.04)]:
-            assert one_lit_cell(centre[0] + dlat, centre[1] + dlon) == 9.0
-        for dlat, dlon in [(0.06, 0.0), (-0.06, 0.0), (0.0, 0.06), (0.0, -0.06)]:
-            assert one_lit_cell(centre[0] + dlat, centre[1] + dlon) == 1.0
+    def test_the_centre_of_a_cell_reads_that_cell(self, one_lit_cell):
+        lat, lon = self.CENTRE
+        assert one_lit_cell(lat, lon) == pytest.approx(9.0)
+        for dlat, dlon in [(0.1, 0.0), (-0.1, 0.0), (0.0, 0.1), (0.0, -0.1)]:
+            assert one_lit_cell(lat + dlat, lon + dlon) == pytest.approx(1.0)
+
+    def test_the_same_distance_either_side_reads_the_same(self, one_lit_cell):
+        lat, lon = self.CENTRE
+        north, south = one_lit_cell(lat + 0.03, lon), one_lit_cell(lat - 0.03, lon)
+        east, west = one_lit_cell(lat, lon + 0.03), one_lit_cell(lat, lon - 0.03)
+        assert north == pytest.approx(south) == pytest.approx(east)
+        assert east == pytest.approx(west) == pytest.approx(1 + 8 * 0.7)
+
+    def test_a_node_reads_the_four_cells_that_touch_it(self, one_lit_cell):
+        # What the public pages ask for: the place rounded to 0.1 degrees.
+        for lat, lon in [
+            (40.7, -111.9),
+            (40.7, -111.8),
+            (40.6, -111.9),
+            (40.6, -111.8),
+        ]:
+            assert one_lit_cell(lat, lon) == pytest.approx((9 + 1 + 1 + 1) / 4)
 
     def test_arrays_of_places(self, one_lit_cell):
-        lat, lon = (
-            np.array([40.69, 40.71, 40.61]),
-            np.array([-111.89, -111.89, -111.81]),
-        )
-        assert list(one_lit_cell(lat, lon)) == [9.0, 1.0, 9.0]
+        lat, lon = np.array([40.65, 40.7, 40.75]), np.full(3, -111.85)
+        assert one_lit_cell(lat, lon) == pytest.approx([9.0, 5.0, 1.0])
 
-    def test_neighbouring_nodes_read_neighbouring_cells(self, monkeypatch):
-        # A node (a multiple of 0.1 degrees) is on the line between cells: each
-        # must get its own, or the map reads some cells twice and skips others.
+    def test_the_edges_of_the_world(self, monkeypatch):
         from opennight.factors import light_pollution
 
         grid = np.ones((1800, 3600), dtype=np.float32)
-        grid[1::2, :] = 3.0
+        grid[900, 0] = 9.0  # just east of 180 W, just south of the equator
         monkeypatch.setattr(light_pollution, "_grid", grid)
-        lats = np.round(np.arange(20.0, 70.0, 0.1), 1)
-        by_lat = light_pollution.fetch_light_pollution(
-            lats, np.full_like(lats, -111.85)
-        )
-        assert np.all(np.diff(by_lat.bortle) != 0.0)
-        grid[:], grid[:, 1::2] = 1.0, 3.0
-        lons = np.round(np.arange(-170.0, -50.0, 0.1), 1)
-        by_lon = light_pollution.fetch_light_pollution(np.full_like(lons, 40.65), lons)
-        assert np.all(np.diff(by_lon.bortle) != 0.0)
-
-    def test_the_edges_of_the_world(self, one_lit_cell):
-        assert one_lit_cell(90.0, -180.0) == one_lit_cell(-90.0, 180.0) == 1.0
+        read = lambda lat, lon: light_pollution.fetch_light_pollution(lat, lon).bortle  # noqa: E731
+        assert read(90.0, -180.0) == read(-90.0, 180.0) == 1.0
+        # Longitude wraps: the cell is as near from the west of the line.
+        assert read(-0.05, 180.0) == read(-0.05, -180.0) == pytest.approx(5.0)
+        assert read(-0.05, 179.97) == pytest.approx(read(-0.05, -179.87))
 
 
 # ── Light-pollution raster: night lights spread into sky glow ─────────────────
