@@ -118,3 +118,28 @@ def test_to_compact_text():
     )
     assert out == 'Kp 6 - at 15deg "bright" Montreal... x y'
     assert all(c in messages.GSM7_BASIC for c in out)
+
+
+@pytest.mark.parametrize(
+    ("place", "written"),
+    [
+        ("Tromsø", "Tromso"),  # Troms is another place
+        ("Þingvellir", "Thingvellir"),
+        ("Łódź", "Lodz"),
+        ("Ærøskøbing", "Aeroskobing"),
+        ("Seyðisfjörður", "Seydisfjordur"),
+        ("Weißenburg", "Weissenburg"),
+        ("Đakovo", "Dakovo"),
+        ("Œting", "Oeting"),
+        ("Bǿ", "Bo"),  # ø under an accent
+        ("Diyarbakır", "Diyarbakir"),
+        ("İstanbul", "Istanbul"),
+        ("Áŋŋel", "Annel"),
+        ("Ruoŧŧa", "Ruotta"),
+        ("Ħamrun", "Hamrun"),
+        ("Għargħur", "Gharghur"),
+        ("ŊŦ", "NT"),
+    ],
+)
+def test_a_letter_without_an_accent_to_drop_keeps_its_place_in_the_name(place, written):
+    assert f"alert, {written}:" in messages.format_alert(place, D, "America/Denver")

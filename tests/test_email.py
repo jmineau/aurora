@@ -309,6 +309,30 @@ class TestEmailReplies:
             2026, 11, 7, 3, 10
         )
 
+    def test_html_reply_with_a_style_block(self, memory_db, poll):
+        _email_sub(memory_db)
+        msg = reply("")
+        msg.set_content(
+            "<html><head><title>Re: Aurora alert</title>\n"
+            "<style>P {margin-top:0;}</style></head>"
+            "<body><STYLE>div {color:red}</STYLE><p>Y</p></body></html>",
+            subtype="html",
+        )
+        imap = FakeImap({b"3": msg})
+        assert [r.action for r in poll(imap)] == ["observation"]
+        assert memory_db.query(Observation).one().saw_aurora is True
+
+    # Python does not know the first, and cannot read a text with the other two.
+    @pytest.mark.parametrize("charset", ["unknown-8bit", "idna", "undefined"])
+    def test_reply_in_a_charset_python_cannot_read(self, memory_db, poll, charset):
+        _email_sub(memory_db)
+        msg = reply("Y")
+        msg.set_param("charset", charset)
+        imap = FakeImap({b"3": msg})
+        assert [r.action for r in poll(imap)] == ["observation"]
+        assert memory_db.query(Observation).one().saw_aurora is True
+        assert imap.seen == {b"3"}
+
     def test_not_a_yes_no_is_marked_seen_without_a_label(self, memory_db, poll):
         _email_sub(memory_db)
         imap = FakeImap({b"3": reply("thanks, will look tonight")})
