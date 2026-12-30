@@ -223,15 +223,19 @@ async def sites_near(
     aod = await aod_module.fetch_aod(client, lat, lon)
 
     distances = geometry.sample_distances(settings.aurora_emission_km * 1000.0)
+    profiles = ovation_module.sample_profiles(
+        sw.interp, [(p.lat, p.lon) for p in points], distances
+    )
     sites = []
-    for node, p, w in zip(nodes, points, weather, strict=True):
+    for node, p, w, (poleward, equatorward) in zip(
+        nodes, points, weather, profiles, strict=True
+    ):
         ovation = OVATIONResult(
             probability=0.0,
             observation_time=sw.observation_time,
             forecast_time=sw.forecast_time,
-            poleward_profile=ovation_module.sample_poleward_profile(
-                sw.interp, p.lat, p.lon, distances
-            ),
+            poleward_profile=poleward,
+            equatorward_profile=equatorward,
         )
         horizon = terrain_module.raster_horizon(p.lat, p.lon) or 0.0
         r = checker.assemble(

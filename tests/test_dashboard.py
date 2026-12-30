@@ -60,6 +60,30 @@ def make_sw(kp: float = 6.33, **kw) -> grid.SpaceWeather:
     )
 
 
+def make_mlat_sw(
+    low_mlat: float,
+    high_mlat: float,
+    kp: float = 3.0,
+    when: dt.datetime = NIGHT,
+    prob: float = 80.0,
+) -> grid.SpaceWeather:
+    """A synthetic OVATION grid with *prob* in a geomagnetic-latitude band."""
+    coords = [
+        [lon, lat, prob]
+        for lon in range(0, 360)
+        for lat in range(30, 86)
+        if low_mlat
+        <= abs(geometry.geomagnetic_latitude(lat, lon if lon < 180 else lon - 360))
+        <= high_mlat
+    ]
+    return grid.SpaceWeather(
+        interp=_build_interpolator({"coordinates": coords}),
+        observation_time=when,
+        forecast_time=when,
+        kp=kp,
+    )
+
+
 def make_weather(
     n: int, cloud: float = 0.0, when: dt.datetime = NIGHT
 ) -> grid.CellWeather:
@@ -294,6 +318,27 @@ class TestComputeGrid:
         )
         assert g.score[1][0] == round(compute_score(bundle, settings).visibility_score)
 
+    def test_cells_poleward_of_oval_see_equatorward_aurora(self):
+        """Map cells poleward of the oval see it toward the equator at any latitude (#73)."""
+        polar_night = dt.datetime(2026, 12, 15, 22, 0, tzinfo=dt.UTC)
+        # Longyearbyen (mlat ~75.2°) with an 80 % band at mlat 64–69.
+        sw = make_mlat_sw(64.0, 69.0, kp=3.0, when=polar_night)
+        polar_spec = grid.GridSpec(77.22, 79.22, 2.0, 14.65, 16.65, 2.0)
+        g = grid.compute_grid(
+            polar_spec, sw, make_weather(1, 0.0, polar_night), [2.0], polar_night
+        )
+        assert g.aurora[0][0] > 30
+        assert g.score[0][0] > 10
+
+        # Edmonton (mlat ~60.1°) during a major storm (80 % band at mlat 50–58).
+        storm_sw = make_mlat_sw(50.0, 58.0, kp=7.0, when=NIGHT)
+        edmonton_spec = grid.GridSpec(52.55, 54.55, 2.0, -114.49, -112.49, 2.0)
+        g_storm = grid.compute_grid(
+            edmonton_spec, storm_sw, make_weather(1, 0.0, NIGHT), [3.0], NIGHT
+        )
+        assert g_storm.aurora[0][0] == 80
+        assert g_storm.score[0][0] > 40
+
 
 class TestFineScore:
     """The 28 km score, against the functions that score one place."""
@@ -384,6 +429,54 @@ class TestFineScore:
 
     def test_a_server_without_the_raster_has_a_value_for_each_cell(self):
         assert grid.cell_bortle(SPEC) == [3.0] * 4
+
+    def test_equatorward_node_uses_overhead_cloud_not_poleward(self):
+        """A fine node seeing an equatorward oval ignores cloud 60 km behind it."""
+        # Edmonton box (52–55°N, -115 to -112°E) poleward of a 50–58° mlat storm band.
+        spec = grid.GridSpec(52.0, 55.0, 1.5, -115.0, -112.0, 1.5)
+        sw = make_mlat_sw(50.0, 58.0, kp=7.0, when=NIGHT)
+        # Clear at/south of 53.0°N, 100 % low stratus strictly north of 53.0°N
+        # (so cell centre 52.75°N is clear overhead, while 60 km poleward is overcast).
+        lats, lons = np.arange(52.0, 55.1, 0.25), np.arange(245.0, 248.1, 0.25)
+        lat_grid = np.repeat(lats[:, None], lons.size, axis=1)
+        low = np.where(lat_grid > 53.0, 100.0, 0.0)
+        zero = np.zeros_like(lat_grid)
+        gfs = GfsFields(
+            NIGHT, lats, lons, low, zero, zero, low, zero + 20.0, zero + 700.0
+        )
+        n = len(spec.points())
+        weather = dataclasses.replace(make_weather(n, 0.0, NIGHT), gfs=gfs)
+        g = grid.compute_grid(spec, sw, weather, [3.0] * n, NIGHT)
+
+        # Exact cell centre: nothing is interpolated between coarse cells.
+        lat, lon = 52.75, -114.25
+        i, j = g.fine.lats.index(lat), g.fine.lons.index(lon)
+        assert g.fine.cloud[i][j] == 0
+        height_m = settings.aurora_emission_km * 1000.0
+        pole, eq = ovation.sample_profiles(
+            sw.interp, [(lat, lon)], geometry.sample_distances(height_m)
+        )[0]
+        visible, _, eq_won = geometry.best_visible_aurora(
+            pole, eq, horizon_deg=0.0, height_m=height_m
+        )
+        assert eq_won is True
+        bundle = FactorBundle(
+            ovation_prob=visible,
+            kp_index=7.0,
+            cloud_cover=0.0,
+            aod=0.05,
+            elevation_m=700.0,
+            moon_illumination=fetch_moon(NIGHT, lat, lon).effective_illumination,
+            bortle=3.0,
+            pwv_mm=20.0,
+            horizon_deg=0.0,
+            lat=lat,
+            lon=lon,
+            when=NIGHT,
+        )
+        expected = round(compute_score(bundle, settings).visibility_score)
+        assert expected > 40
+        assert g.fine.score[i][j] == expected
 
 
 class TestOvalSummary:
@@ -1789,6 +1882,23 @@ class TestNearby:
         high = near.get("/api/public/nearby", params=params).json()["sites"]
         assert max(s["aurora"] for s in low) == 0
         assert max(s["aurora"] for s in high) > 0
+
+    def test_high_latitude_sites_see_equatorward_oval(self, near, monkeypatch):
+        """Nearby sites poleward of the oval still report equatorward aurora (#73)."""
+        sw = make_mlat_sw(64.0, 69.0, kp=3.0, when=NIGHT)
+
+        async def _sw(client):
+            return sw
+
+        monkeypatch.setattr(grid, "space_weather", _sw)
+        try:
+            r = near.get("/api/public/nearby", params={"lat": 78.22, "lon": 15.65})
+            assert r.status_code == 200, r.text
+            sites = r.json()["sites"]
+            assert sites
+            assert max(s["aurora"] for s in sites) > 30
+        finally:
+            nearby.reset_caches()
 
     def test_fine_grid_with_every_layer_and_drive_times(self, near):
         r = near.get("/api/public/nearby", params={"lat": 41.74, "lon": -111.83})
