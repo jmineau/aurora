@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 
 _RASTER_PATH = DATA_DIR / "bortle.npy"
 _BORTLE_DEFAULT = 4.0  # fallback when raster is unavailable
+_ON_THE_LINE = 1e-6  # of a cell: about a centimetre
 _grid: np.ndarray | None = None
 _warned = False  # the missing-raster warning is logged once, not per lookup
 
@@ -60,17 +61,24 @@ def fetch_light_pollution(lat: float, lon: float) -> LightPollutionResult:
     """
     Return the Bortle class at (lat, lon) from the pre-built raster.
 
-    Grid layout (matches download_bortle.py output):
-      axis 0 – latitude  index 0 = 90°N, index 1799 = 90°S  (step −0.1°)
-      axis 1 – longitude index 0 = 180°W, index 3599 = 180°E (step +0.1°)
+    Grid layout (matches download_bortle.py output): the pixels of NASA's image.
+      axis 0 – latitude  row 0 from 90°N to 89.9°N, row 1799 ends at 90°S
+      axis 1 – longitude column 0 from 180°W to 179.9°W, column 3599 ends at 180°E
+    So a cell begins at a multiple of 0.1° and is centred half a cell on, unlike
+    the elevation and horizon rasters, whose cells are centred on the multiples.
     """
     grid = _load_grid()
     if grid is None:
         return LightPollutionResult(bortle=_BORTLE_DEFAULT)
 
-    # Clipped to valid indices.  Arrays of places work too (the map).
-    lat_idx = np.clip(np.rint((90.0 - lat) / 0.1), 0, grid.shape[0] - 1).astype(int)
-    lon_idx = np.clip(np.rint((lon + 180.0) / 0.1), 0, grid.shape[1] - 1).astype(int)
+    # The cell the place is in, clipped to valid indices.  Arrays of places work
+    # too (the map).  A place on the line between two cells (the 0.1° nodes that
+    # the map and "best spots" ask for) gets the one to its south-east, always:
+    # without the small step the division's last bit would choose.
+    lat_idx = np.floor((90.0 - lat) / 0.1 + _ON_THE_LINE)
+    lon_idx = np.floor((lon + 180.0) / 0.1 + _ON_THE_LINE)
+    lat_idx = np.clip(lat_idx, 0, grid.shape[0] - 1).astype(int)
+    lon_idx = np.clip(lon_idx, 0, grid.shape[1] - 1).astype(int)
 
     bortle = scalar(np.clip(grid[lat_idx, lon_idx], 1.0, 9.0))
     return LightPollutionResult(bortle=bortle)

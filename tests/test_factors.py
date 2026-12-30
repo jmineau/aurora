@@ -10,6 +10,7 @@ import asyncio
 import datetime as dt
 
 import httpx
+import numpy as np
 import pytest
 
 from opennight.factors import kp as kp_module
@@ -32,8 +33,8 @@ from opennight.score import _darkness
 
 
 def _kp_feed(*entries):
-    """An SWPC-shaped Kp feed: one entry a minute, the newest at 06:00 UTC."""
-    newest = dt.datetime(2026, 12, 28, 6, 0)
+    """An SWPC-shaped Kp feed: one entry a minute, the newest at 07:30 UTC."""
+    newest = dt.datetime(2026, 12, 28, 7, 30)
     n = len(entries)
     return [
         {"time_tag": (newest - dt.timedelta(minutes=n - 1 - i)).isoformat()} | entry
@@ -75,7 +76,29 @@ class TestKpParsing:
         kp, newest = _parse_latest_kp(_kp_feed(*data))
         assert kp == pytest.approx(5.0)
         # The time of the newest value, not of the empty entry after it.
-        assert newest == dt.datetime(2026, 12, 28, 5, 59, tzinfo=dt.UTC)
+        assert newest == dt.datetime(2026, 12, 28, 7, 29, tzinfo=dt.UTC)
+
+    # The estimate belongs to a 3-hour block of UTC and starts over with each.
+    def test_a_new_block_does_not_read_as_calm(self):
+        # 04:31 to 06:03 UTC, as on 2026-12-30: 3.33 until 05:59, then from zero.
+        feed = _kp_feed(*[{"estimated_kp": 3.33}] * 89, *[{"estimated_kp": 0.33}] * 4)
+        for entry, minute in zip(feed, range(93), strict=True):
+            entry["time_tag"] = (
+                dt.datetime(2026, 12, 30, 4, 31) + dt.timedelta(minutes=minute)
+            ).isoformat()
+        assert _parse_latest_kp(feed)[0] == pytest.approx(3.33)
+
+    def test_a_storm_that_starts_counts_at_once(self):
+        quiet, storm = [{"estimated_kp": 1.0}] * 100, [{"estimated_kp": 6.0}] * 15
+        assert _mean_kp(*quiet, *storm) == pytest.approx(6.0)
+
+    def test_only_the_block_before_counts(self):
+        # A storm that ended more than one block ago: 04:00 and 07:30 UTC.
+        feed = _kp_feed({"estimated_kp": 8.0}, {"estimated_kp": 2.0})
+        feed[0]["time_tag"] = "2026-12-28T04:00:00"
+        assert _parse_latest_kp(feed)[0] == pytest.approx(8.0)
+        feed[0]["time_tag"] = "2026-12-28T02:59:00"
+        assert _parse_latest_kp(feed)[0] == pytest.approx(2.0)
 
     @pytest.mark.parametrize("data", [[], [{"time_tag": "t", "estimated_kp": None}]])
     def test_a_feed_without_a_value_is_an_error_not_quiet(self, data):
@@ -610,6 +633,56 @@ class TestNoaaFeedsWithManyAsking:
                 *(fetch(client) for _ in range(3)), return_exceptions=True
             )
         assert [type(r) for r in results] == [TimeoutError, RuntimeError, RuntimeError]
+
+
+# ── Light-pollution lookup: the raster's cells are NASA's pixels ──────────────
+
+
+class TestLightPollutionLookup:
+    @pytest.fixture()
+    def one_lit_cell(self, monkeypatch):
+        """Row 493, column 681: from 40.7 to 40.6 N and from 111.9 to 111.8 W."""
+        from opennight.factors import light_pollution
+
+        grid = np.ones((1800, 3600), dtype=np.float32)
+        grid[493, 681] = 9.0
+        monkeypatch.setattr(light_pollution, "_grid", grid)
+        return lambda lat, lon: light_pollution.fetch_light_pollution(lat, lon).bortle
+
+    def test_a_place_reads_the_cell_it_is_in(self, one_lit_cell):
+        centre = (40.65, -111.85)
+        for dlat, dlon in [(0.04, 0.04), (0.04, -0.04), (-0.04, 0.04), (-0.04, -0.04)]:
+            assert one_lit_cell(centre[0] + dlat, centre[1] + dlon) == 9.0
+        for dlat, dlon in [(0.06, 0.0), (-0.06, 0.0), (0.0, 0.06), (0.0, -0.06)]:
+            assert one_lit_cell(centre[0] + dlat, centre[1] + dlon) == 1.0
+
+    def test_arrays_of_places(self, one_lit_cell):
+        lat, lon = (
+            np.array([40.69, 40.71, 40.61]),
+            np.array([-111.89, -111.89, -111.81]),
+        )
+        assert list(one_lit_cell(lat, lon)) == [9.0, 1.0, 9.0]
+
+    def test_neighbouring_nodes_read_neighbouring_cells(self, monkeypatch):
+        # A node (a multiple of 0.1 degrees) is on the line between cells: each
+        # must get its own, or the map reads some cells twice and skips others.
+        from opennight.factors import light_pollution
+
+        grid = np.ones((1800, 3600), dtype=np.float32)
+        grid[1::2, :] = 3.0
+        monkeypatch.setattr(light_pollution, "_grid", grid)
+        lats = np.round(np.arange(20.0, 70.0, 0.1), 1)
+        by_lat = light_pollution.fetch_light_pollution(
+            lats, np.full_like(lats, -111.85)
+        )
+        assert np.all(np.diff(by_lat.bortle) != 0.0)
+        grid[:], grid[:, 1::2] = 1.0, 3.0
+        lons = np.round(np.arange(-170.0, -50.0, 0.1), 1)
+        by_lon = light_pollution.fetch_light_pollution(np.full_like(lons, 40.65), lons)
+        assert np.all(np.diff(by_lon.bortle) != 0.0)
+
+    def test_the_edges_of_the_world(self, one_lit_cell):
+        assert one_lit_cell(90.0, -180.0) == one_lit_cell(-90.0, 180.0) == 1.0
 
 
 # ── Light-pollution raster: night lights spread into sky glow ─────────────────
