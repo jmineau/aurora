@@ -77,6 +77,9 @@ def _parse(payload: dict) -> list[Comet]:
                 *map(float, numbers),
             )
         )
+    if not comets:
+        # An empty list would replace a good copy and hide a bright comet for a day.
+        raise ValueError("no comets in the answer")
     return comets
 
 

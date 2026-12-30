@@ -129,6 +129,18 @@ def test_the_perihelion_shown_is_the_passage_nearest_to_now():
 # ── Which comets are worth the page ───────────────────────────────────────────
 
 
+def test_a_hyperbola_far_from_the_sun_is_solved():
+    """Barely open orbits long after perihelion: the first step used to overshoot, to an overflow or a wrong place."""
+    for e, q, days in ((1.0000006, 0.0055, 35000.0), (1.000002, 0.0125, 4780.0)):
+        c = comet(e=e, q=q)
+        x, y = comets._in_plane(c, days)
+        a = q / (e - 1.0)
+        h = math.asinh(y / (a * math.sqrt(e * e - 1.0)))
+        assert e * math.sinh(h) - h == pytest.approx(comets._GAUSS / a**1.5 * days)
+        assert x == pytest.approx(a * (e - math.cosh(h)))
+    assert math.hypot(x, y) == pytest.approx(31.0, abs=0.5)  # au, for the second
+
+
 def test_bright_means_bright_and_away_from_the_sun():
     at = dt.datetime(2024, 10, 17, tzinfo=UTC)
     assert comets.is_bright(comets.position(A3, at))  # 6.4, 34° from the sun
@@ -141,7 +153,7 @@ def test_bright_means_bright_and_away_from_the_sun():
 
 def test_the_shortlist_is_the_brightest_first_without_stale_orbits():
     faint = comet(designation="C/2024 F1", m1=12.0)
-    brightening = comet(designation="C/2024 B1", m1=10.0, tp=A3.tp + 25.0)
+    brightening = comet(designation="C/2024 B1", m1=10.0, tp=A3.tp + 40.0)
     # A returning comet whose elements are 30 years old: nobody knows where it is.
     old = comet(designation="999P", e=0.6, q=1.0, epoch=A3.epoch - 30 * 365.25, m1=-5.0)
     refit = comet(designation="998P", e=0.6, q=1.0, m1=-5.0)
@@ -152,9 +164,12 @@ def test_the_shortlist_is_the_brightest_first_without_stale_orbits():
         "C/2024 B1",
         "C/2024 F1",
     ]
-    # Ranked by the best of the next 30 days, not by today.
+    # Ranked by the best of the next 30 days, not by today: today it is the fainter.
     now_b1 = comets.position(brightening, NOW).magnitude
-    assert now_b1 > comets.position(faint, NOW).magnitude - 2.0
+    assert now_b1 > comets.position(faint, NOW).magnitude + 1.0
+    # A comet whose orbit cannot be worked out is left out, and the others kept.
+    odd = comet(designation="odd", e=0.5, q=0.0)
+    assert comets.shortlist([odd, A3], NOW) == (A3,)
     many = [comet(designation=f"C/2024 X{i}", m1=10.0 + i) for i in range(40)]
     assert len(comets.shortlist(many, NOW)) == 30
 
@@ -180,6 +195,20 @@ def test_the_page_is_for_the_bright_ones_or_else_the_closest(kept):
     bright = [comet(designation=f"B{i}", m1=5.0 + i / 10) for i in range(4)]
     kept(fainter, *reversed(bright), faint)
     assert comets.pick(at) == bright[:3] and comets.any_bright(at)
+
+
+def test_the_header_is_answered_once_a_minute(kept, monkeypatch):
+    """Every page asks whether a comet is bright: the positions are not worked out each time."""
+    at = dt.datetime(2024, 10, 17, tzinfo=UTC)
+    kept(A3)
+    assert comets.any_bright(at)
+    monkeypatch.setattr(comets, "position", lambda c, when: 1 / 0)
+    assert comets.any_bright(at + dt.timedelta(seconds=59))
+    with pytest.raises(ZeroDivisionError):
+        comets.any_bright(at + dt.timedelta(seconds=60))
+    monkeypatch.undo()
+    kept(comet(m1=12.0))  # a new copy from JPL is asked at once
+    assert not comets.any_bright(at + dt.timedelta(seconds=59))
 
 
 def test_a_copy_is_used_for_thirty_days(kept):
@@ -211,9 +240,9 @@ def test_a_comet_low_in_the_west_after_sunset():
     # What is left of the night of the 13th has no comet in it.
     assert gone.verdict == "down" and gone.best is None and gone.needed is None
     assert gone.magnitude == 6.0
-    # On the 14th: 8:15 PM in Utah, low in the west, twilight not over.
-    assert first.best == dt.datetime(2024, 10, 15, 2, 15, tzinfo=UTC)
-    assert 5.0 <= first.alt < 10.0 and 255.0 < first.az < 275.0
+    # On the 14th: 7:45 PM in Utah, low in the west, twilight not over.
+    assert first.best == dt.datetime(2024, 10, 15, 1, 45, tzinfo=UTC)
+    assert 10.0 <= first.alt < 15.0 and 255.0 < first.az < 275.0
     assert -18.0 < first.sun_alt <= comets.DARK_SUN_ALT
     assert first.moon_up and 85 < first.moon <= 100 and first.cloud is None
     # A city sky under a bright moon: Bortle 7 takes little more than the moon does.
@@ -222,6 +251,31 @@ def test_a_comet_low_in_the_west_after_sunset():
     # It climbs out of the twilight night by night while it fades.
     assert [n.alt for n in rep.nights[1:]] == sorted(n.alt for n in rep.nights[1:])
     assert [n.magnitude for n in rep.nights] == sorted(n.magnitude for n in rep.nights)
+
+
+def test_the_morning_after_starts_with_the_coming_night():
+    """At 9 AM the night before is over: it is not listed as a night the comet is not up on."""
+    rep = nights(now=dt.datetime(2024, 10, 16, 15, tzinfo=UTC))
+    assert [n.date for n in rep.nights] == [
+        dt.date(2024, 10, 16) + dt.timedelta(days=d) for d in range(5)
+    ]
+    assert rep.nights[0].verdict == "binoculars"
+    # At 3 AM the night of the 15th is still under way, with no comet left in it.
+    before_dawn = nights(now=dt.datetime(2024, 10, 16, 9, tzinfo=UTC)).nights[0]
+    assert (before_dawn.date, before_dawn.verdict) == (dt.date(2024, 10, 15), "down")
+
+
+def test_lower_than_five_degrees_is_not_up():
+    """At 8:30 PM on the 13th the comet is still above the horizon, in the haze: the night to look is the next."""
+    now = dt.datetime(2024, 10, 14, 2, 30, tzinfo=UTC)
+    start = sky.night_start(SLC[1], sky.solar_date(SLC[1], now))
+    night, way = comets._night(A3, *SLC, start, now, 7.0, lambda when, alt: None, None)
+    assert way and all(p.alt < comets.MIN_ALT for p in way)
+    assert night.verdict == "down" and night.best is None
+    rep = nights(now=now)
+    assert rep.nights[0].verdict == "down" and rep.path[0].time > start + dt.timedelta(
+        days=1
+    )
 
 
 def test_the_path_is_the_dark_part_of_the_first_night_it_is_up():
@@ -251,6 +305,11 @@ def test_the_verdict_follows_the_brightness():
         nights(comet(m1=8.9 + edge - by[8.9].magnitude + past)).nights[1].verdict
         == "telescope"
     )
+    within = comets.BINOCULAR_MAGNITUDES - 0.16
+    assert (
+        nights(comet(m1=8.9 + edge - by[8.9].magnitude + within)).nights[1].verdict
+        == "binoculars"
+    )
 
 
 def test_a_darker_sky_and_no_moon_ask_less_of_the_comet():
@@ -268,15 +327,17 @@ def test_lower_in_the_sky_takes_more():
 
 
 def test_the_cloud_of_the_best_hour_is_given():
-    asked = []
+    asked = {}
 
-    def cloud(when):
-        asked.append(when)
+    def cloud(when, alt):
+        asked[when] = alt
         return 62.4
 
     rep = nights(cloud=cloud)
-    assert rep.nights[0].cloud is None and rep.nights[1].cloud == 62
-    assert rep.nights[1].best in asked
+    first = rep.nights[1]
+    assert rep.nights[0].cloud is None and first.cloud == 62
+    # Asked for the way to the comet, not for the sky overhead.
+    assert asked[first.best] == pytest.approx(first.alt, abs=0.05)
 
 
 def test_the_curve_runs_from_a_month_back_to_two_ahead():
@@ -332,6 +393,12 @@ def test_the_answer_is_read_as_jpl_sends_it():
     )  # fmt: skip
     assert (e1.designation, e1.name, e1.k1) == ("C/2023 E1", "ATLAS", 7.0)
     assert jn16.designation == "P/2023 JN16"
+
+
+def test_an_answer_without_comets_is_refused():
+    """An empty list would take the place of a good copy for a day."""
+    with pytest.raises(ValueError, match="no comets"):
+        feed._parse(ANSWER | {"data": []})
 
 
 def test_a_comet_without_a_magnitude_is_left_out():
@@ -455,6 +522,27 @@ class TestEndpoint:
         web.get("/api/public/comets?lat=40.8&lon=-111.9")  # the same 0.1° cell
         assert forecast == [(40.8, -111.9)]
 
+    def test_cloud_is_counted_on_the_way_to_the_comet(self, web, a_comet, monkeypatch):
+        """Overcast cirrus hides a third of the light overhead and most of it near the horizon."""
+        hour = a_comet.strftime("%Y-%m-%dT%H:00")
+
+        async def cirrus(client, lat, lon):
+            return [{"hourly": test_meteors.hourly([hour], high=100)}]
+
+        got = {}
+
+        def report(picked, lat, lon, now, bortle, zone, cloud):
+            got["cloud"] = cloud
+            return []
+
+        monkeypatch.setattr(public_api.weather, "fetch_forecast", cirrus)
+        monkeypatch.setattr(comets, "report", report)
+        assert web.get("/api/public/comets?lat=40.8&lon=-111.9").status_code == 200
+        cloud = got["cloud"]
+        assert cloud(a_comet, 90.0) == pytest.approx(33.0, abs=1.0)
+        assert cloud(a_comet, 7.0) == pytest.approx(80.0, abs=3.0)
+        assert cloud(a_comet + dt.timedelta(days=5), 7.0) is None
+
     def test_works_without_a_cloud_forecast(self, web, a_comet, monkeypatch):
         async def boom(client, lat, lon):
             raise RuntimeError("secret upstream detail")
@@ -551,32 +639,40 @@ def page(reports, admin=False, zone="America/Denver"):
 
 
 def test_the_page_says_when_and_where_to_look():
-    seen = page([nights(cloud=lambda when: 20.0)])
+    seen = page([nights(cloud=lambda when, alt: 20.0)])
     assert seen["message"] == "Showing Salt Lake City." and seen["none"] is True
     assert seen["note"] is True and seen["bad"] == 0
     text = seen["text"]
     assert text.startswith("Comet Tsuchinshan-ATLAS C/2023 A3")
     # Not tonight any more: the first night it can be looked for is named.
     assert "Binoculars needed from your place on Mon, Oct 14." in text
-    assert "Look west around 8:15 PM, 7° above the horizon." in text
-    assert "It should be magnitude 6.1; a comet there needs 3.2 or brighter" in text
+    assert "Look west around 7:45 PM, 13° above the horizon." in text
+    assert "It should be magnitude 6.1; a comet there needs 3.7 or brighter" in text
     assert seen["headings"] == [
         "Where to look, facing west",
         "The coming nights",
         "How bright it should be",
     ]
     assert seen["rows"] == 6 and seen["pills"] == ["Not up", *["Binoculars"] * 4]
-    assert seen["labels"][0].startswith("Look west around 8:15 PM")
+    assert seen["labels"][0].startswith("Look west around 7:45 PM")
     assert seen["labels"][1].startswith("Expected magnitude from Sep 14 to Dec 13: ")
     # The tail points up and to the left, away from a sun below the horizon to the right.
     (turn,) = seen["turned"]
     angle = float(turn.split("rotate(")[1].rstrip(")"))
     assert -180.0 < angle < -90.0
     assert "Closest to the sun on Sep 27, 2024, at 0.39 au." in text
+    assert text.endswith("Its orbit was read from NASA on Oct 14, 2024.")
+
+
+def test_the_page_says_tonight_while_the_comet_is_still_to_come():
+    """At 7 PM on the 14th the first night listed is the one to look on."""
+    seen = page([nights(now=dt.datetime(2024, 10, 15, 1, tzinfo=UTC))])
+    assert "Binoculars needed from your place tonight." in seen["text"]
+    assert seen["pills"] == ["Binoculars"] * 5
 
 
 def test_cloud_takes_the_place_of_the_verdict_in_the_table():
-    seen = page([nights(comet(m1=3.0), cloud=lambda when: 85.0)])
+    seen = page([nights(comet(m1=3.0), cloud=lambda when, alt: 85.0)])
     assert "You can see it by eye on Mon, Oct 14." in seen["text"]
     assert "Cloud is forecast then: 85%." in seen["text"]
     assert seen["pills"] == ["Not up", *["Cloudy"] * 4]

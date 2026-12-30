@@ -188,7 +188,7 @@
       say.appendChild(el("p", null, where(shown)));
     } else {
       say.appendChild(el("strong", null, "Not up in a dark sky from your place in the next " + c.nights.length + " nights."));
-      say.appendChild(el("p", null, "It is too close to the sun in the sky, or below your horizon while it is dark."));
+      say.appendChild(el("p", null, "It is too close to the sun in the sky, or below your horizon while it is dark, or it does not get dark here."));
     }
     art.appendChild(top);
 
@@ -197,7 +197,7 @@
     if (shown) {
       cards.appendChild(card("Needed to show by eye here", "mag " + mag(shown.needed), "at the best time; " + mag(shown.needed_dark) + " under a dark sky"));
       cards.appendChild(card("Moon", shown.moon + "% lit", shown.moon_up ? "up at the best time" : "down at the best time"));
-      cards.appendChild(card("Cloud", shown.cloud === null ? "–" : shown.cloud + "%", shown.cloud === null ? "no forecast that far ahead" : "at the best time"));
+      cards.appendChild(card("Cloud", shown.cloud === null ? "–" : shown.cloud + "%", shown.cloud === null ? "no forecast that far ahead" : "toward the comet at the best time"));
     }
 
     if (shown) {
@@ -247,7 +247,8 @@
     curve.appendChild(el("p", "fine", "A comet's brightness is hard to forecast: the line is often wrong by a magnitude or more. " +
       "Closest to the sun on " + plainDay(c.perihelion, { day: "numeric", month: "short", year: "numeric" }) + ", at " +
       c.perihelion_distance + " au. Now " + c.sun_distance + " au from the sun and " + c.earth_distance + " au from the Earth, " +
-      c.elongation + "° from the sun in the sky."));
+      c.elongation + "° from the sun in the sky. Its orbit was read from NASA on " +
+      plainDay(d.elements_at.slice(0, 10), { day: "numeric", month: "short", year: "numeric" }) + "."));
     art.appendChild(curve);
     return art;
   }

@@ -439,7 +439,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
 - **JPL's comet list is one request a day**, by the server's job
   (`comets.refresh_job`): 4,100 orbits, of which the 30 brightest of the
   coming month are kept in memory. Nothing asks JPL per request or per cycle.
-  A failed download keeps the old copy, which is used for 30 days.
+  A failed download keeps the old copy, which is used for 30 days; a restart
+  has none and asks again.
 - **Reach** pre-screens sites with a clear-sky score and fetches weather only for
   those that could still win, so a quiet night costs nothing. A new factor must
   be set to its clearest value in that screen, or good sites are dropped.

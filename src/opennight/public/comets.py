@@ -12,21 +12,26 @@ What is assumed, and how good it is:
   sun alone.  No planet pulls on it and no light-time is counted.  Within 0.02
   degrees of JPL Horizons for C/2023 A3 five months after its elements'
   epoch; for a periodic comet whose elements are some years old the time of
-  perihelion can be off by a day.  The Earth is the sky chart's (``sky.py``).
+  perihelion can be off by a day.  The Earth is the sky chart's (``sky.py``):
+  the centre of the Earth and Moon together, not the observer.  JPL's time of
+  perihelion is on the TDB scale and is read here as UTC, 69 seconds off.
 * **Brightness**: JPL's total magnitude, ``M1 + 5 log10(delta) + K1 log10(r)``.
   It is the light of the whole coma added up, and a forecast: comets often
   differ from it by a magnitude or more, either way.
 * **By eye**: a star of the comet's total magnitude would show when it is no
-  fainter than the faintest star the sky shows (``sky.limiting_magnitude``, at
-  the zenith), less the extra air on the way to it.  A comet's light is spread
+  fainter than the faintest star the sky shows
+  (``limiting_magnitude.limiting_magnitudes``, the meteors' and the sky
+  chart's model, at the zenith), less the extra air on the way to it.  A comet's light is spread
   over its coma, so it needs to be brighter than such a star:
   ``COMA_MAGNITUDES`` is assumed for that, with no measurement behind it.
 * **Binoculars**: a 50 mm lens gathers 51 times the light of a 7 mm pupil,
   2.5 log10(51) = 4.3 magnitudes.  That is the most they can add.
 * **Twilight**: nothing is counted with the sun higher than 6 degrees below
   the horizon, or the comet lower than 5 degrees above it.  The sky's
-  brightness is one number for the whole sky; toward the glow of the set sun
-  it is brighter, so a comet low in the dusk is harder than this says.
+  brightness is one number for the whole sky, the zenith's; toward the glow of
+  the set sun it is brighter, so a comet low in the dusk is harder than this
+  says.  Most comets are judged there, so this moves the answer more than
+  ``COMA_MAGNITUDES`` does.
 """
 
 from __future__ import annotations
@@ -44,7 +49,7 @@ from astral.sidereal import lmst
 from pydantic import BaseModel
 
 from opennight.factors.comets import Comet, fetch_comets
-from opennight.public import sky
+from opennight.public import limiting_magnitude, sky
 
 log = logging.getLogger(__name__)
 
@@ -90,7 +95,9 @@ def _in_plane(c: Comet, days: float) -> tuple[float, float]:
             if abs(step) < 1e-12:
                 break
         return a * (math.cos(ecc) - c.e), a * math.sqrt(1.0 - c.e**2) * math.sin(ecc)
-    h = math.asinh(m / c.e)
+    # Both starts are past the root (e·sinh h - h is at least h³/6 and at least
+    # (e - 1)·sinh h), and from there Newton's steps come down without overshooting.
+    h = math.copysign(min(math.cbrt(6.0 * abs(m)), math.asinh(abs(m) / (c.e - 1.0))), m)
     for _ in range(60):
         step = (c.e * math.sinh(h) - h - m) / (c.e * math.cosh(h) - 1.0)
         h -= step
@@ -149,9 +156,12 @@ def shortlist(comets: list[Comet], now: dt.datetime) -> tuple[Comet, ...]:
     for c in comets:
         if c.e < 0.99 and abs(jd - c.epoch) > _ELEMENTS_LAST_DAYS:
             continue
-        best.append(
-            (min(position(c, when).magnitude for when in days), c.designation, c)
-        )
+        try:
+            brightest = min(position(c, when).magnitude for when in days)
+        except (ArithmeticError, ValueError) as exc:
+            log.warning("Comet %s left out: %s", c.designation, exc)
+            continue
+        best.append((brightest, c.designation, c))
     return tuple(c for _, _, c in sorted(best)[:_SHORTLIST])
 
 
@@ -167,8 +177,8 @@ _kept: _Kept | None = None
 
 def reset_caches() -> None:
     """Forget the comets (tests)."""
-    global _kept
-    _kept = None
+    global _kept, _bright
+    _kept = _bright = None
 
 
 def kept(now: dt.datetime) -> _Kept | None:
@@ -202,12 +212,23 @@ def pick(now: dt.datetime) -> list[Comet]:
     k = kept(now)
     if k is None:
         return []
-    ranked = sorted(k.comets, key=lambda c: position(c, now).magnitude)
-    return [c for c in ranked if is_bright(position(c, now))][:3] or ranked[:1]
+    ranked = sorted(
+        ((position(c, now), c) for c in k.comets), key=lambda pc: pc[0].magnitude
+    )
+    return [c for p, c in ranked if is_bright(p)][:3] or [c for _, c in ranked[:1]]
+
+
+_bright: tuple[_Kept | None, dt.datetime, bool] | None = None
 
 
 def any_bright(now: dt.datetime) -> bool:
-    return any(is_bright(position(c, now)) for c in pick(now))
+    """Whether a comet is bright now.  Worked out once a minute: every page asks for its header."""
+    global _bright
+    minute = now.replace(second=0, microsecond=0)
+    if _bright is None or _bright[0] is not _kept or _bright[1] != minute:
+        found = any(is_bright(position(c, now)) for c in pick(now))
+        _bright = (_kept, minute, found)
+    return _bright[2]
 
 
 # ── A comet from a place ──────────────────────────────────────────────────────
@@ -242,7 +263,7 @@ class Night(BaseModel):
     """Lit part of the moon at `best`, percent."""
     moon_up: bool | None
     cloud: int | None
-    """Effective opaque cloud at `best`, percent; null beyond the forecast."""
+    """Effective opaque cloud on the way to the comet at `best`, percent; null beyond the forecast."""
 
 
 class CurvePoint(BaseModel):
@@ -282,7 +303,7 @@ def _perihelion(c: Comet, now: dt.datetime) -> dt.date:
 
 
 def _airmass(alt: float) -> float:
-    """Air on the way to an altitude, in zenith thicknesses: the formula ``sky.moonlight`` uses."""
+    """Air on the way to an altitude, in zenith thicknesses: the formula ``limiting_magnitude.moonlight`` uses."""
     return (1.0 - 0.96 * math.cos(math.radians(alt)) ** 2) ** -0.5
 
 
@@ -293,7 +314,7 @@ def _night(
     start: dt.datetime,
     now: dt.datetime,
     bortle: float,
-    cloud: Callable[[dt.datetime], float | None],
+    cloud: Callable[[dt.datetime, float], float | None],
     zone: str | None,
 ) -> tuple[Night, list[Point]]:
     """One night from *start* (noon by the sun), and the comet's way across its dark part."""
@@ -320,14 +341,13 @@ def _night(
         moon_alt, _ = sky.altaz(moon[0], moon[1], lat, lst)
         phase = 180.0 - sky.separation(*sun, moon[0], moon[1])
         # The limit is for the zenith, through one thickness of air.
-        air = sky._EXTINCTION * (_airmass(alt) - 1.0) + COMA_MAGNITUDES
+        air = limiting_magnitude._EXTINCTION * (_airmass(alt) - 1.0) + COMA_MAGNITUDES
         needed, needed_dark = (
-            sky.limiting_magnitude(sky.sky_brightness(b, moon_alt, phase), sun_alt)
-            - air
-            for b in (bortle, sky._BORTLE[0])
+            limiting_magnitude.limiting_magnitudes(b, sun_alt, moon_alt, phase)[2] - air
+            for b in (bortle, 1.0)  # 1: no light pollution
         )
         if best is None or needed - p.magnitude > best[0]:
-            covered = cloud(when)
+            covered = cloud(when, alt)
             best = (
                 needed - p.magnitude,
                 {
@@ -359,7 +379,9 @@ def _night(
             cloud=None,
             **nothing,
         ), path
-    margin, at = best
+    at = best[1]
+    # From the numbers the page shows, so that the two never disagree.
+    margin = at["needed"] - at["magnitude"]
     verdict: Verdict = (
         "eye"
         if margin >= 0.0
@@ -377,10 +399,18 @@ def report(
     now: dt.datetime,
     bortle: float,
     zone: str | None,
-    cloud: Callable[[dt.datetime], float | None] = lambda when: None,
+    cloud: Callable[[dt.datetime, float], float | None] = lambda when, alt: None,
 ) -> list[CometReport]:
-    """Return what each comet does at a place over the coming nights.  No I/O."""
+    """
+    Return what each comet does at a place over the coming nights.  No I/O.
+
+    *cloud* gives the opaque cover (percent) at a time on the way to an
+    altitude (degrees), or None beyond the forecast.
+    """
     first = sky.night_start(lon, sky.solar_date(lon, now))
+    sun_alt = sky.altaz(*sky.sun(now), lat, lmst(now, lon) % 360.0)[0]
+    if sun_alt > DARK_SUN_ALT and now - first > dt.timedelta(hours=12):
+        first += dt.timedelta(days=1)  # the morning after: that night is over
     noon = now.replace(hour=12, minute=0, second=0, microsecond=0)
     out = []
     for c in comets:

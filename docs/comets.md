@@ -30,7 +30,10 @@ For each bright comet, at most three:
   from the sun; its length means nothing.
 - **The coming nights**: five nights with the best time, the comet's height
   then, its expected brightness, the moon, the cloud and the answer. A night
-  with 70% opaque cloud or more at the best time is marked cloudy.
+  with 70% opaque cloud or more at the best time is marked cloudy. The cloud
+  is counted on the slant toward the comet, as for the aurora: an overcast
+  sheet of thin high cloud hides a third of the light overhead and most of it
+  near the horizon.
 - **How bright it should be**: the expected magnitude from 30 days ago to 60
   days ahead, with what it takes to show by eye here and under a dark sky.
 
@@ -71,7 +74,7 @@ needed = LM − 0.2 · (X − 1) − 1
   brightness of sky glow, moonlight and twilight: the same as for the
   [meteors](meteors.md) and the sky chart.
 - X is the air the comet's light crosses, in zenith thicknesses, and 0.2
-  magnitudes a thickness is the sky chart's extinction.
+  magnitudes a thickness is the same model's extinction.
 - The last magnitude is for the comet being a fuzzy patch and not a point.
   **It is an assumption**, with no measurement behind it.
 
@@ -89,15 +92,18 @@ of a night is when the comet's brightness beats `needed` by the most.
   Light scattered forward by its dust when a comet is between us and the sun
   is not counted either.
 - **The glow toward the sun.** The sky's brightness is one number for the whole
-  sky. A comet low in the dusk or dawn sits in the brightest part of it, so it
-  is harder than the page says.
+  sky, the one overhead. A comet low in the dusk or dawn sits in the brightest
+  part of it, so it is harder than the page says. Most comets are looked for
+  there, so this moves the answer more than the assumed magnitude for the
+  fuzzy patch does.
 - **Your horizon.** Hills, trees, buildings, haze and smoke are not counted.
 - **The tail.** Its length and brightness cannot be told from an orbit.
 - **Cloud** is forecast about three days ahead. Further nights assume a clear
   sky.
 - **A new comet** shows up once JPL has an orbit and a magnitude for it. The
   server asks once a day, and uses its copy for up to 30 days when JPL does
-  not answer.
+  not answer. The copy is in memory: a restarted server asks again, and has
+  no comets until JPL answers.
 
 ## Sources
 
@@ -105,5 +111,6 @@ of a night is when the comet's brightness beats `needed` by the most.
   <https://ssd-api.jpl.nasa.gov/doc/sbdb_query.html>. The magnitude formula is
   the one JPL Horizons prints with its ephemerides.
 - Positions checked against JPL Horizons, <https://ssd.jpl.nasa.gov/horizons/>.
-- Faintest star, moonlight and twilight: as for the [sky chart](sky-chart.md).
+- Faintest star, moonlight and twilight: as for the [meteors](meteors.md) and
+  the [sky chart](sky-chart.md).
 - Cloud: Open-Meteo.

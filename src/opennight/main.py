@@ -90,6 +90,7 @@ async def lifespan(app: FastAPI):
         id="comets",
         replace_existing=True,
         max_instances=1,
+        misfire_grace_time=None,
         coalesce=True,
         next_run_time=dt.datetime.now(dt.UTC),
     )

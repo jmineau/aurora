@@ -39,6 +39,7 @@ import io
 import json
 import logging
 import time
+from collections.abc import Callable
 from typing import Generic, TypeVar
 from urllib.parse import urlsplit
 
@@ -748,26 +749,34 @@ def _cloud_by_hour(hourly: dict) -> dict[str, float]:
     Straight up, where the limiting magnitude is taken: overcast cirrus then takes
     a third of the light, and about a third of the meteors (r is near 2.5).
     """
+    return {
+        t: effective_cloud_cover(*covers, total=total, elevation_deg=90.0)
+        for t, (total, *covers) in _layers_by_hour(hourly).items()
+    }
+
+
+def _layers_by_hour(hourly: dict) -> dict[str, tuple[float, float, float, float]]:
+    """Total cover and the low, mid and high layers' (percent) by Open-Meteo's hour; an hour without data is left out."""
     layers = (hourly[f"cloud_cover_{name}"] for name in ("low", "mid", "high"))
     return {
-        t: effective_cloud_cover(
-            *(weather._cover(c) for c in covers), total=total, elevation_deg=90.0
-        )
-        for t, total, *covers in zip(
+        t: (total, weather._cover(low), weather._cover(mid), weather._cover(high))
+        for t, total, low, mid, high in zip(
             hourly["time"], hourly["cloud_cover"], *layers, strict=False
         )
         if total is not None
     }
 
 
-async def _cloud_at(key: tuple[float, float]) -> dict[str, float]:
-    """Return the cloud forecast at a point by hour; empty when it could not be had."""
+async def _cloud_at(
+    key: tuple[float, float], read: Callable[[dict], dict[str, _V]]
+) -> dict[str, _V]:
+    """Return the cloud forecast at a point by hour, as *read* makes it; empty when it could not be had."""
     if _allowance_wait() is not None:
         return {}
     try:
         async with httpx.AsyncClient(verify=_TLS) as client:
             hourly = (await weather.fetch_forecast(client, *key))[0]["hourly"]
-        return _cloud_by_hour(hourly)
+        return read(hourly)
     except Exception as exc:
         log.warning("No cloud forecast at %s: %s", key, exc)
         return {}
@@ -792,7 +801,7 @@ async def meteors(
     if wait is not None:
         raise too_many(wait, "meteor lookups")
 
-    cloud = await _cloud_at(key)
+    cloud = await _cloud_at(key, _cloud_by_hour)
     now = dt.datetime.now(dt.UTC)
     bortle = light_pollution.fetch_light_pollution(*key).bortle
     report = await asyncio.to_thread(
@@ -872,17 +881,25 @@ async def comets(
     if wait is not None:
         raise too_many(wait, "comet lookups")
 
-    cloud = await _cloud_at(key)
+    layers = await _cloud_at(key, _layers_by_hour)
+
+    def cloud(when: dt.datetime, alt: float) -> float | None:
+        # On the way to the comet: thin high cloud hides more of what is low.
+        row = layers.get(when.strftime("%Y-%m-%dT%H:00"))
+        if row is None:
+            return None
+        return effective_cloud_cover(*row[1:], total=row[0], elevation_deg=alt)
+
     bortle = light_pollution.fetch_light_pollution(*key).bortle
     zone = site_timezone(*key)
     reports = await asyncio.to_thread(
         comets_module.report,
-        comets_module.pick(now),
+        await asyncio.to_thread(comets_module.pick, now),
         *key,
         now,
         bortle,
         zone,
-        lambda when: cloud.get(when.strftime("%Y-%m-%dT%H:00")),
+        cloud,
     )
     out = CometsOut(
         lat=key[0],
@@ -890,7 +907,7 @@ async def comets(
         computed_at=now,
         timezone=zone,
         bortle=round(bortle, 1),
-        cloud_forecast=bool(cloud),
+        cloud_forecast=bool(layers),
         elements_at=kept.fetched_at,
         bright_magnitude=comets_module.BRIGHT_MAGNITUDE,
         comets=reports,
