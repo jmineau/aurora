@@ -12,7 +12,9 @@ OpenNight aurora alert, N Utah: 72% chance. Kp 6.3, cloud 30%, moon 42% down. 01
 
 The same line goes to every channel. It always fits a single SMS segment and a
 single inReach message (at most 160 characters, plain GSM-7 text), and it
-always ends with the reply prompt.
+always ends with the reply prompt. A place name is written in plain
+letters: Tromsø is "Tromso", Þingvellir "Thingvellir". A name in another
+script, such as Cyrillic or Greek, is left out.
 
 ## Subscribing
 
@@ -243,6 +245,8 @@ hundreds of km apart can see the same one.
   is at least 9° below the horizon at your place and the sky towards the aurora is less than 80% clouded.
 - The limits on [how often you hear](#how-often-you-hear-from-it) count it like
   any alert, so nobody who was just alerted hears again.
+- If your own reply or report is one of those, you are not told that someone
+  else saw it.
 - The alert never says who saw it or where, and the distance is measured to the
   middle of a square of about 50 km around them. If you set a distance of 50 km, a
   sighting that near can be missed.
@@ -264,7 +268,8 @@ you are. A night without an alert can be reported on the
 
 ## Stopping
 
-SMS subscribers can text **STOP** (or STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT)
+SMS subscribers can text **STOP** (or STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT,
+REVOKE, OPTOUT)
 to pause all their subscriptions, **START** to resume them, and **HELP** for a
 one-line description. Email subscribers can turn places off on the
 [member page](#changing-your-alerts). The host can turn any subscription off with
