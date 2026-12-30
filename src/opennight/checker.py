@@ -76,8 +76,8 @@ class CheckResult:
                 if self.score.heuristic_score is not None
                 else None
             ),
-            # Geometry-aware probability that drives the score (poleward, above the
-            # horizon); overhead probability kept for reference.
+            # Geometry-aware probability that drives the score (above the
+            # horizon, poleward or equatorward); overhead kept for reference.
             "ovation_probability": round(
                 self.ovation.visible_probability
                 if self.ovation.visible_probability is not None
@@ -221,12 +221,12 @@ class AuroraChecker:
         if lp is None:
             lp = fetch_light_pollution(lat, lon)
 
-        # Project the poleward OVATION oval onto the observer's sky: the aurora
-        # they can see is the probability at the nearest poleward point whose
-        # emission clears the (poleward) horizon.  This replaces sampling the
-        # probability overhead, which under-predicts mid-latitude sightings.
-        visible_prob, visible_elev = geometry.visible_aurora(
+        # Project the OVATION oval onto the observer's sky: the best visible
+        # probability above the horizon (poleward gated by the poleward terrain
+        # ridge, equatorward against a flat 0° horizon).
+        visible_prob, visible_elev, equatorward = geometry.best_visible_aurora(
             ovation.poleward_profile,
+            ovation.equatorward_profile,
             horizon_deg=terrain.horizon_deg,
             height_m=settings.aurora_emission_km * 1000.0,
         )
@@ -234,11 +234,16 @@ class AuroraChecker:
         ovation.visible_elevation_deg = visible_elev
 
         # Cloud that matters is along the line of sight to the aurora: overhead for
-        # a high display, toward the poleward horizon for a low one.  Each point's
-        # low/mid/high layers go through the Beer-Lambert layer model first, so
-        # thin cirrus counts for less than low stratus (score.effective_cloud_cover).
+        # a high display, toward the horizon for a low one.  When the aurora is on
+        # the equatorward horizon, the poleward cloud sample lies behind the
+        # observer, so overhead cloud stands in.  Each point's low/mid/high layers
+        # go through the Beer-Lambert layer model first, so thin cirrus counts for
+        # less than low stratus (score.effective_cloud_cover).
+        horizon_layers = (
+            weather.overhead_layers if equatorward else weather.poleward_layers
+        )
         effective_cloud = sightline_cloud_cover(
-            weather.overhead_layers, weather.poleward_layers, visible_elev
+            weather.overhead_layers, horizon_layers, visible_elev
         )
 
         bundle = FactorBundle(

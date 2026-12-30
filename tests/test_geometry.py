@@ -5,6 +5,7 @@ Pure math — the scientific core of the poleward-sampling model.  Also covers t
 OVATION poleward-profile sampler using a synthetic interpolator (no network).
 """
 
+import functools
 import math
 from itertools import pairwise
 
@@ -13,7 +14,7 @@ import pytest
 from scipy.interpolate import RegularGridInterpolator
 
 from opennight import geometry
-from opennight.factors.ovation import sample_poleward_profile
+from opennight.factors.ovation import sample_poleward_profile, sample_profiles
 
 
 class TestElevationAngle:
@@ -275,3 +276,198 @@ class TestPolewardSampling:
         dists = geometry.sample_distances(geometry.DEFAULT_EMISSION_M)
         profile = sample_poleward_profile(interp, 67.0, 20.0, dists)
         assert profile[0][1] > 80.0  # standing under the oval
+
+
+class TestBestVisibleAurora:
+    """Single-point side selection between poleward and equatorward profiles."""
+
+    def test_poleward_wins_by_default(self):
+        pole = [(0.0, 0.0), (300e3, 75.0)]
+        eq = [(0.0, 0.0), (300e3, 20.0)]
+        prob, elev, eq_won = geometry.best_visible_aurora(pole, eq)
+        assert prob == pytest.approx(75.0)
+        assert elev == pytest.approx(geometry.elevation_angle(300e3))
+        assert eq_won is False
+
+    def test_equatorward_wins_and_ignores_poleward_ridge(self):
+        # A 12° ridge toward the pole blocks a 600 km poleward arc, not an
+        # equatorward one (which takes a flat 0° horizon).
+        pole = [(600e3, 90.0)]
+        eq = [(600e3, 80.0)]
+        prob, elev, eq_won = geometry.best_visible_aurora(pole, eq, horizon_deg=12.0)
+        expected_elev = geometry.elevation_angle(600e3)
+        assert prob == pytest.approx(
+            80.0 * geometry.low_elevation_attenuation(expected_elev)
+        )
+        assert elev == pytest.approx(expected_elev)
+        assert eq_won is True
+
+    def test_overhead_tie_prefers_poleward(self):
+        profile = [(0.0, 80.0)]
+        prob, elev, eq_won = geometry.best_visible_aurora(profile, profile)
+        assert prob == pytest.approx(80.0)
+        assert elev == pytest.approx(90.0)
+        assert eq_won is False
+
+    def test_empty_equatorward_falls_back_to_poleward(self):
+        pole = [(300e3, 60.0)]
+        prob, elev, eq_won = geometry.best_visible_aurora(pole, [])
+        assert prob == pytest.approx(60.0)
+        assert elev == pytest.approx(geometry.elevation_angle(300e3))
+        assert eq_won is False
+
+
+class TestEquatorwardSampling:
+    """Observers poleward of the oval see aurora toward the equator (issue 73)."""
+
+    @staticmethod
+    @functools.lru_cache(maxsize=8)
+    def _mlat_band_interp(low_mlat: float, high_mlat: float, prob: float = 80.0):
+        """Synthetic OVATION grid with *prob* in a geomagnetic-latitude band (both hemispheres)."""
+        lons = np.arange(0, 361, dtype=float)
+        lats = np.arange(-90, 91, dtype=float)
+        grid = np.zeros((361, 181))
+        for i, lo in enumerate(lons[:-1]):
+            lon_signed = lo if lo < 180.0 else lo - 360.0
+            for j, la in enumerate(lats):
+                if (
+                    low_mlat
+                    <= abs(geometry.geomagnetic_latitude(la, lon_signed))
+                    <= high_mlat
+                ):
+                    grid[i, j] = prob
+        grid[360] = grid[0]
+        return RegularGridInterpolator(
+            (lons, lats), grid, method="linear", bounds_error=False, fill_value=0.0
+        )
+
+    @pytest.mark.parametrize(
+        "lat,lon,band,min_prob",
+        [
+            (78.22, 15.65, (64.0, 69.0), 30.0),  # Longyearbyen (#73)
+            (53.55, -113.49, (50.0, 58.0), 79.0),  # Edmonton (mlat ~60.1°, storm)
+            (61.22, -149.90, (50.0, 58.0), 79.0),  # Anchorage (mlat ~61.9°, storm)
+            (64.84, -147.72, (56.0, 62.0), 25.0),  # Fairbanks (storm)
+            (62.45, -114.37, (56.0, 62.0), 25.0),  # Yellowknife (storm)
+            (69.65, 18.96, (56.0, 62.0), 25.0),  # Tromsø (storm)
+            (-77.85, 166.67, (68.0, 73.0), 25.0),  # McMurdo (S hemisphere)
+        ],
+    )
+    def test_sites_poleward_of_oval_see_it_equatorward(self, lat, lon, band, min_prob):
+        """Sites poleward of an 80 % band read 0 poleward and see it toward the equator."""
+        interp = self._mlat_band_interp(*band, prob=80.0)
+        dists = geometry.sample_distances(geometry.DEFAULT_EMISSION_M)
+        pole, eq = sample_profiles(interp, [(lat, lon)], dists)[0]
+        assert geometry.visible_aurora(pole)[0] == 0.0
+        prob, elev, eq_won = geometry.best_visible_aurora(pole, eq)
+        assert eq_won is True
+        assert prob >= min_prob
+        assert elev is not None and elev > 0.0
+
+    @pytest.mark.parametrize(
+        "lat,lon",
+        [
+            (40.76, -111.89),  # Salt Lake City (mlat ~47.7°)
+            (51.51, -0.13),  # London (mlat ~53.4°)
+            (-46.41, 168.35),  # Invercargill (mlat ~−50.3°)
+        ],
+    )
+    def test_mid_latitude_normal_oval_keeps_poleward_result(self, lat, lon):
+        """Sampling both sides everywhere does not change mid-latitude scoring on a normal oval."""
+        interp = self._mlat_band_interp(58.0, 65.0, prob=80.0)
+        dists = geometry.sample_distances(geometry.DEFAULT_EMISSION_M)
+        pole, eq = sample_profiles(interp, [(lat, lon)], dists)[0]
+        assert len(eq) == len(dists)
+        prob, elev, eq_won = geometry.best_visible_aurora(pole, eq)
+        assert eq_won is False
+        assert (prob, elev) == geometry.visible_aurora(pole)
+
+    def test_sample_profiles_handles_empty_and_pole_equator_inputs(self):
+        interp = self._mlat_band_interp(64.0, 69.0, prob=80.0)
+        dists = geometry.sample_distances(geometry.DEFAULT_EMISSION_M)
+        assert sample_profiles(interp, [], dists) == []
+        assert sample_profiles(interp, [(0.0, 0.0)], []) == [([], [])]
+        # Equator and geomagnetic poles produce finite in-range probabilities.
+        pts = [
+            (0.0, 0.0),
+            geometry.NORTH_GEOMAGNETIC_POLE,
+            geometry.SOUTH_GEOMAGNETIC_POLE,
+        ]
+        out = sample_profiles(interp, pts, dists)
+        assert len(out) == len(pts)
+        for pole, eq in out:
+            assert len(pole) == len(dists) and len(eq) == len(dists)
+            assert all(0.0 <= p <= 100.0 for _, p in pole + eq)
+
+    async def test_fetch_ovation_populates_equatorward_profile_everywhere(
+        self, monkeypatch
+    ):
+        import datetime as dt
+
+        from opennight.factors import ovation
+
+        now = dt.datetime.now(dt.UTC)
+        monkeypatch.setattr(
+            ovation, "_cache", (self._mlat_band_interp(64.0, 69.0), now, now, now)
+        )
+        for lat, lon in ((78.22, 15.65), (53.55, -113.49), (40.76, -111.89)):
+            res = await ovation.fetch_ovation(None, lat, lon)
+            assert len(res.equatorward_profile) == len(res.poleward_profile) > 0
+
+    def test_checker_assemble_uses_equatorward_aurora_and_ignores_poleward_ridge_and_cloud(
+        self, monkeypatch
+    ):
+        """Northern ridge and northern cloud must not block an equatorward aurora."""
+        import datetime as dt
+
+        from opennight.checker import AuroraChecker
+        from opennight.factors.aod import AODResult
+        from opennight.factors.kp import KpResult
+        from opennight.factors.light_pollution import LightPollutionResult
+        from opennight.factors.ovation import OVATIONResult
+        from opennight.factors.terrain import TerrainResult
+        from opennight.factors.weather import WeatherResult
+
+        monkeypatch.setattr(
+            "opennight.checker.Calibration.load", classmethod(lambda cls, *a, **k: None)
+        )
+        interp = self._mlat_band_interp(64.0, 69.0, prob=80.0)
+        dists = geometry.sample_distances(geometry.DEFAULT_EMISSION_M)
+        lat, lon = 78.22, 15.65  # Longyearbyen, polar night in December
+        when = dt.datetime(2026, 12, 15, 22, 0, tzinfo=dt.UTC)
+
+        pole, eq = sample_profiles(interp, [(lat, lon)], dists)[0]
+        ov = OVATIONResult(
+            probability=0.0,
+            observation_time=when,
+            forecast_time=when,
+            poleward_profile=pole,
+            equatorward_profile=eq,
+        )
+        # Clear overhead, 100 % low stratus 60 km poleward, 12° ridge to the north.
+        weather = WeatherResult(
+            cloud_cover=0.0,
+            low_cloud=0.0,
+            mid_cloud=0.0,
+            high_cloud=0.0,
+            pwv_mm=5.0,
+            cloud_cover_poleward=100.0,
+            low_cloud_poleward=100.0,
+            mid_cloud_poleward=0.0,
+            high_cloud_poleward=0.0,
+        )
+        res = AuroraChecker().assemble(
+            lat,
+            lon,
+            when,
+            ov,
+            KpResult(kp_index=3.0),
+            weather,
+            AODResult(aod=0.05),
+            TerrainResult(elevation_m=50.0, horizon_deg=12.0),
+            LightPollutionResult(bortle=2.0),
+        )
+        assert res.ovation.visible_probability is not None
+        assert res.ovation.visible_probability > 30.0
+        assert res.bundle.cloud_cover == pytest.approx(0.0)
+        assert res.score.visibility_score > 20.0
