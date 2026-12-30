@@ -2601,6 +2601,7 @@ def test_the_meteor_page_dates_its_night():
     seen = _run_node(
         _ELEMENTS
         + "function drawNight() {}"
+        + (common.STATIC_DIR / "forecast_time.js").read_text()  # the page's `when`
         + words
         + tonight
         + "zone = 'America/Denver';"  # seven hours behind UTC in winter
