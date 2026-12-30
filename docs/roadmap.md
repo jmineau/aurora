@@ -359,4 +359,3 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - A new report no longer takes over, or deletes, the photo of the report it would replace (#138).
 - REVOKE and OPTOUT stop SMS alerts; a member who reported the aurora is not alerted that someone else saw it; an alert spells ø, þ, ł and the like instead of dropping them; an email reply in HTML with a style block, or in a charset Python cannot read, is read, and HTML mail is read in one pass (#140).
 - The map goes on updating when its haze refresh fails, with a haze forecast up to a day old; "Best spots" says when it was scored and leaves the map after half an hour, and the meteor page dates its night and loads again after an hour (#141).
-||||||| 9ce25ef
