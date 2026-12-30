@@ -154,10 +154,11 @@ async def check_all_subscriptions() -> None:
                     db.commit()
                 scored.append(_Scored(sub, result, await _reach_pick(db, sub, result)))
             except Exception:
+                # First: after a failed write the row cannot be read until then.
+                db.rollback()
                 log.exception(
                     "Error processing subscription id=%d (%s)", sub.id, sub.address
                 )
-                db.rollback()
 
         sightings = _recent_sightings(db, utcnow())
         for entry in scored:
@@ -186,13 +187,23 @@ async def check_all_subscriptions() -> None:
 
                 sent = False
                 if should_alert:
-                    sent = (
-                        await _send_alert(sub, result.to_dict(), pick, entry.seen_km)
-                    ).ok
                     # Cooldown starts on every attempt, failed or not: a failure
                     # is reported (log + ntfy), never retried each cycle, since an
                     # ambiguous inReach failure may still have been delivered.
+                    # It is saved before the send: an alert whose record could
+                    # not be saved afterwards (a locked database, a restart
+                    # during the send) would go out again at the next check.
                     sub.last_alerted_at = utcnow()
+                    db.commit()
+                    # The commit emptied the rows.  Read them again here, or
+                    # the worker thread that names a reach site would, and
+                    # leave the connection with a thread's 30 s lock wait.
+                    db.refresh(sub)
+                    if pick is not None:
+                        db.refresh(pick.site)
+                    sent = (
+                        await _send_alert(sub, result.to_dict(), pick, entry.seen_km)
+                    ).ok
 
                 # The home snapshot is logged every cycle.  ``alerted`` marks the
                 # snapshot a sent alert was about (a Y/N reply links to it): the
@@ -206,10 +217,11 @@ async def check_all_subscriptions() -> None:
                 db.commit()
 
             except Exception:
+                # First: after a failed write the row cannot be read until then.
+                db.rollback()
                 log.exception(
                     "Error processing subscription id=%d (%s)", sub.id, sub.address
                 )
-                db.rollback()
 
     finally:
         db.close()
@@ -290,10 +302,10 @@ async def _reach_pick(
     try:
         return await reach.best_site(db, checker, sub, result)
     except Exception:
+        db.rollback()  # first, as in check_all_subscriptions
         log.exception(
             "Reach scoring failed for subscription id=%d (%s)", sub.id, sub.address
         )
-        db.rollback()
         return None
 
 

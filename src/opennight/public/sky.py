@@ -30,6 +30,7 @@ What is assumed, and how good it is:
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import math
 import threading
 from typing import NamedTuple
@@ -494,9 +495,9 @@ class SkyOut(BaseModel):
 # Working out a night takes about 0.2 s of processor time on a small server,
 # so the nights are kept (a night is the same for every place that shares its
 # noon hour).  The nights under way or about to begin somewhere, at most 48,
-# are what the page opens with: they take no turn and are never dropped, so
-# nobody can take them from the other visitors.  Any other night is limited
-# by the minute for the whole server, with no cap by the day.
+# are what the page opens with: they take no turn here and are never dropped.
+# Any other night is limited by the minute for the whole server, with no cap
+# by the day.  (A chart of any night has its own limit, below.)
 _NIGHTS_MAX = 100
 _nights: dict[dt.datetime, list[Ephemeris]] = {}
 _night_budget = Budget(per_minute=30, per_day=10**9)
@@ -507,9 +508,11 @@ api = APIRouter()
 
 
 def reset_caches() -> None:
-    """Forget the nights and the budget (tests)."""
+    """Forget the nights, the answers and the budgets (tests)."""
     _nights.clear()
     _night_budget._calls.clear()
+    _answer.cache_clear()
+    _answer_budget._calls.clear()
 
 
 def _current(start: dt.datetime, now: dt.datetime) -> bool:
@@ -544,7 +547,6 @@ def _night(start: dt.datetime, now: dt.datetime) -> list[Ephemeris]:
     summary="The moon, the planets and the faintest visible star through one night (rounded to 0.1°).",
 )
 def sky(
-    response: Response,
     lat: float = Query(ge=-90, le=90),
     lon: float = Query(ge=-180, le=180),
     date: dt.date | None = Query(
@@ -562,8 +564,29 @@ def sky(
             status_code=422,
             detail=f"The planet positions are good from {FIRST_YEAR} to {LAST_YEAR} only.",
         )
+    return Response(
+        _answer(lat, lon, date),
+        media_type="application/json",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+# A chart takes 30 ms of this server's processor and is the same whenever it is
+# asked for, so the last ones are kept (as JSON, 18 kB each), and new ones are
+# limited by the minute for the whole server: about a tenth of one processor
+# core at most.  That limit is for tonight's charts too: only their night,
+# which every place shares, costs nothing.
+_answer_budget = Budget(per_minute=120, per_day=10**9)
+
+
+@functools.lru_cache(maxsize=500)
+def _answer(lat: float, lon: float, date: dt.date) -> bytes:
+    wait = _answer_budget.take()
+    if wait is not None:
+        raise too_many(wait, "sky charts")
+    zone = site_timezone(lat, lon)
     start = night_start(lon, date, zone)
-    night = _night(start, now)
+    night = _night(start, dt.datetime.now(dt.UTC))
     bortle = light_pollution.fetch_light_pollution(lat, lon).bortle
     steps = [
         step(lat, lon, start + dt.timedelta(minutes=STEP_MINUTES * i), bortle, eph)
@@ -572,8 +595,7 @@ def sky(
     middle = night[_STEPS // 2]
     # Under the oval the aurora can be anywhere in the sky, not toward the pole.
     below_oval = abs(geometry.geomagnetic_latitude(lat, lon)) < 60.0
-    response.headers["Cache-Control"] = "public, max-age=3600"
-    return SkyOut(
+    chart = SkyOut(
         lat=lat,
         lon=lon,
         date=date,
@@ -608,3 +630,4 @@ def sky(
             for s in steps
         ],
     )
+    return chart.model_dump_json().encode()

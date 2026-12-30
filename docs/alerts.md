@@ -97,6 +97,10 @@ left.
   the same place in the same clock hour replaces the first: the archives are
   hourly.
 
+A report that has a photo is not replaced by a new one, wherever it was made:
+the page says so and nothing is saved. Open it under "Table" and use "Edit" to
+change what you saw.
+
 The map behind the page has a green ring at each of your places, and one dot per
 place you reported from (your newest 1000 reports and replies). The list in the
 "My observations" card chooses what a dot's color says: the strongest thing you
@@ -178,6 +182,9 @@ host.
 
 A failed send still starts the cooldown, so a broken channel is not retried
 every cycle. If `NTFY_URL` is set, each failure posts a one-line notice there.
+The cooldown is saved before the alert goes out. If the server stops between
+the two, or fails while it writes the message, that alert is lost rather than
+sent twice.
 
 ## Worth the drive
 

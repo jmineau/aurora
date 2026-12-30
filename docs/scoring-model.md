@@ -27,7 +27,7 @@ hand-set weights, not a measured probability.
 |---|---|---|---|
 | $f_\text{dark}$ | Sun position (`astral`, local) | 0 with the sun up, 1 below −18°, linear between | Hard gate, never weighted: no score in daylight |
 | $f_\text{ovation}$ | NOAA SWPC OVATION Prime | $p/100$ | Probability that aurora is present where you can see it (see [Viewing geometry](#viewing-geometry)) |
-| $f_\text{kp}$ | NOAA SWPC 1-minute Kp, mean of the last 15 min | $0.1 + 0.9\,\mathrm{Kp}/5$, capped at 1 | Geomagnetic activity: brighter, more equatorward aurora |
+| $f_\text{kp}$ | NOAA SWPC's running estimate of the 3-hour Kp (see [Kp](#kp)) | $0.1 + 0.9\,\mathrm{Kp}/5$, capped at 1 | Geomagnetic activity: brighter, more equatorward aurora |
 | $f_\text{cloud}$ | Open-Meteo forecast, low/mid/high layers | $1 - \text{cover}/100$ | Cloud transmission along the sight line (see [Clouds](#clouds)) |
 | $f_\text{aod}$ | CAMS aerosol optical depth via Open-Meteo | $e^{-2\tau}$ | Haze and smoke, Beer–Lambert at airmass ≈ 2 (30° up) |
 | $f_\text{pwv}$ | Open-Meteo total column water vapour | $e^{-\text{pwv}/40\,\text{mm}}$ | A humidity proxy for haze and thin cloud. Water vapour does not absorb at the auroral lines, so its weight is small |
@@ -40,6 +40,22 @@ Elevation and horizon do not change, so they are fetched once per place and
 stored. The Bortle class is read from a local raster. Everything else is
 fetched every cycle (cloud and aerosol from an hourly forecast kept for an
 hour).
+
+## Kp
+
+Kp belongs to a 3-hour block of UTC (00–03, 03–06 and so on): it measures the
+largest disturbance within the block. NOAA's one-minute feed gives the estimate
+for the block under way, which starts near zero at each block change and
+mostly rises until the next. Early in a block it is a lower bound, not a calm
+sky.
+
+The Kp used is the higher of the last finished block's final estimate and the
+current block's (the mean of its last 15 minutes). A storm that starts counts
+at once. The cost is at the other end: a block's Kp is kept for three hours
+after the block, so a disturbance early in one counts for nearly six hours.
+OVATION, cloud and darkness still follow the sky in that time. A reconstructed past night
+takes the higher of the archived Kp of its block and of the block before, so
+both mean the same to the fit.
 
 ## Light pollution
 
@@ -56,6 +72,12 @@ steps from NASA's 2016 night-lights image, 0.1° a cell:
    central Salt Lake City reads 18.0 mag/arcsec².
 3. **Bortle class.** The glow is added to a natural sky of 22.0 mag/arcsec²
    and the total read against approximate zenith brightness for each class.
+
+A cell of this raster is a pixel of NASA's image: it begins at a multiple of
+0.1°, and its centre is half a cell on. Sky glow is a smooth field, so a place
+reads it between the centres of the four cells around it, by distance. The
+public pages round a place to 0.1° first, which is where four cells meet: they
+get the mean of the four.
 
 The exponent, the scale and the class boundaries are set by hand and
 spot-checked at about twenty places in the western US, not fitted or compared

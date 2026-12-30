@@ -6,12 +6,15 @@ terrain geometry).  Network-dependent factor functions are covered by
 testing the scoring model inputs in test_score.py.
 """
 
+import asyncio
 import datetime as dt
 
+import httpx
+import numpy as np
 import pytest
 
 from opennight.factors import kp as kp_module
-from opennight.factors import ovation
+from opennight.factors import kp_outlook, ovation
 from opennight.factors.kp import _parse_latest_kp, _select_kp
 from opennight.factors.moon import fetch_moon
 from opennight.factors.weather import (
@@ -30,8 +33,8 @@ from opennight.score import _darkness
 
 
 def _kp_feed(*entries):
-    """An SWPC-shaped Kp feed: one entry a minute, the newest at 06:00 UTC."""
-    newest = dt.datetime(2026, 12, 28, 6, 0)
+    """An SWPC-shaped Kp feed: one entry a minute, the newest at 07:30 UTC."""
+    newest = dt.datetime(2026, 12, 28, 7, 30)
     n = len(entries)
     return [
         {"time_tag": (newest - dt.timedelta(minutes=n - 1 - i)).isoformat()} | entry
@@ -73,7 +76,29 @@ class TestKpParsing:
         kp, newest = _parse_latest_kp(_kp_feed(*data))
         assert kp == pytest.approx(5.0)
         # The time of the newest value, not of the empty entry after it.
-        assert newest == dt.datetime(2026, 12, 28, 5, 59, tzinfo=dt.UTC)
+        assert newest == dt.datetime(2026, 12, 28, 7, 29, tzinfo=dt.UTC)
+
+    # The estimate belongs to a 3-hour block of UTC and starts over with each.
+    def test_a_new_block_does_not_read_as_calm(self):
+        # 04:31 to 06:03 UTC, as on 2026-12-30: 3.33 until 05:59, then from zero.
+        feed = _kp_feed(*[{"estimated_kp": 3.33}] * 89, *[{"estimated_kp": 0.33}] * 4)
+        for entry, minute in zip(feed, range(93), strict=True):
+            entry["time_tag"] = (
+                dt.datetime(2026, 12, 30, 4, 31) + dt.timedelta(minutes=minute)
+            ).isoformat()
+        assert _parse_latest_kp(feed)[0] == pytest.approx(3.33)
+
+    def test_a_storm_that_starts_counts_at_once(self):
+        quiet, storm = [{"estimated_kp": 1.0}] * 100, [{"estimated_kp": 6.0}] * 15
+        assert _mean_kp(*quiet, *storm) == pytest.approx(6.0)
+
+    def test_only_the_block_before_counts(self):
+        # A storm that ended more than one block ago: 04:00 and 07:30 UTC.
+        feed = _kp_feed({"estimated_kp": 8.0}, {"estimated_kp": 2.0})
+        feed[0]["time_tag"] = "2026-12-28T04:00:00"
+        assert _parse_latest_kp(feed)[0] == pytest.approx(8.0)
+        feed[0]["time_tag"] = "2026-12-28T02:59:00"
+        assert _parse_latest_kp(feed)[0] == pytest.approx(2.0)
 
     @pytest.mark.parametrize("data", [[], [{"time_tag": "t", "estimated_kp": None}]])
     def test_a_feed_without_a_value_is_an_error_not_quiet(self, data):
@@ -390,10 +415,14 @@ def _age_cache(module, minutes):
 
 _TRUNCATED = (200, b'{"Observation Time": "2026-12-18T17:00:00Z", "coord')
 _NO_CELLS = (200, b'{"coordinates": []}')
+_NO_TIME = (200, b'{"coordinates": [[0, 0, 1]], "Observation Time": null}')
 
 
 class TestOvationStaleFallback:
-    @pytest.mark.parametrize("response", [(500, b""), _TRUNCATED, _NO_CELLS])
+    @pytest.mark.parametrize(
+        "response",
+        [(500, b""), _TRUNCATED, _NO_CELLS, _NO_TIME, (200, b"null"), (200, b"[]")],
+    )
     async def test_failed_refresh_uses_the_last_grid(self, monkeypatch, response):
         import httpx
 
@@ -460,7 +489,14 @@ class TestKpStaleFallback:
         monkeypatch.setattr(kp_module, "_retry_at", None)
 
     @pytest.mark.parametrize(
-        "response", [(503, b""), (200, b'[{"time_tag": "2026-'), (200, b"[]")]
+        "response",
+        [
+            (503, b""),
+            (200, b'[{"time_tag": "2026-'),
+            (200, b"[]"),
+            (200, b"null"),
+            (200, b'{"error": 1}'),
+        ],
     )
     async def test_failed_refresh_uses_the_last_value(
         self, monkeypatch, cached_kp, response
@@ -514,6 +550,146 @@ class TestKpStaleFallback:
             else:
                 with pytest.raises(ValueError, match="Kp feed stopped"):
                     await kp_module.fetch_kp(client)
+
+
+def _feed(name):
+    """A NOAA feed: its module, lock, cache, fetch and a good answer."""
+    stamp = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:00")
+    days = ":Issued: 2026 Dec 28 0230 UTC\n2026 Dec 28     105           5          2\n"
+    return {
+        "ovation": (
+            ovation,
+            "_lock",
+            "_cache",
+            lambda client: ovation.fetch_ovation(client, 45, -100),
+            {"json": _ovation_payload(lambda lon: 10.0)},
+        ),
+        "kp": (
+            kp_module,
+            "_lock",
+            "_cache",
+            kp_module.fetch_kp,
+            {"json": [{"time_tag": stamp, "estimated_kp": 3.0}]},
+        ),
+        "outlook": (
+            kp_outlook,
+            "_lock",
+            "_cache",
+            kp_outlook.fetch_kp_outlook,
+            {"json": [{"time_tag": stamp, "kp": 3.0, "observed": "observed"}]},
+        ),
+        "days": (
+            kp_outlook,
+            "_days_lock",
+            "_days_cache",
+            kp_outlook.fetch_kp_days,
+            {"text": days},
+        ),
+    }[name]
+
+
+@pytest.mark.parametrize("name", ["ovation", "kp", "outlook", "days"])
+class TestNoaaFeedsWithManyAsking:
+    async def test_one_download_for_all_who_ask_together(self, monkeypatch, name):
+        module, lock, cache, fetch, answer = _feed(name)
+        monkeypatch.setattr(module, cache, None)
+        monkeypatch.setattr(module, lock, asyncio.Lock())
+        asked = []
+
+        async def handler(request):
+            asked.append(request)
+            await asyncio.sleep(0.01)  # let the other requests in
+            return httpx.Response(200, **answer)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await asyncio.gather(*(fetch(client) for _ in range(5)))
+        assert len(asked) == 1
+
+    async def test_a_failed_first_download_is_not_tried_again_at_once(
+        self, monkeypatch, name
+    ):
+        module, _, cache, fetch, _ = _feed(name)
+        monkeypatch.setattr(module, cache, None)
+        asked = []
+        async with httpx.AsyncClient(transport=_failing(asked, (503, b""))) as client:
+            with pytest.raises(httpx.HTTPStatusError):
+                await fetch(client)
+            with pytest.raises(RuntimeError):
+                await fetch(client)
+        assert len(asked) == 1
+
+    async def test_a_download_that_never_ends_is_given_up(self, monkeypatch, name):
+        """NOAA sends a little now and then: no read is late, and the lock is held."""
+        module, lock, cache, fetch, _ = _feed(name)
+        monkeypatch.setattr(module, cache, None)
+        monkeypatch.setattr(module, lock, asyncio.Lock())
+        monkeypatch.setattr(module, "_DOWNLOAD_SECONDS", 0.01)
+
+        async def handler(request):
+            await asyncio.sleep(5)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            results = await asyncio.gather(
+                *(fetch(client) for _ in range(3)), return_exceptions=True
+            )
+        assert [type(r) for r in results] == [TimeoutError, RuntimeError, RuntimeError]
+
+
+# ── Light-pollution lookup: the raster's cells are NASA's pixels ──────────────
+
+
+class TestLightPollutionLookup:
+    """A cell begins at a multiple of 0.1 degrees; its centre is half a cell on."""
+
+    CENTRE = (40.65, -111.85)  # of row 493, column 681
+
+    @pytest.fixture()
+    def one_lit_cell(self, monkeypatch):
+        from opennight.factors import light_pollution
+
+        grid = np.ones((1800, 3600), dtype=np.float32)
+        grid[493, 681] = 9.0
+        monkeypatch.setattr(light_pollution, "_grid", grid)
+        return lambda lat, lon: light_pollution.fetch_light_pollution(lat, lon).bortle
+
+    def test_the_centre_of_a_cell_reads_that_cell(self, one_lit_cell):
+        lat, lon = self.CENTRE
+        assert one_lit_cell(lat, lon) == pytest.approx(9.0)
+        for dlat, dlon in [(0.1, 0.0), (-0.1, 0.0), (0.0, 0.1), (0.0, -0.1)]:
+            assert one_lit_cell(lat + dlat, lon + dlon) == pytest.approx(1.0)
+
+    def test_the_same_distance_either_side_reads_the_same(self, one_lit_cell):
+        lat, lon = self.CENTRE
+        north, south = one_lit_cell(lat + 0.03, lon), one_lit_cell(lat - 0.03, lon)
+        east, west = one_lit_cell(lat, lon + 0.03), one_lit_cell(lat, lon - 0.03)
+        assert north == pytest.approx(south) == pytest.approx(east)
+        assert east == pytest.approx(west) == pytest.approx(1 + 8 * 0.7)
+
+    def test_a_node_reads_the_four_cells_that_touch_it(self, one_lit_cell):
+        # What the public pages ask for: the place rounded to 0.1 degrees.
+        for lat, lon in [
+            (40.7, -111.9),
+            (40.7, -111.8),
+            (40.6, -111.9),
+            (40.6, -111.8),
+        ]:
+            assert one_lit_cell(lat, lon) == pytest.approx((9 + 1 + 1 + 1) / 4)
+
+    def test_arrays_of_places(self, one_lit_cell):
+        lat, lon = np.array([40.65, 40.7, 40.75]), np.full(3, -111.85)
+        assert one_lit_cell(lat, lon) == pytest.approx([9.0, 5.0, 1.0])
+
+    def test_the_edges_of_the_world(self, monkeypatch):
+        from opennight.factors import light_pollution
+
+        grid = np.ones((1800, 3600), dtype=np.float32)
+        grid[900, 0] = 9.0  # just east of 180 W, just south of the equator
+        monkeypatch.setattr(light_pollution, "_grid", grid)
+        read = lambda lat, lon: light_pollution.fetch_light_pollution(lat, lon).bortle  # noqa: E731
+        assert read(90.0, -180.0) == read(-90.0, 180.0) == 1.0
+        # Longitude wraps: the cell is as near from the west of the line.
+        assert read(-0.05, 180.0) == read(-0.05, -180.0) == pytest.approx(5.0)
+        assert read(-0.05, 179.97) == pytest.approx(read(-0.05, -179.87))
 
 
 # ── Light-pollution raster: night lights spread into sky glow ─────────────────

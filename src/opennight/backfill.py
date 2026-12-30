@@ -165,16 +165,18 @@ async def reconstruct_factors(
     Reconstruct all factors at (lat, lon, when) from reanalysis + Kp archive.
 
     Space weather (ovation_prob, kp_index) comes from the archived-Kp oval model
-    (opennight.kp_oval).  ValueError without a Kp: the fit reads a missing one
+    (opennight.kp_oval); kp_index is the higher of the Kp at *when* and of the
+    3-hour block before it, as the live value is.  ValueError without a Kp: the fit reads a missing one
     as "the aurora was fully there".
     """
-    weather, aod, terrain, kp = await asyncio.gather(
+    weather, aod, terrain, kp, kp_before = await asyncio.gather(
         fetch_weather_archive(client, lat, lon, when),
         fetch_aod_archive(client, lat, lon, when),
         fetch_terrain(client, lat, lon),
         fetch_kp_archive(client, when),
+        fetch_kp_archive(client, when - dt.timedelta(hours=3)),
     )
-    if kp is None:
+    if kp is None or kp_before is None:
         raise ValueError("the Kp archive did not answer")
     moon = fetch_moon(when, lat, lon)
     lp = fetch_light_pollution(lat, lon)
@@ -203,7 +205,9 @@ async def reconstruct_factors(
         "moon_illumination": moon.effective_illumination,
         "bortle": lp.bortle,
         "ovation_prob": ovation_prob,
-        "kp_index": kp,
+        # As a live check logs it: no lower than the 3-hour block before
+        # (factors.kp).  The oval above is modelled from this block's own Kp.
+        "kp_index": max(kp, kp_before),
     }
 
 

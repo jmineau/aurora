@@ -17,6 +17,7 @@ so repeated location checks in a cycle reuse one download *and* one grid build.
 Data source: https://services.swpc.noaa.gov/json/ovation_aurora_latest.json
 """
 
+import asyncio
 import datetime as dt
 import logging
 from dataclasses import dataclass, field
@@ -40,7 +41,13 @@ _CACHE_TTL_SECONDS = 15 * 60  # re-fetch after 15 minutes
 # an hour ahead (59 min on 2026-12-28), so it never comes near the limit.
 _STALE_LIMIT_SECONDS = 60 * 60
 _RETRY_AFTER_SECONDS = 60
+# With no grid to fall back on the wait is short: every caller fails meanwhile.
+_RETRY_FIRST_SECONDS = 5
+# For the whole download: httpx's own limit is per read, and the lock is held.
+_DOWNLOAD_SECONDS = 30
 _retry_at: dt.datetime | None = None
+# One download for all who find the grid expired together; the rest wait for it.
+_lock = asyncio.Lock()
 
 # Cached fitted model: (interpolator, observation_time, forecast_time, fetched_at).
 _cache: tuple[RegularGridInterpolator, dt.datetime, dt.datetime, dt.datetime] | None = (
@@ -92,6 +99,18 @@ def _build_interpolator(data: dict) -> RegularGridInterpolator:
     )
 
 
+def _parse(
+    resp: httpx.Response,
+) -> tuple[RegularGridInterpolator, dt.datetime, dt.datetime]:
+    """Return the fitted grid, its observation time and the time it is for."""
+    data = resp.json()
+    return (
+        _build_interpolator(data),
+        dt.datetime.fromisoformat(data["Observation Time"].replace("Z", "+00:00")),
+        dt.datetime.fromisoformat(data["Forecast Time"].replace("Z", "+00:00")),
+    )
+
+
 def sample_poleward_profile(
     interp: RegularGridInterpolator,
     lat: float,
@@ -137,35 +156,44 @@ async def fetch_ovation(
     """Fetch the latest OVATION grid and sample it overhead, poleward and equatorward."""
     global _cache, _retry_at
 
-    now = dt.datetime.now(dt.UTC)
-    expired = _cache is None or (now - _cache[3]).total_seconds() > _CACHE_TTL_SECONDS
-    if expired and (_cache is None or _retry_at is None or now >= _retry_at):
-        try:
-            resp = await client.get(_URL, timeout=20.0)
-            resp.raise_for_status()
-            data = resp.json()
-            interp = _build_interpolator(data)
-            obs_time = dt.datetime.fromisoformat(
-                data["Observation Time"].replace("Z", "+00:00")
-            )
-            fcast_time = dt.datetime.fromisoformat(
-                data["Forecast Time"].replace("Z", "+00:00")
-            )
-            if (now - fcast_time).total_seconds() > _STALE_LIMIT_SECONDS:
-                raise ValueError(
-                    f"the OVATION feed stopped: its grid is for {fcast_time:%Y-%m-%d %H:%M} UTC"
+    async with _lock:
+        now = dt.datetime.now(dt.UTC)
+        expired = (
+            _cache is None or (now - _cache[3]).total_seconds() > _CACHE_TTL_SECONDS
+        )
+        if expired and (_retry_at is None or now >= _retry_at):
+            try:
+                async with asyncio.timeout(_DOWNLOAD_SECONDS):
+                    resp = await client.get(_URL, timeout=20.0)
+                resp.raise_for_status()
+                # A megabyte of JSON and 65,000 grid points: off the event loop.
+                interp, obs_time, fcast_time = await asyncio.to_thread(_parse, resp)
+                if (now - fcast_time).total_seconds() > _STALE_LIMIT_SECONDS:
+                    raise ValueError(
+                        f"the OVATION feed stopped: its grid is for {fcast_time:%Y-%m-%d %H:%M} UTC"
+                    )
+                _cache, _retry_at = (interp, obs_time, fcast_time, now), None
+            except (
+                httpx.HTTPError,
+                TimeoutError,
+                ValueError,
+                LookupError,
+                TypeError,
+                AttributeError,
+            ) as exc:
+                # A truncated, empty, misshapen or failed download: fall back to
+                # the last grid.  TypeError, AttributeError: JSON of another
+                # shape, such as null for the object or for one of its times.
+                _retry_at = dt.datetime.now(dt.UTC) + dt.timedelta(
+                    seconds=_RETRY_AFTER_SECONDS if _cache else _RETRY_FIRST_SECONDS
                 )
-            _cache, _retry_at = (interp, obs_time, fcast_time, now), None
-        except (httpx.HTTPError, ValueError, LookupError) as exc:
-            # A truncated, empty or failed download: fall back to the last grid.
-            if _cache is None:
-                raise
-            _retry_at = now + dt.timedelta(seconds=_RETRY_AFTER_SECONDS)
-            log.warning(
-                "OVATION refresh failed (%s); using the grid fetched %.0f min ago.",
-                exc,
-                (now - _cache[3]).total_seconds() / 60,
-            )
+                if _cache is None:
+                    raise
+                log.warning(
+                    "OVATION refresh failed (%r); using the grid fetched %.0f min ago.",
+                    exc,
+                    (now - _cache[3]).total_seconds() / 60,
+                )
     # Too old by its fetch or by its forecast time, whichever is earlier.
     if _cache is None or (now - min(_cache[2:])).total_seconds() > _STALE_LIMIT_SECONDS:
         raise RuntimeError(

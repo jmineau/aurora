@@ -702,6 +702,16 @@ class TestGridEndpoint:
         assert packed.json() == plain.json()
         assert "max-age=60" in packed.headers["cache-control"]
 
+    def test_the_answer_is_written_once_for_a_grid(self, web, monkeypatch):
+        written = []
+        write = public_api._grid_bodies
+        monkeypatch.setattr(
+            public_api, "_grid_bodies", lambda *a: written.append(a) or write(*a)
+        )
+        first = web.get("/api/public/grid")
+        assert web.get("/api/public/grid").content == first.content
+        assert len(written) == 1
+
     def test_upstream_down_with_nothing_cached_is_503(self, web):
         web.calls["fail"] = True
         r = web.get("/api/public/grid")
@@ -1038,6 +1048,7 @@ class TestKpOutlook:
                     await kp_outlook.fetch_kp_outlook(client)
             assert len(asked) == 3
             monkeypatch.setattr(kp_outlook, "_cache", None)
+            monkeypatch.setattr(kp_outlook, "_retry_at", now)  # the minute is over
             with pytest.raises((httpx.HTTPError, TypeError, ValueError)):
                 await kp_outlook.fetch_kp_outlook(client)
 
@@ -2030,6 +2041,26 @@ class TestNearby:
 
 
 class TestLightPollutionOverlay:
+    async def test_drawn_once_for_all_who_ask_together(self, web, monkeypatch):
+        loads = []
+
+        def load():
+            loads.append(1)
+            time.sleep(0.05)  # so that the requests overlap
+            return np.full((18, 36), 5.0, dtype=np.float32)
+
+        bins_and_colours = public_api._RASTERS["bortle"][1:]
+        monkeypatch.setitem(public_api._RASTERS, "bortle", (load, *bins_and_colours))
+        monkeypatch.setattr(public_api, "_raster_lock", asyncio.Lock())
+        public_api._raster_png.cache_clear()
+        transport = httpx.ASGITransport(app=web.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+            answers = await asyncio.gather(
+                *(c.get("/api/public/lightpollution.png") for _ in range(4))
+            )
+        public_api._raster_png.cache_clear()
+        assert [r.status_code for r in answers] == [200] * 4 and len(loads) == 1
+
     def test_png_in_mercator_rows(self, web, monkeypatch):
         import io
 
@@ -2055,6 +2086,27 @@ class TestLightPollutionOverlay:
         row = (1 - np.arcsinh(np.tan(np.radians(41.0))) / y_max) / 2 * img.size[1]
         assert abs(lit[:, 0].mean() - row) < 15
         assert (px == 0).mean() > 0.99  # dark sky is transparent
+
+    def test_a_row_is_drawn_where_its_cell_is(self, web, monkeypatch):
+        # A light-pollution cell begins at a multiple of 0.1 degrees: row 490
+        # runs from 41.0 N down to 40.9 N, not from 41.05 to 40.95.
+        import io
+
+        from PIL import Image
+
+        from opennight.factors import light_pollution
+
+        raster = np.full((1800, 3600), 1.0, dtype=np.float32)
+        raster[490, :] = 8.0
+        monkeypatch.setattr(light_pollution, "_grid", raster)
+        public_api._raster_png.cache_clear()
+        r = web.get("/api/public/lightpollution.png")
+        public_api._raster_png.cache_clear()
+        px = np.asarray(Image.open(io.BytesIO(r.content)))
+        y_max = np.arcsinh(np.tan(np.radians(75.0)))
+        lat = np.degrees(np.arctan(np.sinh(np.linspace(y_max, -y_max, px.shape[0]))))
+        lit = lat[px[:, 0] == 5]
+        assert len(lit) and lit.max() <= 41.0 and lit.min() >= 40.9
 
     def test_no_raster_is_404(self, web, monkeypatch):
         from opennight.factors import light_pollution
@@ -2192,6 +2244,12 @@ class TestHorizonRaster:
         )
 
 
+def _around(node):
+    """The four light-pollution cells that touch a 0.1 degree node: a cell begins at one."""
+    row, col = node
+    return slice(row - 1, row + 1), slice(col - 1, col + 1)
+
+
 class TestViewpoint:
     """nearby.viewpoint: the best raster cell inside a lattice cell (no I/O)."""
 
@@ -2227,7 +2285,7 @@ class TestViewpoint:
 
     def test_darkest_cell_wins_when_every_horizon_is_clear(self, rasters):
         nearby, node, bortle, horizon, _, cell = rasters
-        bortle[cell(1, -1)] = 2.0
+        bortle[_around(cell(1, -1))] = 2.0
         horizon[cell(1, -1)] = 1.9  # under 2 deg: still "clear"
         lat, lon = nearby.viewpoint(node)
         assert (lat, lon) == (
@@ -2237,7 +2295,7 @@ class TestViewpoint:
 
     def test_a_blocked_horizon_loses_to_a_brighter_open_one(self, rasters):
         nearby, node, bortle, horizon, _, cell = rasters
-        bortle[cell(1, 0)] = 2.0
+        bortle[_around(cell(1, 0))] = 2.0
         horizon[cell(1, 0)] = 8.0  # dark but behind a ridge
         assert nearby.viewpoint(node) != (
             round(round(node.lat, 1) + 0.1, 1),
@@ -2246,7 +2304,7 @@ class TestViewpoint:
 
     def test_no_horizon_data_loses_to_a_known_horizon(self, rasters):
         nearby, node, bortle, horizon, _, cell = rasters
-        bortle[cell(1, 0)] = 1.0
+        bortle[_around(cell(1, 0))] = 1.0
         horizon[cell(1, 0)] = -0.1  # outside the raster's box: no data
         assert nearby.viewpoint(node) != (
             round(round(node.lat, 1) + 0.1, 1),
@@ -2255,13 +2313,13 @@ class TestViewpoint:
 
     def test_stays_inside_the_lattice_cell(self, rasters):
         nearby, node, bortle, *_, cell = rasters
-        bortle[cell(3, 0)] = 1.0  # 0.3 deg north: outside a 25 km cell
+        bortle[_around(cell(3, 0))] = 1.0  # 0.3 deg north: outside a 25 km cell
         lat, _ = nearby.viewpoint(node)
         assert abs(lat - node.lat) <= 0.113
 
     def test_open_water_is_skipped(self, rasters):
         nearby, node, bortle, _, elevation, cell = rasters
-        bortle[cell(0, 1)] = 1.0
+        bortle[_around(cell(0, 1))] = 1.0
         elevation[cell(0, 1)] = 0
         assert nearby.viewpoint(node) != (
             round(node.lat, 1),
@@ -2284,7 +2342,7 @@ class TestViewpoint:
 
     def test_nearby_scores_and_fetches_cloud_at_the_viewpoint(self, near, rasters):
         nearby, node, bortle, _, _, cell = rasters
-        bortle[cell(1, 0)] = 2.0
+        bortle[_around(cell(1, 0))] = 2.0
         d = near.get("/api/public/nearby", params={"lat": 41.7, "lon": -111.8}).json()
         site = min(
             d["sites"],
