@@ -179,7 +179,8 @@ host.
 A failed send still starts the cooldown, so a broken channel is not retried
 every cycle. If `NTFY_URL` is set, each failure posts a one-line notice there.
 The cooldown is saved before the alert goes out. If the server stops between
-the two, that alert is lost rather than sent twice.
+the two, or fails while it writes the message, that alert is lost rather than
+sent twice.
 
 ## Worth the drive
 

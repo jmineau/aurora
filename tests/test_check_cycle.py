@@ -248,25 +248,6 @@ async def test_one_failing_subscription_does_not_stop_the_cycle(cycle):
     assert cycle.sent == [ok.id]
 
 
-@pytest.fixture()
-def locked(cycle):
-    """Make the next write that starts with the given SQL fail, as a locked database does."""
-    import sqlite3
-
-    from sqlalchemy import event
-
-    engine, waiting = cycle.db.get_bind(), []
-
-    def refuse(conn, cursor, statement, parameters, context, executemany):
-        if waiting and statement.startswith(waiting[0]):
-            waiting.pop()
-            raise sqlite3.OperationalError("database is locked")
-
-    event.listen(engine, "before_cursor_execute", refuse)
-    yield waiting.append
-    event.remove(engine, "before_cursor_execute", refuse)
-
-
 @pytest.mark.parametrize("write", ["UPDATE subscriptions", "INSERT INTO alert_log"])
 async def test_one_failing_write_does_not_stop_the_cycle(cycle, locked, write):
     first = cycle.add(40.0, 80.0, recipient="+15557654321")

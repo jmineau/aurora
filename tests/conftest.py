@@ -6,6 +6,7 @@ we supply stub values here so the import succeeds without a real .env file.
 """
 
 import os
+import sqlite3
 
 os.environ.setdefault("TWILIO_ACCOUNT_SID", "ACtest00000000000000000000000000000")
 os.environ.setdefault("TWILIO_AUTH_TOKEN", "test_auth_token")
@@ -35,7 +36,7 @@ os.environ["TWILIO_VALIDATE_SIGNATURE"] = "false"
 os.environ["OSRM_URL"] = ""
 
 import pytest  # noqa: E402
-from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy import create_engine, event  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
@@ -89,6 +90,21 @@ def memory_db():
     finally:
         session.close()
         engine.dispose()
+
+
+@pytest.fixture()
+def locked(memory_db):
+    """Make the next write that starts with the given SQL fail, as a locked database does."""
+    engine, waiting = memory_db.get_bind(), []
+
+    def refuse(conn, cursor, statement, parameters, context, executemany):
+        if waiting and statement.startswith(waiting[0]):
+            waiting.pop()
+            raise sqlite3.OperationalError("database is locked")
+
+    event.listen(engine, "before_cursor_execute", refuse)
+    yield waiting.append
+    event.remove(engine, "before_cursor_execute", refuse)
 
 
 @pytest.fixture()

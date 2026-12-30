@@ -195,6 +195,12 @@ async def check_all_subscriptions() -> None:
                     # during the send) would go out again at the next check.
                     sub.last_alerted_at = utcnow()
                     db.commit()
+                    # The commit emptied the rows.  Read them again here, or
+                    # the worker thread that names a reach site would, and
+                    # leave the connection with a thread's 30 s lock wait.
+                    db.refresh(sub)
+                    if pick is not None:
+                        db.refresh(pick.site)
                     sent = (
                         await _send_alert(sub, result.to_dict(), pick, entry.seen_km)
                     ).ok
