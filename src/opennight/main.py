@@ -12,7 +12,8 @@ Builds the app from its routers and runs the background jobs:
 The APScheduler background job fires every CHECK_INTERVAL_MINUTES and runs the
 check cycle (``cycle.py``).  With IMAP configured a second job polls the aurora
 mailbox (``inbox.py``).  Once a day another gives reports made away from any
-subscription their conditions (``backfill.pending_job``).
+subscription their conditions (``backfill.pending_job``), and another reads the
+comets' orbits from JPL (``public/comets.py``).
 """
 
 import argparse
@@ -34,7 +35,7 @@ from opennight.config import settings
 from opennight.db import init_db
 from opennight.geocoding import init_cache
 from opennight.private import admin, json_api, member
-from opennight.public import api
+from opennight.public import api, comets
 
 logging.basicConfig(
     level=logging.INFO,
@@ -79,6 +80,19 @@ async def lifespan(app: FastAPI):
         max_instances=1,
         coalesce=True,
         misfire_grace_time=None,
+    )
+    # The comets' orbits, once a day.  The job runs more often so that a failed
+    # download is tried again the same day; it asks only when its copy is old.
+    scheduler.add_job(
+        comets.refresh_job,
+        "interval",
+        hours=3,
+        id="comets",
+        replace_existing=True,
+        max_instances=1,
+        misfire_grace_time=None,
+        coalesce=True,
+        next_run_time=dt.datetime.now(dt.UTC),
     )
     if settings.imap_enabled:
         scheduler.add_job(

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Comets - OpenNight</title>
+<meta name="description" content="Whether a bright comet can be seen from your place on the coming nights, when to look and where, with the moon, light pollution, twilight and cloud taken into account.">
+<!-- The card shown when the link is shared. The picture needs a full address. -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OpenNight">
+<meta property="og:title" content="Comets - OpenNight">
+<meta property="og:description" content="Whether a bright comet can be seen from your place, and when and where to look.">
+<meta property="og:image" content="https://opennight.app/static/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="OpenNight: know when to look up. The logo in a starry sky with a shooting star and Cassiopeia.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/static/logo_comets.svg">
+<!-- The dark icon and colors of the installed app. -->
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icon_192.png">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="meteors-page comets-page">
+<header class="top">
+  <a class="brand" href="/" aria-label="OpenNight, the map"><img src="/static/logo_comets.svg" width="30" height="30" alt=""><span>open<b>night</b></span></a>
+  <form class="search" id="search" role="search">
+    <input id="q" type="search" data-places enterkeyhint="search" autocomplete="off" maxlength="80"
+           placeholder="Find a place" aria-label="Find a place: a name, or latitude and longitude">
+    <button type="button" class="btn icon" id="locate-me" title="Use my location" aria-label="Use my location"><svg
+      viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle
+      cx="10" cy="10" r="5"/><path d="M10 1v4M10 15v4M1 10h4M15 10h4"/></svg></button>
+    <div id="search-msg" role="status"></div>
+  </form>
+  <nav class="tabs" aria-label="Pages">
+    <a href="/">Aurora</a>
+    <a href="/meteors">Meteors</a>
+    <a href="/sky">Sky chart</a>
+    <a id="comets-link" href="/comets" aria-current="page">Comets</a>
+    <a id="gallery-link" href="/gallery" hidden>Gallery</a>
+    <a id="member-link" href="/account" hidden>My sky</a>
+    <a id="admin-link" href="/admin" hidden>Admin</a>
+  </nav>
+</header>
+<main class="admin meteors comets">
+  <h1>Comets</h1>
+  <p class="notice" id="message" role="status">Find a place or use your location.</p>
+  <noscript><p>This page needs JavaScript.</p></noscript>
+  <p class="fine" id="admin-note" hidden>You see this as the admin. No comet is expected to be bright enough, so visitors
+  have no link to this page and get the short answer below.</p>
+
+  <section class="box verdict" id="none" hidden>
+    <i class="dot off"></i>
+    <div>
+      <strong>No comet is bright enough to see right now.</strong>
+      <p id="none-text"></p>
+    </div>
+  </section>
+
+  <div id="comets"></div>
+
+  <details class="box">
+    <summary>How this is worked out</summary>
+    <ul>
+      <li><b>Where it is.</b> Each comet's orbit comes from NASA's Jet Propulsion Laboratory once a day. Its place in your sky
+      is worked out from that for every quarter of an hour of the coming nights.</li>
+      <li><b>Expected brightness</b> is a forecast from the comet's distance from the sun and from the Earth, fitted to how it
+      behaved so far. Comets often turn out a magnitude or more brighter or fainter, and some fall apart. A smaller
+      magnitude is brighter.</li>
+      <li><b>By eye.</b> Your sky shows stars down to some magnitude: that depends on the light pollution here, the moon and
+      the twilight. A comet has to be brighter than that, by the extra air its light crosses near the horizon and by one more
+      magnitude, because its light is spread over a fuzzy patch and not a point. That last magnitude is an assumption.</li>
+      <li><b>Binoculars</b> with 50 mm lenses gather about 50 times the light of your eye, which is worth up to 4 magnitudes.</li>
+      <li><b>Best time</b> is when the comet stands out most against the sky, with the sun at least 6&deg; below the horizon
+      and the comet at least 5&deg; above it.</li>
+      <li><b>Cloud</b> comes from the forecast, which reaches about three days, and is counted on the slant toward the comet: thin
+      high cloud hides more of what is low. Further ahead the answer assumes a clear sky.</li>
+    </ul>
+    <p>Not counted: hills, trees and buildings on your horizon, haze and smoke, and the glow of the sky toward the set or
+    rising sun, which makes a comet low in the twilight harder than this says. A comet's tail cannot be forecast from its
+    orbit: the drawing only shows which way it points, away from the sun.</p>
+    <p class="fine">Orbits and magnitude parameters: NASA/JPL Small-Body Database. Moonlight: Krisciunas &amp; Schaefer (1991),
+    PASP 103, 1033. Faintest star from sky brightness: Crumey (2014), MNRAS 442, 2600. Cloud forecast: Open-Meteo (CC BY 4.0).
+    Place search by OpenStreetMap Nominatim and komoot's Photon.
+    <a href="https://docs.opennight.app/comets.html" rel="noopener">More about the model</a></p>
+  </details>
+</main>
+<script src="/static/nav.js"></script>
+<script src="/static/places.js"></script>
+<script src="/static/comets.js"></script>
+</body>
+</html>

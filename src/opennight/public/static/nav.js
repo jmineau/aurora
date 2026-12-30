@@ -10,6 +10,7 @@ var navMember = (function () {
   function show(id, on) { if (on) document.getElementById(id).hidden = false; }
   get("/api/public/pages", { Accept: "application/json" }).then(function (p) {
     show("gallery-link", p && p.gallery);
+    show("comets-link", p && p.comets);
     show("member-link", p && p.member);
   });
   var token = null;
@@ -17,6 +18,7 @@ var navMember = (function () {
   if (!token) return Promise.resolve(null);
   return get("/api/member/me", { Accept: "application/json", Authorization: "Bearer " + token }).then(function (me) {
     show("admin-link", me && me.is_admin);
+    show("comets-link", me && me.is_admin);   // the admin sees the page with no comet bright, too
     return me;
   });
 })();

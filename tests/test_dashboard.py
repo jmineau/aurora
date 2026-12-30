@@ -593,7 +593,7 @@ class TestConditions:
         assert member_page("public.example.org") is False
         assert 'id="member-link" href="/account" hidden' in web.get("/").text
 
-    @pytest.mark.parametrize("name", ["dashboard", "meteors", "sky"])
+    @pytest.mark.parametrize("name", ["dashboard", "meteors", "sky", "comets"])
     def test_a_place_is_kept_for_the_other_pages(self, web, name):
         js = web.get(f"/static/{name}.js").text
         assert js.count("lastPlace.set(lat, lon, ") == 1
@@ -604,7 +604,7 @@ class TestConditions:
         assert host in web.get("/static/dashboard.js").text
         assert host in web.get("/").headers["content-security-policy"]
 
-    @pytest.mark.parametrize("name", ["dashboard", "meteors", "sky"])
+    @pytest.mark.parametrize("name", ["dashboard", "meteors", "sky", "comets"])
     def test_a_slow_lookup_does_not_replace_a_newer_place(self, web, name):
         """Found or failed, a name search and a location each check that nothing newer was asked for."""
         js = web.get(f"/static/{name}.js").text
@@ -621,17 +621,19 @@ class TestConditions:
         ]:
             named |= set(re.findall(r"logo\w*\.svg", page.read_text()))
         assert named == {p.name for p in common.STATIC_DIR.glob("logo*.svg")}
-        assert len(named) == 6
+        assert len(named) == 7
 
     def test_every_page_has_the_same_links(self, web, monkeypatch):
         """Each link is hidden until nav.js knows that its page is there for this visitor."""
         links = {"/": "Aurora", "/meteors": "Meteors", "/sky": "Sky chart"}
         always = tuple(links)  # pages every server has
+        links |= {"/comets": "Comets"}  # only while one is bright, or for the admin
         links |= {"/gallery": "Gallery", "/account": "My sky", "/admin": "Admin"}
         for name, current in (
             ("index", "Aurora"),
             ("meteors", "Meteors"),
             ("sky", "Sky chart"),
+            ("comets", "Comets"),
             ("gallery", "Gallery"),
             ("account", "My sky"),
             ("observations", "My sky"),
@@ -1307,6 +1309,7 @@ class TestPage:
         [
             "index.html",
             "meteors.html",
+            "comets.html",
             "account.html",
             "observations.html",
             "admin.html",
@@ -1332,6 +1335,7 @@ class TestPage:
             "sky.html",
             "gallery.html",
             "meteors.html",
+            "comets.html",
             "admin.html",
             "account.html",
             "observations.html",
@@ -1368,7 +1372,7 @@ class TestPage:
             in js
         )
 
-    @pytest.mark.parametrize("path", ["/", "/sky", "/gallery", "/meteors"])
+    @pytest.mark.parametrize("path", ["/", "/sky", "/gallery", "/meteors", "/comets"])
     def test_a_shared_link_shows_a_picture_that_exists(self, web, path):
         page = web.get(path).text
         url = page.split('property="og:image" content="')[1].split('"')[0]
@@ -1386,6 +1390,7 @@ class TestPage:
             "/static/photo_view.js",
             "/static/gallery.js",
             "/static/meteors.js",
+            "/static/comets.js",
             "/static/sky.js",
             "/static/sky_math.js",
             "/static/places.js",
@@ -1769,6 +1774,7 @@ class TestLegacyLocked:
             "/sky",
             "/gallery",
             "/meteors",
+            "/comets",
             "/health",
             "/sms/inbound",
             # member.unguarded: the pages hold no data, the code request says

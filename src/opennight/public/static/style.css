@@ -71,6 +71,7 @@ input { accent-color: var(--accent); }
   .tabs a[href="/"]::before { background: url(logo.svg) center / contain; }
   .tabs a[href="/meteors"]::before { background: url(logo_meteors.svg) center / contain; }
   .tabs a[href="/sky"]::before { background: url(logo_sky.svg) center / contain; }
+  .tabs a[href="/comets"]::before { background: url(logo_comets.svg) center / contain; }
   .tabs a[href="/gallery"]::before { background: url(logo_gallery.svg) center / contain; }
   .tabs a[href="/account"]::before { background: url(logo_my_sky.svg) center / contain; }
   .tabs a[href="/admin"]::before { background: url(logo_admin.svg) center / contain; }
@@ -488,3 +489,28 @@ dialog dd { margin: 0; overflow-wrap: anywhere; }
 .chips.small { gap: 6px; margin-bottom: 10px; }
 .chips.small li { margin: 0; padding: 2px 9px; font-size: 12px; color: var(--text-2); }
 .chips.small li.low { color: var(--warn); }
+
+/* ── Comets page ──────────────────────────────────────────────────────────── */
+.comet { margin-top: 16px; }
+.comet h2 { margin: 0 0 10px; font-size: 20px; }
+.comet .designation { color: var(--text-2); font-weight: 400; }
+.comet .cards { margin: 0 0 16px; }
+.verdict { display: flex; gap: 12px; align-items: flex-start; }
+.verdict strong { display: block; font-size: 18px; line-height: 1.25; }
+.verdict p { margin: 4px 0 0; }
+.dot { flex: none; width: 14px; height: 14px; margin-top: 5px; border-radius: 50%; background: var(--fill); }
+.dot.good { background: var(--good); }
+.dot.warn { background: var(--warn); }
+.comet-sky, .comet-curve { max-width: 760px; }
+.comet-sky svg { overflow: hidden; }   /* a comet up for hours leaves the quarter of horizon drawn */
+.comet-sky .sky { fill: #1a2036; }
+.comet-sky .ground { fill: #0b0d11; }
+.comet-sky .compass { font-size: 11px; }
+.comet-sky .way { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 2 5; }
+.comet-sky .end { fill: var(--accent); }
+.comet-sky .tail { fill: #e9f3ff; fill-opacity: .3; }
+.comet-sky .head { fill: #fff; }
+.comet-sky .best { fill: var(--text); font-size: 11px; font-weight: 600; }
+.comet-curve .expected, .k-expected { stroke: var(--accent); stroke-width: 2; background: var(--accent); }
+.comet-curve .here, .k-here { stroke: var(--good); stroke-dasharray: 6 4; background: var(--good); }
+.comet-curve .dark, .k-dark { stroke: var(--text-2); stroke-dasharray: 2 4; background: var(--text-2); }

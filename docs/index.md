@@ -29,6 +29,8 @@ What it does:
   radiant's height.
 - **Sky chart**: the stars, constellations, planets and moon over any place and
   night, and how many of the stars its sky lets you see.
+- **Comets**: while one is bright, when and where to look from any place, and
+  whether it takes binoculars.
 - **Ground truth**: every alert asks "Saw it?". Replies, and sightings you log
   yourself, are used to fit the model.
 
