@@ -357,19 +357,20 @@ def _seen_nearby(
     The aurora is 100 km up or more, so people hundreds of km apart look at the
     same one.  The score may be too low where they see it; what a sighting
     cannot overrule is twilight or an overcast at the subscriber's own place.
+    Someone with a sighting of their own among them has seen it, and is not told.
     """
     sub, result = entry.sub, entry.result
     if (
         not sub.sighting_km
         or result.score.f_dark < _DARK
         or result.bundle.cloud_cover >= _OVERCAST
+        or any(who == sub.recipient for who, _, _ in sightings)
     ):
         return None
     near = [
         km
-        for who, lat, lon in sightings
-        if who != sub.recipient
-        and (km := lattice.haversine_km(sub.lat, sub.lon, lat, lon)) <= sub.sighting_km
+        for _, lat, lon in sightings
+        if (km := lattice.haversine_km(sub.lat, sub.lon, lat, lon)) <= sub.sighting_km
     ]
     return min(near, default=None)
 
