@@ -146,9 +146,10 @@ def write_public(db: Session, folder: Path) -> None:
     """
     Write ``public.json`` from the rows: every shared photo, newest first.
 
-    Called after every change to a photo.  What else changes a shared report
-    (a corrected answer, the sky looked up later) reaches the list with
-    `refresh`, at the server's start and once a day.
+    Called after every change to a photo, and with `refresh` when its member
+    corrects the report.  What else changes a shared report (a reply that
+    disagrees, the sky looked up later) reaches the list with `refresh` at the
+    server's start and once a day.
     """
     rows = (
         db.query(Observation, Subscription, AlertLog)

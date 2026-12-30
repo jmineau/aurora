@@ -1104,9 +1104,9 @@ def correct_observation(
     obs = _my_observation(db, member, observation_id)
     obs.saw_aurora, obs.intensity = req.saw_aurora, req.intensity
     obs.clouds, obs.note = req.clouds, req.note or None
-    shared = obs.photo_public_at is not None
     db.commit()
-    if shared:
+    # Read again after the commit: the photo may have been shared meanwhile.
+    if obs.photo_public_at is not None:
         photos.refresh()  # its caption says what was seen
 
 

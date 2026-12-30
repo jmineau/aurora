@@ -18,7 +18,8 @@ people actually saw, so that a score of 40 means a 40 % chance.
   stored without conditions until the server's daily look-up in the
   archives reconstructs them. In each case it is refused if the sun was up.
   A subscriber has one label per logged snapshot: answer again to correct it,
-  by a reply or a report, and the newest answer counts. A reply that only
+  by a reply or a report, and the newest answer counts, or correct the report
+  [on the member page](alerts.md#changing-your-alerts). A reply that only
   repeats the label changes nothing. Answers to an alert sent because
   [someone nearby saw the aurora](alerts.md#when-someone-nearby-sees-it) are kept but
   not learned from: such alerts pick out low scores on nights when there was something to see.

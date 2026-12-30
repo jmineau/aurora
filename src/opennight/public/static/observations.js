@@ -125,6 +125,7 @@
       $("edit-open").focus();
     }).catch(function (e) {
       if (shown === o) $("edit-problem").textContent = e.message;
+      else $("message").textContent = "Your correction was not saved. " + e.message;
     }).then(function () { button.disabled = false; });
   });
 
@@ -187,7 +188,8 @@
     photo(o);
     busy(false, text);
     // "Remove" hides itself: keep the keyboard somewhere.
-    $("photo-file").focus();
+    // Not out of a correction being typed.
+    if ($("edit").hidden) $("photo-file").focus();
   }
   $("photo-file").addEventListener("change", function () {
     var o = shown, mine = turn, file = this.files[0];
@@ -210,6 +212,7 @@
   // A click on the dimmed page around a pop-up closes it. A click on the pop-up's
   // own padding also has the pop-up as its target, hence the edges.
   function closeOutside(e) {
+    if (this === $("detail") && !$("edit").hidden) return;  // a slip would lose the correction
     var r = this.getBoundingClientRect();
     if (e.target === this && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) this.close();
   }
