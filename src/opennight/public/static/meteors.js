@@ -29,16 +29,8 @@
 
   // ── Words ──────────────────────────────────────────────────────────────────
   var zone = null;   // the place's time zone: its nights are told in its own clock
-  function when(iso, opts, locale) {
-    if (zone) opts.timeZone = zone;
-    try { return new Date(iso).toLocaleString(locale || [], opts); }
-    catch (e) { delete opts.timeZone; return new Date(iso).toLocaleString(locale || [], opts); }
-  }
-  // The server's hours are whole in UTC: half past in a zone like India's.
-  function hour(iso) {
-    var past = +when(iso, { minute: "numeric" }, "en");
-    return when(iso, past ? { hour: "numeric", minute: "2-digit" } : { hour: "numeric" });
-  }
+  function when(iso, opts) { return forecastTime(iso, zone, opts); }
+  function hour(iso) { return hourText(iso, zone); }
   function day(iso) { return when(iso, { day: "numeric", month: "short" }); }
   // An activity date is a calendar day, the same everywhere.
   function plainDay(date) { return new Date(date + "T12:00:00Z").toLocaleDateString([], { day: "numeric", month: "short", timeZone: "UTC" }); }
