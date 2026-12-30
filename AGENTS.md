@@ -245,7 +245,12 @@ else.
   nothing that signs anyone in.
 - `deliver()` never raises. It logs an error and posts a notice with the
   recipient masked to `NTFY_URL`. The cooldown starts on every attempt, failed or
-  not, so a broken channel is not retried every cycle.
+  not, so a broken channel is not retried every cycle. It is committed before
+  the send: with no saved cooldown nothing is sent, and an alert whose snapshot
+  cannot be saved afterwards is not sent again.
+- **In the cycle's error handlers `db.rollback()` comes before anything reads a
+  row**, the log line too: after a failed write a row's attributes raise until
+  the rollback, and that error would end the cycle for everyone after it.
 - Who is alerted is decided once per cycle in `cycle._select_alerts`, after every
   subscription is scored: threshold and cooldown, then one alert per (channel,
   recipient) per `RECIPIENT_ALERT_GAP_HOURS`, the best location winning.

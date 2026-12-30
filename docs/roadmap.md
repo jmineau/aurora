@@ -352,3 +352,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - A report's time is read, and shown, in the time zone of the place (#111), and so are the dates of shared photos (#112).
 - A member can correct a report (#113), and move or delete it (#114).
 - A request body is limited to 64 kB, and the map answer, a sky chart, a NOAA download and a map overlay are each made once for all who ask together (#135).
+- An alert is not sent again when its record cannot be saved, and one failed write no longer ends the check for everyone after it (#136).

@@ -248,6 +248,77 @@ async def test_one_failing_subscription_does_not_stop_the_cycle(cycle):
     assert cycle.sent == [ok.id]
 
 
+@pytest.fixture()
+def locked(cycle):
+    """Make the next write that starts with the given SQL fail, as a locked database does."""
+    import sqlite3
+
+    from sqlalchemy import event
+
+    engine, waiting = cycle.db.get_bind(), []
+
+    def refuse(conn, cursor, statement, parameters, context, executemany):
+        if waiting and statement.startswith(waiting[0]):
+            waiting.pop()
+            raise sqlite3.OperationalError("database is locked")
+
+    event.listen(engine, "before_cursor_execute", refuse)
+    yield waiting.append
+    event.remove(engine, "before_cursor_execute", refuse)
+
+
+@pytest.mark.parametrize("write", ["UPDATE subscriptions", "INSERT INTO alert_log"])
+async def test_one_failing_write_does_not_stop_the_cycle(cycle, locked, write):
+    first = cycle.add(40.0, 80.0, recipient="+15557654321")
+    first.bortle = 7.0  # so that the first pass has something to write
+    cycle.db.commit()
+    ok = cycle.add(41.0, 60.0)
+    locked(write)
+    await cycle.run()
+    assert cycle.sent[-1] == ok.id
+    assert _alerted_ids(cycle.db) == [ok.id]
+
+
+async def test_an_alert_whose_snapshot_cannot_be_saved_is_not_sent_again(cycle, locked):
+    sub = cycle.add(40.0, 80.0)
+    locked("INSERT INTO alert_log")
+    await cycle.run()
+    assert cycle.sent == [sub.id] and _alerted_ids(cycle.db) == []
+    await cycle.run()  # the database is free again
+    assert cycle.sent == [sub.id]
+    assert sub.last_alerted_at is not None
+
+
+async def test_an_alert_whose_cooldown_cannot_be_saved_is_not_sent(cycle, locked):
+    sub = cycle.add(40.0, 80.0)
+    locked("UPDATE subscriptions")
+    await cycle.run()
+    assert cycle.sent == [] and sub.last_alerted_at is None
+    await cycle.run()
+    assert cycle.sent == [sub.id]
+
+
+async def test_an_alert_cut_off_by_a_restart_is_not_sent_again(cycle, monkeypatch):
+    import asyncio
+
+    from opennight import cycle as cycle_module
+
+    sub = cycle.add(40.0, 80.0)
+    send = cycle_module._send_alert
+
+    async def _stopped(sub, *args, **kw):
+        await send(sub, *args, **kw)  # the message leaves
+        raise asyncio.CancelledError  # and the job is cancelled before it answers
+
+    monkeypatch.setattr(cycle_module, "_send_alert", _stopped)
+    with pytest.raises(asyncio.CancelledError):
+        await cycle.run()
+    cycle.db.rollback()  # what closing the session does
+    monkeypatch.setattr(cycle_module, "_send_alert", send)
+    await cycle.run()
+    assert cycle.sent == [sub.id]
+
+
 async def test_reply_links_to_the_snapshot_of_the_alert_sent(cycle):
     """Three locations qualify; the cap sends one; the Y reply labels that one."""
     from opennight.observations import record_observation
