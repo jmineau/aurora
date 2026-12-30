@@ -7,13 +7,14 @@ no account and no configuration.
 
 The map fills the window, with cards on it.
 
-- The **visibility score** on a coarse grid, with the **auroral oval** (NOAA
+- The **visibility score** in cells of 1° (about 100 km), with the **auroral oval** (NOAA
   OVATION) drawn over it. The list in the bottom bar shows each input on its own
   instead: the aurora in view, cloud, darkness, light pollution, moonlight, haze
   and elevation.
 - **Cloud, hour by hour**: the Cloud layer is the total cloud cover of Environment
   Canada's 10 km weather model (RDPS), with a slider for the next 48 hours. The
-  score uses another forecast (Open-Meteo), so the two can differ.
+  score uses other forecasts, so they can differ: NOAA's GFS for the map's cells,
+  Open-Meteo for a checked point and for alerts.
 - In the bottom bar, current **Kp** and how far toward the equator the oval
   reaches.
 - At the top, **links to the other pages**: [meteor showers](meteors.md), the [sky chart](sky-chart.md), the gallery where the host keeps
@@ -62,9 +63,13 @@ The map fills the window, with cards on it.
   model covers North America and most of the northern hemisphere's high
   latitudes; elsewhere the layer is empty.
 - **The map is built on demand.** The first visit after the server restarts
-  answers "the map is being prepared" for about a minute while it fetches the
-  weather for every cell; the page retries by itself. The grid is then cached
-  for 15 minutes, and its cloud and aerosol forecast for six hours.
+  can answer "the map is being prepared" while it fetches the weather and scores
+  every cell (about 10 seconds on a Raspberry Pi 4); the page retries by itself.
+  The grid is then cached for 15 minutes, its cloud forecast for an hour and its
+  aerosol forecast for six.
+- **A cell is an average.** Its cloud and ground height are the mean over about
+  100 km, so a clear valley under a cloudy cell shows only when you check the
+  point.
 - **The score is "now", not "tonight".** Away from the hourly outlook, every
   number is for the current moment, and it is zero wherever the sun is up.
 - **Point, nearby and place searches have a budget** shared by everyone using

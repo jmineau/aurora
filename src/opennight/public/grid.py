@@ -10,18 +10,21 @@ through ``geometry.visible_aurora`` → ``FactorBundle`` → ``compute_score`` (
 What differs is where the inputs come from:
 
 * OVATION and Kp: the shared NOAA caches (one download serves every cell).
-* Cloud, water vapour and AOD: batched Open-Meteo forecasts, reused for six
-  hours (``WEATHER_REFRESH_S``).  Each build just indexes the current hour.
-* Elevation: fetched once ever and kept in ``data/grid_elevation.json``.
+* Cloud, water vapour and ground height: one NOAA GFS file an hour for the whole
+  box (``factors/gfs.py``), averaged over each cell.  Subscriptions and the
+  point check read Open-Meteo instead, so a cell and a point in it can differ.
+* AOD: Open-Meteo at coarse points (``_AOD_STEP``), interpolated to the cells
+  and reused for six hours (``AOD_REFRESH_S``).  Open-Meteo counts each point as
+  a call, and haze varies over much longer distances than cloud.
 * Bortle: the local raster.  Moon and darkness: local ephemeris.
 
-Approximations, stated so they can be improved (a map cell is ~250 km wide, so
-none of these is the limiting error):
+Approximations, stated so they can be improved (a map cell is ~100 km wide):
 
 * The poleward horizon is taken as flat (0°).  Terrain is a property of a site,
   not of a cell.
-* Cloud is the cell-centre overhead value for both the overhead and the
-  poleward line of sight (a subscription samples a second point 60 km poleward).
+* The cell's mean cloud stands for both the overhead and the poleward line of
+  sight.  A subscription samples a second point 60 km poleward, which is within
+  a cell's width.
 * Bortle is the median of five points in the cell, so one city under the cell
   centre does not blacken the whole cell.
 
@@ -36,10 +39,9 @@ import asyncio
 import contextlib
 import datetime as dt
 import functools
-import json
 import logging
 import statistics
-from dataclasses import astuple, dataclass
+from dataclasses import dataclass, replace
 
 import httpx
 import numpy as np
@@ -48,12 +50,11 @@ from scipy.interpolate import RegularGridInterpolator
 from opennight import geometry, openmeteo
 from opennight.calibration import model as cal_module
 from opennight.calibration.model import Calibration
-from opennight.config import DATA_DIR, Settings, settings
+from opennight.config import Settings, settings
 from opennight.factors import aod as aod_module
-from opennight.factors import light_pollution
+from opennight.factors import gfs, light_pollution
 from opennight.factors import ovation as ovation_module
 from opennight.factors import terrain as terrain_module
-from opennight.factors import weather as weather_module
 from opennight.factors.kp import fetch_kp
 from opennight.factors.light_pollution import fetch_light_pollution
 from opennight.factors.moon import fetch_moon
@@ -65,7 +66,10 @@ log = logging.getLogger(__name__)
 _OVAL_STEP_DEG = 2
 _OVAL_MIN_PROB = 10.0  # percent; also the "oval reaches down to" threshold
 GRID_TTL_S = 15 * 60  # how long a computed grid is served before a rebuild
-WEATHER_REFRESH_S = 6 * 3600  # how long the hourly cloud/AOD forecast is reused
+AOD_REFRESH_S = 6 * 3600  # how long the hourly AOD forecast is reused
+# Spacing (lat, lon, degrees) of the points AOD is fetched at, unless the cells
+# are coarser.  The model behind it (CAMS) resolves about 0.4°.
+_AOD_STEP = (2.5, 5.0)
 
 
 class GridUnavailable(RuntimeError):
@@ -183,46 +187,83 @@ def oval_cells(
 # ── Batched per-cell inputs ───────────────────────────────────────────────────
 
 
-# The map keeps its own forecasts: a coarse cell can use an older one than an
+# The map keeps its own forecast: a coarse point can use an older one than an
 # alert, which is what keeps the grid's share of the Open-Meteo allowance small.
-_cloud_forecasts = openmeteo.HourlyCache(
-    weather_module._URL,
-    weather_module._HOURLY_VARS,
-    ttl_s=WEATHER_REFRESH_S,
-    optional=weather_module._OPTIONAL_VARS,
-)
 _aod_forecasts = openmeteo.HourlyCache(
-    aod_module._URL, aod_module._HOURLY_VARS, ttl_s=WEATHER_REFRESH_S
+    aod_module._URL, aod_module._HOURLY_VARS, ttl_s=AOD_REFRESH_S
 )
 
 
 @dataclass
 class CellWeather:
-    """Current-hour cloud, water vapour and AOD for every cell (row-major)."""
+    """Current-hour inputs of every cell (row-major), and its ground height."""
 
-    fetched_at: dt.datetime  # of the oldest forecast used
+    fetched_at: dt.datetime  # of the cloud forecast
     weather: list[WeatherResult]
     aod: list[float]
+    elevation_m: list[float]
 
 
-async def fetch_cell_weather(
-    client: httpx.AsyncClient, points: list[tuple[float, float]]
-) -> CellWeather:
-    """Current-hour inputs of every cell; requests only what the caches lack."""
-    clouds = await _cloud_forecasts.get(client, points)
-    aods = await _aod_forecasts.get(client, points)
+def _cell_mean_weights(cells: np.ndarray, step: float, nodes: np.ndarray) -> np.ndarray:
+    """[cell][node] weights that average the forecast nodes inside each cell (pure)."""
+    # The difference is taken around the circle: the file counts longitude 0-360.
+    apart = np.abs((nodes[None, :] - cells[:, None] + 180.0) % 360.0 - 180.0)
+    # Half a node spacing at least, so that a cell finer than GFS still has a node.
+    inside = apart <= max(step, 0.25) / 2 + 1e-6
+    return inside / inside.sum(axis=1, keepdims=True)
+
+
+async def _cell_aod(client: httpx.AsyncClient, spec: GridSpec) -> list[float]:
+    """AOD at every cell centre, interpolated between the coarse points."""
+    coarse = replace(
+        spec,
+        # Never wider than the box, or a small box would have no point in it.
+        lat_step=max(spec.lat_step, min(_AOD_STEP[0], spec.lat_max - spec.lat_min)),
+        lon_step=max(spec.lon_step, min(_AOD_STEP[1], spec.lon_max - spec.lon_min)),
+    )
     now = dt.datetime.now(dt.UTC)
+    forecasts = await _aod_forecasts.get(client, coarse.points())
+    field = np.array([aod_module._parse_aod(loc, now).aod for loc in forecasts])
+    field = field.reshape(len(coarse.lats()), len(coarse.lons()))
+    # Linear along each axis; past the outermost point its value is kept.
+    rows = np.array([np.interp(spec.lons(), coarse.lons(), row) for row in field])
+    cols = np.array([np.interp(spec.lats(), coarse.lats(), col) for col in rows.T])
+    return cols.T.ravel().tolist()
+
+
+async def fetch_cell_weather(client: httpx.AsyncClient, spec: GridSpec) -> CellWeather:
+    """Current-hour inputs of every cell; downloads only what the caches lack."""
+    f = await gfs.fetch_gfs(
+        client, (spec.lat_min, spec.lat_max, spec.lon_min, spec.lon_max)
+    )
+    rows = _cell_mean_weights(np.array(spec.lats()), spec.lat_step, f.lats)
+    cols = _cell_mean_weights(np.array(spec.lons()), spec.lon_step, f.lons)
+
+    def cells(field: np.ndarray) -> list[float]:
+        return (rows @ field @ cols.T).ravel().tolist()
+
     return CellWeather(
-        fetched_at=_cloud_forecasts.oldest_fetch(points),
-        weather=[weather_module._parse_weather(loc, now) for loc in clouds],
-        aod=[aod_module._parse_aod(loc, now).aod for loc in aods],
+        fetched_at=f.fetched_at,
+        weather=[
+            WeatherResult(*cell)
+            for cell in zip(
+                cells(f.cloud_cover),
+                cells(f.low_cloud),
+                cells(f.mid_cloud),
+                cells(f.high_cloud),
+                cells(f.pwv_mm),
+                strict=True,
+            )
+        ],
+        aod=await _cell_aod(client, spec),
+        elevation_m=[max(z, 0.0) for z in cells(f.terrain_m)],
     )
 
 
-async def fetch_cell_elevation(
+async def fetch_elevation(
     client: httpx.AsyncClient, points: list[tuple[float, float]]
 ) -> list[float]:
-    """Elevation (m) of every cell centre.  Static: fetched once, then kept on disk."""
+    """Ground elevation (m) at each point, from Open-Meteo."""
     out: list[float] = []
     for start in range(0, len(points), openmeteo.CHUNK):
         chunk = points[start : start + openmeteo.CHUNK]
@@ -233,10 +274,12 @@ async def fetch_cell_elevation(
         resp = await openmeteo.get(client, terrain_module._URL, params, len(chunk))
         out.extend(max(float(e or 0.0), 0.0) for e in resp.json()["elevation"])
     if len(out) != len(points):
-        raise ValueError("Open-Meteo elevation count does not match the grid")
+        raise ValueError("Open-Meteo elevation count does not match the points")
     return out
 
 
+# The raster does not change while the server runs, so the last answer is kept.
+@functools.lru_cache(maxsize=1)
 def cell_bortle(spec: GridSpec) -> list[float]:
     """Median Bortle class of five points in each cell (centre + four offsets)."""
     if not light_pollution._RASTER_PATH.exists():
@@ -279,7 +322,6 @@ def compute_grid(
     spec: GridSpec,
     sw: SpaceWeather,
     weather: CellWeather,
-    elevation_m: list[float],
     bortle: list[float],
     when: dt.datetime,
     calibration: Calibration | None = None,
@@ -290,15 +332,15 @@ def compute_grid(
     distances = geometry.sample_distances(cfg.aurora_emission_km * 1000.0)
     height_m = cfg.aurora_emission_km * 1000.0
     score, aurora, cloud, dark, moon, aod = [], [], [], [], [], []
+    profiles = ovation_module.sample_poleward_profiles(
+        sw.interp, spec.points(), distances
+    )
     i = 0
     for la in lats:
         row_s, row_a, row_c, row_d, row_m, row_h = [], [], [], [], [], []
         for lo in lons:
-            profile = ovation_module.sample_poleward_profile(
-                sw.interp, la, lo, distances
-            )
             visible_prob, visible_elev = geometry.visible_aurora(
-                profile, horizon_deg=0.0, height_m=height_m
+                profiles[i], horizon_deg=0.0, height_m=height_m
             )
             w = weather.weather[i]
             bundle = FactorBundle(
@@ -309,7 +351,7 @@ def compute_grid(
                     w.overhead_layers, w.overhead_layers, visible_elev
                 ),
                 aod=weather.aod[i],
-                elevation_m=elevation_m[i],
+                elevation_m=weather.elevation_m[i],
                 moon_illumination=fetch_moon(when, la, lo).effective_illumination,
                 bortle=bortle[i],
                 pwv_mm=w.pwv_mm,
@@ -349,7 +391,10 @@ def compute_grid(
             for r in range(len(lats))
         ],
         elevation=[
-            [int(round(e)) for e in elevation_m[r * len(lons) : (r + 1) * len(lons)]]
+            [
+                int(round(e))
+                for e in weather.elevation_m[r * len(lons) : (r + 1) * len(lons)]
+            ]
             for r in range(len(lats))
         ],
         computed_at=when,
@@ -363,13 +408,10 @@ def compute_grid(
 # Nothing runs on a timer: with nobody looking at the map the Pi does no grid
 # work.  A request that finds the grid older than GRID_TTL_S starts one
 # background build and waits a moment for it.  If the build is slow (a cold
-# start has to pace ~800 Open-Meteo calls, about a minute) the request gets the
+# start downloads every input) the request gets the
 # previous grid, or GridUnavailable ("warming up") when there is none yet.
 
 _grid_cache: GridSnapshot | None = None
-_static_cache: tuple[GridSpec, list[float], list[float]] | None = (
-    None  # spec, elevation, bortle
-)
 _build_task: asyncio.Task | None = None
 # After a failed build, wait this long before trying upstream again, so an
 # outage is not retried on every page load.
@@ -377,58 +419,21 @@ _RETRY_AFTER_FAILURE_S = 120.0
 _last_failure: tuple[dt.datetime, str] | None = None
 _WAIT_COLD_S = 10.0  # how long a request waits for the first grid
 _WAIT_REFRESH_S = 2.0  # ...and for a refresh, when an older grid can be served
-# Cell elevations never change: keep them next to the Bortle raster so a
-# restart does not spend ~400 Open-Meteo calls fetching them again.
-_ELEVATION_CACHE = DATA_DIR / "grid_elevation.json"
 
 
 def reset_caches() -> None:
     """Forget everything cached in memory (tests; also after changing the grid settings)."""
-    global _grid_cache, _static_cache, _build_task, _last_failure
+    global _grid_cache, _build_task, _last_failure
     if _build_task is not None and not _build_task.done():
         with contextlib.suppress(RuntimeError):  # its event loop is already closed
             _build_task.cancel()
-    _grid_cache = _static_cache = _build_task = None
+    _grid_cache = _build_task = None
+    cell_bortle.cache_clear()
     _last_failure = None
 
 
 def _age_s(then: dt.datetime, now: dt.datetime) -> float:
     return (now - then).total_seconds()
-
-
-def _load_elevation(spec: GridSpec) -> list[float] | None:
-    try:
-        saved = json.loads(_ELEVATION_CACHE.read_text())
-        if saved["spec"] == list(astuple(spec)) and len(saved["elevation"]) == len(
-            spec.points()
-        ):
-            return [float(v) for v in saved["elevation"]]
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    return None
-
-
-async def _cell_static(
-    client: httpx.AsyncClient, spec: GridSpec
-) -> tuple[list[float], list[float]]:
-    global _static_cache
-    if _static_cache and _static_cache[0] == spec:
-        return _static_cache[1], _static_cache[2]
-    bortle = cell_bortle(spec)
-    elevation = _load_elevation(spec)
-    if elevation is None:
-        elevation = await fetch_cell_elevation(client, spec.points())
-        try:  # a half-written file fails to load and is simply fetched again
-            _ELEVATION_CACHE.write_text(
-                json.dumps({"spec": list(astuple(spec)), "elevation": elevation})
-            )
-        except OSError:
-            log.warning(
-                "Could not save %s; elevations will be fetched again after a restart.",
-                _ELEVATION_CACHE,
-            )
-    _static_cache = (spec, elevation, bortle)
-    return elevation, bortle
 
 
 async def _build(spec: GridSpec, calibration: Calibration | None) -> None:
@@ -438,12 +443,12 @@ async def _build(spec: GridSpec, calibration: Calibration | None) -> None:
     try:
         async with httpx.AsyncClient() as client:
             sw = await space_weather(client)
-            weather = await fetch_cell_weather(client, spec.points())
-            elevation, bortle = await _cell_static(client, spec)
+            weather = await fetch_cell_weather(client, spec)
+        bortle = await asyncio.to_thread(cell_bortle, spec)
         when = dt.datetime.now(dt.UTC)  # pacing may have taken a while
         # Pure CPU (ephemeris + interpolation per cell): keep it off the event loop.
         _grid_cache = await asyncio.to_thread(
-            compute_grid, spec, sw, weather, elevation, bortle, when, calibration
+            compute_grid, spec, sw, weather, bortle, when, calibration
         )
         _last_failure = None
     except Exception as exc:

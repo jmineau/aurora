@@ -486,8 +486,8 @@ would land in spam and risk the account.
    [Open-Meteo allowance](self-hosting.md#6-know-the-limits) carries), locations
    per recipient (5), confirmation emails per day (50).
 5. **Map area.** The default grid covers North America (27.5–70°N,
-   167.5–52.5°W, 391 cells). Wider coverage costs proportionally more
-   Open-Meteo calls; the cap is 1,000 cells.
+   167.5–52.5°W, 4,830 cells). Wider coverage takes proportionally longer to
+   score (about 7 s on a Raspberry Pi 4 for the default); the cap is 6,000 cells.
 6. **Map tiles.** The prototype uses OpenStreetMap's public tile servers,
    which are meant for light use. For a public site choose a provider with
    terms that fit (several have free tiers) or self-host tiles.

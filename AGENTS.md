@@ -373,7 +373,9 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   hourly forecast per coordinate, reused for an hour. The cycle calls
   `checker.prefetch(locations)` first, so each `check` reads the cache; a
   subscription costs 72 coordinates a day. Reach and nearby use the same cache.
-  The map keeps its own two for six hours, because it is hundreds of cells.
+  The map takes its cloud, water vapour and ground height from one GFS file an
+  hour instead (`factors/gfs.py`), because Open-Meteo counts every cell as a call;
+  only its haze comes from Open-Meteo, at coarse points kept for six hours.
 - A failed refresh falls back to the older forecast while it is under 6 h old and
   covers the hour; the map serves its previous grid as stale instead. The next try
   is a minute later, not at the next check of the cycle. The NOAA

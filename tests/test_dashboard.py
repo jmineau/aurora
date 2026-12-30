@@ -63,6 +63,7 @@ def make_weather(
         fetched_at=when,
         weather=[WeatherResult(cloud, cloud, 0.0, 0.0, 20.0)] * n,
         aod=[0.05] * n,
+        elevation_m=[1500.0] * n,
     )
 
 
@@ -70,10 +71,9 @@ SPEC = grid.GridSpec(40.0, 50.0, 5.0, -120.0, -100.0, 10.0)  # 2 x 2 cells
 
 
 @pytest.fixture
-def web(api, monkeypatch, tmp_path):
+def web(api, monkeypatch):
     """The API client with a 2x2 grid and every upstream replaced by a fake."""
     grid.reset_caches()
-    monkeypatch.setattr(grid, "_ELEVATION_CACHE", tmp_path / "grid_elevation.json")
     public_api.reset_caches()
     for name, value in zip(
         (
@@ -104,9 +104,9 @@ def web(api, monkeypatch, tmp_path):
             raise httpx.ConnectError("NOAA is down")
         return make_sw()
 
-    async def fake_weather(client, points):
+    async def fake_weather(client, spec):
         calls["weather"] += 1
-        return make_weather(len(points), when=dt.datetime.now(dt.UTC))
+        return make_weather(len(spec.points()), when=dt.datetime.now(dt.UTC))
 
     async def fake_elevation(client, points):
         calls["elevation"] += 1
@@ -114,7 +114,7 @@ def web(api, monkeypatch, tmp_path):
 
     monkeypatch.setattr(grid, "space_weather", fake_sw)
     monkeypatch.setattr(grid, "fetch_cell_weather", fake_weather)
-    monkeypatch.setattr(grid, "fetch_cell_elevation", fake_elevation)
+    monkeypatch.setattr(grid, "fetch_elevation", fake_elevation)
     api.calls = calls
     yield api
     grid.reset_caches()
@@ -217,7 +217,6 @@ class TestComputeGrid:
             SPEC,
             make_sw(**sw),
             make_weather(n, cloud, when),
-            [1500.0] * n,
             [3.0] * n,
             when,
         )
@@ -251,7 +250,7 @@ class TestComputeGrid:
         n = len(SPEC.points())
         cirrus = make_weather(n)
         cirrus.weather = [WeatherResult(100.0, 0.0, 0.0, 100.0, 20.0)] * n
-        g = grid.compute_grid(SPEC, make_sw(), cirrus, [1500.0] * n, [3.0] * n, NIGHT)
+        g = grid.compute_grid(SPEC, make_sw(), cirrus, [3.0] * n, NIGHT)
         assert 0 < g.score[1][0] < self._grid().score[1][0]
         assert g.cloud[1][0] == 100  # the cloud layer still shows the total
 
@@ -318,67 +317,6 @@ class TestBatchedFetch:
     def _client(self, handler):
         return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
-    async def test_weather_is_chunked_and_ordered(self):
-        seen = []
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            lats = request.url.params["latitude"].split(",")
-            names = request.url.params["hourly"].split(",")
-            seen.append((request.url.host, len(lats)))
-            body = [
-                {
-                    "hourly": {"time": ["2026-12-10T08:00"]}
-                    | {name: [float(la)] for name in names}
-                }
-                for la in lats
-            ]
-            return httpx.Response(200, json=body if len(body) > 1 else body[0])
-
-        points = [(float(i) / 10, -100.0) for i in range(201)]
-        async with self._client(handler) as client:
-            w = await grid.fetch_cell_weather(client, points)
-            again = await grid.fetch_cell_weather(client, points)
-        assert [n for _, n in seen] == [100, 100, 1, 100, 100, 1]
-        assert (
-            seen[0][0] == "api.open-meteo.com"
-            and seen[-1][0] == "air-quality-api.open-meteo.com"
-        )
-        assert len(seen) == 6  # the second build reads the cache
-        assert [c.cloud_cover for c in w.weather] == [p[0] for p in points]
-        assert w.aod == again.aod == [p[0] for p in points]
-        assert abs(w.fetched_at - dt.datetime.now(dt.UTC)) < dt.timedelta(minutes=1)
-
-    async def test_forecasts_are_kept_for_six_hours(self, monkeypatch):
-        """Hourly, the map alone would use twice Open-Meteo's daily allowance."""
-        clock = [1000.0]
-        monkeypatch.setattr(openmeteo.time, "monotonic", lambda: clock[0])
-        seen = []
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            seen.append(request.url.host)
-            names = request.url.params["hourly"].split(",")
-            hourly = {"time": ["2026-12-10T08:00"]} | {name: [1.0] for name in names}
-            return httpx.Response(200, json={"hourly": hourly})
-
-        async with self._client(handler) as client:
-            await grid.fetch_cell_weather(client, [(40.0, -100.0)])
-            clock[0] += 5 * 3600
-            await grid.fetch_cell_weather(client, [(40.0, -100.0)])
-            assert len(seen) == 2  # cloud and AOD, once each
-            clock[0] += 3600 + 1
-            await grid.fetch_cell_weather(client, [(40.0, -100.0)])
-        assert len(seen) == 4
-
-    async def test_wrong_location_count_is_an_error(self):
-        def handler(request):
-            return httpx.Response(
-                200, json=[{"hourly": {"time": ["t"], "cloud_cover": [1]}}]
-            )
-
-        async with self._client(handler) as client:
-            with pytest.raises(ValueError):
-                await grid.fetch_cell_weather(client, [(1.0, 1.0), (2.0, 2.0)])
-
     async def test_elevation(self):
         def handler(request):
             n = len(request.url.params["latitude"].split(","))
@@ -387,7 +325,7 @@ class TestBatchedFetch:
             )
 
         async with self._client(handler) as client:
-            out = await grid.fetch_cell_elevation(
+            out = await grid.fetch_elevation(
                 client, [(1.0, 1.0), (2.0, 2.0), (3.0, 3.0)]
             )
         assert out == [0.0, 0.0, 1200.0]
@@ -559,14 +497,7 @@ class TestGridEndpoint:
 
         again = web.get("/api/public/grid").json()
         assert again["computed_at"] == d["computed_at"]
-        assert web.calls == {"sw": 1, "weather": 1, "elevation": 1, "fail": False}
-
-    def test_rebuild_reuses_static_inputs(self, web, monkeypatch):
-        web.get("/api/public/grid")
-        monkeypatch.setattr(grid, "GRID_TTL_S", 0)  # every request rebuilds the grid
-        web.get("/api/public/grid")
-        assert web.calls["sw"] == 2
-        assert web.calls["elevation"] == 1
+        assert web.calls == {"sw": 1, "weather": 1, "elevation": 0, "fail": False}
 
     def test_upstream_down_with_nothing_cached_is_503(self, web):
         web.calls["fail"] = True
@@ -592,9 +523,9 @@ class TestGridEndpoint:
 
         gate = asyncio.Event()
 
-        async def slow_weather(client, points):
+        async def slow_weather(client, spec):
             await gate.wait()
-            return make_weather(len(points), when=dt.datetime.now(dt.UTC))
+            return make_weather(len(spec.points()), when=dt.datetime.now(dt.UTC))
 
         monkeypatch.setattr(grid, "fetch_cell_weather", slow_weather)
         monkeypatch.setattr(grid, "_WAIT_COLD_S", 0.05)
@@ -608,24 +539,6 @@ class TestGridEndpoint:
         web.portal.call(gate.set)
         assert web.get("/api/public/grid").status_code == 200
         assert web.calls["sw"] == 1
-
-    def test_elevation_is_kept_on_disk_across_restarts(self, web):
-        web.get("/api/public/grid")
-        assert (
-            json.loads(grid._ELEVATION_CACHE.read_text())["elevation"] == [1500.0] * 4
-        )
-        path = grid._ELEVATION_CACHE
-        grid.reset_caches()  # "restart": memory gone, file kept
-        assert path == grid._ELEVATION_CACHE
-        assert web.get("/api/public/grid").status_code == 200
-        assert web.calls["elevation"] == 1 and web.calls["weather"] == 2
-
-    def test_elevation_file_for_another_grid_is_ignored(self, web):
-        grid._ELEVATION_CACHE.write_text(
-            json.dumps({"spec": [0, 1, 1, 0, 1, 1], "elevation": [9.0]})
-        )
-        web.get("/api/public/grid")
-        assert web.calls["elevation"] == 1
 
     def test_oval(self, web):
         d = web.get("/api/public/oval").json()
@@ -1642,7 +1555,7 @@ class TestSettings:
         assert Settings(_env_file=None, admin_password=ADMIN_PW).admin_enabled is True
 
     def test_grid_is_capped(self):
-        with pytest.raises(ValueError, match="1000 cells"):
+        with pytest.raises(ValueError, match="6000 cells"):
             Settings(_env_file=None, grid_lat_step=0.5, grid_lon_step=0.5)
         with pytest.raises(ValueError):
             Settings(_env_file=None, grid_lat_min=60, grid_lat_max=50)
@@ -1650,7 +1563,7 @@ class TestSettings:
     def test_default_grid_size(self):
         assert (
             len(grid.GridSpec.from_settings(Settings(_env_file=None)).points())
-            == 17 * 23
+            == 42 * 115
         )
 
     def test_admin_router_is_guarded_as_a_whole(self):

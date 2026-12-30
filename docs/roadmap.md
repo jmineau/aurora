@@ -248,8 +248,10 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - [ ] **Horizon raster limits.** ~1 km tile pixels smooth narrow ridges (angles
   read low), and a cell median hides the valley-floor/summit difference.
 - [ ] **Map approximations** (`grid.py` docstring): flat poleward horizon,
-  cell-centre cloud for both lines of sight, median-of-five Bortle. Fine at
-  2.5° × 5°; revisit if the grid gets finer.
+  one mean cloud for both lines of sight, median-of-five Bortle, haze
+  interpolated from points 2.5° × 5° apart. GFS resolves 0.25° (28 km); cells
+  that fine need the scoring to work on many cells at once, since one at a time
+  they would take minutes on a Raspberry Pi.
 - [ ] **Map tiles** come from OpenStreetMap's public servers (light use only),
   darkened with a CSS filter. Pick a provider with fitting
   terms before the site is public.

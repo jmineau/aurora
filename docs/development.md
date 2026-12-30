@@ -42,7 +42,7 @@ spare port with a throwaway database. With no `.env` it is collect-only:
 HOST=127.0.0.1 PORT=8765 DATABASE_URL=sqlite:////tmp/opennight-dev.db uv run opennight serve
 ```
 
-Each cold start costs about 800 Open-Meteo calls for the map grid.
+Each cold start costs about 400 Open-Meteo calls for the map grid.
 
 ## The rules that keep it extensible
 

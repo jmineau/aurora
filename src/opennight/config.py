@@ -127,15 +127,15 @@ class Settings(BaseSettings):
     # The photos a member shares are listed in public.json in that folder, with
     # their place blurred, and shown on the public map and in the gallery.
 
-    # Map grid: cell centres over this box.  Each cell costs Open-Meteo calls
-    # (cloud + AOD) every few hours, so keep it coarse.  The default (North
-    # America, 2.5 x 5 deg) is 391 cells; the cap is 1000.
+    # Map grid: cells over this box.  Each cell costs a few milliseconds of
+    # scoring every 15 minutes while someone looks at the map.  The default
+    # (North America, 1 x 1 deg) is 4830 cells; the cap is 6000.
     grid_lat_min: float = 27.5
     grid_lat_max: float = 70.0
-    grid_lat_step: float = 2.5
+    grid_lat_step: float = 1.0
     grid_lon_min: float = -167.5
     grid_lon_max: float = -52.5
-    grid_lon_step: float = 5.0
+    grid_lon_step: float = 1.0
 
     # ── Persistence ───────────────────────────────────────────────────────────
     database_url: str = "sqlite:///aurora.db"
@@ -254,9 +254,9 @@ class Settings(BaseSettings):
         n = ((self.grid_lat_max - self.grid_lat_min) / self.grid_lat_step) * (
             (self.grid_lon_max - self.grid_lon_min) / self.grid_lon_step
         )
-        if n > 1000:
+        if n > 6000:
             raise ValueError(
-                "The map grid is capped at 1000 cells; use a coarser step or a smaller box."
+                "The map grid is capped at 6000 cells; use a coarser step or a smaller box."
             )
         return self
 

@@ -75,17 +75,16 @@ docker compose restart
 
 ## 3. Set your map area
 
-The dashboard's coarse grid covers North America by default. For another
-region set the box in `.env` (at most 1000 cells; each cell costs Open-Meteo
-calls every six hours), for example northern Europe:
+The dashboard's grid covers North America by default. For another
+region set the box in `.env` (at most 6000 cells), for example northern Europe:
 
 ```ini
 GRID_LAT_MIN=50
 GRID_LAT_MAX=72
-GRID_LAT_STEP=2
+GRID_LAT_STEP=1
 GRID_LON_MIN=-12
 GRID_LON_MAX=34
-GRID_LON_STEP=4
+GRID_LON_STEP=1
 ```
 
 The oval summary in the bottom bar is for the northern hemisphere only.
@@ -156,8 +155,8 @@ ingress:
 
 - **Weather data** comes from [Open-Meteo](https://open-meteo.com/)'s free API:
   10,000 calls a day per IP address, for non-commercial use. A subscription
-  uses about 72 a day, the default map about 3,200 while people are looking at
-  it, each new point someone clicks 8, and each "Best
+  uses about 72 a day, the default map about 1,600 (for haze) while people are
+  looking at it, each new point someone clicks 8, and each "Best
   spots within 3 h" search about 150 (twice that in a new area without the
   elevation raster). Visitors together get at most 500 point checks and 30
   searches a day, and none once the server has made 7,000 calls in 24 hours or
@@ -165,6 +164,9 @@ ingress:
   With a busy dashboard about 40 subscribers fit; with a quiet one, about 100.
   A subscription with a drive limit uses about 150 an hour more on a night when
   the aurora could be seen from its area.
+- **The map's cloud** comes from NOAA's
+  [GFS](https://nomads.ncep.noaa.gov/), one file of about 1 MB an hour while
+  people are looking at the map. It needs no key.
 - **Drive times and the road check** for subscriptions with a drive limit come
   from the [OSRM](https://project-osrm.org/) project's public demo server: for
   non-commercial use, at most one request a second, with no promise that it is

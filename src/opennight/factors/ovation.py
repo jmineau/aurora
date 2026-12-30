@@ -94,11 +94,26 @@ def sample_poleward_profile(
     distances: list[float],
 ) -> list[tuple[float, float]]:
     """OVATION probability at each poleward ground point (pure; no I/O)."""
-    bearing = geometry.geomagnetic_pole_bearing(lat, lon)
-    points = [geometry.destination_point(lat, lon, bearing, d) for d in distances]
-    query = np.array([[plon % 360.0, plat] for plat, plon in points])
-    probs = np.clip(interp(query), 0.0, 100.0)
-    return list(zip(distances, (float(p) for p in probs), strict=True))
+    return sample_poleward_profiles(interp, [(lat, lon)], distances)[0]
+
+
+def sample_poleward_profiles(
+    interp: RegularGridInterpolator,
+    points: list[tuple[float, float]],
+    distances: list[float],
+) -> list[list[tuple[float, float]]]:
+    """``sample_poleward_profile`` of many points; one interpolation serves them all."""
+    query = []
+    for lat, lon in points:
+        bearing = geometry.geomagnetic_pole_bearing(lat, lon)
+        for d in distances:
+            plat, plon = geometry.destination_point(lat, lon, bearing, d)
+            query.append((plon % 360.0, plat))
+    probs = np.clip(interp(np.array(query)), 0.0, 100.0)
+    return [
+        list(zip(distances, map(float, row), strict=True))
+        for row in probs.reshape(len(points), len(distances))
+    ]
 
 
 async def fetch_ovation(

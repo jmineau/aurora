@@ -109,7 +109,7 @@ filled in: see [Channels](https://docs.opennight.app/channels.html) and
 
 Elevation data: Mapzen terrain tiles on the AWS Open Data registry (SRTM,
 GMTED2010, ETOPO1 and others; see <https://github.com/tilezen/joerd/blob/master/docs/attribution.md>).
-Weather: Open-Meteo (CC BY 4.0). Aurora and Kp: NOAA SWPC. Maps and place search:
+Weather: Open-Meteo (CC BY 4.0) and NOAA NCEP (GFS). Aurora and Kp: NOAA SWPC. Maps and place search:
 OpenStreetMap. Light pollution: NASA Earth Observatory, Earth at Night 2016 (VIIRS night lights).
 Meteor showers: the International Meteor Organization's 2026 calendar. Stars: the
 Bright Star Catalogue, 5th edition, with names from the IAU (CC BY).

@@ -213,9 +213,7 @@ async def sites_near(
             for p in missing
         )
     elif missing:
-        metres = await grid.fetch_cell_elevation(
-            client, [(p.lat, p.lon) for p in missing]
-        )
+        metres = await grid.fetch_elevation(client, [(p.lat, p.lon) for p in missing])
         _elevation.update((p.key, m) for p, m in zip(missing, metres, strict=False))
 
     overhead = await weather_module.fetch_overhead(
