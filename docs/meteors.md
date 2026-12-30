@@ -66,6 +66,10 @@ The sky's brightness:
   factor is set to 1.56 so that a natural sky (22.0 mag/arcsec²) gives 6.5, the
   magnitude ZHR is defined for; Crumey gives 1.4 to 2.4 for people.
 
+The [sky chart](sky-chart.md) takes its faintest star from the same model
+(`src/opennight/public/limiting_magnitude.py`), so both pages give the same
+number for a place and a moment.
+
 The showers are the Quadrantids, Lyrids, Eta Aquariids, Southern Delta
 Aquariids, Perseids, Orionids, Southern and Northern Taurids, Leonids, Geminids
 and Ursids, with the values of the International Meteor Organization's

@@ -47,6 +47,10 @@ because the planet elements were fitted to those years.
 
 ## The faintest star
 
+The model is the one the [meteor page](meteors.md) uses
+(`src/opennight/public/limiting_magnitude.py`), so both pages give the same
+number for a place and a moment.
+
 1. The light pollution map gives a Bortle class, and the table that made the
    map gives the brightness of the moonless sky overhead for it (22.0
    mag/arcsec² for class 1, 17.5 for class 9). Without the map the server
@@ -54,12 +58,17 @@ because the planet elements were fitted to those years.
 2. Moonlight is added with the model of Krisciunas and Schaefer (1991, PASP
    103, 1033), for the sky overhead, with 0.2 magnitudes of extinction per air
    mass. The authors give its error as 8 to 23 %.
-3. The brightness becomes the faintest star a typical observer sees with
-   Crumey's approximations (2014, MNRAS 442, 2600): 5.0 at 18.5 mag/arcsec²,
-   6.0 at 21.5.
-4. In twilight there is no model. The limit follows straight lines through
-   magnitude −2.5 at sunset, 1.5 at the end of civil twilight and 4.5 at the
-   end of nautical twilight.
+3. Twilight is added as Patat and others (2006, A&A 455, 385) measured it
+   overhead with the sun 5° to 15° below the horizon, less its own night
+   level: it adds nothing once the sun is 16° down. With the sun higher than
+   5° down the fit is used beyond its measurements, so the limit in civil
+   twilight and by day is a rough guide.
+4. The summed brightness becomes the faintest star with Crumey's
+   approximations (2014, MNRAS 442, 2600), for an observer who reaches
+   magnitude 6.5 under a natural sky of 22.0 mag/arcsec²: 5.3 at 18.5
+   mag/arcsec², 6.3 at 21.5. That is the observer a meteor shower's rate is
+   defined for, and 0.27 magnitudes more than Crumey's typical one, inside
+   the range he gives for people.
 
 It is one number for the whole sky. Near the moon, near the horizon and
 through haze or thin cloud you see less. The moon counts in full from the
