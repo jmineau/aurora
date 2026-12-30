@@ -85,7 +85,7 @@ class TestLimitingMagnitudes:
 
 
 class TestThePagesAgree:
-    """The meteor page and the sky chart give the same faintest star for a place and a moment."""
+    """The meteor page and the sky chart agree on the faintest star for a place and a moment, to about 0.1."""
 
     @pytest.mark.parametrize(
         "place, now",

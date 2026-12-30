@@ -70,8 +70,9 @@ factor. The formulas are in [scoring-model.md](docs/scoring-model.md).
   multiplies it by the sine of the radiant's altitude, by `r^(LM - 6.5)` and by
   the clear part of the sky (the effective opaque cloud cover again), with the
   limiting magnitude LM from the summed brightness of sky glow, moonlight and
-  twilight ([meteors.md](docs/meteors.md)). The sky chart shows the same LM:
-  both call `public/limiting_magnitude.py`, and neither keeps a copy of it.
+  twilight ([meteors.md](docs/meteors.md)). The sky chart takes its LM from
+  the same model: both call `public/limiting_magnitude.py`, and neither keeps
+  a copy of it.
   Its observer reaches 6.5 under a natural sky, which ZHR needs. The shower
   table is the IMO's working list: change a value only from a source, and name
   it. A peak is a solar longitude, never a stored date.

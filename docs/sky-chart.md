@@ -48,8 +48,12 @@ because the planet elements were fitted to those years.
 ## The faintest star
 
 The model is the one the [meteor page](meteors.md) uses
-(`src/opennight/public/limiting_magnitude.py`), so both pages give the same
-number for a place and a moment.
+(`src/opennight/public/limiting_magnitude.py`). The two pages work out the
+height of the sun and the moon with different code: the meteor page lifts the
+sun by refraction, and the chart lowers the moon by its parallax. So they
+agree to about 0.1 magnitudes, except in the minutes the moon is within a
+degree of the horizon (up to about 0.8 apart: one page has it up, the other
+not) and with the sun within 5° of the horizon (about 0.3).
 
 1. The light pollution map gives a Bortle class, and the table that made the
    map gives the brightness of the moonless sky overhead for it (22.0
@@ -60,15 +64,19 @@ number for a place and a moment.
    mass. The authors give its error as 8 to 23 %.
 3. Twilight is added as Patat and others (2006, A&A 455, 385) measured it
    overhead with the sun 5° to 15° below the horizon, less its own night
-   level: it adds nothing once the sun is 16° down. With the sun higher than
-   5° down the fit is used beyond its measurements, so the limit in civil
-   twilight and by day is a rough guide.
+   level: it adds nothing once the sun is 16° down. The measurements are from
+   a site 2,600 m up. With the sun higher than 5° down the fit is used beyond
+   them, so the limit in civil twilight is a rough guide. With the sun up the
+   number means nothing, and the page does not show it.
 4. The summed brightness becomes the faintest star with Crumey's
    approximations (2014, MNRAS 442, 2600), for an observer who reaches
    magnitude 6.5 under a natural sky of 22.0 mag/arcsec²: 5.3 at 18.5
    mag/arcsec², 6.3 at 21.5. That is the observer a meteor shower's rate is
    defined for, and 0.27 magnitudes more than Crumey's typical one, inside
-   the range he gives for people.
+   the range he gives for people. The approximations were fitted to skies of
+   18 to 22 mag/arcsec². A city sky and a bright moon are outside that, and
+   so is twilight from the sun 10° down, where twilight alone is brighter
+   than 18: the limit is an extrapolation there.
 
 It is one number for the whole sky. Near the moon, near the horizon and
 through haze or thin cloud you see less. The moon counts in full from the

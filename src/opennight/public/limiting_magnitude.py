@@ -3,8 +3,12 @@ The faintest star the naked eye sees at the zenith: one model for the meteor pag
 
 The brightness of the sky overhead is three lights added together, the sky
 glow of the place, moonlight and twilight, and Crumey's lines turn the sum
-into a magnitude (``limiting_magnitudes``).  Both pages call it, so the same
-place and moment give the same number on both.
+into a magnitude (``limiting_magnitudes``).  Both pages call it, each with
+the sun and the moon where its own code puts them (the meteor page: astral,
+with refraction for the sun and no parallax for the moon).  So their numbers
+agree to about 0.1 magnitudes, and less well with the moon within a degree of
+the horizon (up to about 0.8: it counts in full on the page that has it up)
+or the sun within 5° of it (about 0.3).
 
 What is assumed:
 
@@ -15,11 +19,14 @@ What is assumed:
   for people, and F = 2 (0.27 magnitudes less) for a typical one.
 * **The lights add** as luminance at the zenith.  It is one number for the
   whole sky: near the moon and near the horizon the sky is brighter.
-* **Twilight** was measured for the sun 5° to 15° below the horizon (Patat et
-  al. 2006).  With the sun higher the fit is used beyond its measurements: a
-  rough guide.  No meteors are counted there (``meteors.DARK_SUN_ALT``).
-* **Crumey's lines** were fitted to 18 to 22 mag/arcsec².  Under a city sky, a
-  bright moon or twilight they are an extrapolation.
+* **Twilight** was measured for the sun 5° to 15° below the horizon, at a site
+  2,600 m up (Patat et al. 2006).  With the sun higher the fit is used beyond
+  its measurements: a rough guide.  No meteors are counted there
+  (``meteors.DARK_SUN_ALT``).  The fit is a parabola, so with the sun up the
+  number means nothing (-6 with the sun 10° up, -174 at the zenith).
+* **Crumey's lines** were fitted to 18 to 22 mag/arcsec².  Under a city sky or
+  a bright moon they are an extrapolation, and in twilight from the sun 10°
+  down, where twilight alone is brighter than 18.
 
 Everything here is calculation: no network, no FastAPI, no database.
 """
