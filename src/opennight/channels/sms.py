@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 # Twilio also enforces STOP itself and blocks sends to a stopped number; acting
 # on them here keeps our subscription records honest.
 OPT_OUT_KEYWORDS = frozenset(
-    {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"}
+    {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "REVOKE", "OPTOUT"}
 )
 OPT_IN_KEYWORDS = frozenset({"START", "UNSTOP"})
 # "YES" is also an opt-in keyword, but it is our "saw it" reply too: it only

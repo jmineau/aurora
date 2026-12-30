@@ -56,14 +56,40 @@ _ASCII_SUBS = {
     "”": '"',
     "…": "...",
     "×": "x",
+    # Letters of their own, which NFKD leaves whole and the ASCII step would drop.
+    "ø": "o",
+    "Ø": "O",
+    "æ": "ae",
+    "Æ": "Ae",
+    "œ": "oe",
+    "Œ": "Oe",
+    "ð": "d",
+    "Ð": "D",
+    "þ": "th",
+    "Þ": "Th",
+    "ß": "ss",
+    "ẞ": "SS",
+    "ł": "l",
+    "Ł": "L",
+    "đ": "d",
+    "Đ": "D",
+    "ı": "i",
+    "ŋ": "n",
+    "Ŋ": "N",
+    "ŧ": "t",
+    "Ŧ": "T",
+    "ħ": "h",
+    "Ħ": "H",
 }
 
 
 def to_compact_text(text: str, limit: int = MAX_CHARS) -> str:
     """Single line of ASCII ∩ GSM-7 basic characters, hard-capped at *limit*."""
+    # NFKD first: it takes the accent off a letter such as ǿ and leaves the ø.
+    text = unicodedata.normalize("NFKD", text)
     for src, dst in _ASCII_SUBS.items():
         text = text.replace(src, dst)
-    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    text = text.encode("ascii", "ignore").decode("ascii")
     text = re.sub(r"\s+", " ", text)
     text = "".join(c for c in text if c in _COMPACT_CHARS).strip()
     return text[:limit].rstrip()

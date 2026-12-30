@@ -40,13 +40,12 @@ import email.message
 import email.policy
 import email.utils
 import functools
-import html
 import imaplib
 import logging
-import re
 import ssl
 from collections.abc import Callable
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from typing import cast
 
 import httpx
@@ -93,10 +92,6 @@ def message_text(msg: email.message.Message) -> str:
     """Plain-text body of an email (HTML stripped if there is no text part)."""
     if isinstance(msg, email.message.EmailMessage):
         part = msg.get_body(preferencelist=("plain", "html"))
-        if part is None:
-            return ""
-        content = part.get_content()
-        subtype = part.get_content_subtype()
     else:  # compat32 Message
         part = next(
             (
@@ -106,19 +101,54 @@ def message_text(msg: email.message.Message) -> str:
             ),
             None,
         )
-        if part is None:
-            return ""
-        payload = cast(bytes, part.get_payload(decode=True) or b"")
+    if part is None:
+        return ""
+    payload = cast(bytes, part.get_payload(decode=True) or b"")
+    try:
         content = payload.decode(part.get_content_charset() or "utf-8", "replace")
-        subtype = part.get_content_subtype()
-    if subtype == "html":
-        # Keep hrefs visible so the reply link survives tag stripping.
-        content = re.sub(
-            r"""<a\s[^>]*href=["']([^"']+)["'][^>]*>""", r" \1 ", content, flags=re.I
-        )
-        content = re.sub(r"<(br|/p|/div)[^>]*>", "\n", content, flags=re.I)
-        content = html.unescape(re.sub(r"<[^>]+>", " ", content))
+    except (LookupError, ValueError):
+        # A charset Python does not know (unknown-8bit) or cannot read text with (idna).
+        content = payload.decode("utf-8", "replace")
+    if part.get_content_subtype() == "html":
+        reader = _HtmlText()
+        reader.feed(content)
+        reader.close()
+        content = "".join(reader.text)
     return content.strip()
+
+
+class _HtmlText(HTMLParser):
+    """
+    The text of an HTML mail, read in one pass.
+
+    A link keeps its href, so the reply link is still in the text; br, /p and
+    /div end a line; what is inside head, style, title or script is left out,
+    because it is not the message and comes before it.
+    """
+
+    _NOT_TEXT = frozenset({"head", "style", "title", "script"})
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.text: list[str] = []
+        self._inside = 0  # how many _NOT_TEXT elements are open
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self._NOT_TEXT:
+            self._inside += 1
+        elif tag == "body":
+            self._inside = 0  # a head that was never closed ends here
+        href = dict(attrs).get("href") if tag == "a" else None
+        self.text.append(f" {href} " if href else "\n" if tag == "br" else " ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self._NOT_TEXT:
+            self._inside = max(self._inside - 1, 0)
+        self.text.append("\n" if tag in ("p", "div") else " ")
+
+    def handle_data(self, data: str) -> None:
+        if not self._inside:
+            self.text.append(data)
 
 
 # ── Processing one message ────────────────────────────────────────────────────

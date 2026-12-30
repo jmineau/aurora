@@ -433,7 +433,6 @@ form.place { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20
 .file-btn input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip-path: inset(50%); }
 .file-btn:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .file-btn:has(input:disabled) { opacity: .55; cursor: default; }
-#photo-remove:disabled { opacity: .55; cursor: default; }
 .share-box { flex-basis: 100%; margin: 12px 0 4px; }
 .share-box label { display: flex; align-items: center; gap: 6px; }
 .share-box input { margin: 0; }

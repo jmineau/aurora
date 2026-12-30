@@ -60,6 +60,30 @@ def make_sw(kp: float = 6.33, **kw) -> grid.SpaceWeather:
     )
 
 
+def make_mlat_sw(
+    low_mlat: float,
+    high_mlat: float,
+    kp: float = 3.0,
+    when: dt.datetime = NIGHT,
+    prob: float = 80.0,
+) -> grid.SpaceWeather:
+    """A synthetic OVATION grid with *prob* in a geomagnetic-latitude band."""
+    coords = [
+        [lon, lat, prob]
+        for lon in range(0, 360)
+        for lat in range(30, 86)
+        if low_mlat
+        <= abs(geometry.geomagnetic_latitude(lat, lon if lon < 180 else lon - 360))
+        <= high_mlat
+    ]
+    return grid.SpaceWeather(
+        interp=_build_interpolator({"coordinates": coords}),
+        observation_time=when,
+        forecast_time=when,
+        kp=kp,
+    )
+
+
 def make_weather(
     n: int, cloud: float = 0.0, when: dt.datetime = NIGHT
 ) -> grid.CellWeather:
@@ -294,6 +318,27 @@ class TestComputeGrid:
         )
         assert g.score[1][0] == round(compute_score(bundle, settings).visibility_score)
 
+    def test_cells_poleward_of_oval_see_equatorward_aurora(self):
+        """Map cells poleward of the oval see it toward the equator at any latitude (#73)."""
+        polar_night = dt.datetime(2026, 12, 15, 22, 0, tzinfo=dt.UTC)
+        # Longyearbyen (mlat ~75.2°) with an 80 % band at mlat 64–69.
+        sw = make_mlat_sw(64.0, 69.0, kp=3.0, when=polar_night)
+        polar_spec = grid.GridSpec(77.22, 79.22, 2.0, 14.65, 16.65, 2.0)
+        g = grid.compute_grid(
+            polar_spec, sw, make_weather(1, 0.0, polar_night), [2.0], polar_night
+        )
+        assert g.aurora[0][0] > 30
+        assert g.score[0][0] > 10
+
+        # Edmonton (mlat ~60.1°) during a major storm (80 % band at mlat 50–58).
+        storm_sw = make_mlat_sw(50.0, 58.0, kp=7.0, when=NIGHT)
+        edmonton_spec = grid.GridSpec(52.55, 54.55, 2.0, -114.49, -112.49, 2.0)
+        g_storm = grid.compute_grid(
+            edmonton_spec, storm_sw, make_weather(1, 0.0, NIGHT), [3.0], NIGHT
+        )
+        assert g_storm.aurora[0][0] == 80
+        assert g_storm.score[0][0] > 40
+
 
 class TestFineScore:
     """The 28 km score, against the functions that score one place."""
@@ -384,6 +429,54 @@ class TestFineScore:
 
     def test_a_server_without_the_raster_has_a_value_for_each_cell(self):
         assert grid.cell_bortle(SPEC) == [3.0] * 4
+
+    def test_equatorward_node_uses_overhead_cloud_not_poleward(self):
+        """A fine node seeing an equatorward oval ignores cloud 60 km behind it."""
+        # Edmonton box (52–55°N, -115 to -112°E) poleward of a 50–58° mlat storm band.
+        spec = grid.GridSpec(52.0, 55.0, 1.5, -115.0, -112.0, 1.5)
+        sw = make_mlat_sw(50.0, 58.0, kp=7.0, when=NIGHT)
+        # Clear at/south of 53.0°N, 100 % low stratus strictly north of 53.0°N
+        # (so cell centre 52.75°N is clear overhead, while 60 km poleward is overcast).
+        lats, lons = np.arange(52.0, 55.1, 0.25), np.arange(245.0, 248.1, 0.25)
+        lat_grid = np.repeat(lats[:, None], lons.size, axis=1)
+        low = np.where(lat_grid > 53.0, 100.0, 0.0)
+        zero = np.zeros_like(lat_grid)
+        gfs = GfsFields(
+            NIGHT, lats, lons, low, zero, zero, low, zero + 20.0, zero + 700.0
+        )
+        n = len(spec.points())
+        weather = dataclasses.replace(make_weather(n, 0.0, NIGHT), gfs=gfs)
+        g = grid.compute_grid(spec, sw, weather, [3.0] * n, NIGHT)
+
+        # Exact cell centre: nothing is interpolated between coarse cells.
+        lat, lon = 52.75, -114.25
+        i, j = g.fine.lats.index(lat), g.fine.lons.index(lon)
+        assert g.fine.cloud[i][j] == 0
+        height_m = settings.aurora_emission_km * 1000.0
+        pole, eq = ovation.sample_profiles(
+            sw.interp, [(lat, lon)], geometry.sample_distances(height_m)
+        )[0]
+        visible, _, eq_won = geometry.best_visible_aurora(
+            pole, eq, horizon_deg=0.0, height_m=height_m
+        )
+        assert eq_won is True
+        bundle = FactorBundle(
+            ovation_prob=visible,
+            kp_index=7.0,
+            cloud_cover=0.0,
+            aod=0.05,
+            elevation_m=700.0,
+            moon_illumination=fetch_moon(NIGHT, lat, lon).effective_illumination,
+            bortle=3.0,
+            pwv_mm=20.0,
+            horizon_deg=0.0,
+            lat=lat,
+            lon=lon,
+            when=NIGHT,
+        )
+        expected = round(compute_score(bundle, settings).visibility_score)
+        assert expected > 40
+        assert g.fine.score[i][j] == expected
 
 
 class TestOvalSummary:
@@ -1796,6 +1889,23 @@ class TestNearby:
         assert max(s["aurora"] for s in low) == 0
         assert max(s["aurora"] for s in high) > 0
 
+    def test_high_latitude_sites_see_equatorward_oval(self, near, monkeypatch):
+        """Nearby sites poleward of the oval still report equatorward aurora (#73)."""
+        sw = make_mlat_sw(64.0, 69.0, kp=3.0, when=NIGHT)
+
+        async def _sw(client):
+            return sw
+
+        monkeypatch.setattr(grid, "space_weather", _sw)
+        try:
+            r = near.get("/api/public/nearby", params={"lat": 78.22, "lon": 15.65})
+            assert r.status_code == 200, r.text
+            sites = r.json()["sites"]
+            assert sites
+            assert max(s["aurora"] for s in sites) > 30
+        finally:
+            nearby.reset_caches()
+
     def test_fine_grid_with_every_layer_and_drive_times(self, near):
         r = near.get("/api/public/nearby", params={"lat": 41.74, "lon": -111.83})
         assert r.status_code == 200, r.text
@@ -2361,6 +2471,137 @@ def test_cloud_falls_back_to_the_cells_when_an_hour_does_not_load():
     )
     assert seen.pop("said").startswith("The cloud map did not answer.")
     assert seen == {"drawn": [0, 1], "off": True}
+
+
+# As much of an element as the pages' scripts use here: its text and what was put in it.
+_ELEMENTS = """
+function node() {
+  return { kids: [], hidden: false, text: "", appendChild(k) { this.kids.push(k); },
+    scrollIntoView() {},
+    set textContent(t) { this.text = t; this.kids = []; }, get textContent() { return this.text; } };
+}
+var els = {};
+function $(id) { return els[id] || (els[id] = node()); }
+function el(tag, cls, text) { var n = node(); n.textContent = text; return n; }
+"""
+
+
+def test_best_spots_say_when_they_were_scored_and_leave_a_map_that_moved_on():
+    """Left open, the tab drew the scores of 8 PM into a map updated at 11 PM."""
+    js = (common.STATIC_DIR / "dashboard.js").read_text()
+    # Dropped where a new map arrives, before it is drawn around the old cells.
+    assert js.count("        dropOldNear();\n        drawAll(); showUpdated();") == 1
+    near = js[
+        js.index("  function showNear(origin)") : js.index("  function clearPoint()")
+    ]
+    seen = _run_node(
+        _ELEMENTS + "function clock(iso) { return '<' + iso + '>'; }"
+        "function coord(lat, lon) { return lat + ', ' + lon; }"
+        "var drawn = 0; function drawGrid() { drawn++; } function drawNear() {}"
+        "function getJSON() { return new Promise(function () {}); }"
+        "function at(min) { return new Date(Date.now() - min * 60000).toISOString(); }"
+        "function said() { return $('near').kids.map(function (k) { return k.text; }); }"
+        "var scored = at(29), old = { computed_at: scored, lat: 41.7, lon: -111.8, sites: [] };"
+        "var state = { point: {}, near: old };"
+        + near
+        + "showNear('Logan'); var out = { title: $('near-title').text === "
+        "'Best within 3 h of Logan, scored at <' + scored + '>' };"
+        "dropOldNear(); out.kept = state.near !== null;"
+        "old.computed_at = at(31); dropOldNear();"
+        "out.near = state.near; out.hidden = $('near-sec').hidden; out.said = said();"
+        # Searched again before the old answer was dropped, and a new map comes meanwhile.
+        "state.near = old; loadNear(41.7, -111.8, 'Logan'); out.forgotten = state.near;"
+        "out.drawn = drawn; dropOldNear(); out.searching = said();"
+        "console.log(JSON.stringify(out));"
+    )
+    (said,) = seen.pop("said")
+    assert said.startswith("Too old to show") and "score the area again" in said
+    assert seen.pop("searching") == ["Scoring the area around 41.7, -111.8…"]
+    assert seen == {
+        "title": True,
+        "kept": True,
+        "near": None,
+        "hidden": False,
+        "forgotten": None,
+        "drawn": 1,  # without the cells of the answer before
+    }
+
+
+def test_the_meteor_page_asks_again_when_seen_an_hour_later():
+    """It never loaded again: the next day it still told of last night."""
+    js = (common.STATIC_DIR / "meteors.js").read_text()
+    place = js[js.index("  var asked = 0;") : js.index("  // The same search as")]
+    seen = _run_node(
+        _ELEMENTS + "var calls = [], waiting = [], on = {}, kept = 0, now = 1e12, zone;"
+        "Date.now = () => now;"
+        "var document = { hidden: false, addEventListener: (e, f) => { on[e] = f; } };"
+        "var history = { replaceState() { kept++; } }, lastPlace = { set() { kept++; } };"
+        "function getJSON(url) { calls.push(url);"
+        " return new Promise((ok, no) => waiting.push({ ok, no })); }"
+        "function showTonight() { $('tonight').hidden = false; }"
+        "var tick = () => new Promise(done => setTimeout(done));"
+        "$('tonight').hidden = $('showers-sec').hidden = true;"
+        + place
+        + "(async function () {"
+        "show(40.76, -111.89, 'Salt Lake City');"
+        "waiting.shift().ok({ timezone: null, showers: [] }); await tick();"
+        "now += 59 * 60000; on.visibilitychange();"  # too soon
+        "now += 2 * 60000; document.hidden = true; on.visibilitychange();"
+        "var out = { hidden: calls.length }, chosen = choice;"
+        "document.hidden = false; on.visibilitychange();"
+        # Nobody chose a place: a lookup that waits still counts, and nothing is said.
+        "out.quiet = choice === chosen; out.said = [$('message').text];"
+        "on.visibilitychange(); out.once = calls.length;"  # asked a moment ago
+        # No signal at a dark site: what is shown stays, and the next look asks again.
+        "waiting.shift().no(new Error('offline')); await tick();"
+        "out.said.push($('message').text);"
+        "out.shown = !$('tonight').hidden && !$('showers-sec').hidden;"
+        "on.visibilitychange(); out.calls = calls; out.kept = kept;"
+        "console.log(JSON.stringify(out)); })();"
+    )
+    assert seen == {
+        "hidden": 1,
+        "quiet": True,
+        "said": ["Showing Salt Lake City."] * 2,
+        "once": 2,
+        "shown": True,
+        "calls": ["/api/public/meteors?lat=40.8&lon=-111.9"] * 3,
+        "kept": 2,  # the address bar and the kept place are written once
+    }
+
+
+def test_the_meteor_page_dates_its_night():
+    """A night has the date of its evening, in the place's zone, after midnight too."""
+    js = (common.STATIC_DIR / "meteors.js").read_text()
+    words = js[js.index("  var zone = null;") : js.index("  // A rate is an estimate")]
+    tonight = js[
+        js.index("  function showTonight(d)") : js.index("  // ── Each shower")
+    ]
+    seen = _run_node(
+        _ELEMENTS
+        + "function drawNight() {}"
+        + words
+        + tonight
+        + "zone = 'America/Denver';"  # seven hours behind UTC in winter
+        "function title(first, now) { showTonight({ showers: [], cloud_forecast: true,"
+        " bortle: 4, hours: first ? [{ time: first, sun_alt: -30, rate: 0 }] : [],"
+        " computed_at: now }); return $('tonight-title').text; }"
+        # Noon there on a day is that day in any language of the machine.
+        "function noon(date) { return 'Tonight, ' + day(date + 'T19:00:00Z'); }"
+        "console.log(JSON.stringify({"
+        " evening: title('2026-12-31T04:00:00Z') === noon('2026-12-30'),"  # 9 PM
+        " late: title('2026-12-31T08:00:00Z') === noon('2026-12-30'),"  # 1 AM
+        " next: title('2027-01-01T01:00:00Z') === noon('2026-12-31'),"  # 6 PM
+        " midnight_sun: title(null, '2026-12-31T04:00:00Z') === noon('2026-12-30'),"
+        " differ: noon('2026-12-30') !== noon('2026-12-31') }));"
+    )
+    assert seen == {
+        "evening": True,
+        "late": True,
+        "next": True,
+        "midnight_sun": True,  # today's date where the sun does not set
+        "differ": True,
+    }
 
 
 def test_the_installed_app_is_dark(api):

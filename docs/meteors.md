@@ -16,7 +16,9 @@ names what takes the most away.
 - **Tonight**: the expected meteors an hour from all active showers, as bars,
   with the height of the main shower's radiant and of the moon, twilight, and
   the cloud forecast. The best hour is named. A table under the chart has the
-  same numbers.
+  same numbers. The heading has the date of the night's evening, after
+  midnight too, and a tab you come back to after an hour works the night out
+  again; if that gets no answer, what was shown stays.
 - **Each shower**: the ZHR and the rate in the best hour within a day of the
   peak, and when that hour is. Under "Details": its activity dates, the peak at
   the place's clock, where the radiant stands in the best hour, the moon, and a factor for each thing that lowers the rate. For
@@ -65,6 +67,13 @@ The sky's brightness:
   pair of straight-line approximations, his equations 90 and 91. The observer
   factor is set to 1.56 so that a natural sky (22.0 mag/arcsec²) gives 6.5, the
   magnitude ZHR is defined for; Crumey gives 1.4 to 2.4 for people.
+
+The [sky chart](sky-chart.md) takes its faintest star from the same model
+(`src/opennight/public/limiting_magnitude.py`). The two pages work out the
+height of the sun and the moon with different code, so they agree to about 0.1
+magnitudes, except in the minutes the moon is within a degree of the horizon
+(up to about 0.8 apart: one page has it up, the other not) and with the sun
+within 5° of the horizon (about 0.3).
 
 The showers are the Quadrantids, Lyrids, Eta Aquariids, Southern Delta
 Aquariids, Perseids, Orionids, Southern and Northern Taurids, Leonids, Geminids
