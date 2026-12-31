@@ -98,8 +98,8 @@ The page and its model: [Meteor showers](meteors.md).
 - [ ] **Alerts** for a shower's peak night at a subscriber's place. The alert
   text says "aurora" today and the threshold is an aurora score, so this needs
   its own text and its own setting.
-- [ ] **Browser check.** The page was written without a browser: the chart, the
-  phone layout and a screen reader are untried.
+- [ ] **Browser check.** The chart and the list were looked at in Firefox, at the
+  width of a computer and of a phone. A real phone and a screen reader are untried.
 - [ ] **No check against counts.** The rates were never compared with what
   observers reported for a place and night (the IMO's visual database has
   such counts).

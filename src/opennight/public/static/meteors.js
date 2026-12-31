@@ -42,8 +42,6 @@
   }
   function about(rate) { return rate < 1 ? "fewer than 1 an hour" : "about " + rounded(rate) + " an hour"; }
   function compass(az) { return ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][Math.round(az / 45) % 8]; }
-  // Said only before a shower starts, which is days before its peak.
-  function inDays(iso) { return "peak in " + Math.round((new Date(iso) - Date.now()) / 86400000) + " days"; }
 
   var LIMITS = {
     radiant: "a low radiant", lp: "light pollution", moon: "moonlight",
@@ -69,57 +67,86 @@
     var box = $("night-chart"), hours = d.hours;
     box.textContent = "";
     var dark = hours.some(function (h) { return h.sun_alt <= -6; });
-    $("night-key").hidden = $("night-details").hidden = !dark;
+    $("night-guide").hidden = $("night-details").hidden = !dark;
     if (!dark) return;
 
-    var W = 400, H = 190, L = 26, R = 28, T = 16, B = 22, n = hours.length;
-    var w = (W - L - R) / n, plotH = H - T - B;
+    // One unit is one pixel, so the words keep their size on a phone and a wide screen.
+    // Three rows over the same hours, each with its own scale.
+    var L = 62, R = 54, W = Math.max(280, box.clientWidth), n = hours.length, w = (W - L - R) / n;
+    var RATE = { y: 46, h: 70 }, ALT = { y: 158, h: 120 }, CLOUD = { y: 318, h: 24 }, H = 366;
     var top = Math.max(5, Math.max.apply(null, hours.map(function (h) { return h.rate; })));
     top = top <= 10 ? Math.ceil(top / 5) * 5 : top <= 50 ? Math.ceil(top / 10) * 10 : Math.ceil(top / 50) * 50;
     var x = function (i) { return L + i * w; };
-    var yRate = function (v) { return T + plotH * (1 - v / top); };
-    var yAlt = function (a) { return T + plotH * (1 - a / 90); };
+    var yRate = function (v) { return RATE.y + RATE.h * (1 - v / top); };
+    var yAlt = function (a) { return ALT.y + ALT.h * (1 - a / 90); };
     var best = hours.reduce(function (a, h) { return h.rate > a.rate ? h : a; }, hours[0]);
     var chart = svg("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": $("tonight-text").textContent });
+    function add(tag, attrs, title) { chart.appendChild(svg(tag, attrs, title)); }
+    function words(text, x, y, anchor, cls) {
+      var t = svg("text", { x: x, y: y, "text-anchor": anchor, "class": cls || "" });
+      t.textContent = text;
+      chart.appendChild(t);
+    }
 
+    // Twilight behind all three: none from 16 degrees down, full where no meteors are counted.
+    var from = null;
     hours.forEach(function (h, i) {
-      // Twilight behind the bars: none from 16 degrees down, full where no meteors are counted.
-      if (h.sun_alt > -16) {
-        chart.appendChild(svg("rect", { x: x(i), y: T, width: w, height: plotH, "class": "twilight",
-          opacity: h.sun_alt > -6 ? 0.9 : 0.25 + 0.5 * (h.sun_alt + 16) / 10 }));
+      if (h.sun_alt <= -16) { from = null; return; }
+      if (from === null) from = i;
+      add("rect", { x: x(i), y: RATE.y, width: w, height: CLOUD.y + CLOUD.h - RATE.y, "class": "twilight",
+        opacity: h.sun_alt > -6 ? 0.9 : 0.25 + 0.5 * (h.sun_alt + 16) / 10 });
+      if (i === n - 1 || hours[i + 1].sun_alt <= -16) {
+        words(from > 0 ? "Dawn" : i < n - 1 ? "Dusk" : "Twilight", (x(from) + x(i + 1)) / 2, 14, "middle");
       }
-      if (h.cloud !== null && h.cloud > 0) {
-        chart.appendChild(svg("rect", { x: x(i), y: T - 9, width: w, height: 6, "class": "cloud", opacity: h.cloud / 100 }));
-      }
     });
-    [0, top / 2, top].forEach(function (v) {
-      chart.appendChild(svg("line", { x1: L, x2: W - R, y1: yRate(v), y2: yRate(v), "class": "grid" }));
-      var t = svg("text", { x: L - 4, y: yRate(v) + 3, "text-anchor": "end" }); t.textContent = v; chart.appendChild(t);
+
+    words("Meteors an hour", 0, RATE.y - 14, "start", "row");
+    [0, top].forEach(function (v) {
+      add("line", { x1: L, x2: W - R, y1: yRate(v), y2: yRate(v), "class": "grid" });
+      words(v, L - 6, yRate(v) + 4, "end");
     });
-    [0, 45, 90].forEach(function (a) {
-      var t = svg("text", { x: W - R + 4, y: yAlt(a) + 3 }); t.textContent = a + "°"; chart.appendChild(t);
-    });
-    var step = n > 16 ? 3 : n > 8 ? 2 : 1;
     hours.forEach(function (h, i) {
       var tip = hour(h.time) + ": " + (h.sun_alt > -6 ? "too bright" : about(h.rate));
-      chart.appendChild(svg("rect", { x: x(i) + 1, y: yRate(h.rate), width: Math.max(1, w - 2), height: T + plotH - yRate(h.rate),
-        "class": "bar" + (h === best && best.rate >= 1 ? " on" : "") }, tip));
-      if (i % step === 0) {
-        var t = svg("text", { x: x(i) + w / 2, y: H - 8, "text-anchor": "middle" });
-        t.textContent = hour(h.time).replace(/\s/g, "").toLowerCase();
-        chart.appendChild(t);
-      }
+      add("rect", { x: x(i) + 1, y: yRate(h.rate), width: Math.max(1, w - 2), height: RATE.y + RATE.h - yRate(h.rate),
+        "class": "bar" + (h === best && best.rate >= 1 ? " on" : "") }, tip);
     });
-    // Heights as lines, drawn only while the thing is above the horizon.
-    [["radiant_alt", "radiant"], ["moon_alt", "moon"]].forEach(function (pair) {
-      var path = "", pen = false;
+    if (best.rate >= 1) words(rounded(best.rate), x(hours.indexOf(best)) + w / 2, yRate(best.rate) - 4, "middle", "row");
+    else words("fewer than 1 all night", (L + W - R) / 2, RATE.y + RATE.h / 2 + 4, "middle");
+
+    words("Height in the sky", 0, ALT.y - 14, "start", "row");
+    [[0, "Horizon"], [45, "45°"], [90, "Overhead"]].forEach(function (mark) {
+      add("line", { x1: L, x2: W - R, y1: yAlt(mark[0]), y2: yAlt(mark[0]), "class": "grid" });
+      words(mark[1], L - 6, yAlt(mark[0]) + 4, "end");
+    });
+    // Drawn only while the thing is above the horizon, and named where its line ends.
+    var names = [];
+    [["radiant_alt", "radiant", "Radiant"], ["moon_alt", "moon", "Moon"]].forEach(function (line) {
+      var path = "", pen = false, end = null;
       hours.forEach(function (h, i) {
-        var a = h[pair[0]];
+        var a = h[line[0]];
         if (a === null || a <= 0) { pen = false; return; }
         path += (pen ? "L" : "M") + (x(i) + w / 2).toFixed(1) + " " + yAlt(a).toFixed(1);
         pen = true;
+        end = { text: line[2], x: i === n - 1 ? W - R + 6 : x(i) + w / 2 + 6, y: yAlt(a) + 4 };
       });
-      if (path) chart.appendChild(svg("path", { d: path, "class": "line " + pair[1], fill: "none" }));
+      if (!end) return;
+      add("path", { d: path, "class": "line " + line[1], fill: "none" });
+      names.push(end);
+    });
+    if (names.length > 1 && Math.abs(names[0].x - names[1].x) < 50 && Math.abs(names[0].y - names[1].y) < 15) {
+      var low = names[0].y > names[1].y ? 0 : 1;   // the lower line's name gives way
+      names[low].y = names[1 - low].y + 15;
+    }
+    names.forEach(function (name) { words(name.text, name.x, name.y, "start", "row"); });
+
+    words("Cloud cover", 0, CLOUD.y - 12, "start", "row");
+    var each = Math.ceil(32 / w), step = Math.ceil(40 / w);   // no more words than fit
+    hours.forEach(function (h, i) {
+      if (h.cloud !== null) {
+        add("rect", { x: x(i) + 1, y: CLOUD.y, width: Math.max(1, w - 2), height: CLOUD.h, "class": "cloud", opacity: 0.06 + 0.44 * h.cloud / 100 });
+      }
+      if (i % each === 0) words(h.cloud === null ? "–" : h.cloud + "%", x(i) + w / 2, CLOUD.y + 16, "middle", "row");
+      if (i % step === 0) words(hour(h.time).replace(/\s/g, "").toLowerCase(), x(i) + w / 2, H - 6, "middle");
     });
     box.appendChild(chart);
 
@@ -136,6 +163,9 @@
       rows.appendChild(tr);
     });
   }
+
+  var night = null;   // what the chart shows, to draw it again at another width
+  window.addEventListener("resize", function () { if (night && !$("tonight").hidden) drawNight(night); });
 
   function showTonight(d) {
     var main = d.showers.filter(function (s) { return s.code === d.main; })[0];
@@ -160,22 +190,12 @@
       ? new Date(d.hours[0].time) - 12 * 3600 * 1000 : d.computed_at);
     $("tonight-text").textContent = text;
     $("sky-text").textContent = "Light pollution: Bortle " + d.bortle + " of 9. Face the darkest part of the sky.";
+    $("tonight").hidden = false;   // before the chart, which is drawn to the width it has
     drawNight(d);
-    $("tonight").hidden = false;
+    night = d;
   }
 
   // ── Each shower ────────────────────────────────────────────────────────────
-  function gapBar(label, value, share, cls) {
-    var row = el("div", "gap-row");
-    row.appendChild(el("span", null, label));
-    var meter = el("div", "meter"), fill = el("i", cls);
-    fill.style.width = Math.max(share > 0 ? 1 : 0, Math.min(100, share * 100)) + "%";
-    meter.appendChild(fill);
-    row.appendChild(meter);
-    row.appendChild(el("b", null, value));
-    return row;
-  }
-
   function lookText(look) {
     var cloud = look.cloud === null ? "No cloud forecast that far ahead, so this assumes a clear sky."
       : "Cloud forecast: " + look.cloud + "%.";
@@ -197,29 +217,39 @@
     return ul;
   }
 
-  function showerCard(s) {
-    var card = el("article", "box shower");
-    var head = el("div", "page-head");
-    head.appendChild(el("h3", null, s.name));
-    head.appendChild(el("span", "pill" + (s.active ? " good" : " off"), s.active ? "Active now" : inDays(s.peak)));
-    card.appendChild(head);
-    var look = s.peak_night, gap = el("div", "gap");
-    gap.appendChild(gapBar("Perfect sky", String(s.zhr), 1, "zhr"));
-    var here = look ? (look.rate < 1 ? "under 1" : "about " + rounded(look.rate)) : "0";
-    gap.appendChild(gapBar("Your sky", s.peak_reason === "past" ? "over" : here,
-      look ? look.rate / s.zhr : 0, "here"));
-    card.appendChild(gap);
+  // One line of the list, which opens for the rest.  `most` is the highest ZHR of the
+  // list: every bar has the same scale, so the showers can be compared.
+  function showerRow(s, most, best) {
+    var look = s.peak_night, more = el("details", "shower"), row = el("summary");
+    var date = el("span", "date", day(look ? look.time : s.peak));
+    if (look && look.rate > 0) date.appendChild(el("small", null, hour(look.time)));
+    row.appendChild(date);
 
     var text;
     if (s.peak_reason === "radiant") text = "Never rises at this latitude.";
     else if (s.peak_reason === "daylight") text = "It does not get dark enough here around the peak.";
     else if (s.peak_reason === "past") text = "The peak night is over.";
-    else if (look.radiant_alt <= 0) text = limit(look, true);
-    else text = ("Best " + day(look.time) + ", around " + hour(look.time) + ". " + limit(look, true)).trim();
-    card.appendChild(el("p", "why", text));
+    else text = limit(look, true);
+    var name = el("span", "name");
+    name.appendChild(el("b", null, s.name));
+    if (s.active) name.appendChild(el("span", "pill good", "Active now"));
+    if (s === best) name.appendChild(el("span", "pill", "Best here"));
+    name.appendChild(el("small", null, text));
+    row.appendChild(name);
 
-    var more = el("details");
-    more.appendChild(el("summary", null, "Details"));
+    var bar = el("span", "rates"), rate = look ? look.rate : 0;
+    [["zhr", s.zhr], ["here", rate]].forEach(function (part) {
+      var fill = el("i", part[0]);
+      fill.style.width = Math.min(100, part[1] / most * 100) + "%";
+      bar.appendChild(fill);
+    });
+    row.appendChild(bar);
+    var count = el("span", "count");
+    count.appendChild(el("b", null, s.peak_reason === "past" ? "over" : !look ? "0" : rate < 1 ? "under 1" : "about " + rounded(rate)));
+    if (s.peak_reason !== "past") count.appendChild(el("small", null, " of " + s.zhr));
+    row.appendChild(count);
+    more.appendChild(row);
+
     more.appendChild(el("p", null, "Active " + plainDay(s.start) + " to " + plainDay(s.end) + ". Peak " + (s.peak_to_hour
       ? when(s.peak, { day: "numeric", month: "short", hour: "numeric" }) + " at this place's clock, give or take some hours."
       : day(s.peak) + ", give or take a day.")));
@@ -233,8 +263,7 @@
     }
     more.appendChild(el("p", "fine", (s.note ? s.note + " " : "") + "Parent body: " + s.parent + ". Meteors enter at " +
       s.speed + " km/s. r = " + s.r + "."));
-    card.appendChild(more);
-    return card;
+    return more;
   }
 
   // ── A place ────────────────────────────────────────────────────────────────
@@ -265,7 +294,10 @@
       showTonight(d);
       var list = $("showers");
       list.textContent = "";
-      d.showers.forEach(function (s) { list.appendChild(showerCard(s)); });
+      var most = Math.max.apply(null, d.showers.map(function (s) { return s.zhr; }));
+      var best = d.showers.filter(function (s) { return s.peak_night && s.peak_night.rate >= 1; })
+        .sort(function (a, b) { return b.peak_night.rate - a.peak_night.rate; })[0];
+      d.showers.forEach(function (s) { list.appendChild(showerRow(s, most, best)); });
       $("showers-sec").hidden = false;
     }).catch(function (err) {
       if (mine !== asked) return;

@@ -13,14 +13,19 @@ names what takes the most away.
 
 ## What it shows
 
-- **Tonight**: the expected meteors an hour from all active showers, as bars,
-  with the height of the main shower's radiant and of the moon, twilight, and
-  the cloud forecast. The best hour is named. A table under the chart has the
-  same numbers. The heading has the date of the night's evening, after
-  midnight too, and a tab you come back to after an hour works the night out
-  again; if that gets no answer, what was shown stays.
-- **Each shower**: the ZHR and the rate in the best hour within a day of the
-  peak, and when that hour is. Under "Details": its activity dates, the peak at
+- **Tonight**: a chart with three rows over the same hours. The expected
+  meteors an hour from all active showers, as bars, with the best hour's number
+  on its bar; the height of the main shower's radiant and of the moon, from the
+  horizon to overhead; and the cloud cover forecast. Twilight is shaded behind
+  all three. A table under the chart has the same numbers. The heading has the
+  date of the night's evening, after midnight too, and a tab you come back to
+  after an hour works the night out again; if that gets no answer, what was
+  shown stays.
+- **The year's showers**: a list in the order of their next peaks. Each line has
+  the best hour within a day of the peak, the rate in that hour next to the ZHR,
+  and what holds it down most. All the bars have one scale, so the showers can
+  be compared, and the highest rate is marked "Best here". A line opens for the
+  rest: its activity dates, the peak at
   the place's clock, where the radiant stands in the best hour, the moon, and a factor for each thing that lowers the rate. For
   a shower that is active, tonight's best hour too. The Southern Delta
   Aquariids, the Orionids and the Taurids show only the date of their peak,
