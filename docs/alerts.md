@@ -27,7 +27,8 @@ curl -u admin:PASSWORD -X POST http://localhost:8000/subscribe \
   -d '{"channel": "email", "recipient": "you@example.com", "locations": ["Logan, Utah"], "threshold": 30}'
 ```
 
-- `locations` are place names or `"lat,lon"` strings. Each becomes its own
+- `locations` are place names, `"lat,lon"` strings or
+  [plus codes](dashboard.md#things-to-know). Each becomes its own
   subscription.
 - `threshold` is the minimum score (0 to 100) that triggers an alert. Good
   starting points: 25 at high latitudes, 40 at mid-latitudes. Once the server
@@ -55,7 +56,8 @@ clear the [drive limit](#worth-the-drive) in hours of driving, choose how near a
 alerts off or on. Each number has a slider and a box to type in.
 "Pause all alerts" at the bottom turns every place off.
 
-"Add a place" takes a town or coordinates like `41.92,-112.71`, and
+"Add a place" takes a town, a street address the map knows, coordinates like
+`41.92,-112.71` or a [plus code](dashboard.md#things-to-know), and
 [suggests places as you type](dashboard.md#things-to-know). Its alerts
 start at the default threshold. A page holds five places. "Remove" takes a
 place off the page and stops its alerts. The server keeps the sky it logged
@@ -65,8 +67,8 @@ same way, brings it back with its settings.
 Beside "My places", "Report a night" opens a form for a night you
 looked, whether or not an alert came. Choose where you stood: one of your places, a site a
 ["worth the drive"](#worth-the-drive) alert sent you to in the last 7 days (the newest five are listed), or
-"Somewhere else" and type the place (a town, or coordinates like
-`41.92,-112.71`). Then give the time you looked (local time at that place),
+"Somewhere else" and type the place (a town, coordinates like
+`41.92,-112.71`, or a [plus code](dashboard.md#things-to-know) from Google Maps). Then give the time you looked (local time at that place),
 what you saw, and whether the sky where you looked was clear, partly cloudy or cloudy
 ("Not sure" stores no answer). The time must be within the last 7 days, except for
 "Somewhere else", which takes any night since 1940. Nights you saw nothing

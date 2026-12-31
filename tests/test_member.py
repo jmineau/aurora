@@ -835,6 +835,40 @@ def test_a_report_somewhere_else_that_cannot_be_used_is_not_stored(
     assert memory_db.query(Observation).count() == 0
 
 
+def test_a_report_takes_a_plus_code_and_says_what_to_paste_for_an_unknown_street(
+    api, on, night, people, memory_db, monkeypatch
+):
+    who = people[ME][0]
+
+    def geocode(text):
+        if text == "12 N Frk Rd, Snowville, UT":
+            raise ValueError("Could not geocode address")
+        return json_api.geocode(text)  # a full plus code: no network
+
+    monkeypatch.setattr(common, "geocode", geocode)
+    # What Google Maps shows for a spot: the report is at the middle of that cell.
+    r = elsewhere(api, who, "85H9W7CR+22")
+    assert r.status_code == 201
+    obs = memory_db.query(Observation).one()
+    assert (obs.lat, obs.lon) == pytest.approx((41.9200625, -112.7099375), abs=1e-9)
+    assert obs.place == "85H9W7CR+22"
+    # A street the map lacks is refused, not put in its town.
+    r = elsewhere(api, who, "12 N Frk Rd, Snowville, UT")
+    assert r.status_code == 422
+    assert "plus code from Google Maps" in r.json()["detail"]
+    assert "N Frk" not in r.text
+    # A short code pasted without its town is told so.
+    r = elsewhere(api, who, "W7CR+22")
+    assert r.status_code == 422 and "needs its town" in r.json()["detail"]
+    assert memory_db.query(Observation).count() == 1
+    # A full code is not a search: it works with the allowance spent.
+    spent = Budget(per_minute=1, per_day=1)
+    spent.take()
+    monkeypatch.setattr(member, "_place_budget", spent)
+    assert elsewhere(api, who, "85H9W7CR+23", NIGHT - HOUR).status_code == 201
+    assert elsewhere(api, who, "W7CR+23 Snowville", NIGHT - HOUR).status_code == 429
+
+
 @pytest.mark.parametrize(
     "when",
     [NIGHT - 8 * 24 * HOUR, dt.datetime(2024, 10, 11, 4), dt.datetime(1940, 1, 1, 7)],

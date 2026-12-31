@@ -90,6 +90,17 @@ The map fills the window, with cards on it.
   through this server to [Photon](https://photon.komoot.io/), a free search on
   OpenStreetMap data with no promise that it is up; without it, press Enter to
   search by the full name.
+- **A place can be a name, coordinates or a plus code.** Names go to
+  [Nominatim](https://nominatim.org/), a search on OpenStreetMap data. It finds
+  towns, parks and many street addresses, but nothing unless every word
+  matches, so an address on a road that map lacks, or spells another way, is
+  not found. For an exact spot use coordinates like `41.92,-112.71`, or the
+  [plus code](https://maps.google.com/pluscodes/) that Google Maps shows for any
+  spot: a full one like `85H9W7CR+22`, or a short one with its town as Maps
+  writes it, `W7CR+22 Snowville, Utah`. A plus code is read as the middle of
+  its cell, at most 14 m on a side. A short one is completed from the town,
+  which must be the one Maps named: the search has to find that town within
+  half a degree of the spot, or the code is read as one a degree away.
 - **Until the server has a fitted calibration, the score is a relative index**,
   not a percentage chance. "How to read this" says which.
 

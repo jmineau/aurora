@@ -4,7 +4,7 @@ Geocoding helper with on-disk pickle cache.
 ``suggest`` finds places for a name that is still being typed.  It asks Photon,
 because Nominatim's usage policy forbids that use.
 
-Accepts plain addresses, "lat,lon" strings, or (lat, lon) tuples.
+Accepts plain addresses, "lat,lon" strings and plus codes.
 ``reverse_place`` names a coordinate (for reach alerts; cached by the caller).
 Nominatim results are cached to disk so repeated lookups across restarts
 don't hit the API.
@@ -66,12 +66,92 @@ def parse_latlon(text: str) -> tuple[float, float] | None:
     return (float(match.group(1)), float(match.group(2))) if match else None
 
 
+# A plus code (Open Location Code), which Google Maps shows for any spot: the
+# digits, and how a short one is completed from a place nearby, are from
+# https://github.com/google/open-location-code (docs/specification.md).
+_PLUS_DIGITS = "23456789CFGHJMPQRVWX"
+_PLUS_CODE = re.compile(
+    rf"\s*((?:[{_PLUS_DIGITS}]{{2}}){{1,4}})\+([{_PLUS_DIGITS}]{{2,5}})(?:[\s,]+(\S.*?))?\s*",
+    re.IGNORECASE,
+)
+
+
+class PlusCodeError(ValueError):
+    """A plus code that cannot be read.  Its text is for the person who typed it."""
+
+
+def needs_search(text: str) -> bool:
+    """Whether `geocode` may ask Nominatim for *text*: not for coordinates or a full plus code."""
+    plus = _PLUS_CODE.fullmatch(text)
+    return parse_latlon(text) is None and not (plus and len(plus[1]) == 8)
+
+
+def _plus_code_centre(digits: str) -> tuple[float, float]:
+    """Return the middle of a full plus code's cell; *digits* is the code without its "+"."""
+    lat, lon, size = -90.0, -180.0, 400.0
+    for i in range(0, 10, 2):  # five pairs: 20 degrees, 1, 0.05, 0.0025, 0.000125
+        size /= 20
+        lat += _PLUS_DIGITS.index(digits[i]) * size
+        lon += _PLUS_DIGITS.index(digits[i + 1]) * size
+    high = wide = size
+    for digit in digits[10:]:  # then each digit is one cell of 5 rows by 4 columns
+        high, wide = high / 5, wide / 4
+        row, column = divmod(_PLUS_DIGITS.index(digit), 4)
+        lat, lon = lat + row * high, lon + column * wide
+    return lat + high / 2, lon + wide / 2
+
+
+def _from_plus_code(start: str, end: str, near: str | None) -> tuple[float, float]:
+    """Coordinates of the plus code *start*+*end*; a short one is the one nearest the place *near*."""
+    missing = 8 - len(start)
+    if missing and not near:
+        raise PlusCodeError(
+            "A short plus code needs its town after it, as in W7CR+22 Snowville, Utah."
+        )
+    if not missing:
+        lat, lon = _plus_code_centre(start + end)
+    else:
+        assert near is not None
+        town_lat, town_lon = geocode(near)
+        # The digits left out are the town's own; the area they choose among
+        # is this many degrees on a side.
+        area = 20.0 ** (2 - missing // 2)
+        first, south, west, size = (
+            "",
+            min(town_lat, 89.9999) + 90,
+            town_lon + 180,
+            400.0,
+        )
+        for _ in range(missing // 2):
+            size /= 20
+            first += _PLUS_DIGITS[int(south // size)] + _PLUS_DIGITS[int(west // size)]
+            south, west = south % size, west % size
+        lat, lon = _plus_code_centre(first + start + end)
+        # The town may be just across the edge of its area: then the code of
+        # that name in the next area is the nearer one, and the one meant.
+        if lat - town_lat > area / 2 and lat - area >= -90:
+            lat -= area
+        elif town_lat - lat > area / 2 and lat + area <= 90:
+            lat += area
+        if lon - town_lon > area / 2:
+            lon -= area
+        elif town_lon - lon > area / 2:
+            lon += area
+        # A town across the 180 degree line from its spot.
+        lon = lon - 360 if lon >= 180 else lon + 360 if lon < -180 else lon
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise PlusCodeError("That plus code is not a spot on the globe.")
+    return lat, lon
+
+
 def geocode(address: str) -> tuple[float, float]:
     """
     Resolve *address* to (lat, lon).
 
     Accepts:
       - "lat,lon" strings          e.g. "64.2,-21.9"
+      - Plus codes                 e.g. "93PJR7QM+4C", or a short one with its
+        town, "R7QM+4C Fairbanks, AK": the middle of the code's cell
       - Plain addresses            e.g. "Fairbanks, AK"
 
     Raises ValueError if the address cannot be geocoded or is off the globe.
@@ -85,6 +165,10 @@ def geocode(address: str) -> tuple[float, float]:
                 f"Not a latitude (-90 to 90) and a longitude (-180 to 180): {address!r}"
             )
         return bare
+
+    plus = _PLUS_CODE.fullmatch(address)
+    if plus:
+        return _from_plus_code(plus[1].upper(), plus[2].upper(), plus[3])
 
     if address in _cache:
         return _cache[address]

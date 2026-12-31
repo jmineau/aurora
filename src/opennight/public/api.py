@@ -54,7 +54,7 @@ from opennight import lattice, openmeteo
 from opennight.config import settings
 from opennight.factors import aod, light_pollution, terrain, weather
 from opennight.factors.kp_outlook import fetch_kp_days, fetch_kp_outlook
-from opennight.geocoding import geocode, suggest
+from opennight.geocoding import PlusCodeError, geocode, suggest
 from opennight.messages import site_timezone
 from opennight.public import comets as comets_module
 from opennight.public import grid as grid_module
@@ -1248,9 +1248,12 @@ async def locate(response: Response, q: str = Query(min_length=2, max_length=80)
             lat, lon = await asyncio.to_thread(
                 geocode, query
             )  # blocking HTTP + disk cache
-        except ValueError:
+        except ValueError as exc:
+            # A plus code's error says what is wrong with the code.
+            known = isinstance(exc, PlusCodeError)
             raise HTTPException(
-                status_code=404, detail="No place found by that name."
+                status_code=404,
+                detail=str(exc) if known else "No place found by that name.",
             ) from None
         except Exception as exc:
             log.warning("Public geocode failed: %s", exc)

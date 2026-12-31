@@ -56,7 +56,7 @@
     </div>
     <div class="places" id="places"></div>
     <form class="search" id="place-form">
-      <input id="place-name" type="text" data-places required maxlength="200" autocomplete="off" aria-label="Add a place: a town or coordinates" placeholder="Add a town or 41.92,-112.71">
+      <input id="place-name" type="text" data-places required maxlength="200" autocomplete="off" aria-label="Add a place: a town, coordinates or a plus code" placeholder="Add a town or 41.92,-112.71">
       <button type="submit" class="btn">Add</button>
     </form>
     <div class="who">
@@ -87,7 +87,7 @@
   <p>Report every night you looked, even when you saw nothing. If you saw the aurora in the last hour, members nearby may get an alert. It does not say who you are or where you stood.</p>
   <form class="place" id="report-form">
     <label>Where you stood <select id="report-place" required></select></label>
-    <label class="grow" hidden>Town or coordinates <input id="report-other" type="text" aria-label="Town or coordinates" data-places autocomplete="off" maxlength="200" placeholder="Snowville, UT or 41.92,-112.71"></label>
+    <label class="grow" hidden>Town, coordinates or plus code <input id="report-other" type="text" aria-label="Town, coordinates or plus code" data-places autocomplete="off" maxlength="200" placeholder="Snowville, UT or 41.92,-112.71"></label>
     <label>When you looked (local time there) <input id="report-when" type="datetime-local" required></label>
     <label>What you saw
       <select id="report-saw" required>
