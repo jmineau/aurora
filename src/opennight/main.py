@@ -19,6 +19,7 @@ comets' orbits from JPL (``public/comets.py``).
 import argparse
 import datetime as dt
 import logging
+import re
 from contextlib import asynccontextmanager
 
 import uvicorn
@@ -155,6 +156,7 @@ app = FastAPI(
 # the event loop before the route is asked, so a large one would hold up
 # every other request.  A photo has its own limit (member._photo_body).
 _BODY_BYTES = 64_000
+_PHOTO_PATH = re.compile(r"/api/member/observations/\d+/photo")
 
 
 class BodyLimit:
@@ -164,7 +166,7 @@ class BodyLimit:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["path"].endswith("/photo"):
+        if scope["type"] != "http" or _PHOTO_PATH.fullmatch(scope["path"]):
             await self.app(scope, receive, send)
             return
         seen = 0

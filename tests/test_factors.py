@@ -778,9 +778,47 @@ class TestSelectKp:
         when = dt.datetime(2026, 7, 4, 5, 0)
         assert _select_kp(self._payload(), when) == pytest.approx(7.333)
 
-    def test_before_first_falls_back_to_first(self):
-        when = dt.datetime(2026, 7, 3, 23, 0)
-        assert _select_kp(self._payload(), when) == pytest.approx(5.667)
+    @pytest.mark.parametrize(
+        "when",
+        [
+            dt.datetime(2026, 7, 3, 23, 0),  # before the first block
+            dt.datetime(2026, 7, 4, 12, 0),  # the block after the last
+            dt.datetime(2026, 7, 4, 20, 0),  # hours after it
+        ],
+    )
+    def test_a_time_in_no_block_of_the_answer_gets_none(self, when):
+        """Not the nearest block's value: Kp of another 3 hours is another storm phase."""
+        assert _select_kp(self._payload(), when) is None
+
+    @pytest.mark.parametrize(
+        "answer,kp",
+        [
+            ({"datetime": ["2026-07-04T03:00:00Z"], "Kp": [7.333]}, 7.333),
+            # Another way to write the same time is still read.
+            ({"datetime": ["2026-07-04T03:00:00.000Z"], "Kp": [7.333]}, 7.333),
+            (
+                {"datetime": ["2026-07-04T00:00:00Z"], "Kp": [5.667]},
+                None,
+            ),  # no such block
+            ({"datetime": ["2026-07-04T03:00:00Z"], "Kp": [None]}, None),  # not out yet
+            ({"datetime": ["4 July 2026, 03 UT"], "Kp": [7.333]}, None),  # unreadable
+            ({}, None),
+        ],
+    )
+    async def test_the_archive_answers_none_rather_than_another_block(self, answer, kp):
+        """Whatever GFZ sends, the caller gets this block's Kp or waits."""
+        transport = httpx.MockTransport(lambda r: httpx.Response(200, json=answer))
+        async with httpx.AsyncClient(transport=transport) as client:
+            got = await kp_module.fetch_kp_archive(client, dt.datetime(2026, 7, 4, 5))
+        assert got == (kp if kp is None else pytest.approx(kp))
+
+    def test_the_last_minute_of_a_block_and_the_first_of_the_next(self):
+        assert _select_kp(
+            self._payload(), dt.datetime(2026, 7, 4, 2, 59, 59)
+        ) == pytest.approx(5.667)
+        assert _select_kp(
+            self._payload(), dt.datetime(2026, 7, 4, 3, 0)
+        ) == pytest.approx(7.333)
 
     def test_empty_payload_returns_none(self):
         assert (

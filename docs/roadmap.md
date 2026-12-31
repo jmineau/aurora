@@ -403,3 +403,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The map is no longer blank after a restart: the server keeps the map it had when it stopped and shows it until the first build is done (#150).
 - The night chart of the meteor page has a named row and a scale of its own for the rate, the heights and the cloud cover, and the year's showers are one list on one scale (#151).
 - Names on the sky chart no longer cover each other and keep a readable size on a phone, and the text beside it is a short list and tables (#152).
+- A reply to an alert still counts after its member paused or stopped the alerts, a reply that changes a report corrects its shared photo at once, an archived Kp is only that of its own 3-hour block, hours without a connection no longer use up the day's public searches, and the map's layers are drawn at the middle of each row of pixels (#155).

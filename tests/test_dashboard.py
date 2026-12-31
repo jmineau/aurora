@@ -2192,15 +2192,22 @@ class TestLightPollutionOverlay:
 
         raster = np.full((1800, 3600), 1.0, dtype=np.float32)
         raster[490, :] = 8.0
+        raster[::2, 0] = 8.0  # and in the first column every second cell
         monkeypatch.setattr(light_pollution, "_grid", raster)
         public_api._raster_png.cache_clear()
         r = web.get("/api/public/lightpollution.png")
         public_api._raster_png.cache_clear()
         px = np.asarray(Image.open(io.BytesIO(r.content)))
+        # The page stretches the picture over 75 S to 75 N from edge to edge,
+        # so a row of pixels shows the cell that the middle of the row is in.
         y_max = np.arcsinh(np.tan(np.radians(75.0)))
-        lat = np.degrees(np.arctan(np.sinh(np.linspace(y_max, -y_max, px.shape[0]))))
-        lit = lat[px[:, 0] == 5]
+        rows = px.shape[0]
+        middle = y_max - (np.arange(rows) + 0.5) * (2 * y_max / rows)
+        lat = np.degrees(np.arctan(np.sinh(middle)))
+        lit = lat[px[:, 1] == 5]
         assert len(lit) and lit.max() <= 41.0 and lit.min() >= 40.9
+        even_cell = np.floor((90.0 - lat) * 10).astype(int) % 2 == 0
+        assert ((px[:, 0] == 5) == even_cell).all()
 
     def test_no_raster_is_404(self, web, monkeypatch):
         from opennight.factors import light_pollution
