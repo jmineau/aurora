@@ -1,7 +1,7 @@
 """
 NOAA SWPC OVATION Prime aurora probability model.
 
-OVATION ingests real-time solar wind data from DSCOVR and produces a 1°×1°
+OVATION ingests real-time solar wind data and produces a 1°×1°
 global grid of aurora probability (0–100) updated every ~30 minutes.
 
 Rather than sampling the probability directly overhead the observer (which

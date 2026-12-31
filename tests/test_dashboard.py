@@ -25,7 +25,7 @@ from opennight import geometry, openmeteo
 from opennight.calibration.model import Calibration, apply_calibration
 from opennight.config import Settings, settings
 from opennight.db import AlertLog, InReachConversation, Observation, Subscription
-from opennight.factors import kp_outlook, ovation
+from opennight.factors import kp_outlook, ovation, solar_wind
 from opennight.factors.gfs import GfsFields
 from opennight.factors.light_pollution import LightPollutionResult
 from opennight.factors.moon import fetch_moon
@@ -1356,8 +1356,8 @@ class TestPage:
         assert js.count("loadPhotos();") == 1 and "loadPhotos();   // on its own" in js
         assert 'if (e.originalEvent.key === "Enter") open();' in js
         # Every pop-up closes from an X at the top and by a click outside it.
-        assert r.text.count('<button class="x" aria-label="Close">') == 3
-        assert js.count('.addEventListener("click", closeOutside);') == 3
+        assert r.text.count('<button class="x" aria-label="Close">') == 4
+        assert js.count('.addEventListener("click", closeOutside);') == 4
         for path in (
             "/static/dashboard.js",
             "/static/style.css",
@@ -2764,3 +2764,45 @@ def test_the_installed_app_is_dark(api):
         assert picture.mode == "RGB"  # nothing to see through
     for page in common.STATIC_DIR.glob("*.html"):
         assert 'rel="manifest"' in page.read_text(), page.name
+
+
+class TestSolarWindEndpoints:
+    def test_wind_and_watch(self, web, monkeypatch):
+        now = dt.datetime(2026, 12, 31, 6, tzinfo=dt.UTC)
+
+        async def wind(client):
+            return [solar_wind.WindStep(now, -4.2, 512.0, None, 19.0)]
+
+        async def watch(client):
+            return None
+
+        monkeypatch.setattr(public_api, "fetch_solar_wind", wind)
+        monkeypatch.setattr(public_api, "fetch_storm_watch", watch)
+        assert web.get("/api/public/solar-wind").json() == {
+            "steps": [
+                {
+                    "time": "2026-12-31T06:00:00Z",
+                    "bz": -4.2,
+                    "speed": 512.0,
+                    "density": None,
+                    "power": 19.0,
+                }
+            ]
+        }
+        assert web.get("/api/public/storm-watch").json() == {"watch": None}
+
+        async def storm(client):
+            return solar_wind.StormWatch(2, now, now + dt.timedelta(days=1))
+
+        monkeypatch.setattr(public_api, "fetch_storm_watch", storm)
+        assert web.get("/api/public/storm-watch").json()["watch"] == {
+            "level": 2,
+            "start": "2026-12-31T06:00:00Z",
+            "end": "2027-01-01T06:00:00Z",
+        }
+
+    def test_503_when_noaa_is_down(self, web, monkeypatch):
+        monkeypatch.setattr(solar_wind, "_cache", None)
+        monkeypatch.setattr(solar_wind, "_watch_cache", None)
+        assert web.get("/api/public/solar-wind").status_code == 503
+        assert web.get("/api/public/storm-watch").status_code == 503

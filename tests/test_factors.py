@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 from opennight.factors import kp as kp_module
-from opennight.factors import kp_outlook, ovation
+from opennight.factors import kp_outlook, ovation, solar_wind
 from opennight.factors.kp import _parse_latest_kp, _select_kp
 from opennight.factors.moon import fetch_moon
 from opennight.factors.weather import (
@@ -552,6 +552,28 @@ class TestKpStaleFallback:
                     await kp_module.fetch_kp(client)
 
 
+def _wind_row(stamp, active=True, bz=-4.0, speed=500.0, density=3.0):
+    return {
+        "time_tag": stamp,
+        "active": active,
+        "bz_gsm": bz,
+        "proton_speed": speed,
+        "proton_density": density,
+    }
+
+
+def _watch(serial, issued, days, cancels=None):
+    """An entry of SWPC's alerts.json, cut to what is read."""
+    return {
+        "issue_datetime": issued,
+        "message": "Space Weather Message Code: WATA20\r\n"
+        f"Serial Number: {serial}\r\n\r\n"
+        f"{'CANCEL ' if cancels else ''}WATCH: Geomagnetic Storm Category G1 Predicted\r\n"
+        + (f"Cancel Serial Number: {cancels}\r\n" if cancels else "")
+        + f"Highest Storm Level Predicted by Day:\r\n{days}\r\n",
+    }
+
+
 def _feed(name):
     """A NOAA feed: its module, lock, cache, fetch and a good answer."""
     stamp = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:00")
@@ -585,10 +607,25 @@ def _feed(name):
             kp_outlook.fetch_kp_days,
             {"text": days},
         ),
+        "wind": (
+            solar_wind,
+            "_lock",
+            "_cache",
+            solar_wind.fetch_solar_wind,
+            # One answer for its three files: rows of both tables, and no power.
+            {"json": [_wind_row(stamp)]},
+        ),
+        "watch": (
+            solar_wind,
+            "_watch_lock",
+            "_watch_cache",
+            solar_wind.fetch_storm_watch,
+            {"json": [_watch(1149, stamp, "Dec 31:  G1 (Minor)")]},
+        ),
     }[name]
 
 
-@pytest.mark.parametrize("name", ["ovation", "kp", "outlook", "days"])
+@pytest.mark.parametrize("name", ["ovation", "kp", "outlook", "days", "wind", "watch"])
 class TestNoaaFeedsWithManyAsking:
     async def test_one_download_for_all_who_ask_together(self, monkeypatch, name):
         module, lock, cache, fetch, answer = _feed(name)
@@ -603,7 +640,7 @@ class TestNoaaFeedsWithManyAsking:
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             await asyncio.gather(*(fetch(client) for _ in range(5)))
-        assert len(asked) == 1
+        assert len(asked) == len({r.url for r in asked})  # each file once
 
     async def test_a_failed_first_download_is_not_tried_again_at_once(
         self, monkeypatch, name
@@ -633,6 +670,87 @@ class TestNoaaFeedsWithManyAsking:
                 *(fetch(client) for _ in range(3)), return_exceptions=True
             )
         assert [type(r) for r in results] == [TimeoutError, RuntimeError, RuntimeError]
+
+
+class TestSolarWind:
+    def test_means_of_five_minutes_from_the_active_spacecraft(self):
+        import json
+
+        rows = [
+            _wind_row("2026-12-31T06:06:00", bz=-3.0, speed=None, density=None),
+            _wind_row("2026-12-31T06:05:00", bz=-5.0),
+            _wind_row("2026-12-31T06:05:00", active=False, bz=20.0),
+            _wind_row("2026-12-31T06:01:00", bz=2.0),
+            _wind_row("2026-12-30T23:00:00", bz=9.0),  # more than 6 h before
+        ]
+        feed = json.dumps(rows).encode()
+        power = "# a comment\n2026-12-31_06:00    2026-12-31_06:47      19      17\n2026-12-31_06:05    2026-12-31_06:52      n/a      n/a\n"
+        steps = solar_wind._parse_wind(feed, feed, power)
+        at = dt.datetime(2026, 12, 31, 6, 0, tzinfo=dt.UTC)
+        assert steps == [
+            solar_wind.WindStep(at, 2.0, 500.0, 3.0, 19.0),
+            solar_wind.WindStep(at + dt.timedelta(minutes=5), -4.0, 500.0, 3.0, None),
+        ]
+
+    async def test_a_feed_that_stopped_is_an_error(self, monkeypatch):
+        monkeypatch.setattr(solar_wind, "_cache", None)
+        old = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=40)
+        rows = [_wind_row(old.strftime("%Y-%m-%dT%H:%M:00"))]
+        transport = httpx.MockTransport(lambda r: httpx.Response(200, json=rows))
+        async with httpx.AsyncClient(transport=transport) as client:
+            with pytest.raises(RuntimeError, match="solar wind ends"):
+                await solar_wind.fetch_solar_wind(client)
+
+    async def test_a_failed_refresh_keeps_the_last_wind(self, monkeypatch):
+        now = dt.datetime.now(dt.UTC)
+        held = [solar_wind.WindStep(now, -4.0, 500.0, 3.0, 19.0)]
+        monkeypatch.setattr(solar_wind, "_cache", (held, now))
+        asked = []
+        async with httpx.AsyncClient(transport=_failing(asked, (503, b""))) as client:
+            assert await solar_wind.fetch_solar_wind(client) == held
+            assert await solar_wind.fetch_solar_wind(client) == held
+        assert len(asked) == 1
+
+
+class TestStormWatch:
+    def test_the_newest_watch_counts_and_its_january_is_next_year(self):
+        days = (
+            "Dec 31:  G1 (Minor)   Jan 01 :  G2 (Moderate)   Jan 02:  None (Below G1)"
+        )
+        data = [
+            _watch(1149, "2026-12-30 19:52:12.017", days),
+            _watch(1148, "2026-12-29 22:11:20.893", "Dec 30:  G3 (Strong)"),
+            {"issue_datetime": "2026-12-30 20:00:00", "message": "ALERT: other"},
+        ]
+        assert solar_wind._parse_watch(data) == [
+            (dt.date(2026, 12, 31), 1),
+            (dt.date(2027, 1, 1), 2),
+        ]
+        assert solar_wind._parse_watch([]) == []
+
+    @pytest.mark.parametrize("cancels, left", [(1149, 0), (1148, 1)])
+    def test_a_cancellation_ends_only_the_watch_it_names(self, cancels, left):
+        data = [
+            _watch(1149, "2026-12-30 19:52:12.017", "Dec 31:  G1 (Minor)"),
+            _watch(1150, "2026-12-30 21:00:00.000", "Dec 31  : G1 (Minor)", cancels),
+        ]
+        assert len(solar_wind._parse_watch(data)) == left
+
+    async def test_days_that_are_over_are_left_out(self, monkeypatch):
+        now = dt.datetime.now(dt.UTC)
+        today, day = now.date(), dt.timedelta(days=1)
+        later = now + dt.timedelta(hours=1)
+
+        async def watch(days):
+            monkeypatch.setattr(solar_wind, "_watch_cache", (days, later))
+            async with httpx.AsyncClient() as client:
+                return await solar_wind.fetch_storm_watch(client)
+
+        got = await watch([(today - day, 3), (today, 1), (today + day, 2)])
+        assert got is not None
+        assert (got.level, got.end - got.start) == (2, 2 * day)
+        assert got.start.date() == today and got.start.hour == 0
+        assert await watch([(today - day, 3)]) is None
 
 
 # ── Light-pollution lookup: the raster's cells are NASA's pixels ──────────────

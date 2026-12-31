@@ -14,6 +14,8 @@ Public, read-only JSON for the dashboard, plus the page itself.
     GET /api/public/elevation.png        the elevation raster as a map overlay
     GET /api/public/horizon.png          the poleward-horizon raster as a map overlay
     GET /api/public/kp-outlook    observed + predicted 3-hourly Kp (chart)
+    GET /api/public/solar-wind    the solar wind of the last 6 hours (chart)
+    GET /api/public/storm-watch   NOAA's geomagnetic storm watch, if one is out
     GET /api/public/locate        place name → coordinates (search box)
     GET /api/public/places        places for a name still being typed (search box)
     GET /sky, /api/public/sky     the sky chart (sky.py)
@@ -54,6 +56,7 @@ from opennight import lattice, openmeteo
 from opennight.config import settings
 from opennight.factors import aod, light_pollution, terrain, weather
 from opennight.factors.kp_outlook import fetch_kp_days, fetch_kp_outlook
+from opennight.factors.solar_wind import fetch_solar_wind, fetch_storm_watch
 from opennight.geocoding import PlusCodeError, geocode, suggest
 from opennight.messages import site_timezone
 from opennight.public import comets as comets_module
@@ -278,6 +281,36 @@ class KpDayOut(BaseModel):
 class KpDaysOut(BaseModel):
     issued: dt.datetime
     days: list[KpDayOut]
+
+
+class WindStepOut(BaseModel):
+    time: dt.datetime
+    """Start of the 5 minutes (UTC), as measured: it reaches the Earth later."""
+    bz: float | None
+    """North-south field (GSM), nT; negative points south and feeds the aurora."""
+    speed: float | None
+    """km/s."""
+    density: float | None
+    """Protons per cm3."""
+    power: float | None
+    """OVATION's hemispheric power in the north, GW."""
+
+
+class SolarWindOut(BaseModel):
+    steps: list[WindStepOut]
+
+
+class StormWatchOut(BaseModel):
+    level: int
+    """NOAA's G scale, 1 (minor) to 5 (extreme): the highest of the days left."""
+    start: dt.datetime
+    """00 UTC of the first storm day that is not over: may be past or to come."""
+    end: dt.datetime
+    """The end of the last storm day (24 UTC)."""
+
+
+class StormWatchesOut(BaseModel):
+    watch: StormWatchOut | None
 
 
 class LocateOut(BaseModel):
@@ -1154,6 +1187,40 @@ async def kp_27_day(response: Response):
         ) from exc
     _cache(response, 3600)
     return KpDaysOut(issued=outlook.issued, days=days)
+
+
+@api.get(
+    "/solar-wind",
+    response_model=SolarWindOut,
+    summary="The solar wind of the last 6 hours, in 5-minute means (NOAA).",
+)
+async def solar_wind(response: Response):
+    try:
+        async with httpx.AsyncClient(verify=_TLS) as client:
+            steps = await fetch_solar_wind(client)  # cached 5 min
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503, detail="The solar wind is unavailable right now."
+        ) from exc
+    _cache(response, 60)
+    return SolarWindOut(steps=[WindStepOut(**vars(s)) for s in steps])
+
+
+@api.get(
+    "/storm-watch",
+    response_model=StormWatchesOut,
+    summary="NOAA's geomagnetic storm watch, null when none is out.",
+)
+async def storm_watch(response: Response):
+    try:
+        async with httpx.AsyncClient(verify=_TLS) as client:
+            watch = await fetch_storm_watch(client)  # cached 5 min
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503, detail="NOAA's storm watches are unavailable right now."
+        ) from exc
+    _cache(response, 300)
+    return StormWatchesOut(watch=StormWatchOut(**vars(watch)) if watch else None)
 
 
 # ── Place search ──────────────────────────────────────────────────────────────
