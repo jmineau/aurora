@@ -62,7 +62,7 @@
     var text = "Look " + compass(n.az) + " around " + clock(n.best) + ", " + Math.round(n.alt) +
       "° above the horizon. A fist at arm's length covers about 10°.";
     if (n.verdict !== "eye") {
-      text += " It should be magnitude " + mag(n.magnitude) + "; a comet there needs " + mag(n.needed) +
+      text += " It should be magnitude " + mag(n.magnitude) + " (smaller is brighter); a comet there needs " + mag(n.needed) +
         " or brighter to show by eye from here" +
         (n.needed_dark - n.needed >= 0.5 ? ", " + mag(n.needed_dark) + " under a dark sky" : "") + ".";
     }
@@ -253,6 +253,14 @@
     return art;
   }
 
+  // Five magnitudes are a factor of 100 in brightness.
+  function tooFaint(over) {
+    if (over < 0) return "too close to the sun in the sky";   // bright enough, but not bright on this page
+    var times = Math.pow(10, 0.4 * over);
+    return times < 1.5 ? "just too faint for this page"
+      : "about " + (times < 10 ? times.toFixed(1) : Math.round(times)) + " times too faint for this page";
+  }
+
   function render(d, admin) {
     var list = $("comets");
     list.textContent = "";
@@ -261,9 +269,9 @@
     $("admin-note").hidden = bright.length > 0 || !admin;
     if (!bright.length) {
       var c = d.comets[0];
-      $("none-text").textContent = (c ? "The brightest should be " + title(c) + (c.name ? " (" + c.designation + ")" : "") +
-        ", at magnitude " + mag(c.magnitude) + ". " : "") +
-        "This page, and its link in the menu, show when one is expected to be brighter than magnitude " + d.bright_magnitude + ".";
+      $("none-text").textContent = (c ? "The brightest, " + title(c) + (c.name ? " (" + c.designation + ")" : "") +
+        ", is " + tooFaint(c.magnitude - d.bright_magnitude) + ". " : "") +
+        "When a bright one comes, it will show here and in the menu.";
     }
     // The admin sees the page filled in for the comet that comes closest, to check it.
     (bright.length ? bright : admin ? d.comets : []).forEach(function (c) { list.appendChild(article(c, d)); });
