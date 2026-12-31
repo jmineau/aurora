@@ -62,6 +62,7 @@ from opennight.public import meteors as meteors_module
 from opennight.public import nearby as nearby_module
 from opennight.public import sky as sky_module
 from opennight.public import tonight as tonight_module
+from opennight.public.cameras import dark_cameras
 from opennight.public.common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
@@ -167,6 +168,13 @@ class OvalOut(BaseModel):
     The block spans lat−0.5 … lat+step−0.5 (same in lon); the value is its maximum."""
 
 
+class CameraOut(BaseModel):
+    name: str
+    url: str
+    """Someone else's page."""
+    km: int
+
+
 class PointOut(BaseModel):
     lat: float
     lon: float
@@ -191,6 +199,8 @@ class PointOut(BaseModel):
     checked_at: dt.datetime
     timezone: str | None
     """IANA zone of (lat, lon), for showing checked_at there."""
+    cameras: list[CameraOut]
+    """Live sky cameras where it is night now, the nearest first; at most three."""
 
 
 class TonightHourOut(BaseModel):
@@ -638,6 +648,10 @@ async def point(
         forecast_time=d["forecast_time"],
         checked_at=d["checked_at"],
         timezone=site_timezone(*key),
+        cameras=[
+            CameraOut(name=c.name, url=c.url, km=km)
+            for c, km in dark_cameras(*key, dt.datetime.now(dt.UTC))
+        ],
     )
     _point_cache.put(key, out)
     _cache(response, 300)
