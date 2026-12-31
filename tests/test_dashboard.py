@@ -2645,6 +2645,34 @@ def test_cloud_falls_back_to_the_cells_when_an_hour_does_not_load():
     assert seen == {"drawn": [0, 1], "off": True}
 
 
+def test_a_reload_draws_the_layer_that_the_browser_kept_in_the_list():
+    """Firefox restores the list and the switch, and the page drew the oval over the score."""
+    js = (common.STATIC_DIR / "dashboard.js").read_text()
+    start = js[js.index("  // ── Start ─") :].splitlines()[1]
+    pick = js[js.index("  function pickLayer()") : js.index('  $("layer").addEvent')]
+    oval = js[js.index("  function drawOval()") : js.index("  // Loaded before it is")]
+    seen = _run_node(
+        "var els = { layer: { value: 'overhead' }, 'in-view': { checked: true },"
+        " 'in-view-row': { hidden: true } }; function $(id) { return els[id]; }"
+        "var state = { layer: 'score', noRaster: {}, oval: { src: 'oval.png?1' } };"
+        "var drawn = [], ovalLayer = { clearLayers() { drawn = []; } };"
+        "var L = { imageOverlay: (src, box, o) => ({ addTo() { drawn.push([src, o.zIndex]); } }) };"
+        "function drawAll() { drawOval(); }"
+        + oval
+        + pick
+        + start
+        + "\nvar out = { layer: state.layer, off: els['in-view-row'].hidden, drawn };"
+        "els.layer.value = 'score'; pickLayer(); out.score = [state.layer, drawn.length];"
+        "console.log(JSON.stringify(out));"
+    )
+    assert seen["layer"] == "aurora"
+    assert not seen["off"]
+    assert seen["score"] == ["score", 0]
+    # Three worlds, each above the canvas (100) that "best spots" is drawn on.
+    assert [src for src, _ in seen["drawn"]] == ["oval.png?1"] * 3
+    assert all(z > 100 for _, z in seen["drawn"])
+
+
 # As much of an element as the pages' scripts use here: its text and what was put in it.
 _ELEMENTS = """
 function node() {

@@ -7,8 +7,8 @@
   var REFRESH_MS = 5 * 60 * 1000;
   var SVG = "http://www.w3.org/2000/svg";
 
-  // Map layers: each is one field of the grid, drawn with a one-hue sequential
-  // ramp in five steps: more = lighter.
+  // Map layers: each is one field of the grid, drawn with a ramp in five steps.
+  // More = lighter, except darkness.
   var LAYERS = {
     score: {
       title: function (g) { return g && g.calibrated ? "Chance of seeing it now (%)" : "Visibility score now (0–100)"; },
@@ -22,7 +22,7 @@
       bins: [1, 10, 25, 50, 75], labels: ["1+", "10+", "25+", "50+", "75+"],
       note: "The oval: the chance of aurora straight up, before cloud, moon or daylight.",
       value: function () { return 0; },   // a picture, not cells: drawOval
-      colors: [0.12, 0.31, 0.58, 0.73, 0.8].map(function (a) { return "rgba(74, 222, 128, " + a + ")"; })   // as in _oval_png
+      colors: [0.12, 0.35, 0.58, 0.73, 0.8].map(function (a) { return "rgba(74, 222, 128, " + a + ")"; })   // as in _oval_png
     },
     // The layer "overhead" with its switch on: these cells under the oval.
     aurora: {
@@ -354,16 +354,18 @@
     ovalLayer.clearLayers();
     if (!state.oval || $("layer").value !== "overhead") return;
     [-360, 0, 360].forEach(function (east) {   // and in the worlds beside, or it would end at 180°
-      L.imageOverlay(state.oval, [[-85, east - 180], [85, east + 180]], { zIndex: 2, interactive: false }).addTo(ovalLayer);   // over the cells
+      // Over the cells, also those of "best spots": Leaflet puts their canvas at 100.
+      L.imageOverlay(state.oval.src, [[-85, east - 180], [85, east + 180]], { zIndex: 150, interactive: false }).addTo(ovalLayer);
     });
   }
 
   // Loaded before it is drawn, so that the last oval stays when the server has none.
+  // The picture itself is kept: the browser soon forgets one that is not on the page.
   function loadOval() {
     return new Promise(function (done, failed) {
       // A page reuses a picture it has already shown, however old, unless the address differs.
       var url = "/api/public/oval.png?" + Math.floor(Date.now() / 300000), img = new Image();
-      img.onload = function () { done(url); };
+      img.onload = function () { done(img); };
       img.onerror = function () { failed(new Error("OVATION data is unavailable right now.")); };
       img.src = url;
     });
@@ -758,7 +760,7 @@
         dropOldNear();
         drawAll(); showUpdated();
       }).catch(note("Map")),
-      loadOval().then(function (url) { state.oval = url; drawOval(); }).catch(note("Oval")),
+      loadOval().then(function (img) { state.oval = img; drawOval(); }).catch(note("Oval")),
       outlook.then(drawKp).catch(function (e) {
         $("kp-chart").textContent = "";
         $("kp-chart").appendChild(el("p", "hint", e.message));
@@ -1152,7 +1154,7 @@
   $("photos").addEventListener("click", closeOutside);
 
   // ── Start ──────────────────────────────────────────────────────────────────
-  drawLegend();
+  pickLayer();   // Firefox keeps the chosen layer over a reload
   var m = /^#(photo=)?(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(location.hash);
   if (m && Math.abs(+m[2]) <= 90 && Math.abs(+m[3]) <= 180) {
     if (m[1]) {

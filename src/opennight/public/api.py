@@ -467,7 +467,7 @@ async def visibility_grid(request: Request):
     return response
 
 
-# The answer for a grid as it was last sent: 160,000 numbers take 80 ms to write
+# The answer for a grid as it was last sent: 240,000 numbers are slow to write
 # and compress on a Raspberry Pi, and the grid changes every few minutes.
 _grid_body: tuple[grid_module.GridSnapshot, bool, bool, bytes, bytes] | None = None
 _grid_body_lock = asyncio.Lock()

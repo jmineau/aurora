@@ -21,8 +21,8 @@ What it does:
   messenger, one short line per alert, at most one per person every few hours.
 - **Worth the drive**: when home is cloudy but a site within your chosen drive
   is clear, the alert names that site instead.
-- **A live aurora map**: the visibility score with the auroral oval,
-  a full check at any point you click, the best spots within three hours, and an
+- **A live aurora map**: the visibility score, the auroral oval and where it can
+  be seen from, a full check at any point you click, the best spots within three hours, and an
   hour-by-hour outlook for tonight.
 - **Meteor showers**: for any place, how many meteors to expect tonight and
   at each shower's peak, after the moon, light pollution, cloud and the
