@@ -625,6 +625,7 @@ def keep() -> None:
         _KEPT_PATH.write_text(
             json.dumps(asdict(_grid_cache), default=dt.datetime.isoformat)
         )
+        log.info("The map of %s is kept for the next start.", _grid_cache.computed_at)
     except (OSError, TypeError, ValueError) as exc:
         log.warning("The map was not kept for the next start: %s", exc)
 
@@ -634,22 +635,32 @@ def restore() -> None:
     Take the grid that ``keep`` wrote as the one to show until the first build.
 
     Not one of another box or of another version of the server (its fields
-    differ), and not one over an hour old.  For when the server starts.
+    differ), and not one over an hour old.  For when the server starts, which
+    a file it cannot read must never stop.
     """
     global _grid_cache, _restored
     try:
-        d = json.loads(_KEPT_PATH.read_text())
+        text = _KEPT_PATH.read_text()
+    except OSError:
+        return  # none was kept
+    try:
+        d = json.loads(text)
         for key in ("computed_at", "weather_at", "forecast_time"):
             d[key] = dt.datetime.fromisoformat(d[key])
         d["spec"] = GridSpec(**d["spec"])
         d["fine"] = d["fine"] and FineScore(**d["fine"])
-        d["stale"] = d["updating"] = False  # get_grid says what it is now
         g = GridSnapshot(**d)
         age = _age_s(g.computed_at, dt.datetime.now(dt.UTC))
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
-        return  # there is none, or it is not one this server can read
-    if g.spec == GridSpec.from_settings() and age < _KEPT_MAX_AGE_S:
+    except Exception as exc:
+        log.info("The kept map is not one this version reads: %r", exc)
+        return
+    if g.spec != GridSpec.from_settings():
+        log.info("The kept map is of another area.")
+    elif age >= _KEPT_MAX_AGE_S:
+        log.info("The kept map of %s is too old to show.", g.computed_at)
+    else:
         _grid_cache, _restored = g, True
+        log.info("Showing the map of %s until the first build.", g.computed_at)
 
 
 async def _build(spec: GridSpec, calibration: Calibration | None) -> None:

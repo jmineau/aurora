@@ -32,7 +32,8 @@ then `docker compose up -d` again.
 
 Everything the server keeps is in the `data/` folder next to
 `docker-compose.yml`: the database (`aurora.db` plus its `-wal` and `-shm`
-files), the rasters, the fitted calibration and two small caches. The container
+files), the rasters, the fitted calibration, two small caches and the map the
+server keeps for its next start (`grid_kept.json`, under 1 MB). The container
 runs as user 1000. If `id -u` prints something else for you, add `AURORA_UID`
 and `AURORA_GID` to `.env` so the container can write there.
 

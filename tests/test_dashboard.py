@@ -808,6 +808,10 @@ class TestGridEndpoint:
         r = web.get("/api/public/grid")
         assert r.json()["computed_at"] > first["computed_at"]
         assert r.json()["updating"] is False
+        # From here on it is a map like any other: kept by caches, not built again.
+        again = web.get("/api/public/grid")
+        assert again.json() == r.json() and "max-age" in again.headers["cache-control"]
+        assert web.calls["sw"] == 2
 
     def test_a_kept_map_this_server_cannot_use_is_not_shown(self, web):
         web.get("/api/public/grid")
@@ -837,6 +841,21 @@ class TestGridEndpoint:
         grid._KEPT_PATH.write_text(json.dumps(kept))
         grid.restore()
         assert grid._grid_cache is not None and grid._restored
+
+    def test_a_kept_map_comes_back_as_it_was_built(self, web):
+        """With the fine layer the live map has, type for type."""
+        web.get("/api/public/grid")
+        built = dataclasses.replace(
+            grid._grid_cache,
+            fine=grid.FineScore(
+                lats=[42.5, 42.75], lons=[-115.0], score=[[7], [8]], cloud=[[90], [10]]
+            ),
+        )
+        grid._grid_cache = built
+        grid.keep()
+        grid.reset_caches()
+        grid.restore()
+        assert grid._grid_cache == built and grid._grid_cache is not built
 
     def test_cloud_of_an_earlier_hour_is_marked_stale(self, web, monkeypatch):
         """NOAA is down and the map was made with the last file."""
