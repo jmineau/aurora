@@ -510,6 +510,196 @@
   });
   $("kp-days").addEventListener("click", closeOutside);
 
+  // ── Solar wind ─────────────────────────────────────────────────────────────
+  // The words' limits are rules of thumb, not NOAA's.  Nothing is scored by them.
+  function above(v, limits, words) {   // the word of the last limit v reaches
+    return words[limits.filter(function (l) { return v >= l; }).length];
+  }
+  var WIND = [
+    { key: "bz", name: "North–south field (Bz)", unit: "nT", lo: -10, hi: 10, digits: 1,
+      word: function (v) { return above(v, [-10, -5, -1, 1], ["strongly south", "south", "slightly south", "near zero", "north"]); } },
+    { key: "speed", name: "Speed", unit: "km/s", lo: 0, hi: 800, digits: 0,
+      word: function (v) { return above(v, [350, 500, 700], ["slow", "typical", "fast", "very fast"]); } },
+    { key: "density", name: "Density", unit: "per cm³", lo: 0, hi: 10, digits: 0,
+      word: function (v) { return above(v, [3, 10], ["thin", "typical", "dense"]); } },
+    { key: "power", name: "Aurora power, north", unit: "GW", lo: 0, hi: 60, digits: 0,
+      word: function (v) { return above(v, [20, 50, 100], ["low", "moderate", "high", "very high"]); } }
+  ];
+  var FEEDS = {
+    "strongly south": "The field points strongly south, which feeds the aurora a lot.",
+    "south": "The field points south, which feeds the aurora.",
+    "slightly south": "The field points slightly south, which feeds the aurora a little.",
+    "near zero": "The field points neither way, so less feeds the aurora.",
+    "north": "The field points north, so less feeds the aurora."
+  };
+
+  function signed(q, v) {
+    var t = Math.abs(v).toFixed(q.digits);
+    return q.key !== "bz" || Number(t) === 0 ? t : (v < 0 ? "−" : "+") + t;
+  }
+
+  function clearWind(message) {
+    state.wind = null;
+    $("bz").textContent = "–";
+    $("bz-note").textContent = "";
+    $("wind-now").textContent = message;
+    $("wind-charts").hidden = $("wind-key").hidden = true;
+    $("wind-travel").textContent = "";
+  }
+
+  function showWind(w) {
+    state.wind = w.steps;
+    var last = w.steps[w.steps.length - 1], word = WIND[0].word(last.bz);
+    $("bz").textContent = "Bz " + signed(WIND[0], last.bz);
+    $("bz-note").textContent = word;
+    var hours = Math.round(w.steps.filter(function (s) { return s.bz !== null && s.bz <= -1; }).length / 12);
+    var said = FEEDS[word] + " It can turn within minutes." +
+      (hours ? " It pointed south for about " + hours + " of the last 6 hours." : "");
+    if ($("wind-now").textContent !== said) $("wind-now").textContent = said;   // read aloud on a change
+    // 1.5 million km at the wind's speed, to 5 minutes.
+    $("wind-travel").textContent = "Measured 1.5 million km toward the sun" + (last.speed
+      ? ", about " + Math.round(1.5e6 / last.speed / 300) * 5 + " minutes before it gets here." : ".");
+    $("wind-charts").hidden = $("wind-key").hidden = false;
+    if ($("wind").open) drawWind();
+  }
+
+  function drawWind() {
+    var box = $("wind-charts");
+    box.textContent = "";
+    if (!state.wind) return;
+    WIND.forEach(function (q, i) {
+      var row = el("div"), stat = el("div", "stat"), chart = el("div", "chart");
+      var known = state.wind.filter(function (s) { return s[q.key] !== null; });
+      var end = known[known.length - 1], now = state.wind[state.wind.length - 1];
+      // A value from half an hour ago is not "now": the row then has its line and no number.
+      var fresh = end && new Date(now.time) - new Date(end.time) <= 15 * 60 * 1000;
+      var value = el("span", "stat-value", fresh ? signed(q, end[q.key]) + " " : "– ");
+      value.appendChild(el("small", null, q.unit));
+      stat.appendChild(el("span", "stat-label", q.name));
+      stat.appendChild(value);
+      stat.appendChild(el("span", "stat-note", fresh ? q.word(end[q.key]) : "no data"));
+      row.appendChild(stat);
+      row.appendChild(chart);
+      box.appendChild(row);
+      windChart(chart, q, known, i === WIND.length - 1);
+    });
+  }
+
+  function windChart(box, q, known, hours) {
+    var values = known.map(function (s) { return s[q.key]; });
+    // The scale is fixed, so a quiet night looks quiet; it doubles until a storm fits.
+    var lo = q.lo, hi = q.hi;
+    while (values.some(function (v) { return v > hi || (lo < 0 && v < lo); })) { lo *= 2; hi *= 2; }
+    var W = Math.max(box.clientWidth, 120), h = q.key === "bz" ? 70 : 40, L = 30, R = 6, T = 7;
+    var H = T + h + (hours ? 20 : 7), pw = W - L - R;
+    var steps = state.wind, t0 = new Date(steps[0].time).getTime(), span = new Date(steps[steps.length - 1].time) - t0 || 1;
+    var x = function (time) { return L + (new Date(time) - t0) / span * pw; };
+    var y = function (v) { return T + (hi - v) / (hi - lo) * h; };
+    var root = svg("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": q.name + ", last 6 hours" +
+      (values.length ? ": from " + signed(q, Math.min.apply(null, values)) + " to " + signed(q, Math.max.apply(null, values)) + " " + q.unit : ": no data") });
+    [lo, (lo + hi) / 2, hi].forEach(function (v) {
+      root.appendChild(svg("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), "class": q.key === "bz" && v === 0 ? "zero" : "grid" }));
+      var t = svg("text", { x: L - 4, y: y(v) + 3, "text-anchor": "end" });
+      t.textContent = signed(q, v).replace(/\.0$/, "");
+      root.appendChild(t);
+    });
+    // A gap in the data is a gap in the line.
+    var d = "", south = "", before = null;
+    known.forEach(function (s) {
+      var a = x(s.time).toFixed(1), joined = before && new Date(s.time) - new Date(before.time) <= 10 * 60 * 1000;
+      // "h0": a value alone between two gaps is a dot.
+      d += (joined ? "L" : "M") + a + " " + y(s[q.key]).toFixed(1) + (joined ? "" : "h0");
+      if (q.key === "bz" && joined) {
+        south += "M" + x(before.time).toFixed(1) + " " + y(0) + "V" + y(Math.min(before.bz, 0)).toFixed(1) +
+          "L" + a + " " + y(Math.min(s.bz, 0)).toFixed(1) + "V" + y(0) + "Z";
+      }
+      before = s;
+    });
+    if (south) root.appendChild(svg("path", { d: south, "class": "south" }));
+    root.appendChild(svg("path", { d: d, "class": "line " + q.key }));
+    if (hours) {
+      var each = pw < 280 ? 2 : 1, hour = new Date(t0);
+      for (hour.setMinutes(60, 0, 0); x(hour) < W - R - 45; hour.setHours(hour.getHours() + each)) {
+        var lab = svg("text", { x: x(hour), y: H - 4, "text-anchor": "middle" });
+        lab.textContent = hour.toLocaleTimeString([], { hour: "numeric" });
+        root.appendChild(lab);
+      }
+      var end = svg("text", { x: W - R, y: H - 4, "text-anchor": "end" });
+      end.textContent = "now";
+      root.appendChild(end);
+    }
+    var tip = el("div", "chart-tip"), mark = svg("line", { y1: T, y2: T + h, "class": "now", visibility: "hidden" });
+    tip.hidden = true;
+    root.appendChild(mark);
+    var show = function (e) {
+      var r = root.getBoundingClientRect(), at = (e.clientX - r.left) / r.width * W;
+      var s = known.reduce(function (a, b) { return Math.abs(x(b.time) - at) < Math.abs(x(a.time) - at) ? b : a; });
+      tip.textContent = signed(q, s[q.key]) + " " + q.unit + " · " +
+        new Date(s.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      // Kept inside the pop-up, which cuts off what sticks out.
+      tip.style.left = Math.min(Math.max(x(s.time), 60), W - 60) / W * 100 + "%";
+      tip.style.top = T / H * 100 + "%";
+      mark.setAttribute("x1", x(s.time)); mark.setAttribute("x2", x(s.time));
+      mark.setAttribute("visibility", "visible");
+      tip.hidden = false;
+    };
+    var hit = svg("rect", { x: L, y: 0, width: pw, height: T + h, "class": "hit" });
+    if (known.length) {
+      hit.addEventListener("pointermove", show);
+      hit.addEventListener("pointerdown", show);
+      hit.addEventListener("pointerleave", function (e) {
+        if (e.pointerType === "touch") return;   // the finger lifts to read it
+        tip.hidden = true;
+        mark.setAttribute("visibility", "hidden");
+      });
+    }
+    root.appendChild(hit);
+    box.appendChild(root);
+    box.appendChild(tip);
+  }
+
+  $("wind-open").addEventListener("click", function () {
+    var d = $("wind");
+    if (d.showModal) d.showModal(); else d.setAttribute("open", "");
+    drawWind();   // now that it has a width
+  });
+  $("wind").addEventListener("click", closeOutside);
+
+  // ── NOAA's storm watch ─────────────────────────────────────────────────────
+  var STORMS = ["", "minor", "moderate", "strong", "severe", "extreme"];
+
+  // *steps*: the Kp outlook, or null when it did not load.
+  function showStorm(watch, steps) {
+    var box = $("storm"), now = Date.now();
+    box.hidden = !watch;
+    if (!watch) { box.textContent = ""; return; }
+    var from = new Date(watch.start), to = new Date(watch.end);
+    // NOAA's days are UTC days; here they are told in the reader's time.
+    var when = function (t) {
+      return t.toLocaleString([], { weekday: "long", hour: "numeric", minute: "2-digit" });
+    };
+    var icon = svg("svg", { viewBox: "0 0 16 16", width: 16, height: 16, fill: "none", "stroke-width": 1.8,
+      "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
+    icon.appendChild(svg("path", { d: "M8 2 15 14H1ZM8 7v3M8 12v.01" }));
+    var text = el("span");
+    // The level is the highest of the days: the others may have less.
+    var most = watch.level > 1 && to - from > 24 * 3600 * 1000 ? "up to " : "";
+    text.appendChild(el("b", null, "Storm watch, " + most + STORMS[watch.level] + " (G" + watch.level + ")"));
+    text.appendChild(document.createTextNode((from > now ? " from " + when(from) : "") + " until " + when(to) + "."));
+    var best = (steps || []).filter(function (s) {
+      var t = new Date(s.time);
+      return s.kind === "predicted" && s.kp >= 4.5 && t.getTime() + 3 * 3600 * 1000 > now && t >= from && t < to;
+    }).reduce(function (a, b) { return a && a.kp >= b.kp ? a : b; }, null);
+    if (best) {
+      text.appendChild(document.createTextNode(" Strongest in the 3 hours from " + when(new Date(best.time)) +
+        ": Kp " + Math.round(best.kp) + "."));
+    }
+    if (box.textContent === text.textContent) return;   // a screen reader would say it again
+    box.textContent = "";
+    box.appendChild(icon);
+    box.appendChild(text);
+  }
+
   // ── Data ───────────────────────────────────────────────────────────────────
   function getJSON(url) {
     return fetch(url, { headers: { Accept: "application/json" } }).then(function (r) {
@@ -539,6 +729,7 @@
     loadPhotos();   // on its own: a server without photos is no problem to report
     var problems = [];
     var note = function (what) { return function (e) { problems.push(what + ": " + e.message); }; };
+    var outlook = getJSON("/api/public/kp-outlook");
     return Promise.all([
       getJSON("/api/public/conditions").then(showConditions).catch(note("Conditions")),
       getJSON("/api/public/grid").then(function (g) {
@@ -548,10 +739,14 @@
         drawAll(); showUpdated();
       }).catch(note("Map")),
       getJSON("/api/public/oval").then(function (o) { state.oval = o; drawOval(); }).catch(note("Oval")),
-      getJSON("/api/public/kp-outlook").then(drawKp).catch(function (e) {
+      outlook.then(drawKp).catch(function (e) {
         $("kp-chart").textContent = "";
         $("kp-chart").appendChild(el("p", "hint", e.message));
-      })
+      }),
+      getJSON("/api/public/solar-wind").then(showWind).catch(function (e) { clearWind(e.message); }),
+      // Without an answer the last notice stays as it is.
+      Promise.all([getJSON("/api/public/storm-watch"), outlook.catch(function () { return { steps: null }; })])
+        .then(function (a) { showStorm(a[0].watch, a[1].steps); }).catch(function () {})
     ]).then(function () {
       if (problems.length) {
         banner(problems[0], true);

@@ -405,3 +405,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - Names on the sky chart no longer cover each other and keep a readable size on a phone, and the text beside it is a short list and tables (#152).
 - A reply to an alert still counts after its member paused or stopped the alerts, a reply that changes a report corrects its shared photo at once, an archived Kp is only that of its own 3-hour block, hours without a connection no longer use up the day's public searches, and the map's layers are drawn at the middle of each row of pixels (#155).
 - A checked point's card links to the nearest live sky cameras where it is night (#158).
+- The aurora page shows the solar wind of the last 6 hours and NOAA's geomagnetic storm watch; neither is in the score (#157).

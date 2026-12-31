@@ -51,6 +51,14 @@ The map fills the window, with cards on it.
   "Next 27 days": NOAA's outlook of the highest Kp of each day. It rests on the
   sun's 27-day rotation and cannot foresee eruptions, so it is for picking trip
   dates. Nothing else on the site uses it.
+- **Solar wind**: the north-south field (Bz) now, and "Last 6 hours": charts of the
+  field, the speed, the density and NOAA's estimate of the aurora's power. A field
+  that points south feeds the aurora. The score does not use these numbers
+  directly: NOAA's OVATION model, which it does use, already runs on them. The
+  words beside them ("fast", "slightly south") are rules of thumb. The power
+  chart starts again at 00 UTC, as NOAA's file does.
+- A line at the top while **NOAA has a geomagnetic storm watch** out, with its highest level,
+  when it ends and the strongest hours of the Kp forecast, in your own time.
 - "How to read this": a picture of the line of sight, what the score needs, and
   the data sources.
 - **Photos** that members chose to share, on the map and in a gallery at

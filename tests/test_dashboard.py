@@ -25,7 +25,7 @@ from opennight import geometry, openmeteo
 from opennight.calibration.model import Calibration, apply_calibration
 from opennight.config import Settings, settings
 from opennight.db import AlertLog, InReachConversation, Observation, Subscription
-from opennight.factors import kp_outlook, ovation
+from opennight.factors import kp_outlook, ovation, solar_wind
 from opennight.factors.gfs import GfsFields
 from opennight.factors.light_pollution import LightPollutionResult
 from opennight.factors.moon import fetch_moon
@@ -1379,8 +1379,8 @@ class TestPage:
         assert js.count("loadPhotos();") == 1 and "loadPhotos();   // on its own" in js
         assert 'if (e.originalEvent.key === "Enter") open();' in js
         # Every pop-up closes from an X at the top and by a click outside it.
-        assert r.text.count('<button class="x" aria-label="Close">') == 3
-        assert js.count('.addEventListener("click", closeOutside);') == 3
+        assert r.text.count('<button class="x" aria-label="Close">') == 4
+        assert js.count('.addEventListener("click", closeOutside);') == 4
         for path in (
             "/static/dashboard.js",
             "/static/style.css",
@@ -2705,6 +2705,33 @@ def test_the_map_page_tells_the_time_at_the_place_and_draws_centred_rasters_ther
     assert 'name === "bortle" ? LP_BOUNDS : [[-75, -180.05], [75, 179.95]]' in js
 
 
+def test_the_solar_wind_scale_grows_to_fit_and_a_bad_value_cannot_hang_it():
+    js = (common.STATIC_DIR / "dashboard.js").read_text()
+    chart = js[js.index("  function windChart(") : js.index('  $("wind-open")')]
+    signed = js[js.index("  function signed(") : js.index("  function clearWind(")]
+    seen = _run_node(
+        "function node(tag, a) { return { tag, a, style: {}, kids: [], clientWidth: 400,"
+        " appendChild(k) { this.kids.push(k); }, setAttribute() {}, addEventListener() {} }; }"
+        "var svg = node, el = (tag) => node(tag, {}), state = {};"
+        + signed
+        + chart
+        + "function draw(key, lo, hi, values) {"
+        " state.wind = values.map((v, i) => ({ time: new Date(3e5 * i).toISOString(), [key]: v }));"
+        " var box = node(), known = state.wind.filter(s => s[key] !== null);"
+        " windChart(box, { key, name: '', unit: '', lo, hi, digits: 0 }, known, false);"
+        " var kids = box.kids[0].kids;"
+        " return [kids.filter(k => k.tag === 'text').map(k => k.textContent),"
+        "  kids.find(k => k.a.class === 'line ' + key).a.d.match(/[Mh]/g).join('')]; }"
+        "console.log(JSON.stringify([draw('bz', -10, 10, [-25, 3]),"
+        " draw('speed', 0, 800, [900, null, null, 500]), draw('speed', 0, 800, [-9999])]));"
+    )
+    assert seen == [
+        [["−40", "0", "+40"], "Mh"],
+        [["0", "800", "1600"], "MhMh"],  # a gap in the data is a gap in the line
+        [["0", "400", "800"], "Mh"],
+    ]
+
+
 def test_the_meteor_page_asks_again_when_seen_an_hour_later():
     """It never loaded again: the next day it still told of last night."""
     js = (common.STATIC_DIR / "meteors.js").read_text()
@@ -2827,3 +2854,45 @@ def test_the_installed_app_is_dark(api):
         assert picture.mode == "RGB"  # nothing to see through
     for page in common.STATIC_DIR.glob("*.html"):
         assert 'rel="manifest"' in page.read_text(), page.name
+
+
+class TestSolarWindEndpoints:
+    def test_wind_and_watch(self, web, monkeypatch):
+        now = dt.datetime(2026, 12, 31, 6, tzinfo=dt.UTC)
+
+        async def wind(client):
+            return [solar_wind.WindStep(now, -4.2, 512.0, None, 19.0)]
+
+        async def watch(client):
+            return None
+
+        monkeypatch.setattr(public_api, "fetch_solar_wind", wind)
+        monkeypatch.setattr(public_api, "fetch_storm_watch", watch)
+        assert web.get("/api/public/solar-wind").json() == {
+            "steps": [
+                {
+                    "time": "2026-12-31T06:00:00Z",
+                    "bz": -4.2,
+                    "speed": 512.0,
+                    "density": None,
+                    "power": 19.0,
+                }
+            ]
+        }
+        assert web.get("/api/public/storm-watch").json() == {"watch": None}
+
+        async def storm(client):
+            return solar_wind.StormWatch(2, now, now + dt.timedelta(days=1))
+
+        monkeypatch.setattr(public_api, "fetch_storm_watch", storm)
+        assert web.get("/api/public/storm-watch").json()["watch"] == {
+            "level": 2,
+            "start": "2026-12-31T06:00:00Z",
+            "end": "2027-01-01T06:00:00Z",
+        }
+
+    def test_503_when_noaa_is_down(self, web, monkeypatch):
+        monkeypatch.setattr(solar_wind, "_cache", None)
+        monkeypatch.setattr(solar_wind, "_watch_cache", None)
+        assert web.get("/api/public/solar-wind").status_code == 503
+        assert web.get("/api/public/storm-watch").status_code == 503
