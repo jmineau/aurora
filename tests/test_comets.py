@@ -687,8 +687,8 @@ def test_with_no_comet_bright_a_visitor_gets_the_short_answer_and_the_admin_the_
     seen = page([faint])
     assert seen["none"] is False and seen["note"] is True and seen["text"] == ""
     assert seen["noneText"] == (
-        "The brightest, Comet Tsuchinshan-ATLAS (C/2023 A3), is about 6.9 times too faint "
-        "for this page. When a bright one comes, it will show here and in the menu."
+        "The brightest, Comet Tsuchinshan-ATLAS (C/2023 A3), should be about 7 times too faint. "
+        "When there is one to look for, this page and the menu will show it."
     )
     admin = page([faint], admin=True)
     assert admin["none"] is False and admin["note"] is False
@@ -698,17 +698,25 @@ def test_with_no_comet_bright_a_visitor_gets_the_short_answer_and_the_admin_the_
 
 
 @pytest.mark.parametrize(
-    ("magnitude", "words"),
+    ("magnitude", "elongation", "words"),
     [
-        (9.9, "about 14 times too faint for this page"),
-        (7.0, "just too faint for this page"),
-        # Bright, but not on the page because of its distance from the sun.
-        (4.0, "too close to the sun in the sky"),
+        (9.9, 60.0, "should be about 14 times too faint"),
+        (7.0, 60.0, "should be just too faint"),
+        # 6.97, rounded: bright enough, and hidden by the sun.
+        (7.0, 8.0, "is too close to the sun in the sky"),
     ],
 )
-def test_the_short_answer_says_why_the_brightest_comet_is_not_shown(magnitude, words):
-    report = nights(comet(m1=12.0)).model_copy(update={"magnitude": magnitude})
-    assert f"(C/2023 A3), is {words}. " in page([report])["noneText"]
+def test_the_short_answer_says_why_no_comet_is_shown(magnitude, elongation, words):
+    report = nights(comet(m1=12.0)).model_copy(
+        update={"magnitude": magnitude, "elongation": elongation}
+    )
+    assert f"(C/2023 A3), {words}. " in page([report])["noneText"]
+
+
+def test_a_bright_comet_near_the_sun_is_not_called_faint():
+    report = nights(now=dt.datetime(2024, 10, 9, 1, tzinfo=UTC))
+    assert report.magnitude < comets.BRIGHT_MAGNITUDE and not report.bright
+    assert "is too close to the sun in the sky. " in page([report])["noneText"]
 
 
 def test_a_comet_that_is_never_up_has_no_drawing_of_where_to_look():

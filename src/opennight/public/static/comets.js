@@ -253,12 +253,13 @@
     return art;
   }
 
-  // Five magnitudes are a factor of 100 in brightness.
-  function tooFaint(over) {
-    if (over < 0) return "too close to the sun in the sky";   // bright enough, but not bright on this page
-    var times = Math.pow(10, 0.4 * over);
-    return times < 1.5 ? "just too faint for this page"
-      : "about " + (times < 10 ? times.toFixed(1) : Math.round(times)) + " times too faint for this page";
+  // Why the brightest comet is not one to look for.
+  function notShown(c, limit) {
+    var over = c.magnitude - limit;
+    // Bright enough, so it is the sun.  A magnitude rounded to the limit can be either.
+    if (over < 0 || (over === 0 && c.elongation < 11)) return "is too close to the sun in the sky";
+    var times = Math.pow(10, 0.4 * over);   // five magnitudes are a factor of 100 in brightness
+    return "should be " + (times < 1.5 ? "just" : "about " + Math.round(times) + " times") + " too faint";
   }
 
   function render(d, admin) {
@@ -270,8 +271,8 @@
     if (!bright.length) {
       var c = d.comets[0];
       $("none-text").textContent = (c ? "The brightest, " + title(c) + (c.name ? " (" + c.designation + ")" : "") +
-        ", is " + tooFaint(c.magnitude - d.bright_magnitude) + ". " : "") +
-        "When a bright one comes, it will show here and in the menu.";
+        ", " + notShown(c, d.bright_magnitude) + ". " : "") +
+        "When there is one to look for, this page and the menu will show it.";
     }
     // The admin sees the page filled in for the comet that comes closest, to check it.
     (bright.length ? bright : admin ? d.comets : []).forEach(function (c) { list.appendChild(article(c, d)); });
