@@ -46,7 +46,7 @@ The split is by **who the data belongs to**:
 | Surface | Audience | Contents | Auth |
 |---|---|---|---|
 | `/`, `/sky`, `/gallery`, `/meteors`, `/comets`, `/static/*`, `/api/public/*` | anyone | Space weather and model output, and whether the member page is at this address. Never a recipient, token, address of a subscription or log row. | none |
-| `/account`, `/account/observations`, `/api/member/*` | a subscriber | Only that person's own subscriptions and observations. The page itself holds no data. | the token from a link mailed to their address, sent as a header |
+| `/account`, `/account/observations`, `/api/member/*` | a subscriber | Only that person's own subscriptions and observations. The page itself holds no data. | the token their browser got for a code mailed to their address, sent as a header |
 | `/account#stop=<token>`, `/api/member/unsubscribe/<token>` | a subscriber | Stopping the alerts. | possession of the link in an alert email |
 | sign-up, `/confirm/<token>` (not built) | a subscriber | Confirming a sign-up. | possession of the link |
 | `/sms/inbound` | Twilio | Inbound SMS webhook. | Twilio signature |
