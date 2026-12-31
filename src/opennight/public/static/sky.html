@@ -71,10 +71,24 @@
         <label class="check"><input type="checkbox" id="lines" checked> Constellations</label>
         <label class="check"><input type="checkbox" id="dark"> As from a dark place</label>
       </div>
-      <p id="seeing"></p>
-      <p class="fine" id="cloud"></p>
+      <dl id="seeing"></dl>
       <h3 class="sec">Up at this time</h3>
-      <ul id="up"></ul>
+      <table id="up-table">
+        <thead><tr><th scope="col">Name</th><th scope="col">Magnitude</th><th scope="col">Where to look</th></tr></thead>
+        <tbody id="up"></tbody>
+      </table>
+      <p class="fine" id="down"></p>
+      <details>
+        <summary>Bright stars (<span id="bright-count">0</span>)</summary>
+        <table>
+          <thead><tr><th scope="col">Name</th><th scope="col">Magnitude</th><th scope="col">Where to look</th></tr></thead>
+          <tbody id="bright"></tbody>
+        </table>
+      </details>
+      <details>
+        <summary>Constellations (<span id="figures-count">0</span>)</summary>
+        <p id="figures"></p>
+      </details>
     </section>
   </div>
   <details class="box">

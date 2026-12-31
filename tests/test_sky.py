@@ -278,6 +278,39 @@ class TestStars:
             assert altaz == pytest.approx(sky.altaz(*case))
             assert of_date == pytest.approx(sky.of_date(case[0], case[1], rotation))
 
+    def test_names_on_the_chart_do_not_cover_each_other(self):
+        node = shutil.which("node")
+        if node is None:
+            pytest.skip("node is not installed")
+
+        def star(x, y):
+            return {"x": x, "y": y, "w": 20, "h": 6, "gap": 3}
+
+        labels = [
+            star(0, 0),
+            star(-5, 1),  # the first name is on its right
+            star(95, 50),  # the edge of the drawing is on its right
+            {"x": 60, "y": 0, "w": 20, "h": 6, "gap": 0},  # a constellation
+            {"x": 60, "y": 0, "w": 20, "h": 6, "gap": 0},  # another in its place
+            {"x": 0, "y": -90, "w": 20, "h": 6, "gap": 0},  # no room at all
+        ]
+        script = (
+            f"const m = require({json.dumps(str(common.STATIC_DIR / 'sky_math.js'))});"
+            f"console.log(JSON.stringify(m.placeLabels({json.dumps(labels)},"
+            " [[0, -90, 60, 60]], 112)));"
+        )
+        out = subprocess.run(
+            [node, "-e", script], capture_output=True, text=True, check=True
+        )
+        assert json.loads(out.stdout) == [
+            [13, 0],
+            [-18, 1],
+            [82, 50],
+            [60, 0],
+            [60, 6],
+            None,
+        ]
+
     def test_the_page_draws_the_right_way_round(self):
         """Check the drawing arithmetic of sky_math.js, which has no twin in Python."""
         node = shutil.which("node")

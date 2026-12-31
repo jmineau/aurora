@@ -26,11 +26,14 @@ draft.
 - **Cloud** for the hour, from the map's outlook for the coming night. Other
   nights have none. The page asks for it only when it shows the coming night,
   and it counts against the server's budget for point lookups.
-- **A list** under "Up at this time": the moon and each planet with how high
-  and in which direction, the stars of magnitude 1.5 and brighter, the
-  constellations that are up, and where aurora would show. The other stars
-  are on the chart only.
-  Tap a star or a planet for its name.
+- **Names where there is room.** The moon and planets get theirs first, then
+  the stars of magnitude 1.5 and brighter, then the constellations, the
+  brightest first. A name that would cover another is left out, so a small
+  screen shows fewer. Tap a star or a planet for its name.
+- **A list** under "Up at this time": the moon and each planet that is up,
+  with how high and in which direction. "Bright stars" and "Constellations"
+  open to all that are up, also those without a name on the chart. The other
+  stars are on the chart only.
 
 ## How good it is
 

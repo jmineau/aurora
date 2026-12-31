@@ -133,7 +133,8 @@ The page and its model: [Meteor showers](meteors.md).
   - [ ] No refraction, and Saturn's rings are left out of its brightness.
   - [ ] The date is not in the page's address, and the page starts empty for a
     visitor without a place.
-  - [ ] Names on the chart can overlap.
+  - [ ] A name that has no room on the chart is left out, on a phone sometimes
+    a well-known one such as Orion.
 
 ## Channels
 
