@@ -43,6 +43,7 @@ import datetime as dt
 from sqlalchemy import func
 from sqlalchemy.orm import Query, Session
 
+from opennight import photos
 from opennight.db import AlertLog, Observation, Subscription, utcnow
 
 # How far from observed_at a snapshot may be and still be considered the same
@@ -269,6 +270,9 @@ def record_observation(
             earlier.clouds = clouds
             earlier.source = source
             db.commit()
+            # Read again after the commit: the photo may have been shared meanwhile.
+            if earlier.photo_public_at is not None:
+                photos.refresh()  # the list says what was seen, and when
         return earlier
 
     # An answer to a reach alert labels the site that was suggested: the linked

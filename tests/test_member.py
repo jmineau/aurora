@@ -22,7 +22,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
 import opennight.main as main
-from opennight import lattice, messages, photos
+from opennight import lattice, messages, observations, photos
 from opennight.channels import email as email_channel
 from opennight.channels import inbox
 from opennight.config import Settings, settings
@@ -2901,6 +2901,27 @@ def test_a_photo_that_could_not_be_removed_can_be_removed_again(
     assert api.delete(path, headers=me).status_code == 204
     assert shown(api) == []
     assert [f.name for f in tmp_path.iterdir()] == ["public.json"]
+
+
+def test_a_reply_that_disagrees_corrects_its_shared_photo(
+    api, on, people, memory_db, monkeypatch, shared
+):
+    """Not at the next start or the daily job: the gallery says what the report says."""
+    monkeypatch.setattr(photos, "SessionLocal", lambda: memory_db)
+    monkeypatch.setattr(memory_db, "close", lambda: None)
+    alert = sky(memory_db, people[ME][1], NIGHT)
+    alert.alerted, shared.alert_log_id = True, alert.id
+    memory_db.commit()
+    observations.record_observation(
+        memory_db,
+        saw_aurora=False,
+        observed_at=NIGHT + HOUR,
+        recipient=ME,
+        source="email_reply",
+        link="reply",
+    )
+    (listed,) = api.get("/api/public/photos?days=0").json()
+    assert listed["saw_aurora"] is False and shown(api) == [shared.photo]
 
 
 def test_a_share_that_was_refused_does_not_go_public_later(
