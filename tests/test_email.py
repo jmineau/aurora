@@ -389,3 +389,28 @@ class TestEmailReplies:
         _email_sub(memory_db, active=False)
         assert poll(FakeImap({b"3": reply("Y")})) == []
         assert memory_db.query(Observation).count() == 0
+
+    def test_a_reply_after_stopping_the_alerts_still_counts(self, memory_db, poll):
+        """Alerted, then paused or stopped by the link: the answer to that alert is read."""
+        sub, snap = _email_sub(memory_db, active=False)
+        sub.last_alerted_at = snap.checked_at
+        memory_db.commit()
+        assert [r.action for r in poll(FakeImap({b"3": reply("N")}))] == ["observation"]
+        assert memory_db.query(Observation).one().alert_log_id == snap.id
+        # Not for ever: only while a reply would still link to the alert.
+        memory_db.query(Observation).delete()
+        sub.last_alerted_at = utcnow() - dt.timedelta(hours=25)
+        memory_db.commit()
+        assert poll(FakeImap({b"4": reply("N")})) == []
+
+    def test_only_the_start_of_a_huge_mail_is_read(self, monkeypatch):
+        tags = "<p>Y</p>" + "<b></b>" * 300_000  # 2 MB
+        msg = EmailMessage()
+        msg.set_content(tags, subtype="html")
+        fed = []
+        feed = inbox._HtmlText.feed
+        monkeypatch.setattr(
+            inbox._HtmlText, "feed", lambda self, s: (fed.append(len(s)), feed(self, s))
+        )
+        assert inbox.parse_reply(inbox.message_text(msg)) is True
+        assert fed == [inbox._TEXT_BYTES]
