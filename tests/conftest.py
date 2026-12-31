@@ -42,7 +42,7 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def _offline_open_meteo(monkeypatch):
+def _offline_open_meteo(monkeypatch, tmp_path):
     """
     Tests are offline: a real HTTP transport fails at once.
 
@@ -54,6 +54,7 @@ def _offline_open_meteo(monkeypatch):
 
     from opennight import geocoding, openmeteo, roads
     from opennight.factors import kp, kp_outlook, ovation
+    from opennight.public import grid
 
     async def _refuse(self, request):
         raise httpx.ConnectError("network is disabled in tests", request=request)
@@ -61,6 +62,8 @@ def _offline_open_meteo(monkeypatch):
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", _refuse)
     monkeypatch.setattr(openmeteo, "COST_PER_MINUTE", 10**9)
     monkeypatch.setattr(roads, "_PAUSE_S", 0.0)
+    # The map a server keeps for its next start is each test's own.
+    monkeypatch.setattr(grid, "_KEPT_PATH", tmp_path / "grid_kept.json")
     monkeypatch.setattr(geocoding._nominatim, "min_delay_seconds", 0)
     # A NOAA feed that fails is not asked again for a minute: not into the next test.
     for module in (ovation, kp, kp_outlook):

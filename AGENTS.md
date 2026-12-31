@@ -433,7 +433,10 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   covers the hour; the map's haze while it is under a day old
   (`grid.AOD_STALE_LIMIT_S`: a cache's `stale_limit_s` must be more than its
   `ttl_s`, or no forecast ever stands in). When a build of the map fails, it
-  serves its previous grid as stale. The next try
+  serves its previous grid as stale. After a start the grid the server wrote
+  as it stopped (`grid.keep`, `data/grid_kept.json`) stands in until the first
+  build, if it is under an hour old and its fields are this version's: a
+  change to `GridSnapshot` needs no migration. The next try
   is a minute later, not at the next check of the cycle. A GFS file holds one
   hour, so the map marks a grid made with an older one as stale. The NOAA
   caches fall back the same way (OVATION 1 h, Kp 30 min, the Kp outlook 6 h).

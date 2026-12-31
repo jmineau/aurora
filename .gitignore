@@ -31,6 +31,7 @@ CLAUDE.local.md
 
 # Written by older versions, not read any more
 data/grid_elevation.json
+data/grid_kept.json
 data/elevation.npy
 data/horizon.npy
 

@@ -399,3 +399,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - A place can be a plus code from Google Maps, full or short with its town, and the answer to a street the map lacks says what to paste (#147).
 - The map page says to look toward the equator when the best aurora is on that side, tells the time of a check at the place, and draws the elevation and terrain layers half a cell further west, where their cells are; a new report is answered with no body (#148).
 - Every alert email has a link, and the headers for a mail program's own button, that stop the emails without signing in (#149).
+- The map is no longer blank after a restart: the server keeps the map it had when it stopped and shows it until the first build is done (#150).
