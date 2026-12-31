@@ -53,7 +53,7 @@ def _offline_open_meteo(monkeypatch, tmp_path):
     import httpx
 
     from opennight import geocoding, openmeteo, roads
-    from opennight.factors import kp, kp_outlook, ovation
+    from opennight.factors import kp, kp_outlook, ovation, solar_wind
     from opennight.public import grid
 
     async def _refuse(self, request):
@@ -66,9 +66,10 @@ def _offline_open_meteo(monkeypatch, tmp_path):
     monkeypatch.setattr(grid, "_KEPT_PATH", tmp_path / "grid_kept.json")
     monkeypatch.setattr(geocoding._nominatim, "min_delay_seconds", 0)
     # A NOAA feed that fails is not asked again for a minute: not into the next test.
-    for module in (ovation, kp, kp_outlook):
+    for module in (ovation, kp, kp_outlook, solar_wind):
         monkeypatch.setattr(module, "_retry_at", None)
     monkeypatch.setattr(kp_outlook, "_days_retry_at", None)
+    monkeypatch.setattr(solar_wind, "_watch_retry_at", None)
     openmeteo.reset()
     roads.reset()
     yield

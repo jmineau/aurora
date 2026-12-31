@@ -127,6 +127,7 @@ select { padding: 6px 10px; }
   position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 900;
   display: flex; align-items: center; gap: 28px; padding: 10px 18px;
 }
+#dock .stat .linklike { justify-self: start; }
 #dock .stat { align-self: flex-start; }   /* labels on one line: Kp has a link below that the oval lacks */
 #kp-chart { flex: 1 1 200px; min-width: 0; max-width: 560px; }
 .map-key { flex: 0 1 330px; margin-left: auto; font-size: 12px; }
@@ -254,8 +255,28 @@ h3.sec { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
   padding: 4px 8px; font-size: 12px; white-space: nowrap; transform: translate(-50%, -100%);
 }
 
-.banner { position: fixed; left: 50%; top: 68px; z-index: 950; transform: translateX(-50%); padding: 8px 14px; font-size: 13px; }
+/* What the map says about itself and NOAA's storm watch, under each other; the map can still be dragged through them. */
+.notices {
+  position: fixed; inset: 68px 12px auto 364px; z-index: 950; pointer-events: none;  /* beside the point's card */
+  display: grid; justify-items: center; gap: 6px;
+}
+.banner { padding: 8px 14px; font-size: 13px; }
+#storm { display: flex; align-items: center; gap: 10px; }
+#storm svg { flex: none; stroke: var(--warn); }
 .banner.error { color: var(--bad); }
+
+/* The solar wind: a number and a small chart to a row. */
+.wind { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
+.wind > div { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 8px; align-items: center; margin-bottom: 8px; }
+.wind .stat { white-space: normal; }
+#wind-key { margin: 8px 0; font-size: 12px; }
+.wind ~ .fine { margin-bottom: 14px; }
+.wind .stat-value { font-size: 20px; }
+.wind .stat-value small { font-size: 12px; font-weight: 400; color: var(--text-2); }
+.chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .line.bz { stroke: var(--text); stroke-width: 1.5; }
+.chart .zero { stroke: var(--text-2); stroke-width: 1; }
+.chart .south { fill: var(--oval); opacity: .45; }
 
 dialog {
   max-width: min(560px, calc(100vw - 24px)); background: var(--surface); color: var(--text);
@@ -294,7 +315,7 @@ dialog p { margin: 0 0 10px; }
   :root .map-page .leaflet-bottom { bottom: var(--cover, 0px); }
   .map-key { flex: 1 1 100%; }
   #kp-chart { order: 1; flex-basis: 100%; max-width: none; }
-  .banner { top: 122px; width: max-content; max-width: calc(100vw - 24px); }
+  .notices { top: 122px; left: 12px; }
 }
 /* A phone on its side: the header stays one row and the sheet goes to the left, or no map is left. */
 @media (min-width: 600px) and (max-height: 500px) {
@@ -302,7 +323,7 @@ dialog p { margin: 0 0 10px; }
   #search { order: 0; width: 240px; }
   #sheet { right: auto; width: 44vw; max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px); border-radius: 0 16px 0 0; }
   .map-page .leaflet-control-attribution { max-width: 54vw; }
-  .banner { top: 68px; }
+  .notices { top: 68px; left: calc(44vw + 12px); }
 }
 
 /* ── Admin page ───────────────────────────────────────────────────────────── */
