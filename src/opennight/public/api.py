@@ -1043,7 +1043,9 @@ def _raster_png(name: str) -> bytes | None:
         np.arcsinh(np.tan(np.radians(_RASTER_MAX_LAT)))
     )  # Mercator y of the top edge
     rows = int(round(width * y_max / np.pi))  # square Mercator pixels
-    y = np.linspace(y_max, -y_max, rows)
+    # The middle of each row of pixels: the page stretches the picture from
+    # edge to edge, so its first row is not on the edge but half a row in.
+    y = y_max - (np.arange(rows) + 0.5) * (2 * y_max / rows)
     lat = np.degrees(np.arctan(np.sinh(y)))
     idx = np.clip(row((90.0 - lat) / 180.0 * height).astype(int), 0, height - 1)
     steps = np.digitize(raster[idx, :], bins).astype(
