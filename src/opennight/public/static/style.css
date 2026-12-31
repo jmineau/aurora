@@ -17,8 +17,8 @@
   --warn: #d4a72c;
   --bad: #ff7b72;
   --shadow: 0 2px 10px rgba(0, 0, 0, .6);
-  /* Sequential ramp, one hue: more = lighter. */
-  --ramp-1: #3b2c6e; --ramp-2: #55409b; --ramp-3: #7560c2; --ramp-4: #9f8ce0; --ramp-5: #d6ccfa;
+  /* The ramp of the score, as in LAYERS of dashboard.js: more = lighter. */
+  --ramp-1: #46207a; --ramp-2: #8f2a85; --ramp-3: #d0475f; --ramp-4: #f58b3c; --ramp-5: #fbdc4e;
   --oval: #4ade80;
   --photo: #ff5fa8;
 }
@@ -130,7 +130,8 @@ select { padding: 6px 10px; }
 #dock .stat .linklike { justify-self: start; }
 #dock .stat { align-self: flex-start; }   /* labels on one line: Kp has a link below that the oval lacks */
 #kp-chart { flex: 1 1 200px; min-width: 0; max-width: 560px; }
-.map-key { flex: 0 1 330px; margin-left: auto; font-size: 12px; }
+.map-key { flex: 0 1 330px; margin-left: auto; font-size: 12px; display: grid; gap: 10px; }
+.map-key .legend-ramp { margin: 0; }
 
 /* OpenStreetMap has one (light) style; darken its tiles rather than add a second provider. */
 :root .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9); }
@@ -159,11 +160,11 @@ select { padding: 6px 10px; }
 .legend-row input { margin: 0; }
 .swatch { width: 14px; height: 10px; border-radius: 2px; display: inline-block; }
 .swatch.oval { background: var(--oval); opacity: .55; }
+.swatch.in-view { background: #3a70d1; }   /* the middle step of the layer */
 .legend-note { color: var(--text-2); margin-top: 4px; }
 .legend-note:empty { display: none; }
-.legend-row:has(> #photos-row) { align-items: baseline; }   /* Oval stays level with Photos when the note shows */
-#photos-row { display: grid; grid-template-columns: auto auto; }
-#photos-note { grid-column: 1 / -1; margin: 0; }
+#photos-row { justify-content: flex-start; flex-wrap: wrap; }
+#photos-note { margin: 0; }
 #cloud-time { flex: none; min-width: 7em; text-align: right; }
 #photos-range { min-height: 32px; padding: 2px 6px; font-size: 12px; }
 
@@ -490,7 +491,7 @@ dialog dd { margin: 0; overflow-wrap: anywhere; }
 .meteors summary { cursor: pointer; color: var(--accent); }
 #night-chart text { font-size: 12px; }
 #night-chart text.row { fill: var(--text); }
-#night-chart .bar.on { stroke: none; fill: var(--ramp-5); }
+#night-chart .bar.on { stroke: none; fill: #d6ccfa; }
 #night-chart .twilight { fill: #33415e; }
 #night-chart .cloud { fill: var(--text-2); }
 #night-chart .line { stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }

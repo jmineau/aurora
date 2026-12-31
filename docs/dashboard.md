@@ -7,10 +7,14 @@ no account and no configuration.
 
 The map fills the window, with cards on it.
 
-- The **visibility score** in cells of 0.25° (28 km), with the **auroral oval** (NOAA
-  OVATION) drawn over it. The list in the bottom bar shows each input on its own
-  instead: the aurora in view, cloud, darkness, light pollution, moonlight, haze
-  and elevation.
+- The **visibility score** in cells of 0.25° (28 km). The list in the bottom bar
+  shows each input on its own instead: the aurora, cloud, darkness, light
+  pollution, moonlight, haze and elevation.
+- The **Aurora** layer is the auroral oval, where the aurora is overhead, as a green
+  glow that is denser where it is more likely: NOAA's OVATION map, whose own grid
+  is 1° (111 km). **Show viewing area** adds, in blue, how much of that aurora is in
+  view from each place. That reaches hundreds of kilometres farther, because the aurora is
+  about 110 km up and seen low in the sky from far away.
 - **Cloud, hour by hour**: the Cloud layer is the total cloud cover of Environment
   Canada's 10 km weather model (RDPS), with a slider for the next 48 hours. The
   score uses other forecasts, so they can differ: NOAA's GFS for the map's cells,

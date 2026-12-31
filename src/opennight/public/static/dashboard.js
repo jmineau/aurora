@@ -15,14 +15,22 @@
       bins: [1, 10, 25, 50, 75], labels: ["1+", "10+", "25+", "50+", "75+"],
       note: "No colour: under 1 (daylight, cloud or no aurora).",
       value: function (g, i, j) { return g.score[i][j]; },
-      colors: ["#3b2c6e", "#55409b", "#7560c2", "#9f8ce0", "#d6ccfa"]
+      colors: ["#46207a", "#8f2a85", "#d0475f", "#f58b3c", "#fbdc4e"]
     },
-    aurora: {
-      title: function () { return "Aurora above the horizon (OVATION %)"; },
+    overhead: {
+      title: function () { return "Aurora overhead (OVATION %)"; },
       bins: [1, 10, 25, 50, 75], labels: ["1+", "10+", "25+", "50+", "75+"],
-      note: "The aurora probability that clears the horizon, before cloud, moon or daylight.",
+      note: "The oval: the chance of aurora straight up, before cloud, moon or daylight.",
+      value: function () { return 0; },   // a picture, not cells: drawOval
+      colors: [0.12, 0.31, 0.58, 0.73, 0.8].map(function (a) { return "rgba(74, 222, 128, " + a + ")"; })   // as in _oval_png
+    },
+    // The layer "overhead" with its switch on: these cells under the oval.
+    aurora: {
+      title: function () { return "Aurora overhead (green) and viewing area (blue), OVATION %"; },
+      bins: [1, 10, 25, 50, 75], labels: ["1+", "10+", "25+", "50+", "75+"],
+      note: "Blue is the best chance of aurora anywhere above the horizon, before cloud, moon or daylight. Outside the green it is low in the sky.",
       value: function (g, i, j) { return g.aurora[i][j]; },
-      colors: ["#0f4a2a", "#1a6e3c", "#2a9552", "#52c47a", "#a5f0bf"]
+      colors: ["#14306b", "#1f4a9e", "#3a70d1", "#74a2ee", "#bdd5fb"]   // not green: that is the oval
     },
     cloud: {
       title: function () { return "Cloud cover (%)"; },
@@ -33,10 +41,10 @@
     },
     dark: {
       title: function () { return "Darkness (sun below the horizon)"; },
-      bins: [0.01, 0.25, 0.5, 0.75, 1], labels: ["dusk", "", "", "", "night"],
-      note: "No colour: daylight. Full night is the sun 18° below the horizon.",
+      bins: [0, 0.01, 0.34, 0.67, 1], labels: ["day", "dusk", "", "", "night"],
+      note: "Full night is the sun 18° below the horizon.",
       value: function (g, i, j) { return g.dark[i][j]; },
-      colors: ["#12305c", "#1c4a85", "#2f6bb0", "#5c97d6", "#a9cdf2"]
+      colors: ["#ddd5fb", "#a593e3", "#7560c2", "#4c3990", "#261a4d"]
     },
     bortle: {
       title: function () { return "Light pollution (Bortle 1–9)"; },
@@ -64,7 +72,7 @@
       bins: [250, 500, 1000, 1500, 2500], labels: ["250+", "500+", "1000+", "1500+", "2500+"],
       note: "No colour: under 250 m. Higher ground has less air to look through. About 10 km per pixel.",
       value: function (g, i, j) { return g.elevation[i][j]; },
-      colors: ["#0c3d37", "#14605a", "#23877c", "#55b8aa", "#a8e6da"]
+      colors: ["#40341f", "#665433", "#92794e", "#c0a77c", "#f0e4c8"]
     },
     horizon: {
       title: function () { return "Terrain blocking the view toward the pole (°)"; },
@@ -248,7 +256,7 @@
       weight: 1, dashArray: "4 4", fill: false, interactive: false }).addTo(nearLayer);
   }
 
-  function drawAll() { drawLegend(); drawRaster(); drawGrid(); drawNear(); }
+  function drawAll() { drawLegend(); drawRaster(); drawGrid(); drawOval(); drawNear(); }
 
   function rampColor(layer, value) {
     var step = 0;
@@ -268,7 +276,7 @@
     return Math.max(0, Math.min(axis.length - 1, Math.round((value - axis[0]) / step)));
   }
 
-  // d holds the score and cloud: the fine grid, or g itself where there is none.
+  // d holds the score, aurora and cloud: the fine grid, or g itself where there is none.
   function cellTip(g, d, at) {
     var i = cellIndex(g.lats, g.lat_step, at.lat), j = cellIndex(g.lons, g.lon_step, at.lng);
     var m = cellIndex(d.lats, d.lat_step, at.lat), n = cellIndex(d.lons, d.lon_step, at.lng);
@@ -276,10 +284,10 @@
     var head = el("div");
     head.appendChild(el("b", null, String(d.score[m][n])));
     head.appendChild(document.createTextNode(g.calibrated ? "% chance" : " / 100"));
-    var why = cellWhy(g.dark[i][j], g.aurora[i][j], d.cloud[m][n]);
+    var why = cellWhy(g.dark[i][j], d.aurora[m][n], d.cloud[m][n]);
     if (why) head.appendChild(document.createTextNode(" · " + why));
     box.appendChild(head);
-    box.appendChild(el("div", null, "Aurora in view " + g.aurora[i][j] + "% · cloud " + d.cloud[m][n] + "%"));
+    box.appendChild(el("div", null, "Aurora in view " + d.aurora[m][n] + "% · cloud " + d.cloud[m][n] + "%"));
     box.appendChild(el("div", null, coord(d.lats[m], d.lons[n]) + " · click for a full check"));
     return box;
   }
@@ -325,7 +333,7 @@
     var g = state.grid, layer = LAYERS[state.layer];
     gridLayer.clearLayers();
     if (!g) return;
-    var d = g.fine || g;   // the fine grid has the score and the cloud
+    var d = g.fine || g;   // the fine grid has the score, the aurora and the cloud
     if (!rasterLayer()) drawCells(g.fine && g.fine[state.layer] ? g.fine : g, layer);
     // One clear rectangle over the whole grid says what is under the pointer, coloured or
     // not, also where "best spots" leaves a gap.  Over the cloud picture, a cell's own
@@ -343,15 +351,21 @@
   }
 
   function drawOval() {
-    var o = state.oval;
     ovalLayer.clearLayers();
-    if (!o || !$("oval-toggle").checked) return;
-    var color = css("--oval");
-    o.cells.forEach(function (c) {
-      var lat = c[0], lon = c[1], p = c[2];
-      L.rectangle([[Math.max(lat - 0.5, -90), lon - 0.5], [Math.min(lat + o.step_deg - 0.5, 90), lon + o.step_deg - 0.5]], {
-        stroke: false, fillColor: color, fillOpacity: 0.12 + 0.45 * Math.min(p, 100) / 100, interactive: false
-      }).addTo(ovalLayer);
+    if (!state.oval || $("layer").value !== "overhead") return;
+    [-360, 0, 360].forEach(function (east) {   // and in the worlds beside, or it would end at 180°
+      L.imageOverlay(state.oval, [[-85, east - 180], [85, east + 180]], { zIndex: 2, interactive: false }).addTo(ovalLayer);   // over the cells
+    });
+  }
+
+  // Loaded before it is drawn, so that the last oval stays when the server has none.
+  function loadOval() {
+    return new Promise(function (done, failed) {
+      // A page reuses a picture it has already shown, however old, unless the address differs.
+      var url = "/api/public/oval.png?" + Math.floor(Date.now() / 300000), img = new Image();
+      img.onload = function () { done(url); };
+      img.onerror = function () { failed(new Error("OVATION data is unavailable right now.")); };
+      img.src = url;
     });
   }
 
@@ -361,6 +375,9 @@
     $("legend-note").textContent = state.layer === "cloud" && !rasterLayer()
       ? "The cloud map did not answer. Shown instead: the forecast the score uses, one value for each map cell." : layer.note;
     ramp.textContent = "";
+    if (state.layer === "aurora") LAYERS.overhead.colors.forEach(function (c) {   // a strip of its own over the blue one
+      ramp.appendChild(el("i")).style.background = c;
+    });
     for (var i = 0; i < 5; i++) {
       var d = el("div");
       var sw = el("i");
@@ -371,11 +388,15 @@
     }
   }
 
-  $("layer").addEventListener("change", function () {
-    state.layer = $("layer").value;
+  function pickLayer() {
+    var overhead = $("layer").value === "overhead";
+    $("in-view-row").hidden = !overhead;
+    state.layer = overhead && $("in-view").checked ? "aurora" : $("layer").value;
     state.noRaster.cloud = false;   // it may be back
     drawAll();
-  });
+  }
+  $("layer").addEventListener("change", pickLayer);
+  $("in-view").addEventListener("change", pickLayer);
   var cloudTimer = null;
   $("cloud-hour").addEventListener("input", function () {
     showCloudHour();
@@ -386,7 +407,6 @@
       lpOverlay.setParams({ time: wmsTime() });
     }, 200);
   });
-  $("oval-toggle").addEventListener("change", drawOval);
 
   // ── Conditions ─────────────────────────────────────────────────────────────────
   function showConditions(c) {
@@ -738,7 +758,7 @@
         dropOldNear();
         drawAll(); showUpdated();
       }).catch(note("Map")),
-      getJSON("/api/public/oval").then(function (o) { state.oval = o; drawOval(); }).catch(note("Oval")),
+      loadOval().then(function (url) { state.oval = url; drawOval(); }).catch(note("Oval")),
       outlook.then(drawKp).catch(function (e) {
         $("kp-chart").textContent = "";
         $("kp-chart").appendChild(el("p", "hint", e.message));
@@ -1112,7 +1132,7 @@
       if (mine !== photosAsked) return;
       photos = list;
       $("photos-row").hidden = false;
-      $("photos-note").textContent = photos.length ? "" : "No photos from that time.";
+      $("photos-note").textContent = photos.length + " shared";
       drawPhotos();
     }).catch(function () {
       // 404: this server shows no photos, and the row stays away.

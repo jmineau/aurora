@@ -4,7 +4,7 @@ Public, read-only JSON for the dashboard, plus the page itself.
     GET /                         the dashboard (static HTML)
     GET /api/public/conditions    Kp, OVATION summary, calibration status, member page here
     GET /api/public/grid          coarse visibility grid for the map
-    GET /api/public/oval          the OVATION auroral oval, thinned
+    GET /api/public/oval.png      the OVATION auroral oval as a map overlay
     GET /api/public/point         full score at one point (click readout)
     GET /api/public/tonight       hourly outlook for the coming night at one point
     GET /api/public/nearby        ~25 km grid within a 3 h drive of a point
@@ -120,13 +120,15 @@ class PagesOut(BaseModel):
 
 
 class FineOut(BaseModel):
-    """The score and the total cloud at 0.25° (28 km), indexed [lat][lon]."""
+    """The score, the aurora in view and the total cloud at 0.25° (28 km), indexed [lat][lon]."""
 
     lat_step: float
     lon_step: float
     lats: list[float]
     lons: list[float]
     score: list[list[int]]
+    aurora: list[list[int]]
+    """Interpolated from the 1° cells; OVATION itself is no finer."""
     cloud: list[list[int]]
 
 
@@ -161,14 +163,6 @@ class GridOut(BaseModel):
     """Ground elevation, metres."""
     fine: FineOut | None
     """Null when the map's box is too large for it."""
-
-
-class OvalOut(BaseModel):
-    forecast_time: dt.datetime
-    step_deg: int
-    cells: list[tuple[float, float, int]]
-    """(lat, lon, probability %): the south-west OVATION node of each step×step block.
-    The block spans lat−0.5 … lat+step−0.5 (same in lon); the value is its maximum."""
 
 
 class CameraOut(BaseModel):
@@ -510,33 +504,13 @@ def _grid_bodies(
             lats=g.fine.lats,
             lons=g.fine.lons,
             score=g.fine.score,
+            aurora=g.fine.aurora,
             cloud=g.fine.cloud,
         ),
     )
     body = grid.model_dump_json().encode()
-    # 0.6 MB as text, 90 kB compressed: a host's upload line is often slow.
+    # 0.7 MB as text, 100 kB compressed: a host's upload line is often slow.
     return body, gzip.compress(body, compresslevel=1)
-
-
-@api.get(
-    "/oval",
-    response_model=OvalOut,
-    summary="The OVATION auroral oval, thinned to 2° cells.",
-)
-async def oval(response: Response):
-    try:
-        async with httpx.AsyncClient(verify=_TLS) as client:
-            sw = await grid_module.space_weather(client)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=503, detail="OVATION data is unavailable right now."
-        ) from exc
-    _cache(response, 300)
-    return OvalOut(
-        forecast_time=sw.forecast_time,
-        step_deg=grid_module._OVAL_STEP_DEG,
-        cells=grid_module.oval_cells(sw.interp),
-    )
 
 
 # ── Point check (click readout) ───────────────────────────────────────────────
@@ -1065,7 +1039,7 @@ _RASTERS = {
     "elevation": (
         terrain.load_raster,
         (250, 500, 1000, 1500, 2500),
-        ("#0c3d37", "#14605a", "#23877c", "#55b8aa", "#a8e6da"),
+        ("#40341f", "#665433", "#92794e", "#c0a77c", "#f0e4c8"),
         np.round,
     ),
     "horizon": (
@@ -1077,6 +1051,16 @@ _RASTERS = {
 }
 
 
+def _mercator_rows(width: int, max_lat: float) -> np.ndarray:
+    """Latitude of each row of a Mercator picture of the world, *width* pixels wide, north first."""
+    y_max = float(np.arcsinh(np.tan(np.radians(max_lat))))  # Mercator y of the top edge
+    rows = int(round(width * y_max / np.pi))  # square Mercator pixels
+    # The middle of each row of pixels: the page stretches the picture from
+    # edge to edge, so its first row is not on the edge but half a row in.
+    y = y_max - (np.arange(rows) + 0.5) * (2 * y_max / rows)
+    return np.degrees(np.arctan(np.sinh(y)))
+
+
 @functools.cache
 def _raster_png(name: str) -> bytes | None:
     from PIL import Image
@@ -1086,14 +1070,7 @@ def _raster_png(name: str) -> bytes | None:
     if raster is None:
         return None
     height, width = raster.shape
-    y_max = float(
-        np.arcsinh(np.tan(np.radians(_RASTER_MAX_LAT)))
-    )  # Mercator y of the top edge
-    rows = int(round(width * y_max / np.pi))  # square Mercator pixels
-    # The middle of each row of pixels: the page stretches the picture from
-    # edge to edge, so its first row is not on the edge but half a row in.
-    y = y_max - (np.arange(rows) + 0.5) * (2 * y_max / rows)
-    lat = np.degrees(np.arctan(np.sinh(y)))
+    lat = _mercator_rows(width, _RASTER_MAX_LAT)
     idx = np.clip(row((90.0 - lat) / 180.0 * height).astype(int), 0, height - 1)
     steps = np.digitize(raster[idx, :], bins).astype(
         np.uint8
@@ -1152,6 +1129,58 @@ async def horizon_png():
 )
 async def elevation_png():
     return await _raster_response("elevation")
+
+
+# ── The oval ──────────────────────────────────────────────────────────────────
+
+_OVAL_MAX_LAT = 85.0  # keep in step with drawOval in dashboard.js
+_OVAL_WIDTH = 720  # pixels: half a degree each, and OVATION's grid is 1°
+_OVAL_RGB = (0x4A, 0xDE, 0x80)  # --oval in style.css
+
+
+# OVATION builds a new interpolator with each download, and one is only ever equal
+# to itself, so the last picture is kept until the next download.
+@functools.lru_cache(maxsize=1)
+def _oval_png(interp) -> bytes:
+    """Draw the OVATION probability as a green glow, clear under 1 % and denser as it rises."""
+    from PIL import Image
+
+    lon = (np.arange(_OVAL_WIDTH) + 0.5) * 360 / _OVAL_WIDTH - 180
+    lats, lons = np.meshgrid(
+        _mercator_rows(_OVAL_WIDTH, _OVAL_MAX_LAT), lon, indexing="ij"
+    )
+    prob = interp((lons % 360, lats))
+    # Chosen by eye: a quiet oval (10-30 %) shows, and a storm's 50 and 75 % still differ.
+    # The legend has the same colours: LAYERS.overhead in dashboard.js.
+    opacity = 0.85 * (1 - np.exp(-np.maximum(prob - 1, 0) / 30))
+    img = Image.fromarray(np.rint(opacity * 255).astype(np.uint8), mode="P")
+    img.putpalette(_OVAL_RGB * 256)  # one colour; the pixel's value is its opacity
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", transparency=bytes(range(256)))
+    return buf.getvalue()
+
+
+@api.get(
+    "/oval.png",
+    summary="The OVATION auroral oval as a Web Mercator overlay (±85° latitude).",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}}}},
+)
+async def oval_png():
+    try:
+        async with httpx.AsyncClient(verify=_TLS) as client:
+            sw = await grid_module.space_weather(client)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503, detail="OVATION data is unavailable right now."
+        ) from exc
+    async with _raster_lock:
+        png = await asyncio.to_thread(_oval_png, sw.interp)
+    return Response(
+        content=png,
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=300"},
+    )
 
 
 # ── Kp history and forecast ───────────────────────────────────────────────────

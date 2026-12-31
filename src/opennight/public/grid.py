@@ -21,7 +21,7 @@ What differs is where the inputs come from:
 
 On top of the cells, ``score_fine`` scores every GFS node (0.25°, 28 km) with the
 node's own cloud, water vapour, ground height and light pollution.  The page draws
-that score and cloud; the other layers and the cell values come from the cells.
+that score, the aurora in view and the cloud; the other layers and the cell values come from the cells.
 
 Approximations, stated so they can be improved (a map cell is ~100 km wide):
 
@@ -77,8 +77,7 @@ log = logging.getLogger(__name__)
 
 Axis = Sequence[float] | np.ndarray  # latitudes or longitudes, ascending
 
-_OVAL_STEP_DEG = 2
-_OVAL_MIN_PROB = 10.0  # percent; also the "oval reaches down to" threshold
+_OVAL_MIN_PROB = 10.0  # percent; the "oval reaches down to" threshold
 GRID_TTL_S = 15 * 60  # how long a computed grid is served before a rebuild
 AOD_REFRESH_S = 6 * 3600  # how long the hourly AOD forecast is reused
 # The oldest AOD forecast a build uses when Open-Meteo does not answer.  It must be
@@ -182,30 +181,6 @@ def ovation_summary(interp) -> tuple[float, float | None]:
     north = np.asarray(interp.values)[:, 91:]  # (lon 0…360, lat 1…90)
     lit = np.where((north >= _OVAL_MIN_PROB).any(axis=0))[0]
     return float(north.max()), (float(lit[0] + 1) if lit.size else None)
-
-
-# Slow (a quarter second on a Raspberry Pi) and asked for on every request, so the
-# last answer is kept.  OVATION builds a new interpolator with each download, and
-# one is only ever equal to itself.
-@functools.lru_cache(maxsize=1)
-def oval_cells(
-    interp, step: int = _OVAL_STEP_DEG, min_prob: float = _OVAL_MIN_PROB
-) -> list[tuple[float, float, int]]:
-    """
-    Return the OVATION grid thinned to *step*° cells with probability ≥ *min_prob*.
-
-    Returns ``(lat, lon, probability)`` with lon in [−180, 180).  Each value is
-    the maximum over its step×step block, so thinning never hides a peak.
-    """
-    values = np.asarray(interp.values)
-    out: list[tuple[float, float, int]] = []
-    for lo in range(0, 360, step):
-        for la_i in range(0, 181, step):
-            p = float(values[lo : lo + step, la_i : la_i + step].max())
-            if p >= min_prob:
-                lon = lo if lo < 180 else lo - 360
-                out.append((float(la_i - 90), float(lon), int(round(p))))
-    return out
 
 
 # ── Batched per-cell inputs ───────────────────────────────────────────────────
@@ -341,11 +316,12 @@ def cell_bortle(spec: GridSpec) -> list[float]:
 
 @dataclass
 class FineScore:
-    """The score and total cloud at every GFS node of the box, [lat][lon]."""
+    """The score, aurora in view and total cloud at every GFS node of the box, [lat][lon]."""
 
     lats: list[float]
     lons: list[float]
     score: list[list[int]]
+    aurora: list[list[int]]  # interpolated, as the score used it
     cloud: list[list[int]]
 
 
@@ -470,6 +446,7 @@ def score_fine(
         lats=lats.tolist(),
         lons=lons.tolist(),
         score=rows(s.visibility_score),
+        aurora=rows(aurora),
         cloud=rows(np.clip(f.cloud_cover[row, col], 0.0, 100.0)),
     )
 
