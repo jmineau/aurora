@@ -63,7 +63,9 @@ factor. The formulas are in [scoring-model.md](docs/scoring-model.md).
 - **Kp belongs to a 3-hour block of UTC**, and NOAA's one-minute estimate
   starts near zero with each block. The Kp used is never lower than the last
   finished block's (`factors/kp.py`), and `backfill.reconstruct_factors` logs
-  the same. Change one, change the other.
+  the same. Change one, change the other. The archive's Kp is taken only from
+  the block that contains the time: while the archive lacks that block, the
+  backfill has no Kp, and never borrows a neighbour's.
 - **Clouds are not equally opaque.** Low and mid decks block, cirrus dims. The
   cloud input is an effective opaque cover per layer, not total cover.
 - **Water vapour does not absorb at the auroral lines.** `f_pwv` is a humidity
@@ -284,6 +286,10 @@ else.
   another's. The alert's snapshot has `AlertLog.seen_km`, and the fit leaves it
   out: those labels exist because there was something to see.
 - Email replies need an exact sender check: IMAP `FROM` is a substring match.
+  The poller reads the mail of an address with an active email subscription
+  or one alerted in the last 24 h, so the answer to an alert still counts
+  after its member paused or stopped the alerts. Only the start of a mail is
+  read (`inbox._TEXT_BYTES`).
 
 **inReach** replies go through Garmin's undocumented web form, and each delivered
 message costs the owner money:
@@ -339,16 +345,16 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   camera's metadata. The server never creates the folder (a drive that is not
   mounted must refuse the upload). A photo is its member's alone until they
   share it (`Observation.photo_public_at`); then it is in `public.json`, which
-  `photos.write_public` rewrites from the rows after every change to a photo,
-  at start and once a day. To stop showing a photo, write the list before
+  `photos.write_public` rewrites from the rows after every change to a photo
+  or to what its report says, at start and once a day. To stop showing a photo, write the list before
   the commit (`photos.unlist`): the public routes go by the list. The public
   routes read that file, never the database, serve only names on it, and get
   the place only as `photos.blur` gives it (about 50 km). Nothing else about a
   member may go into that file.
 - **A closed account** (`Recipient.barred_at`, set by `opennight photos bar`) gets
   nothing: the check cycle skips its subscriptions, `require_member` refuses
-  its token and `request_code` mails it no code. A new way to get alerts or a
-  token must check it too.
+  its token, `request_code` mails it no code and the mailbox poller reads no
+  reply from its address. A new way to get alerts or a token must check it too.
 - **A place a member removed stays as a row** (`Subscription.removed_at`,
   with `active` off), so its snapshots and reports keep their place and its
   id is never given to another place. Whatever lists a person's places or
@@ -394,7 +400,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
 - **A request body is at most 64 kB** (`main.BodyLimit`), because FastAPI reads
   and parses a body on the event loop before the route is asked. A route that
   takes more reads the body itself with its own limit, as the photo upload
-  does, and is excepted there by name. The 422 answer (`main.invalid_request`)
+  does, and is excepted there by its whole path (`main._PHOTO_PATH`). The 422 answer (`main.invalid_request`)
   never sends the refused input back.
 - **An answer that many visitors ask for is made once and kept**, not once per
   request: the map's body with its grid, a sky chart per place and night. A
@@ -422,6 +428,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   coordinate as a call (600 a minute, 10,000 a day per IP), so all callers share
   one limiter. It also counts the last 24 hours: the public searches stop at
   `public/api.py`'s `_SEARCH_CEILING` and `_SEARCH_CEILING_HOUR`, which keeps the rest for the alerts and the map.
+  A request that could not connect is taken off that count, since Open-Meteo
+  never saw it; one that was sent stays on it, whatever came back.
 - **Cloud, water vapour and AOD come from a shared `HourlyCache`**: three days of
   hourly forecast per coordinate, reused for an hour. The cycle calls
   `checker.prefetch(locations)` first, so each `check` reads the cache; a
@@ -432,9 +440,12 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
 - A failed refresh falls back to the older forecast while it is under 6 h old and
   covers the hour; the map's haze while it is under a day old
   (`grid.AOD_STALE_LIMIT_S`: a cache's `stale_limit_s` must be more than its
-  `ttl_s`, or no forecast ever stands in). When a build of the map fails, it
-  serves its previous grid as stale. The next try
-  is a minute later, not at the next check of the cycle. A GFS file holds one
+  `ttl_s`, or no forecast ever stands in). The next try of a forecast is a
+  minute later (`openmeteo.RETRY_AFTER_S`), not at the next check of the
+  cycle, and once one request of a refresh has failed, the rest of what an
+  older forecast covers is not asked for in that call. When a build of the
+  map fails, it serves its previous grid as stale and tries again two minutes
+  later (`grid._RETRY_AFTER_FAILURE_S`). A GFS file holds one
   hour, so the map marks a grid made with an older one as stale. After a start
   the grid the server wrote as it stopped (`grid.keep`, `data/grid_kept.json`)
   stands in until the first build, if it was under an hour old at the start

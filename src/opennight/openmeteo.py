@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import contextlib
 import datetime as dt
 import logging
 import time
@@ -63,8 +64,12 @@ def client() -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(retries=2))
 
 
-async def pace(host: str, cost: int) -> None:
-    """Wait until *cost* more calls to *host* fit in the last minute's allowance."""
+async def pace(host: str, cost: int) -> tuple[float, int]:
+    """
+    Wait until *cost* more calls to *host* fit in the last minute's allowance.
+
+    Returns what it added to the day's count, for ``get`` to take back.
+    """
     while True:
         now = time.monotonic()
         window = [(t, c) for t, c in _spent.get(host, []) if now - t < 60.0]
@@ -72,7 +77,7 @@ async def pace(host: str, cost: int) -> None:
         if not window or sum(c for _, c in window) + cost <= COST_PER_MINUTE:
             window.append((now, cost))
             _day.append((now, cost))
-            return
+            return now, cost
         await asyncio.sleep(60.0 - (now - window[0][0]) + 0.05)
 
 
@@ -100,8 +105,18 @@ async def get(
     client: httpx.AsyncClient, url: str, params: dict, cost: int
 ) -> httpx.Response:
     """Send a paced GET; *cost* is the number of coordinates in the request."""
-    await pace(httpx.URL(url).host, cost)
-    resp = await client.get(url, params=params, timeout=30.0)
+    counted = await pace(httpx.URL(url).host, cost)
+    try:
+        resp = await client.get(url, params=params, timeout=30.0)
+    except (httpx.ConnectError, httpx.ConnectTimeout):
+        # Nothing was sent, so Open-Meteo did not count it, and the day's count
+        # here gives it back: hours without a connection must not use up the
+        # day.  Assumed: whatever was sent may have been counted there (an
+        # error answer, an answer that never came), so that stays.  The
+        # minute's count keeps it either way, which paces the next tries.
+        with contextlib.suppress(ValueError):
+            _day.remove(counted)
+        raise
     resp.raise_for_status()
     return resp
 
@@ -196,8 +211,13 @@ class HourlyCache:
                 and not (now < self._retry_at and self._usable(k, now))
             )
         ]
+        failed = False
         for start in range(0, len(stale), CHUNK):
             chunk = stale[start : start + CHUNK]
+            # One failure is enough for this call: the rest of what an older
+            # forecast covers is not asked for (a timeout each, when it hangs).
+            if failed and all(self._usable(k, now) for k in chunk):
+                continue
             params = {
                 "latitude": ",".join(str(k[0]) for k in chunk),
                 "longitude": ",".join(str(k[1]) for k in chunk),
@@ -218,6 +238,7 @@ class HourlyCache:
             except (httpx.HTTPError, ValueError) as exc:
                 if not all(self._usable(k, now) for k in chunk):
                     raise
+                failed = True
                 # Counted from the failure, which may have taken a long timeout.
                 self._retry_at = time.monotonic() + RETRY_AFTER_S
                 log.warning(

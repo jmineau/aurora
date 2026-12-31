@@ -108,6 +108,22 @@ class TestHourlyCache:
                 await weather.fetch_weather(client, 41.0, -111.0)
             ).cloud_cover == 40.0
 
+    async def test_one_failed_request_ends_the_asking_for_that_call(self, meteo, clock):
+        """Open-Meteo hangs: a timeout for every hundred points would hold up a cycle."""
+        many = [(20.0 + i * 0.1, -111.0) for i in range(250)]
+        async with meteo.client() as client:
+            await aod.prefetch(client, many)
+            assert len(meteo.requests) == 3
+            clock["now"] += openmeteo.FORECAST_TTL_S + 1
+            meteo.fail = True
+            await aod.prefetch(client, many)  # the older forecasts stand in
+            assert len(meteo.requests) == 4
+            # A request with a point that no forecast stands in for is still sent.
+            clock["now"] += openmeteo.RETRY_AFTER_S + 1
+            with pytest.raises(httpx.HTTPStatusError):
+                await aod.prefetch(client, [*many, (10.0, -111.0)])
+            assert meteo.requests[4:] == [("air-quality", 100), ("air-quality", 51)]
+
     async def test_failed_refresh_waits_before_asking_again(self, meteo, clock):
         """Every check of a cycle asks: one failed request answers them all."""
         async with meteo.client() as client:
@@ -277,6 +293,29 @@ async def test_a_night_the_aerosol_archive_does_not_hold_gets_the_background(
             client, 41.0, -111.0, dt.datetime(1950, 3, 1, 5)
         )
     assert result.aod == aod._DEFAULT_AOD
+
+
+async def test_a_request_that_was_never_sent_is_not_counted_for_the_day():
+    """Hours without a connection must not use up the day's public searches."""
+
+    def no_route(request):
+        raise httpx.ConnectError("no route to host", request=request)
+
+    def no_answer(request):
+        raise httpx.ReadTimeout("no answer", request=request)
+
+    for upstream, counted in (
+        (no_route, 0),
+        (no_answer, 60),  # it was sent: Open-Meteo may have counted it
+        (lambda request: httpx.Response(503), 60),
+    ):
+        openmeteo.reset()
+        client = httpx.AsyncClient(transport=httpx.MockTransport(upstream))
+        with pytest.raises(httpx.HTTPError):
+            await openmeteo.get(client, "https://api.test/v1/forecast", {}, 60)
+        assert sum(cost for _, cost in openmeteo._day) == counted
+        # The minute's count keeps all three: it paces the next try.
+        assert sum(cost for _, cost in openmeteo._spent["api.test"]) == 60
 
 
 async def test_the_day_counts_every_host_and_forgets_after_24_hours(monkeypatch):
