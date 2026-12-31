@@ -154,7 +154,7 @@ def _select_kp(payload: dict, when: dt.datetime) -> float | None:
     archive instead (``backfill.link_pending``).
     """
     for t, v in zip(payload.get("datetime", []), payload.get("Kp", []), strict=False):
-        start = dt.datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ")
+        start = dt.datetime.fromisoformat(t).replace(tzinfo=None)
         if start <= when < start + dt.timedelta(hours=3):
             return float(v) if v is not None else None
     return None
@@ -166,7 +166,8 @@ async def fetch_kp_archive(
     """
     Definitive Kp for the 3-hour window containing *when* (UTC), from GFZ.
 
-    Returns None if the archive is unreachable or has no data for the date.
+    Returns None if the archive is unreachable, has no data for the date, or
+    its answer lacks that window or cannot be read.
     What a live check would have logged also looks at the window before
     (``backfill.reconstruct_factors``).
     """

@@ -25,8 +25,9 @@ week).  Processed mail is marked seen; other mail
 in the folder is left alone.
 
 Email subscribers (``channel="email"``) reply to the alert directly: after the
-Garmin pass, ``_process_email_reply`` handles unseen mail from each active email
-subscriber's address, and a leading Y/N becomes an ``Observation`` with
+Garmin pass, ``_process_email_reply`` handles unseen mail from each email
+subscriber's address (one with a place that is on, or alerted in the last 24
+hours), and a leading Y/N becomes an ``Observation`` with
 ``source="email_reply"``.  Anything else from them is marked seen and logged.  Nothing is ever sent back to the device from here
 (each message costs satellite allowance).
 """
@@ -49,7 +50,7 @@ from html.parser import HTMLParser
 from typing import cast
 
 import httpx
-from sqlalchemy import or_
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from opennight import channels
@@ -63,7 +64,7 @@ from opennight.channels.inreach import (
     record_page,
 )
 from opennight.config import settings
-from opennight.db import SessionLocal, Subscription, utcnow
+from opennight.db import Recipient, SessionLocal, Subscription, utcnow
 from opennight.observations import (
     _REPLY_WINDOW,
     _naive_utc,
@@ -380,6 +381,8 @@ def poll_once(
         try:
             # Also who was alerted and then stopped or paused their alerts: the
             # reply to that alert is still an answer, for as long as one links.
+            # Not a closed account's: it gets nothing, and gives nothing.
+            barred = select(Recipient.id).where(Recipient.barred_at.is_not(None))
             addresses = [
                 r
                 for (r,) in db.query(Subscription.recipient)
@@ -388,6 +391,10 @@ def poll_once(
                     or_(
                         Subscription.active.is_(True),
                         Subscription.last_alerted_at >= utcnow() - _REPLY_WINDOW,
+                    ),
+                    or_(
+                        Subscription.recipient_id.is_(None),
+                        Subscription.recipient_id.not_in(barred),
                     ),
                 )
                 .distinct()

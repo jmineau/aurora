@@ -18,7 +18,7 @@ from opennight.channels import email as email_channel
 from opennight.channels import inbox
 from opennight.channels.base import NotifierError
 from opennight.config import Settings
-from opennight.db import AlertLog, Observation, Subscription, utcnow
+from opennight.db import AlertLog, Observation, Recipient, Subscription, utcnow
 
 ADDR = "friend@example.com"
 
@@ -402,6 +402,17 @@ class TestEmailReplies:
         sub.last_alerted_at = utcnow() - dt.timedelta(hours=25)
         memory_db.commit()
         assert poll(FakeImap({b"4": reply("N")})) == []
+
+    def test_a_closed_account_is_not_read_after_its_last_alert(self, memory_db, poll):
+        sub, snap = _email_sub(memory_db, active=False)
+        sub.last_alerted_at = snap.checked_at
+        who = Recipient(channel="email", address=sub.recipient, barred_at=utcnow())
+        memory_db.add(who)
+        memory_db.flush()
+        sub.recipient_id = who.id
+        memory_db.commit()
+        assert poll(FakeImap({b"3": reply("Y")})) == []
+        assert memory_db.query(Observation).count() == 0
 
     def test_only_the_start_of_a_huge_mail_is_read(self, monkeypatch):
         tags = "<p>Y</p>" + "<b></b>" * 300_000  # 2 MB

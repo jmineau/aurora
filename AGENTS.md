@@ -353,8 +353,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   member may go into that file.
 - **A closed account** (`Recipient.barred_at`, set by `opennight photos bar`) gets
   nothing: the check cycle skips its subscriptions, `require_member` refuses
-  its token and `request_code` mails it no code. A new way to get alerts or a
-  token must check it too.
+  its token, `request_code` mails it no code and the mailbox poller reads no
+  reply from its address. A new way to get alerts or a token must check it too.
 - **A place a member removed stays as a row** (`Subscription.removed_at`,
   with `active` off), so its snapshots and reports keep their place and its
   id is never given to another place. Whatever lists a person's places or
