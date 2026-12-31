@@ -5,6 +5,8 @@ Admin page for whoever hosts this instance.
     GET  /api/admin/overview    health, channels, subscriptions, pairings, alert log
     GET  /api/admin/calibration the labels so far, and what a fit to them would change
     POST /api/admin/people      invite an address: they add their own places at /account
+    POST /api/admin/inreach/{id}/subscribe  pair a waiting inReach with a place
+    POST /api/admin/inreach/{id}/test       send one test message to an inReach
 
 **Off by default.**  With ``ADMIN_PASSWORD`` and ``ADMIN_EMAIL`` unset every
 route here answers 404, so an instance that never configured it exposes
@@ -52,6 +54,7 @@ from opennight.db import (
     recipient_for,
     utcnow,
 )
+from opennight.geocoding import geocode
 from opennight.public.common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
@@ -226,6 +229,8 @@ class AdminSubscriptionOut(BaseModel):
     active: bool
     created_at: dt.datetime | None
     last_alerted_at: dt.datetime | None
+    conversation_id: int | None = None
+    """For inReach: the row id of its conversation, which the test send takes."""
 
 
 class AdminPairingOut(BaseModel):
@@ -310,6 +315,26 @@ class AdminCalibrationOut(BaseModel):
 @page.get("/admin", include_in_schema=False)
 def admin_page():
     return FileResponse(STATIC_DIR / "admin.html", headers=_PAGE_HEADERS)
+
+
+def _subscription_out(
+    s: Subscription, conversation_id: int | None
+) -> AdminSubscriptionOut:
+    """One row of the overview; *conversation_id* is its inReach conversation's, if any."""
+    inreach = s.channel == channels.InReachNotifier.channel
+    return AdminSubscriptionOut(
+        id=s.id,
+        channel=s.channel,
+        recipient=channels.mask_recipient(s.recipient) if inreach else s.recipient,
+        address=s.address,
+        lat=s.lat,
+        lon=s.lon,
+        threshold=s.threshold,
+        active=bool(s.active),
+        created_at=s.created_at,
+        last_alerted_at=s.last_alerted_at,
+        conversation_id=conversation_id,
+    )
 
 
 def _mask_sender(sender: str | None) -> str | None:
@@ -405,13 +430,12 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
         for s in subs
         if s.active and s.channel == channels.InReachNotifier.channel
     }
-    pairings = [
-        c
-        for c in db.query(InReachConversation)
+    conversations = (
+        db.query(InReachConversation)
         .order_by(InReachConversation.last_seen_at.desc())
         .all()
-        if c.conversation_key not in subscribed
-    ]
+    )
+    conversation_ids = {c.conversation_key: c.id for c in conversations}
     enabled = channels.enabled_channels()
 
     return AdminOverviewOut(
@@ -441,21 +465,7 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
             alerts=live.filter(AlertLog.alerted.is_(True)).count(),
         ),
         subscriptions=[
-            AdminSubscriptionOut(
-                id=s.id,
-                channel=s.channel,
-                recipient=channels.mask_recipient(s.recipient)
-                if s.channel == channels.InReachNotifier.channel
-                else s.recipient,
-                address=s.address,
-                lat=s.lat,
-                lon=s.lon,
-                threshold=s.threshold,
-                active=bool(s.active),
-                created_at=s.created_at,
-                last_alerted_at=s.last_alerted_at,
-            )
-            for s in subs
+            _subscription_out(s, conversation_ids.get(s.recipient)) for s in subs
         ],
         pairings=[
             AdminPairingOut(
@@ -466,7 +476,8 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
                 first_seen_at=c.first_seen_at,
                 last_seen_at=c.last_seen_at,
             )
-            for c in pairings
+            for c in conversations
+            if c.conversation_key not in subscribed
         ],
         recent_alerts=[
             AdminAlertOut(
@@ -585,3 +596,149 @@ def add_person(req: PersonIn, response: Response, db: Session = Depends(get_db))
         ) from exc
     log.info("The admin invited %s.", masked)
     return PersonOut(recipient_masked=masked)
+
+
+# ── inReach: pair a waiting device, and send it a test ───────────────────────
+
+
+class PairIn(BaseModel):
+    place: str = Field(min_length=1, max_length=200)
+
+
+class InReachTestOut(BaseModel):
+    conversation_masked: str
+
+
+# Each message an inReach receives counts against its owner's Garmin plan: a
+# stolen sign-in, or a button pressed over and over, must not spend it.
+_test_budget = Budget(per_minute=2, per_day=10)
+
+
+def _conversation(db: Session, conversation_id: int) -> InReachConversation:
+    conv = db.get(InReachConversation, conversation_id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="No such inReach conversation.")
+    return conv
+
+
+def _refuse_closed(db: Session, conv: InReachConversation) -> None:
+    """409 when the account behind this device was closed: it gets nothing."""
+    who = (
+        db.query(Recipient)
+        .filter_by(
+            channel=channels.InReachNotifier.channel, address=conv.conversation_key
+        )
+        .first()
+    )
+    if who is not None and who.barred_at is not None:
+        raise HTTPException(status_code=409, detail="That device's account is closed.")
+
+
+@router.post(
+    "/api/admin/inreach/{conversation_id}/subscribe",
+    response_model=AdminSubscriptionOut,
+    status_code=201,
+    dependencies=[Depends(require_admin_member)],
+    tags=["admin"],
+    summary="Pair a waiting inReach conversation with a place.",
+)
+def pair_inreach(
+    conversation_id: int,
+    req: PairIn,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    """
+    Start alerts to the device of a conversation at the place typed.
+
+    The place is a name, a plus code or "lat,lon", as at ``POST /subscribe``.
+    The threshold is the default; nothing is sent to the device.
+    """
+    response.headers.update(_NO_STORE)
+    conv = _conversation(db, conversation_id)
+    key = conv.conversation_key
+    # Before anything is written: a name is looked up over the network.
+    try:
+        lat, lon = geocode(req.place)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    channel = channels.InReachNotifier.channel
+    # After the lookup, which takes seconds: a second press finds the first one's row.
+    if (
+        db.query(Subscription)
+        .filter(
+            Subscription.channel == channel,
+            Subscription.recipient == key,
+            Subscription.active.is_(True),
+            Subscription.removed_at.is_(None),
+        )
+        .first()
+    ):
+        raise HTTPException(
+            status_code=409, detail="That device already gets alerts for a place."
+        )
+    _refuse_closed(db, conv)
+    sub = Subscription(
+        channel=channel,
+        recipient=key,
+        recipient_id=recipient_for(db, channel, key).id,
+        address=req.place,
+        lat=lat,
+        lon=lon,
+    )
+    db.add(sub)
+    db.commit()
+    db.refresh(sub)
+    log.info(
+        "The admin paired inReach conversation %s with a place (sub=%d).",
+        channels.mask_recipient(key),
+        sub.id,
+    )
+    return _subscription_out(sub, conversation_id)
+
+
+@router.post(
+    "/api/admin/inreach/{conversation_id}/test",
+    response_model=InReachTestOut,
+    dependencies=[Depends(require_admin_member)],
+    tags=["admin"],
+    summary="Send one test message to an inReach. It counts against the device's plan.",
+)
+def send_inreach_test(
+    conversation_id: int, response: Response, db: Session = Depends(get_db)
+):
+    """
+    Send ``messages.TEST_MESSAGE`` to the device, paired or still waiting.
+
+    Not an alert: it starts no cooldown and logs no snapshot.  Without
+    ``INREACH_REPLY_ADDRESS`` nothing is sent and nothing is pretended.
+    """
+    response.headers.update(_NO_STORE)
+    notifier = channels.get_notifier(channels.InReachNotifier.channel)
+    if not notifier.enabled:
+        raise HTTPException(
+            status_code=503,
+            detail="inReach is not set up on this server (INREACH_REPLY_ADDRESS), "
+            "so nothing was sent.",
+        )
+    conv = _conversation(db, conversation_id)
+    _refuse_closed(db, conv)
+    key, masked = conv.conversation_key, channels.mask_recipient(conv.conversation_key)
+    wait = _test_budget.take()
+    if wait is not None:
+        raise too_many(wait, "test messages")
+    # Nothing was written, and the read ends here: the send takes its own session.
+    db.rollback()
+    try:
+        # Not an alert, so it does not go through deliver(), like the invite.
+        notifier.send(key, messages.TEST_SUBJECT, messages.TEST_MESSAGE)
+    except Exception as exc:
+        reason = str(exc).replace(key, masked)
+        log.error("The test message to inReach %s was not sent: %s", masked, reason)
+        raise HTTPException(
+            status_code=502,
+            detail=f"Garmin did not confirm the test to {masked} ({reason}). If "
+            "Garmin was only slow to answer, the message may still arrive.",
+        ) from exc
+    log.info("The admin sent a test message to inReach %s.", masked)
+    return InReachTestOut(conversation_masked=masked)

@@ -267,7 +267,11 @@ else.
   it. They call the email notifier itself, only when SMTP is
   configured: a collect-only send would write the code or the link to the log.
   The admin's invite (`admin.add_person`) goes the same way, and carries
-  nothing that signs anyone in.
+  nothing that signs anyone in. So does the admin's test message to an inReach
+  (`admin.send_inreach_test`, `messages.TEST_MESSAGE`): it calls the inReach
+  notifier itself, only when inReach is configured, has no Y/N prompt, and
+  starts no cooldown and logs no snapshot. It has its own `Budget`, because
+  each one costs the device's owner a message.
 - `deliver()` never raises. It logs an error and posts a notice with the
   recipient masked to `NTFY_URL`. The cooldown starts on every attempt, failed or
   not, so a broken channel is not retried every cycle. It is committed before

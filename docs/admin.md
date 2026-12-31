@@ -58,7 +58,8 @@ then loads with the sign-in that browser already holds. Anyone else who opens
   sign-in code. A mail already in the mailbox opens nothing: a code works for
   15 minutes and once. The page has every subscriber's email
   address or phone number and place, and the last inReach messages, and with this sign-in it
-  can [invite a person](#inviting-a-person).
+  can [invite a person](#inviting-a-person) and
+  [pair or test an inReach](#pairing-an-inreach).
 - The sign-in does not open the private JSON API below. That takes the
   password, so set `ADMIN_PASSWORD` as well before the server is reachable from
   the internet.
@@ -94,8 +95,27 @@ They get no alerts before that.
 
 A person with no place does not show on the page: the tables list places.
 
-Phone and inReach recipients, and an email address at a place you choose for
-them, are still added with [`POST /subscribe`](http-api.md).
+Phone recipients, and an email address at a place you choose for them, are
+still added with [`POST /subscribe`](http-api.md).
+
+## Pairing an inReach
+
+An inReach that has written to the aurora mailbox
+([setup](channels.md#garmin-inreach)) shows under "Pending inReach pairings".
+Signed in as the admin (`ADMIN_EMAIL`), each row there has two buttons; the
+password alone does not show them.
+
+- **Subscribe** starts alerts to that device for the place you type: a name, a
+  plus code or `latitude,longitude`. The threshold is the default; nothing is
+  sent to the device. A device that already gets alerts for a place is refused.
+  The device then shows under "Subscriptions", with its conversation masked.
+- **Send a test (1 message)** sends one short message to the device, before or
+  after it is paired. It counts against the device's Garmin plan like any
+  message, so at most 2 go out a minute and 10 a day. It is not an alert: no
+  cooldown starts, and there is nothing to answer.
+- If Garmin does not confirm the test, the page says so, with Garmin's answer.
+  After a timeout the message may still have arrived, and it is not sent again.
+- With `INREACH_REPLY_ADDRESS` unset nothing is sent, and the page says so.
 
 ## What the password locks
 

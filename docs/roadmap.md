@@ -164,8 +164,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - [~] **Phase 1: go public read-only.** opennight.app is public through a
   Cloudflare Tunnel with a path allowlist. Left: an edge cache rule for
   `/api/public/*`.
-- [ ] **Phase 2: admin actions** (deactivate subscriptions, finish inReach
-  pairing by row id, test send, reload calibration; adding a person is done)
+- [ ] **Phase 2: admin actions** (deactivate subscriptions, reload calibration;
+  adding a person, pairing an inReach and a test message to it are done)
   with the admin's member sign-in and an audit log; `AlertLog` gets `delivery_status`/`delivery_error` so the admin
   page can show failed sends (today a failed send shows only in the server log).
 - [~] **Member page.** An email subscriber signs in by a mailed code, changes
@@ -407,3 +407,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - A checked point's card links to the nearest live sky cameras where it is night (#158).
 - The aurora page shows the solar wind of the last 6 hours and NOAA's geomagnetic storm watch; neither is in the score (#157).
 - The map has one Aurora layer, the oval as a glow with a switch that adds where it is in view from (in cells of 0.25°), and new colours: the score from dark purple to yellow, darkness from light to dark, and green only for the aurora (#159).
+- The admin page pairs a waiting inReach with a place and sends it a test message, with the admin's sign-in (#160).

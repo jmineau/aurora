@@ -103,8 +103,9 @@ Its limits, and what covers them:
   password lets anyone lock the admin out. If the admin page is ever exposed
   publicly, rate-limit it at the edge instead.
 - **Browsers send Basic credentials on cross-site requests.** That is harmless
-  for the routes that only read. The one route that changes something,
-  `POST /api/admin/people`, does not take the password at all: it needs the
+  for the routes that only read. The routes that change or send something
+  (`POST /api/admin/people`, and `POST /api/admin/inreach/<id>/subscribe` and
+  `/test`) do not take the password at all: each needs the
   admin's member sign-in in `X-Member-Token`
   (`admin.require_admin_member`), a header no other site can make a browser
   send. A new admin route that changes state does the same. One that must
