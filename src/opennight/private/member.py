@@ -161,8 +161,6 @@ _REPORT_WINDOW = dt.timedelta(days=7)
 _CLOCK_SLACK = dt.timedelta(minutes=5)
 # Place names typed into a report go to Nominatim, which allows one request a second.
 _place_budget = Budget(per_minute=10, per_day=200)
-# How many reports the answer to a new one lists.
-_LAST_REPORTS = 10
 # How many the page of all reports gets.
 _ALL_REPORTS = 1000
 # A photo: what the page's 2400 px JPEG comes to, with room.  photo.js has
@@ -543,9 +541,7 @@ def _site_alerts(
     )
 
 
-def _observations_out(
-    db: Session, member: Recipient, limit: int = _LAST_REPORTS
-) -> list[ObservationOut]:
+def _observations_out(db: Session, member: Recipient) -> list[ObservationOut]:
     # An observation has no recipient_id: a member's own are the ones under
     # their address, which _move keeps in step with the Recipient row.
     rows = (
@@ -560,7 +556,7 @@ def _observations_out(
             or_(Observation.alert_log_id.is_not(None), Observation.lat.is_not(None)),
         )
         .order_by(Observation.observed_at.desc(), Observation.id.desc())
-        .limit(limit)
+        .limit(_ALL_REPORTS)
     )
     out = []
     for obs, home, logged, site in rows:
@@ -1108,7 +1104,7 @@ def all_observations(
     member: Recipient = Depends(require_member), db: Session = Depends(get_db)
 ):
     # shortcut: no paging, the newest 1000; page it when a member has more.
-    return _observations_out(db, member, _ALL_REPORTS)
+    return _observations_out(db, member)
 
 
 # ── A photo of the night ──────────────────────────────────────────────────────
@@ -1544,9 +1540,9 @@ def _place_and_time(
 
 @router.post(
     "/observations",
-    response_model=list[ObservationOut],
     status_code=201,
-    summary="Report whether I saw the aurora, at one of my places or elsewhere. Returns my last reports.",
+    response_class=Response,  # no body: the Location header names the report
+    summary="Report whether I saw the aurora, at one of my places or elsewhere.",
 )
 def report_observation(
     req: ObservationIn,
@@ -1570,8 +1566,7 @@ def report_observation(
     no snapshot within reach (a place is logged only while its alerts are on).
     At their places and an alert's site it must also be in the last 7 days.
 
-    ``Location`` names the stored report, for its photo: an old night is not
-    among the last reports in the answer.
+    The answer has no body: ``Location`` names the stored report, for its photo.
     """
     name, lat, lon, when, sub, alert = _place_and_time(db, member, req)
     if sub is not None and observations.nearest_snapshot(db, [sub.id], when) is None:
@@ -1619,7 +1614,6 @@ def report_observation(
             "what you saw.",
         ) from None
     response.headers["Location"] = f"/api/member/observations/{obs.id}"
-    return _observations_out(db, member)
 
 
 @router.post(

@@ -177,6 +177,8 @@ class PointOut(BaseModel):
     kp_index: float
     ovation_probability: float
     aurora_elevation_deg: float | None
+    aurora_equatorward: bool
+    """The best aurora in view is on the equatorward side of the sky, not toward the pole."""
     cloud_cover_pct: float
     cloud_poleward_pct: float
     aod_550nm: float
@@ -187,6 +189,8 @@ class PointOut(BaseModel):
     factors: dict[str, float]
     forecast_time: dt.datetime
     checked_at: dt.datetime
+    timezone: str | None
+    """IANA zone of (lat, lon), for showing checked_at there."""
 
 
 class TonightHourOut(BaseModel):
@@ -242,6 +246,8 @@ class NearbyOut(BaseModel):
     lat: float
     lon: float
     computed_at: dt.datetime
+    timezone: str | None
+    """IANA zone of (lat, lon), for showing computed_at there."""
     calibrated: bool
     spacing_km: float
     drive_minutes: int
@@ -620,6 +626,7 @@ async def point(
         kp_index=d["kp_index"],
         ovation_probability=d["ovation_probability"],
         aurora_elevation_deg=d["aurora_elevation_deg"],
+        aurora_equatorward=d["aurora_equatorward"],
         cloud_cover_pct=d["cloud_cover_pct"],
         cloud_poleward_pct=d["cloud_poleward_pct"],
         aod_550nm=d["aod_550nm"],
@@ -630,6 +637,7 @@ async def point(
         factors=d["factors"],
         forecast_time=d["forecast_time"],
         checked_at=d["checked_at"],
+        timezone=site_timezone(*key),
     )
     _point_cache.put(key, out)
     _cache(response, 300)
@@ -979,6 +987,7 @@ async def nearby(
             lat=key[0],
             lon=key[1],
             computed_at=dt.datetime.now(dt.UTC),
+            timezone=site_timezone(*key),
             calibrated=checker.calibration is not None,
             spacing_km=lattice.LATTICE_KM,
             drive_minutes=nearby_module.DRIVE_MINUTES,

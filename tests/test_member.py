@@ -476,6 +476,11 @@ def report(api, who, sub_id, when=NIGHT, **body):
     )
 
 
+def my_reports(api, who):
+    """All of my reports, newest first, as the page of them gets them."""
+    return api.get("/api/member/observations", headers=bearer(who)).json()
+
+
 def test_a_report_labels_the_nearest_snapshot_of_that_place(
     api, on, night, people, memory_db
 ):
@@ -510,7 +515,9 @@ def test_a_report_labels_the_nearest_snapshot_of_that_place(
     )
 
     assert r.status_code == 201 and r.headers["cache-control"] == "no-store"
-    assert r.json() == [
+    # No body: the header names the report, and the list of them has it.
+    assert r.content == b"" and r.headers["location"].startswith("/api/member/obs")
+    assert my_reports(api, who) == [
         {
             "observed_at": "2026-01-15T07:00:00Z",
             "timezone": "America/Denver",
@@ -627,7 +634,7 @@ def test_a_second_report_for_the_same_snapshot_replaces_the_first(
 
     report(api, who, place.id, intensity=2, note="arc in the north", clouds="clear")
     r = report(api, who, place.id, NIGHT + dt.timedelta(minutes=10), saw_aurora=False)
-    assert r.status_code == 201 and len(r.json()) == 1
+    assert r.status_code == 201 and len(my_reports(api, who)) == 1
     obs = memory_db.query(Observation).one()
     assert obs.alert_log_id == snapshot.id
     assert (obs.saw_aurora, obs.intensity, obs.note) == (False, None, None)
@@ -635,8 +642,8 @@ def test_a_second_report_for_the_same_snapshot_replaces_the_first(
     assert obs.observed_at == NIGHT + dt.timedelta(minutes=10)
 
     # Another snapshot of the same night is another label.
-    r = report(api, who, place.id, NIGHT + HOUR)
-    assert [o["saw_aurora"] for o in r.json()] == [True, False]
+    report(api, who, place.id, NIGHT + HOUR)
+    assert [o["saw_aurora"] for o in my_reports(api, who)] == [True, False]
     assert {o.alert_log_id for o in memory_db.query(Observation)} == {
         snapshot.id,
         later.id,
@@ -711,15 +718,15 @@ def test_a_report_at_the_site_an_alert_sent_me_to_labels_that_alert(
     r = report(api, who, None, alert_id=alert.id, intensity=3)
     assert r.status_code == 201
     # Listed under the site's name, at the site and not at home.
-    assert [(o["place"], o["linked"], o["lat"], o["lon"]) for o in r.json()] == [
-        ("Snowville, UT", True, 41.93, -112.71)
-    ]
+    assert [
+        (o["place"], o["linked"], o["lat"], o["lon"]) for o in my_reports(api, who)
+    ] == [("Snowville, UT", True, 41.93, -112.71)]
     obs = memory_db.query(Observation).one()
     assert (obs.alert_log_id, obs.subscription_id) == (alert.id, home.id)
     assert (obs.lat, obs.lon, obs.observed_at) == (41.93, -112.71, NIGHT)
     # One label per alert: a second report replaces it, as a reply would.
-    r = report(api, who, None, alert_id=alert.id, saw_aurora=False)
-    assert [o["saw_aurora"] for o in r.json()] == [False]
+    report(api, who, None, alert_id=alert.id, saw_aurora=False)
+    assert [o["saw_aurora"] for o in my_reports(api, who)] == [False]
 
     noon = f"{(NIGHT - 12 * HOUR).isoformat()}Z"
     for body, status, why in (
@@ -787,7 +794,7 @@ def test_a_report_somewhere_else_waits_for_its_conditions(
 
     r = elsewhere(api, who, intensity=3, note="pillars")
     assert r.status_code == 201
-    assert r.json() == [
+    assert my_reports(api, who) == [
         {
             "observed_at": "2026-01-15T07:00:00Z",
             "timezone": "America/Denver",
@@ -812,22 +819,26 @@ def test_a_report_somewhere_else_waits_for_its_conditions(
     assert (obs.source, obs.observed_at) == ("member_page", NIGHT)
 
     # The same place in the same clock hour is the same sky: the newer answer.
-    r = elsewhere(api, who, when=NIGHT + dt.timedelta(minutes=59), saw_aurora=False)
-    assert [o["saw_aurora"] for o in r.json()] == [False]
+    elsewhere(api, who, when=NIGHT + dt.timedelta(minutes=59), saw_aurora=False)
+    assert [o["saw_aurora"] for o in my_reports(api, who)] == [False]
     # The next hour is its own label, however close, and so is another member's.
-    assert len(elsewhere(api, who, when=NIGHT + HOUR).json()) == 2
-    assert len(elsewhere(api, people[OTHER][0]).json()) == 1
+    assert elsewhere(api, who, when=NIGHT + HOUR).status_code == 201
+    assert len(my_reports(api, who)) == 2
+    assert elsewhere(api, people[OTHER][0]).status_code == 201
+    assert len(my_reports(api, people[OTHER][0])) == 1
     memory_db.query(Observation).filter(
         Observation.observed_at == NIGHT + HOUR
     ).delete()
     memory_db.query(Observation).filter(Observation.recipient == OTHER).delete()
     memory_db.commit()
     # Coordinates need no search.  Later that night, and another place, are new.
-    r = elsewhere(api, who, "41.93,-112.71", NIGHT - 2 * HOUR)
-    assert [o["place"] for o in r.json()] == ["Snowville", "41.93,-112.71"]
-    assert len(elsewhere(api, who, "41.5,-112.0").json()) == 3
+    elsewhere(api, who, "41.93,-112.71", NIGHT - 2 * HOUR)
+    assert [o["place"] for o in my_reports(api, who)] == ["Snowville", "41.93,-112.71"]
+    assert elsewhere(api, who, "41.5,-112.0").status_code == 201
+    assert len(my_reports(api, who)) == 3
     # A report at home that night is its own label, on home's snapshot.
-    assert [o["linked"] for o in report(api, who, home.id).json()].count(True) == 1
+    assert report(api, who, home.id).status_code == 201
+    assert [o["linked"] for o in my_reports(api, who)].count(True) == 1
     assert memory_db.query(Observation).count() == 4
 
 
@@ -855,7 +866,7 @@ def test_a_time_without_an_offset_is_local_time_at_the_place(
     r = elsewhere(api, people[ME][0], where, observed_at=typed)
     assert r.status_code == 201
     assert memory_db.query(Observation).one().observed_at == dt.datetime(*utc)
-    assert r.json()[0]["timezone"] == zone
+    assert my_reports(api, people[ME][0])[0]["timezone"] == zone
 
 
 def test_a_time_without_an_offset_at_one_of_my_places(
@@ -949,7 +960,9 @@ def test_an_old_night_is_taken_at_a_typed_place_only(
     who, home = people[ME]
     r = elsewhere(api, who, when=when)
     assert r.status_code == 201
-    assert [(o["place"], o["linked"]) for o in r.json()] == [("Snowville", False)]
+    assert [(o["place"], o["linked"]) for o in my_reports(api, who)] == [
+        ("Snowville", False)
+    ]
     # At a place of mine it is refused, logged or not, and the answer says what to do.
     sky(memory_db, home, when)
     r = report(api, who, home.id, when)
@@ -2389,13 +2402,13 @@ def test_a_report_answers_where_its_photo_goes(
     who, home = people[ME]
     monkeypatch.setattr(settings, "photo_dir", str(tmp_path))
     assert api.get("/api/member/me", headers=bearer(who)).json()["photos"] is True
-    # Ten newer reports: the old night is not in the list the answer carries.
-    for i in range(member._LAST_REPORTS):
+    # Newer reports are there: the header names this one, old as its night is.
+    for i in range(3):
         assert elsewhere(api, who, f"41.{i},-112.0").status_code == 201
     old = dt.datetime(2024, 10, 11, 4)
     r = elsewhere(api, who, when=old)
-    assert "2024" not in r.text
     where = r.headers["location"]
+    assert where == f"/api/member/observations/{my_reports(api, who)[-1]['id']}"
 
     # A picture the server cannot read is refused, and the report stays.
     r = api.put(where + "/photo", headers=bearer(who), content=b"not a picture")
@@ -2754,7 +2767,8 @@ def test_a_report_from_somewhere_else_can_be_moved(
     api, on, night, places, people, memory_db
 ):
     who = people[ME][0]
-    (listed,) = elsewhere(api, who, intensity=1).json()
+    assert elsewhere(api, who, intensity=1).status_code == 201
+    (listed,) = my_reports(api, who)
     assert listed["elsewhere"] is True
     obs = memory_db.query(Observation).one()
     logged = AlertLog(checked_at=NIGHT, backfilled=True)
