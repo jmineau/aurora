@@ -530,6 +530,29 @@ def test_recipients_gets_the_email_change_columns(tmp_path):
     db.close()
 
 
+def test_recipients_gets_the_unsubscribe_token(tmp_path):
+    from sqlalchemy.exc import IntegrityError
+
+    engine = _pre_reach_db(tmp_path)
+    with engine.begin() as conn:
+        for stmt in PRE_PENDING_RECIPIENTS.split(";"):
+            conn.exec_driver_sql(stmt)
+        conn.exec_driver_sql(
+            "INSERT INTO recipients (id, channel, address, manage_token) "
+            "VALUES (8, 'email', 'other@example.com', 'tok8')"
+        )
+    for _ in range(2):  # idempotent
+        init_db(engine)
+        with engine.connect() as conn:
+            assert conn.exec_driver_sql(
+                "SELECT id, unsubscribe_token FROM recipients WHERE id IN (7, 8)"
+            ).all() == [(7, None), (8, None)]
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.exec_driver_sql(
+            "UPDATE recipients SET unsubscribe_token = 'same' WHERE id IN (7, 8)"
+        )
+
+
 def test_recipients_gets_the_sign_in_code_and_every_token_is_replaced_once(tmp_path):
     """The old token was mailed as a link that never expired: those mails must open nothing."""
     engine = _pre_reach_db(tmp_path)

@@ -1780,13 +1780,16 @@ class TestLegacyLocked:
             # member.unguarded: the pages hold no data, the code request says
             # only whether alerts go to an address (a few times a day), the sign-in needs the code that was
             # mailed, and the confirm and the undo of an email change need the
-            # token that was mailed to the new and to the old address.
+            # token that was mailed to the new and to the old address.  The link
+            # in an alert email has its token in the path, answers the same for
+            # any, and only turns alerts off.
             "/account",
             "/account/observations",
             "/api/member/code",
             "/api/member/signin",
             "/api/member/email/confirm",
             "/api/member/email/undo",
+            "/api/member/unsubscribe/{token}",
             # admin.page: the page holds no data.  It asks for the password
             # itself, unless the admin's member sign-in is a way in.
             "/admin",

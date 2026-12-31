@@ -66,7 +66,7 @@ def cycle(memory_db, monkeypatch):
         result.score.f_dark, result.bundle.cloud_cover = state.sky.get(lat, (1.0, 0.0))
         return result
 
-    async def _send(sub, d, pick=None, seen_km=None):
+    async def _send(sub, d, pick=None, seen_km=None, stop_url=None):
         state.sent.append(sub.id)
         state.seen.append(seen_km)
         return channels.Delivery(ok=True, message_id="id")
@@ -492,7 +492,51 @@ async def test_the_alert_says_how_far_away_it_was_seen(cycle, monkeypatch):
     monkeypatch.setattr(
         channels,
         "deliver",
-        lambda *a: bodies.append(a[-1]) or channels.Delivery(ok=True, message_id="id"),
+        lambda *a: bodies.append(a[3]) or channels.Delivery(ok=True, message_id="id"),
     )
     await cycle.send_alert(sub, {"visibility_score": 5.0}, None, 111.0)
     assert "seen about 100 km away in the last hour, score 5/100" in bodies[0]
+
+
+async def test_only_an_email_alert_gets_the_link_that_stops_it(cycle, monkeypatch):
+    from opennight import cycle as cycle_module
+    from opennight.db import Recipient, recipient_for
+
+    monkeypatch.setattr(cycle_module, "_send_alert", cycle.send_alert)
+    sent = {}
+
+    def _deliver(channel, recipient, subject, body, stop_url):
+        # Saved before the send: nothing is left for a rollback to undo.
+        cycle.db.rollback()
+        sent[channel] = (body, stop_url)
+        return channels.Delivery(ok=True, message_id="id")
+
+    monkeypatch.setattr(channels, "deliver", _deliver)
+    for lat, channel, address in (
+        (40.0, "email", "a@example.com"),
+        (41.0, "sms", PHONE),
+    ):
+        who = recipient_for(cycle.db, channel, address)
+        cycle.add(lat, 80.0, channel=channel, recipient=address, recipient_id=who.id)
+
+    async def alert():
+        cycle.db.query(Subscription).update({Subscription.last_alerted_at: None})
+        cycle.db.commit()
+        await cycle.run()
+        return sent["email"][1]
+
+    assert await alert() is None  # no member page to link to
+    assert cycle.db.query(Recipient.unsubscribe_token).all() == [(None,), (None,)]
+
+    cycle.settings(public_base_url="https://aurora.example.net")
+    first = await alert()
+    who = cycle.db.query(Recipient).filter_by(channel="email").one()
+    assert first == (
+        f"https://aurora.example.net/api/member/unsubscribe/{who.unsubscribe_token}"
+    )
+    assert len(who.unsubscribe_token) == 43
+    assert who.unsubscribe_token != who.manage_token
+    assert await alert() == first  # the link in an older mail goes on working
+    # An SMS gets none, and both texts still end with the question.
+    assert sent["sms"][1] is None
+    assert all(body.endswith("Reply Y or N") for body, _ in sent.values())

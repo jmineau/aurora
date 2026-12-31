@@ -16,6 +16,7 @@ The member page: a subscriber signs in with a mailed code and changes their own 
     POST  /api/member/email                mail a confirm link to a new address
     POST  /api/member/email/confirm        the new address agrees: change it
     POST  /api/member/email/undo           the old address takes the change back
+    POST  /api/member/unsubscribe/{token}  the link in an alert email: turn that member's alerts off
 
 **Off by default.**  With ``PUBLIC_BASE_URL`` unset every route here answers 404.
 
@@ -30,8 +31,9 @@ that member's ``Recipient.id`` (observations, which have none, on the member's
 address).  ``unguarded`` needs none: the page itself, which
 holds no data, the code request, which holds none either (it says when no
 alerts go to an address, a few times a day), the
-sign-in, which needs the code, and the confirmation and the undo of an email
-change, which need the token mailed to the new and to the old address.
+sign-in, which needs the code, the confirmation and the undo of an email
+change, which need the token mailed to the new and to the old address, and the
+link in an alert email, whose token can only stop the alerts.
 """
 
 from __future__ import annotations
@@ -55,7 +57,7 @@ from fastapi import (
     Response,
 )
 from fastapi import Path as PathParam
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import (
     BaseModel,
@@ -64,7 +66,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from sqlalchemy import or_, update
+from sqlalchemy import ColumnElement, or_, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -127,6 +129,9 @@ _link_budget = Budget(per_minute=5, per_day=100)
 # How often the code request says that no alerts go to an address.  Past it
 # the answer is the one a member gets, so it no longer tells them apart.
 _no_alerts_budget = Budget(per_minute=5, per_day=50)
+# Open to anyone.  No smaller cap for the day: a flood must not keep a member
+# from stopping their mail for longer than a minute.
+_stop_budget = Budget(per_minute=60, per_day=60 * 24 * 60)
 # A sign-in code: six of the letters and digits that are not read as each
 # other (no 0 O, 1 I L), so about 9e8 of them.  With five tries a code and the
 # limits above, guessing one is out of reach.
@@ -185,6 +190,7 @@ def reset() -> None:
     _code_sent.clear()
     _link_budget._calls.clear()
     _no_alerts_budget._calls.clear()
+    _stop_budget._calls.clear()
     _place_budget._calls.clear()
 
 
@@ -828,12 +834,17 @@ def _move(db: Session, member: Recipient, new: str, undo: dict) -> str:
     Make *new* the member's address everywhere it is stored; the caller commits.
 
     Every browser's sign-in, a sign-in code and a change that was waiting stop
-    with it, and *undo* sets or clears the way back.  Returns the new sign-in token.  404 if the
+    with it, and so does the link in alerts sent to the old address, and *undo*
+    sets or clears the way back.  Returns the new sign-in token.  404 if the
     link was overtaken by another request, and 409, with nothing changed, if
     another email recipient has the address.
     """
     old, token = member.address, new_token()
-    values = {Recipient.address: new, Recipient.manage_token: token}
+    values = {
+        Recipient.address: new,
+        Recipient.manage_token: token,
+        Recipient.unsubscribe_token: None,
+    }
     try:
         # UNIQUE (channel, address): refused if someone else gets alerts there.
         moved = _write(db, member, values | _NO_PENDING | _NO_CODE | undo)
@@ -947,6 +958,40 @@ def undo_email(
     return TokenOut(token=token)
 
 
+def _turn_off(db: Session, whose: ColumnElement[bool]) -> None:
+    """Turn off, and commit, every place of the recipient that *whose* picks."""
+    db.query(Subscription).filter(
+        Subscription.recipient_id.in_(select(Recipient.id).where(whose))
+    ).update({Subscription.active: False}, synchronize_session=False)
+    db.commit()
+
+
+@unguarded.get("/api/member/unsubscribe/{token}", include_in_schema=False)
+def unsubscribe_page(token: str):
+    """Show the button.  Changes nothing: mail scanners open links."""
+    return RedirectResponse(f"/account#stop={token}", headers=_NO_STORE)
+
+
+@unguarded.post(
+    "/api/member/unsubscribe/{token}",
+    status_code=204,
+    tags=["member"],
+    summary="Stop the alerts with the token from an alert email.",
+    dependencies=[Depends(_no_store)],
+)
+def unsubscribe(token: str, db: Session = Depends(get_db)):
+    """
+    Turn off every place of the recipient whose alert carried this token.
+
+    Open, because a mail program's own button sends it (RFC 8058, with a form
+    body that is not read).  The answer is the same for a token nobody has.
+    """
+    wait = _stop_budget.take()
+    if wait is not None:
+        raise too_many(wait, "requests")
+    _turn_off(db, Recipient.unsubscribe_token == token)
+
+
 # ── Signed in ─────────────────────────────────────────────────────────────────
 
 
@@ -1051,10 +1096,7 @@ def remove_place(
     "/pause", response_model=MemberOut, summary="Turn all my subscriptions off."
 )
 def pause(member: Recipient = Depends(require_member), db: Session = Depends(get_db)):
-    db.query(Subscription).filter(Subscription.recipient_id == member.id).update(
-        {Subscription.active: False}
-    )
-    db.commit()
+    _turn_off(db, Recipient.id == member.id)
     return _member_out(db, member)
 
 

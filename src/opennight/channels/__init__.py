@@ -10,14 +10,14 @@ owns these things about its channel:
 * ``normalize(recipient)`` + ``register_recipient(db, recipient)``: turn what
   ``/subscribe`` was given into the stored recipient (an E.164 phone for SMS;
   for inReach, a reply-link token resolved to its conversation key).
-* ``send(recipient, subject, body)``: deliver, returning a provider message id,
+* ``send(recipient, subject, body, stop_url)``: deliver, returning a provider message id,
   or None in collect-only mode (no credentials for that channel), in which
   case the message is logged instead.
 
 Adding a channel means writing one class with those members in its own module
 (``sms.py``, ``inreach.py``, ``email.py``) and adding it to ``_REGISTRY``;
 the call site, the ``Subscription`` model, ``/subscribe`` and ``/health`` pick it
-up from there.  Only email uses ``subject``.
+up from there.  Only email uses ``subject`` and ``stop_url``.
 
 Failures: ``deliver()`` never raises.  It logs at ERROR and, if ``NTFY_URL`` is
 set, POSTs a one-line notice there, so a broken channel is noticed without a
@@ -119,15 +119,20 @@ class Delivery:
     error: str | None = None
 
 
-def deliver(channel: str, recipient: str, subject: str, body: str) -> Delivery:
+def deliver(
+    channel: str, recipient: str, subject: str, body: str, stop_url: str | None = None
+) -> Delivery:
     """
     Send through *channel*'s notifier.  Never raises; failures are reported.
 
     ``ok`` is True for a real send and for a collect-only log (message_id None).
+    A POST to *stop_url* stops these alerts; the channel may offer it.
     """
     notifier = get_notifier(channel)
     try:
-        return Delivery(ok=True, message_id=notifier.send(recipient, subject, body))
+        return Delivery(
+            ok=True, message_id=notifier.send(recipient, subject, body, stop_url)
+        )
     except Exception as exc:
         who = mask_recipient(recipient)
         log.error(

@@ -273,7 +273,11 @@ you are. A night without an alert can be reported on the
 SMS subscribers can text **STOP** (or STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT,
 REVOKE, OPTOUT)
 to pause all their subscriptions, **START** to resume them, and **HELP** for a
-one-line description. Email subscribers can turn places off on the
-[member page](#changing-your-alerts). The host can turn any subscription off with
+one-line description. Every alert email from a server with the member page on
+has a "Stop these emails" link: it opens a page with one button, which turns all your
+places off without signing in. The "unsubscribe" button of your mail program
+does the same. To turn alerts on again, sign in on the
+[member page](#changing-your-alerts), where you can also turn off one place
+only. After a change of address the links in older emails do nothing. The host can turn any subscription off with
 [`DELETE /unsubscribe/…`](http-api.md#unsubscribe). Subscriptions are
 deactivated, never deleted, so their history stays with the calibration data.

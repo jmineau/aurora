@@ -2,14 +2,16 @@
 Email alert channel: plain SMTP, free with any mailbox (e.g. a Gmail app password).
 
 The same compact alert line every channel gets goes out as the body of a short
-email; ``Reply-To`` is the aurora mailbox, so a Y/N reply lands where the IMAP
-poller (``inbox.py``) reads it and becomes an ``Observation``
-(``source="email_reply"``).  With no ``SMTP_HOST`` the notifier is collect-only:
-``send`` logs "would have sent" and returns None, like the other channels.
+email, with a link under it that stops the emails; ``Reply-To`` is the aurora
+mailbox, so a Y/N reply lands where the IMAP poller (``inbox.py``) reads it and
+becomes an ``Observation`` (``source="email_reply"``).  With no ``SMTP_HOST`` the
+notifier is collect-only: ``send`` logs "would have sent" and returns None, like
+the other channels.
 """
 
 from __future__ import annotations
 
+import email.policy
 import logging
 import re
 import smtplib
@@ -22,12 +24,18 @@ from sqlalchemy.orm import Session
 
 from opennight.channels.base import NotifierError
 from opennight.config import settings
+from opennight.messages import format_stop_footer
 
 log = logging.getLogger(__name__)
 
 # Deliberately plain: one address, no display name, no quoting.  Whitespace and
 # control characters are excluded, which also rules out header injection.
 _ADDRESS = re.compile(r"[A-Za-z0-9._%+\-']+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
+
+# At the usual 78 characters a line, Python writes the long link of
+# List-Unsubscribe as encoded words, which mail programs do not read as a link.
+# SMTP allows 998.
+_LONG_LINES = email.policy.default.clone(max_line_length=998)
 
 
 def normalize_address(value: str) -> str:
@@ -68,7 +76,9 @@ class EmailNotifier:
         conn.starttls(context=context)
         return conn
 
-    def send(self, recipient: str, subject: str, body: str) -> str | None:
+    def send(
+        self, recipient: str, subject: str, body: str, stop_url: str | None = None
+    ) -> str | None:
         if not self.enabled:
             log.info(
                 "Email not configured – collect-only. Would have sent to %s: %s",
@@ -77,7 +87,7 @@ class EmailNotifier:
             )
             return None
         sender = settings.smtp_from or settings.smtp_user
-        msg = EmailMessage()
+        msg = EmailMessage(policy=_LONG_LINES)
         msg["From"] = sender
         msg["To"] = recipient
         msg["Reply-To"] = sender
@@ -86,6 +96,14 @@ class EmailNotifier:
         msg["Message-ID"] = make_msgid(
             domain=parseaddr(sender)[1].rpartition("@")[2] or None
         )
+        if stop_url:
+            # RFC 8058: the mail program's own "unsubscribe" button POSTs here.
+            msg["List-Unsubscribe"] = f"<{stop_url}>"
+            msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+            # The link a person opens has the token after the #, which is not sent or logged.
+            body += format_stop_footer(
+                stop_url.replace("/api/member/unsubscribe/", "/account#stop=")
+            )
         msg.set_content(body)
         try:
             with self._connect() as conn:

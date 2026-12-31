@@ -2,7 +2,7 @@
 Alert text, built from the channel-neutral ``CheckResult.to_dict()`` payload.
 
 Pure formatting (no I/O, no delivery).  Every channel gets the same compact
-alert: one line of at most ``MAX_CHARS`` characters drawn from the
+alert (an email adds ``format_stop_footer`` under it): one line of at most ``MAX_CHARS`` characters drawn from the
 intersection of ASCII and the GSM-7 basic set, so it is a single SMS segment
 (a degree sign or em-dash would force UCS-2 and halve the segment length) and
 a single inReach satellite message (each one counts against the plan).
@@ -298,6 +298,11 @@ def format_email_confirm(link: str) -> str:
         "keep going to the old address.\n\n"
         "If it was not you, ignore this message: nothing has changed."
     )
+
+
+def format_stop_footer(link: str) -> str:
+    """Return what an alert email adds under the alert: the link that stops these emails."""
+    return f"\n\nStop these emails: {link}"
 
 
 def format_email_changed(new_address: str, undo_link: str) -> str:

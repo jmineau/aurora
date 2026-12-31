@@ -228,7 +228,9 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     admin page does not list it and nothing removes it, anyone who types it
     at `/account` has a code mailed to it (up to ten a day), and no other
     member can move their alerts to it.
-  - [ ] An unsubscribe link in every alert email.
+  - [ ] A stop link from before a change of address does nothing, but its page
+    still says the alerts are off: the answer must not tell whether a token is
+    real.
   - [ ] SMS and inReach recipients have no way to be sent a code.
   - [ ] The limits on sign-in codes and confirm links (per address, per
     member, and 100 a day for the server) are in memory and reset on restart.
@@ -395,3 +397,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - Comets page at `/comets`: when, where and with what a bright comet can be seen from a place, from JPL's orbits; its link shows only while one is expected to be brighter than magnitude 7, and always for the admin (#145).
 - `GET /api/member/me` no longer carries the member's last reports, which no page read and every page of a signed-in member asked for; `GET /api/member/observations` has them (#146).
 - A place can be a plus code from Google Maps, full or short with its town, and the answer to a street the map lacks says what to paste (#147).
+- Every alert email has a link, and the headers for a mail program's own button, that stop the emails without signing in (#148).

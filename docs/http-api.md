@@ -183,8 +183,20 @@ body, for 7 days after the change. It moves the alerts back to the old address,
 returns the member's new sign-in token and mails the other address a notice.
 The same 404 and 409.
 
+```text
+POST /api/member/unsubscribe/<the token from an alert email>
+```
+
+Turns off all of that member's subscriptions, like `POST /api/member/pause`.
+It needs no sign-in token and reads no body, so it takes the form a mail program
+sends for its own "unsubscribe" button (`List-Unsubscribe=One-Click`, RFC 8058).
+The answer is `204` whether or not the token belongs to anyone; `429` past 60
+requests a minute for the whole server. `GET` on the same address changes
+nothing: it redirects to `/account#stop=<token>`, the page with the button. The
+token works until the member's address changes.
+
 The rest need the sign-in token as `Authorization: Bearer <token>`,
-and answer 401 without a valid one. The token is never accepted in the path or
+and answer 401 without a valid one. That token is never accepted in the path or
 the query. An `{id}` in a path is a whole number from 1 to 2^63 − 1; anything
 else answers 422.
 

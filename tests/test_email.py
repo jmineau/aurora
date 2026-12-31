@@ -124,6 +124,27 @@ class TestSend:
         )
         assert mid == msg["Message-ID"] and mid.endswith("@example.com>")
 
+    def test_an_alert_carries_the_link_that_stops_it(self, smtp):
+        url = "https://aurora.example.net/api/member/unsubscribe/" + "A-_b" * 11
+        body = "OpenNight aurora alert, N Utah: 72% chance. Saw it? Reply Y or N"
+        channels.deliver("email", ADDR, "Aurora alert", body, url)
+        channels.deliver("email", ADDR, "Aurora alert", body)
+        with_link, without = (
+            FakeSMTP.instances[0].sent[0],
+            FakeSMTP.instances[1].sent[0],
+        )
+        # As sent: a long link must not be folded into encoded words.
+        wire = with_link.as_bytes().decode().splitlines()
+        assert f"List-Unsubscribe: <{url}>" in wire
+        assert "List-Unsubscribe-Post: List-Unsubscribe=One-Click" in wire
+        assert with_link.get_content() == (
+            f"{body}\n\nStop these emails: "
+            f"https://aurora.example.net/account#stop={'A-_b' * 11}\n"
+        )
+        assert without.get_content() == f"{body}\n"
+        assert "List-Unsubscribe" not in without
+        assert "List-Unsubscribe-Post" not in without
+
     def test_smtp_from_overrides_user(self, smtp, monkeypatch):
         monkeypatch.setattr(
             email_channel,
@@ -321,6 +342,18 @@ class TestEmailReplies:
         imap = FakeImap({b"3": msg})
         assert [r.action for r in poll(imap)] == ["observation"]
         assert memory_db.query(Observation).one().saw_aurora is True
+
+    @pytest.mark.parametrize(("answer", "saw"), [("Y", True), ("n", False)])
+    def test_reply_that_quotes_the_stop_link(self, memory_db, poll, answer, saw):
+        _email_sub(memory_db)
+        msg = reply("")
+        msg.set_content(
+            f"{answer}\n\nOn Sat, Aurora wrote:\n"
+            "> OpenNight aurora alert, N Utah: 72% chance. Saw it? Reply Y or N\n>\n"
+            "> Stop these emails: https://aurora.example.net/account#stop=tok\n"
+        )
+        assert [r.action for r in poll(FakeImap({b"3": msg}))] == ["observation"]
+        assert memory_db.query(Observation).one().saw_aurora is saw
 
     # Python does not know the first, and cannot read a text with the other two.
     @pytest.mark.parametrize("charset", ["unknown-8bit", "idna", "undefined"])

@@ -3,7 +3,8 @@
    sends as Authorization: Bearer.
    /account#confirm=<token> is the link mailed to a new address, and
    /account#undo=<token> the one mailed to the old address afterwards: each
-   shows a button, and only the button changes the address.
+   shows a button, and only the button changes the address.  /account#stop=<token>
+   is in every alert email, and its button turns the alerts to that address off.
    Everything is inserted with textContent (place names and notes are untrusted text). */
 (function () {
   "use strict";
@@ -492,19 +493,28 @@
     });
   }
 
-  // The links of an email change.  Opening one only shows the button.
+  // The links in our mails.  Opening one only shows the button.
   var LINKS = {
     "confirm=": {
       path: "/api/member/email/confirm",
+      button: "Send my alerts here",
       title: "Confirm your new address",
       text: "Press the button to have your aurora alerts sent to the address this link was mailed to. Nothing changes until you do.",
       done: "Done. Your alerts now go to this address, and so do sign-in codes. Other browsers are signed out."
     },
     "undo=": {
       path: "/api/member/email/undo",
+      button: "Send my alerts here",
       title: "Undo the change of address",
       text: "Press the button to have your aurora alerts sent to this address again. Sign-in codes then come here too. Nothing changes until you do.",
       done: "Done. Your alerts come to this address again, and so do sign-in codes. Other browsers are signed out."
+    },
+    "stop=": {
+      path: "/api/member/unsubscribe/",
+      button: "Stop these emails",
+      title: "Stop these emails",
+      text: "Press the button to turn off all aurora alerts to the address this link was mailed to. Nothing changes until you do.",
+      done: "Done. Alerts to that address are off. If another one comes, use the link in that one. To turn them on again, sign in, open a place and tick \"Alerts on\"."
     }
   };
   var link = null;       // the LINKS entry for the link that was opened
@@ -513,16 +523,18 @@
   yes.addEventListener("click", function () {
     var done = link.done;
     yes.disabled = true;
-    api("POST", link.path, { token: linkToken }).then(function (d) {
-      // The answer is this member's new sign-in token: every older one has stopped.
-      keep(d.token);
+    // The stop link has its token in the path, as mail programs send it.
+    (link === LINKS["stop="] ? api("POST", link.path + encodeURIComponent(linkToken))
+      : api("POST", link.path, { token: linkToken })).then(function (d) {
+      // The answer to the other two is this member's new sign-in token: every older one has stopped.
+      if (d.token) keep(d.token);
       history.replaceState(null, "", location.pathname);
       load();
       say(done);
     }).catch(function (e) {
       // The server said no, so the link is of no more use: back to the page.
-      // A network failure (no status) or a server error keeps it for another try.
-      if (e.status < 500) {
+      // A network failure (no status), a server error or "too many" keeps it for another try.
+      if (e.status < 500 && e.status !== 429) {
         history.replaceState(null, "", location.pathname);
         load();
       }
@@ -549,6 +561,7 @@
     $("signin").hidden = true;
     $("confirm-title").textContent = link.title;
     $("confirm-text").textContent = link.text;
+    yes.textContent = link.button;
     $("confirm").hidden = false;
   }
   // A link pasted into a tab that already shows this page only changes the hash.
