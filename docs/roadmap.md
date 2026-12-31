@@ -133,7 +133,8 @@ The page and its model: [Meteor showers](meteors.md).
   - [ ] No refraction, and Saturn's rings are left out of its brightness.
   - [ ] The date is not in the page's address, and the page starts empty for a
     visitor without a place.
-  - [ ] Names on the chart can overlap.
+  - [ ] A name that has no room on the chart is left out, on a phone sometimes
+    a well-known one such as Orion.
 
 ## Channels
 
@@ -400,3 +401,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The map page says to look toward the equator when the best aurora is on that side, tells the time of a check at the place, and draws the elevation and terrain layers half a cell further west, where their cells are; a new report is answered with no body (#148).
 - Every alert email has a link, and the headers for a mail program's own button, that stop the emails without signing in (#149).
 - The map is no longer blank after a restart: the server keeps the map it had when it stopped and shows it until the first build is done (#150).
+- Names on the sky chart no longer cover each other and keep a readable size on a phone, and the text beside it is a short list and tables (#152).
