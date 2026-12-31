@@ -66,6 +66,29 @@ def parse_latlon(text: str) -> tuple[float, float] | None:
     return (float(match.group(1)), float(match.group(2))) if match else None
 
 
+# Nominatim's place_rank of a county: a town, a village or a postcode has more.
+_COUNTY_RANK = 12
+
+
+def _town_of(address: str) -> Location | None:
+    """
+    Find the town of a street address that Nominatim does not know, or None.
+
+    Nominatim finds nothing unless every word matches, so a road that its map
+    lacks or spells another way hides the town as well.  Only for text that
+    starts with a street line (a number before the first comma), and never as
+    far as a county, a state or a country: those would put a place hundreds
+    of kilometres off without a word.
+    """
+    street, _, rest = address.partition(",")
+    if not rest.strip() or not re.search(r"\d", street):
+        return None
+    found = cast("Location | None", _nominatim(_geolocator.geocode, rest.strip()))
+    if found is None or found.raw.get("place_rank", 0) <= _COUNTY_RANK:
+        return None
+    return found
+
+
 def geocode(address: str) -> tuple[float, float]:
     """
     Resolve *address* to (lat, lon).
@@ -73,6 +96,8 @@ def geocode(address: str) -> tuple[float, float]:
     Accepts:
       - "lat,lon" strings          e.g. "64.2,-21.9"
       - Plain addresses            e.g. "Fairbanks, AK"
+      - Street addresses           e.g. "12 Main St, Fairbanks, AK": the town's
+        coordinates when the street is not found (`_town_of`)
 
     Raises ValueError if the address cannot be geocoded or is off the globe.
     """
@@ -93,6 +118,8 @@ def geocode(address: str) -> tuple[float, float]:
         if address in _cache:  # found while this call waited
             return _cache[address]
         location = cast("Location | None", _nominatim(_geolocator.geocode, address))
+        if location is None:
+            location = _town_of(address)
         if location is None:
             raise ValueError(f"Could not geocode address: {address!r}")
 

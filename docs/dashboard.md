@@ -90,6 +90,13 @@ The map fills the window, with cards on it.
   through this server to [Photon](https://photon.komoot.io/), a free search on
   OpenStreetMap data with no promise that it is up; without it, press Enter to
   search by the full name.
+- **A street address is placed in its town when the map does not know the
+  street.** The search is [Nominatim](https://nominatim.org/) on OpenStreetMap
+  data, which finds nothing unless every word matches. So for text that starts
+  with a house number, as in `12 Main St, Mason, WI 54856`, the server asks
+  again for what follows the first comma. It never goes as far as a county, a
+  state or a country: then the place is not found. For the exact spot, type
+  its coordinates.
 - **Until the server has a fitted calibration, the score is a relative index**,
   not a percentage chance. "How to read this" says which.
 

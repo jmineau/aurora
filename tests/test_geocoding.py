@@ -77,3 +77,44 @@ def test_a_failed_search_raises_and_is_not_repeated(cache_file, monkeypatch):
     with pytest.raises(GeocoderUnavailable):
         geocoding.geocode("Logan")
     assert calls == ["Logan"]
+
+
+def test_an_address_with_an_unknown_street_is_placed_in_its_town(
+    cache_file, monkeypatch
+):
+    calls = []
+    known = {
+        "Mason, WI 54856": NS(latitude=46.47, longitude=-91.11, raw={"place_rank": 16}),
+        "WI": NS(latitude=44.4, longitude=-89.7, raw={"place_rank": 8}),
+        "Bayfield County, WI": NS(
+            latitude=46.6, longitude=-91.2, raw={"place_rank": 12}
+        ),
+    }
+
+    def _search(address):
+        calls.append(address)
+        return known.get(address)
+
+    monkeypatch.setattr(geocoding, "_geolocator", NS(geocode=_search))
+    monkeypatch.setattr(geocoding._nominatim, "min_delay_seconds", 0)
+    # The whole address first, then what follows the street line.
+    assert geocoding.geocode("12 N Frk Rd, Mason, WI 54856") == (46.47, -91.11)
+    assert calls == ["12 N Frk Rd, Mason, WI 54856", "Mason, WI 54856"]
+    # Kept under what was typed: the next search asks nobody.
+    assert geocoding.geocode("12 N Frk Rd, Mason, WI 54856") == (46.47, -91.11)
+    assert len(calls) == 2
+
+    for typed, asked in (
+        # Never as far as a state or a county: that is not where they stood.
+        ("12 N Frk Rd, WI", 2),
+        ("12 N Frk Rd, Bayfield County, WI", 2),
+        # A town that is not found is not an address: its state is not asked for.
+        ("Masonn, WI", 1),
+        ("12 N Frk Rd Mason", 1),
+        ("12 N Frk Rd, ", 1),
+        ("12 N Frk Rd, Nowhere, WI", 2),
+    ):
+        del calls[:]
+        with pytest.raises(ValueError, match="Could not geocode"):
+            geocoding.geocode(typed)
+        assert len(calls) == asked, typed

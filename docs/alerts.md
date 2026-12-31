@@ -55,8 +55,11 @@ clear the [drive limit](#worth-the-drive) in hours of driving, choose how near a
 alerts off or on. Each number has a slider and a box to type in.
 "Pause all alerts" at the bottom turns every place off.
 
-"Add a place" takes a town or coordinates like `41.92,-112.71`, and
-[suggests places as you type](dashboard.md#things-to-know). Its alerts
+"Add a place" takes a town, a street address or coordinates like
+`41.92,-112.71`, and
+[suggests places as you type](dashboard.md#things-to-know). An address whose
+street the map does not know is placed in its town, whose lights may be
+brighter than the sky at the address: type coordinates for the exact spot. Its alerts
 start at the default threshold. A page holds five places. "Remove" takes a
 place off the page and stops its alerts. The server keeps the sky it logged
 there and your reports from it, and adding the same place again, typed the
@@ -65,7 +68,7 @@ same way, brings it back with its settings.
 Beside "My places", "Report a night" opens a form for a night you
 looked, whether or not an alert came. Choose where you stood: one of your places, a site a
 ["worth the drive"](#worth-the-drive) alert sent you to in the last 7 days (the newest five are listed), or
-"Somewhere else" and type the place (a town, or coordinates like
+"Somewhere else" and type the place (a town, a street address, or coordinates like
 `41.92,-112.71`). Then give the time you looked (local time at that place),
 what you saw, and whether the sky where you looked was clear, partly cloudy or cloudy
 ("Not sure" stores no answer). The time must be within the last 7 days, except for
