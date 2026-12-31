@@ -140,7 +140,7 @@
     return { node: node, x: x, y: y, w: (node.pixels + 4) / scale, h: 16 / scale, gap: gap };
   }
 
-  function draw() {
+  function draw(e) {
     var data = state.data, catalog = state.catalog;
     if (!data || !catalog) return;
     var i = +$("time").value, step = data.steps[i], lat = data.lat;
@@ -150,9 +150,11 @@
     var scale = chart.getScreenCTM().a;   // pixels to one unit of the chart
     chart.style.setProperty("--pixel", 1 / scale + "px");
     var taken = points.slice(), starLabels = [], figureLabels = [], bodyLabels = [];
-    // What a tap said was of another time.
-    if (!ring.hasAttribute("display")) $("pick").textContent = "Tap a star or a planet for its name.";
-    show(ring, false);
+    // What a tap said was of another time.  Not after a resize, which a phone sends as it scrolls.
+    if (!e || e.type !== "resize") {
+      if (!ring.hasAttribute("display")) $("pick").textContent = "Tap a star or a planet for its name.";
+      show(ring, false);
+    }
 
     // Stars: gone below the horizon, faint when the sky is too bright for them.
     var at = state.stars.map(function (s) {
@@ -270,7 +272,7 @@
     var sunUp = step.sun_alt >= 0, facts = $("seeing");
     facts.textContent = "";
     function fact(name, value) { facts.appendChild(el("dt", null, name)); facts.appendChild(el("dd", null, value)); }
-    if (step.sun_alt > -18) fact("Sun", sunUp ? "up" : "down, still twilight");
+    if (step.sun_alt > -18) fact("Sun", sunUp ? "up" : "down, twilight");
     if (!sunUp) {
       fact("Faintest star here", magnitude(step.limit) + ", about " + step.stars.toLocaleString() + " stars");
       fact("From a dark place", magnitude(step.limit_dark) + ", about " + step.stars_dark.toLocaleString() + " stars");
@@ -285,6 +287,7 @@
     $("down").textContent = down.length ? "Below the horizon: " + down.join(", ") + "." : "";
     $("bright").replaceChildren.apply($("bright"), named);
     $("bright-count").textContent = named.length;
+    $("bright-box").hidden = !named.length;
     $("figures").textContent = figures.sort().join(", ");
     $("figures-count").textContent = figures.length;
   }

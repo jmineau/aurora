@@ -31,9 +31,10 @@ draft.
   brightest first. A name that would cover another is left out, so a small
   screen shows fewer. Tap a star or a planet for its name.
 - **A list** under "Up at this time": the moon and each planet that is up,
-  with how high and in which direction. "Bright stars" and "Constellations"
-  open to all that are up, also those without a name on the chart. The other
-  stars are on the chart only.
+  with how high and in which direction. "Bright stars" opens to those of
+  magnitude 1.5 and brighter that this sky shows, "Constellations" to all that
+  are up, also those without a name on the chart. The other stars are on the
+  chart only.
 
 ## How good it is
 
