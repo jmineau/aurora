@@ -885,6 +885,7 @@ class TestPoint:
         assert d["aurora_equatorward"] is True and d["timezone"] == "America/Denver"
         js = web.get("/static/dashboard.js").text
         assert '(p.aurora_equatorward ? "equator." : "pole.")' in js
+        assert '(p.aurora_equatorward ? "" : " / "' in js  # no poleward cloud then
         assert "clock(p.checked_at, p.timezone)" in js
         assert "private_extra" not in d
         web.get(

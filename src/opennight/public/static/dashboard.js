@@ -607,7 +607,9 @@
     row(dl, "Aurora in view", Math.round(p.ovation_probability) + "%" +
       (p.aurora_elevation_deg !== null ? " at " + Math.round(p.aurora_elevation_deg) + "° up" : ""), f.ovation);
     row(dl, "Kp", p.kp_index.toFixed(1), f.kp);
-    row(dl, "Cloud", Math.round(p.cloud_cover_pct) + "% / " + Math.round(p.cloud_poleward_pct) + "% poleward", f.cloud);
+    // Toward the equator the score uses the cloud overhead, not the poleward sample.
+    row(dl, "Cloud", Math.round(p.cloud_cover_pct) + "%" +
+      (p.aurora_equatorward ? "" : " / " + Math.round(p.cloud_poleward_pct) + "% poleward"), f.cloud);
     row(dl, "Moonlight", Math.round(p.moon_effective * 100) + "%", f.moon);
     row(dl, "Light pollution", "Bortle " + Math.round(p.bortle), f.lp);
     row(dl, "Haze (AOD)", p.aod_550nm.toFixed(2), f.aod);

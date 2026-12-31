@@ -37,7 +37,8 @@ The map fills the window, with cards on it.
   the place in it with the lowest horizon toward the pole, then the darkest
   sky, and the best cells are listed with coordinates, score and estimated
   drive time. The choice knows nothing about roads, lakes or access. The area
-  is scored once, and the list says when: the map goes on updating every few
+  is scored once, and the list says when, on the checked place's clock like the
+  card's "Checked at": the map goes on updating every few
   minutes, so after half an hour the page takes the area's cells and the list
   away until you ask again.
 - Light-pollution, elevation and terrain-horizon layers drawn from rasters
