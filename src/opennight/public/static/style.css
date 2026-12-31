@@ -461,31 +461,42 @@ dialog dd { margin: 0; overflow-wrap: anywhere; }
 .meteors-page #search { background: var(--surface-2); box-shadow: none; }
 .meteors { max-width: 1000px; }
 .meteors h2 { margin: 0 0 8px; font-size: 16px; }
-.meteors > section > .hint { margin-bottom: 12px; }
 .meteors li { margin-bottom: 4px; }
 .meteors details { margin-top: 10px; font-size: 13px; }
 .meteors summary { cursor: pointer; color: var(--accent); }
-#night-chart { max-width: 760px; }
+#night-chart text { font-size: 12px; }
+#night-chart text.row { fill: var(--text); }
 #night-chart .bar.on { stroke: none; fill: var(--ramp-5); }
 #night-chart .twilight { fill: #33415e; }
 #night-chart .cloud { fill: var(--text-2); }
-#night-chart .line { stroke-width: 1.5; stroke-linejoin: round; }
-#night-chart .radiant, .k-radiant { stroke: var(--oval); background: var(--oval); }
-#night-chart .moon, .k-moon { stroke: var(--warn); background: var(--warn); }
+#night-chart .line { stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+#night-chart .radiant { stroke: var(--oval); }
+#night-chart .moon { stroke: var(--warn); stroke-dasharray: 1 5; }
 .key { padding: 0; list-style: none; }
 .key i { display: inline-block; width: 14px; height: 3px; margin: 0 6px 3px 0; border-radius: 2px; }
-.key .k-rate { height: 10px; margin-bottom: -1px; background: var(--accent); }
-.key .k-cloud { height: 6px; margin-bottom: 1px; background: var(--text-2); }
-.key .k-twilight { height: 10px; margin-bottom: -1px; background: #33415e; }
-.shower h3 { margin: 0; font-size: 16px; }
-.shower .page-head { margin-bottom: 4px; }
-/* The gap the page is about: the headline rate over what this place allows. */
-.gap { display: grid; gap: 5px; margin: 12px 0; }
-.gap-row { display: grid; grid-template-columns: 8.5em minmax(0, 1fr) 5em; gap: 10px; align-items: center; font-size: 13px; color: var(--text-2); }
-.gap-row b { color: var(--text); font-variant-numeric: tabular-nums; }
-.gap .meter { height: 10px; border-radius: 5px; background: var(--fill); }
-.gap .meter i { border-radius: 5px; }
-.gap .zhr { background: var(--text-2); }
+#showers-sec .key i { height: 8px; margin-bottom: 0; }
+.meteors .here { background: var(--accent); }
+.meteors .zhr { background: #3d4552; }
+/* The list of showers: date, name, bars and count in a row; on a phone the bars go under the name. */
+.meteors .shower { margin: 0; border-top: 1px solid var(--border); }
+.shower summary {
+  display: grid; grid-template-columns: 4.5em minmax(0, 1.2fr) minmax(0, 1.5fr) 8em 1em; gap: 6px 14px; align-items: center;
+  padding: 9px 0; color: var(--text); font-size: 14px; list-style: none;
+}
+.shower summary::-webkit-details-marker { display: none; }
+.shower summary::after { content: "▸"; color: var(--accent); }
+.shower[open] summary::after { content: "▾"; }
+.shower small { font-size: 12px; font-weight: 400; color: var(--text-2); }
+.shower .date small, .shower .name small { display: block; }
+.shower h3 { display: inline; margin: 0 8px 0 0; font-size: 14px; }
+.shower .name .pill { margin-right: 8px; }
+.shower .rates { position: relative; height: 10px; }
+.shower .rates i { position: absolute; left: 0; height: 100%; border-radius: 0 4px 4px 0; }
+.shower .count { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) {
+  .shower summary { grid-template-columns: 4em minmax(0, 1fr) auto 1em; gap: 6px 10px; }
+  .shower .rates { grid-area: 2 / 2 / auto / 5; }
+}
 .chips.small { gap: 6px; margin-bottom: 10px; }
 .chips.small li { margin: 0; padding: 2px 9px; font-size: 12px; color: var(--text-2); }
 .chips.small li.low { color: var(--warn); }
