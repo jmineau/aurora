@@ -88,7 +88,7 @@
       <div class="legend-row">
         <select id="layer" aria-label="Map layer">
           <option value="score">Visibility</option>
-          <option value="aurora">Aurora</option>
+          <option value="overhead">Aurora</option>
           <option value="cloud">Cloud</option>
           <option value="dark">Darkness</option>
           <option value="bortle">Light pollution</option>
@@ -100,23 +100,23 @@
         <button type="button" class="linklike" id="about-open">How to read this</button>
       </div>
       <div class="legend-ramp" id="ramp"></div>
+      <div class="legend-row place" id="in-view-row" hidden>
+        <label><input type="checkbox" id="in-view"> <span class="swatch in-view"></span>Show viewing area</label>
+      </div>
       <div class="legend-row place" id="cloud-row" hidden>
         <input type="range" id="cloud-hour" min="0" max="48" step="1" value="0" aria-label="Hours ahead">
         <output id="cloud-time" for="cloud-hour">Now</output>
       </div>
-      <div class="legend-row">
-        <label><input type="checkbox" id="oval-toggle" checked> <span class="swatch oval"></span>Oval</label>
-        <span class="legend-row" id="photos-row" hidden>
-          <label><input type="checkbox" id="photos-toggle" checked> <span class="swatch photo"></span>Photos</label>
-          <select id="photos-range" aria-label="Photos from">
-            <option value="1">last 24 hours</option>
-            <option value="7">last week</option>
-            <option value="30">last month</option>
-            <option value="365">last year</option>
-            <option value="0">all time</option>
-          </select>
-          <span class="legend-note" id="photos-note"></span>
-        </span>
+      <div class="legend-row" id="photos-row" hidden>
+        <label><input type="checkbox" id="photos-toggle" checked> <span class="swatch photo"></span>Photos</label>
+        <select id="photos-range" aria-label="Photos from">
+          <option value="1">last 24 hours</option>
+          <option value="7">last week</option>
+          <option value="30">last month</option>
+          <option value="365">last year</option>
+          <option value="0">all time</option>
+        </select>
+        <span class="legend-note" id="photos-note"></span>
       </div>
     </div>
   </section>
@@ -137,6 +137,8 @@
   <p>The score is your chance of seeing the aurora from the ground now. It needs all of these at once:</p>
   <ul class="chips"><li>Aurora in view</li><li>Night</li><li>Clear sky</li><li>Dark sky</li><li>No moonlight</li><li>Clear air</li></ul>
   <p id="about-model"></p>
+  <p>The <b>Aurora</b> layer shows the oval, where the aurora is overhead, in green. You can see it from hundreds of kilometres
+  away, low in the sky: <b>Show viewing area</b> adds that wider area in blue.</p>
   <p>The hours of tonight are a forecast, and rougher than the score now.</p>
   <p><b id="legend-title"></b>. <span id="legend-note"></span></p>
   <p class="fine">Data: NOAA SWPC (OVATION, Kp, solar wind, storm watches) and NCEP (GFS, the cloud of the map's cells); Open-Meteo (cloud, aerosol and elevation, CC BY 4.0); Environment

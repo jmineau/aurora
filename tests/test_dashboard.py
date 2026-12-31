@@ -413,6 +413,7 @@ class TestFineScore:
         i, j = g.fine.lats.index(lat), g.fine.lons.index(lon)
         assert s.visibility_score > 3
         assert g.fine.score[i][j] == round(s.visibility_score)
+        assert g.fine.aurora[i][j] == round(visible)
         assert g.fine.cloud[i][j] == 30
 
     def test_covers_the_box_and_each_node_has_its_own_cloud(self):
@@ -485,16 +486,6 @@ class TestOvalSummary:
 
     def test_quiet_oval_has_no_edge(self):
         assert grid.ovation_summary(make_interp(prob=4.0)) == (4.0, None)
-
-    def test_cells_are_thinned_and_wrapped(self):
-        cells = grid.oval_cells(make_interp(prob=70.0, from_lat=60))
-        assert cells and all(p == 70 for _, _, p in cells)
-        assert all(-180 <= lon < 180 for _, lon, _ in cells)
-        assert min(lat for lat, _, _ in cells) == 60.0  # blocks start on even latitudes
-        assert len(cells) < 180 * 20
-
-    def test_below_threshold_is_dropped(self):
-        assert grid.oval_cells(make_interp(prob=3.0)) == []
 
 
 class TestBatchedFetch:
@@ -848,7 +839,11 @@ class TestGridEndpoint:
         built = dataclasses.replace(
             grid._grid_cache,
             fine=grid.FineScore(
-                lats=[42.5, 42.75], lons=[-115.0], score=[[7], [8]], cloud=[[90], [10]]
+                lats=[42.5, 42.75],
+                lons=[-115.0],
+                score=[[7], [8]],
+                aurora=[[20], [21]],
+                cloud=[[90], [10]],
             ),
         )
         grid._grid_cache = built
@@ -867,34 +862,50 @@ class TestGridEndpoint:
         monkeypatch.setattr(grid, "fetch_cell_weather", old_weather)
         assert web.get("/api/public/grid").json()["stale"] is True
 
-    def test_oval(self, web):
-        d = web.get("/api/public/oval").json()
-        assert d["step_deg"] == 2 and d["cells"] and len(d["cells"][0]) == 3
-
-    def test_oval_is_worked_out_once_per_ovation_download(self, web, monkeypatch):
-        read = []
-
-        class Interp:
-            def __init__(self, prob):
-                self._values = make_interp(prob=prob).values
-
-            @property
-            def values(self):
-                read.append(1)
-                return self._values
-
+    def test_oval_is_drawn_once_per_ovation_download(self, web, monkeypatch):
         async def space_weather(client):
             return sw
 
         monkeypatch.setattr(grid, "space_weather", space_weather)
-        sw = dataclasses.replace(make_sw(), interp=Interp(70.0))
-        first = web.get("/api/public/oval").json()
-        assert web.get("/api/public/oval").json() == first
-        assert len(read) == 1 and first["cells"][0][2] == 70
+        public_api._oval_png.cache_clear()
+        sw = make_sw()
+        first = web.get("/api/public/oval.png")
+        assert first.headers["content-type"] == "image/png"
+        assert web.get("/api/public/oval.png").content == first.content
+        assert public_api._oval_png.cache_info().misses == 1
 
-        sw = dataclasses.replace(sw, interp=Interp(40.0))  # the next download
-        assert web.get("/api/public/oval").json()["cells"][0][2] == 40
-        assert len(read) == 2
+        sw = make_sw(prob=20.0)  # the next download
+        assert web.get("/api/public/oval.png").content != first.content
+
+    def test_oval_is_drawn_where_it_is(self):
+        """A patch at 235-255 E, 50-60 N, and one across Greenwich, on a map from 180 W."""
+        interp = _build_interpolator(
+            {
+                "coordinates": [
+                    [lon % 360, lat, prob]
+                    for west, east, prob in ((235, 255, 40), (-10, 10, 80))
+                    for lon in range(west, east + 1)
+                    for lat in range(50, 61)
+                ]
+                + [[100, 0, 1]]  # too little to show
+            }
+        )
+        img = Image.open(io.BytesIO(public_api._oval_png(interp))).convert("RGBA")
+        assert img.size[0] == 720
+        y_max = np.arcsinh(np.tan(np.radians(85.0)))
+
+        def at(lat, lon):
+            y = np.arcsinh(np.tan(np.radians(lat))) / y_max
+            return img.getpixel((int((lon + 180) * 2), int((1 - y) / 2 * img.size[1])))
+
+        west, greenwich = at(55, -115), at(55, 0)
+        assert west[:3] == greenwich[:3] == (0x4A, 0xDE, 0x80)
+        assert greenwich[3] > west[3] > 100
+        for lat in (51, 59):
+            for lon in (-124, -106):
+                assert at(lat, lon)[3] == west[3]
+        for lat, lon in ((48, -115), (62, -115), (55, -127), (55, -103), (0, 100)):
+            assert at(lat, lon)[3] == 0
 
 
 class FakeResult:
@@ -1527,7 +1538,6 @@ class TestPublicLeaksNothing:
         "/static/admin.js",
         "/api/public/conditions",
         "/api/public/grid",
-        "/api/public/oval",
         "/api/public/kp-outlook",
         "/api/public/point?lat=41.7&lon=-111.8",
     ]
@@ -2614,7 +2624,7 @@ def test_cloud_falls_back_to_the_cells_when_an_hour_does_not_load():
     """Run the page's own drawCloud and slider handler against a stand-in for Leaflet."""
     js = (common.STATIC_DIR / "dashboard.js").read_text()
     draw = js[js.index("  function drawCloud()") : js.index("  function drawRaster()")]
-    slide = js[js.index("  var cloudTimer = null;") : js.index('  $("oval-toggle")')]
+    slide = js[js.index("  var cloudTimer = null;") : js.index("  // ── Conditions ─")]
     seen = _run_node(
         "var on = {}, map = {}, input, drawn = 0, cloudLoaded, lpOverlay, CLOUD_WMS = '';"
         "var state = { layer: 'cloud', noRaster: {} };"
@@ -2633,6 +2643,34 @@ def test_cloud_falls_back_to_the_cells_when_an_hour_does_not_load():
     )
     assert seen.pop("said").startswith("The cloud map did not answer.")
     assert seen == {"drawn": [0, 1], "off": True}
+
+
+def test_a_reload_draws_the_layer_that_the_browser_kept_in_the_list():
+    """Firefox restores the list and the switch, and the page drew the oval over the score."""
+    js = (common.STATIC_DIR / "dashboard.js").read_text()
+    start = js[js.index("  // ── Start ─") :].splitlines()[1]
+    pick = js[js.index("  function pickLayer()") : js.index('  $("layer").addEvent')]
+    oval = js[js.index("  function drawOval()") : js.index("  // Loaded before it is")]
+    seen = _run_node(
+        "var els = { layer: { value: 'overhead' }, 'in-view': { checked: true },"
+        " 'in-view-row': { hidden: true } }; function $(id) { return els[id]; }"
+        "var state = { layer: 'score', noRaster: {}, oval: { src: 'oval.png?1' } };"
+        "var drawn = [], ovalLayer = { clearLayers() { drawn = []; } };"
+        "var L = { imageOverlay: (src, box, o) => ({ addTo() { drawn.push([src, o.zIndex]); } }) };"
+        "function drawAll() { drawOval(); }"
+        + oval
+        + pick
+        + start
+        + "\nvar out = { layer: state.layer, off: els['in-view-row'].hidden, drawn };"
+        "els.layer.value = 'score'; pickLayer(); out.score = [state.layer, drawn.length];"
+        "console.log(JSON.stringify(out));"
+    )
+    assert seen["layer"] == "aurora"
+    assert not seen["off"]
+    assert seen["score"] == ["score", 0]
+    # Three worlds, each above the canvas (100) that "best spots" is drawn on.
+    assert [src for src, _ in seen["drawn"]] == ["oval.png?1"] * 3
+    assert all(z > 100 for _, z in seen["drawn"])
 
 
 # As much of an element as the pages' scripts use here: its text and what was put in it.

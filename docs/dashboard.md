@@ -7,10 +7,14 @@ no account and no configuration.
 
 The map fills the window, with cards on it.
 
-- The **visibility score** in cells of 0.25° (28 km), with the **auroral oval** (NOAA
-  OVATION) drawn over it. The list in the bottom bar shows each input on its own
-  instead: the aurora in view, cloud, darkness, light pollution, moonlight, haze
-  and elevation.
+- The **visibility score** in cells of 0.25° (28 km). The list in the bottom bar
+  shows each input on its own instead: the aurora, cloud, darkness, light
+  pollution, moonlight, haze and elevation.
+- The **Aurora** layer is the auroral oval, where the aurora is overhead, as a green
+  glow that is denser where it is more likely: NOAA's OVATION map, whose own grid
+  is 1° (111 km). **Show viewing area** adds, in blue, the best chance of aurora
+  anywhere above the horizon of each place. That reaches hundreds of kilometres farther, because the aurora is
+  about 110 km up and seen low in the sky from far away.
 - **Cloud, hour by hour**: the Cloud layer is the total cloud cover of Environment
   Canada's 10 km weather model (RDPS), with a slider for the next 48 hours. The
   score uses other forecasts, so they can differ: NOAA's GFS for the map's cells,
@@ -92,9 +96,10 @@ The map fills the window, with cards on it.
   rest of the map still updates). After a quiet spell the page shows the last map with
   "Updating the map…" until the new one is ready.
 - **A cell is 28 km wide.** Cloud, ground height and light pollution are its own,
-  but a valley narrower than that shows only when you check the point. The aurora
-  in view, darkness, moonlight and haze come from cells of 1° (about 100 km), and
-  those layers show them that way. A host's map of a much larger area shows the
+  but a valley narrower than that shows only when you check the point. The
+  viewing area is interpolated from cells of 1° (about 100 km), so it looks
+  smoother and holds no finer detail. Darkness, moonlight and haze come from those
+  large cells too, and their layers show them that way. A host's map of a much larger area shows the
   score in the large cells too.
 - **The score is "now", not "tonight".** Away from the hourly outlook, every
   number is for the current moment, and it is zero wherever the sun is up.
