@@ -131,6 +131,7 @@ src/opennight/
     meteors.py       meteor showers at a point: the shower table, peak times, the expected rate (pure)
     comets.py        comets at a point: the orbit, the expected brightness, what the sky needs; the daily copy of JPL's list
     sky.py           the sky chart: moon and planet positions, /api/public/sky
+    cameras.py       links to other people's live sky cameras near a point where it is night (pure)
     limiting_magnitude.py  the faintest star at the zenith, from sky glow, moonlight and twilight: for meteors.py, sky.py and comets.py (pure)
     common.py        what every page shares: security policy, static folder, Budget
     static/          every page: plain HTML, JS and CSS, no build step; nav.js is the header's links and what else every page shares

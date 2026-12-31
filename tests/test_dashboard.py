@@ -33,7 +33,7 @@ from opennight.factors.ovation import _build_interpolator
 from opennight.factors.weather import WeatherResult
 from opennight.private import admin, member
 from opennight.public import api as public_api
-from opennight.public import common, grid, nearby
+from opennight.public import cameras, common, grid, nearby
 from opennight.score import FactorBundle, compute_score, sightline_cloud_cover
 
 NIGHT = dt.datetime(2026, 12, 10, 8, 0, tzinfo=dt.UTC)  # 01:00 MST
@@ -968,6 +968,29 @@ class TestPoint:
             "/api/public/point", params={"lat": 41.71, "lon": -111.79}
         )  # same 0.1° cell
         assert point_checker == [(41.7, -111.8)]
+
+    def test_cameras_are_the_near_ones_in_the_dark(
+        self, web, point_checker, monkeypatch
+    ):
+        night = dt.datetime(2026, 12, 31, 7, tzinfo=dt.UTC)
+
+        def names(lat, lon, when):
+            return [c.name for c, _ in cameras.dark_cameras(lat, lon, when)]
+
+        # Salt Lake City: Fairbanks and Maine are over 3,000 km away.
+        assert names(40.8, -111.9, night) == [
+            "Churchill, Canada",
+            "Yellowknife, Canada",
+        ]
+        assert names(40.8, -111.9, night.replace(hour=19)) == []  # day there
+        assert names(51.5, 0.0, night) == []  # too far from all
+        # Churchill has all four in reach: the nearest three.
+        assert names(58.7, -93.8, night)[0] == "Churchill, Canada"
+        assert len(names(58.7, -93.8, night)) == 3
+        hut = cameras.Camera("Hut", 41.0, -111.0, "https://hut.test/")
+        monkeypatch.setattr(public_api, "dark_cameras", lambda *a: [(hut, 12)])
+        d = web.get("/api/public/point", params={"lat": 41.7, "lon": -111.8}).json()
+        assert d["cameras"] == [{"name": "Hut", "url": "https://hut.test/", "km": 12}]
 
     def test_daylight_is_the_limiting_factor(self):
         assert public_api.limiting_factor({"dark": 0.0, "cloud": 0.1}) == "daylight"

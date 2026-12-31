@@ -213,6 +213,9 @@ h3.sec { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
 .factors dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
 .meter { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; min-width: 50px; }
 .meter i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.sec.cameras { margin: 16px 0 4px; }
+.camera { display: grid; align-content: center; min-height: 44px; text-decoration: none; border-top: 1px solid var(--border); }
+.camera span { font-size: 13px; color: var(--text-2); }
 .fine { font-size: 12px; color: var(--text-2); margin: 8px 0 0; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; }
 .tonight { margin: 14px 0; }
