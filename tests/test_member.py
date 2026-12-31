@@ -2264,7 +2264,7 @@ globalThis.fetch = async path => ({ status: 200, ok: true, headers: { get: () =>
   const item = id => made.find(e => e.id === "place-" + id);
   const rings = drawn.filter(m => m.look.className === "my-place");
   out.seen_through = rings.map(m => m.look.fillOpacity);
-  out.boxes = rings.map(m => [m.box.textContent].concat(m.box.children.map(c => c.textContent)));
+  out.boxes = rings.map(m => [m.box.textContent].concat((m.box.children || []).map(c => c.textContent)));
   rings[1].click();
   out.open = [1, 2].map(id => [item(id).open, !!item(id).shown]);
   console.log(JSON.stringify(out));
