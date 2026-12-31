@@ -93,7 +93,8 @@
     for (var k in attrs) n.setAttribute(k, attrs[k]);
     return n;
   }
-  function clock(iso) { return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+  // The time at the place when its zone is given, else the device's.
+  function clock(iso, zone) { return forecastTime(iso, zone, { hour: "2-digit", minute: "2-digit" }); }
   function ago(iso) {
     var m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
     if (m < 1) return "just now";
@@ -185,7 +186,10 @@
     if (!rasterLayer()) return;
     var name = state.layer;
     if (name === "cloud") { showCloudHour(); drawCloud(); return; }
-    lpOverlay = L.imageOverlay("/api/public/" + RASTERS[name], LP_BOUNDS,
+    // A light-pollution cell begins at a multiple of 0.1°; an elevation or
+    // horizon cell is centred on one, so its picture starts half a cell west.
+    lpOverlay = L.imageOverlay("/api/public/" + RASTERS[name],
+      name === "bortle" ? LP_BOUNDS : [[-75, -180.05], [75, 179.95]],
       { opacity: 0.75, interactive: false, className: "raster" });
     lpOverlay.on("error", function () {      // no raster on this server: fall back to the cells
       state.noRaster[name] = true;
@@ -591,9 +595,9 @@
     body.appendChild(score);
     var f = p.factors;
     body.appendChild(el("div", "why",
-      p.visibility_score >= 50 ? "Good odds right now. Look toward the pole."
+      p.visibility_score >= 50 ? "Good odds right now. Look toward the " + (p.aurora_equatorward ? "equator." : "pole.")
         : "Held back most by " + (FACTOR_LABELS[p.limiting_factor] || p.limiting_factor) + "."));
-    body.appendChild(el("p", "fine", "Checked at " + clock(p.checked_at) + ", " + coord(p.lat, p.lon)));
+    body.appendChild(el("p", "fine", "Checked at " + clock(p.checked_at, p.timezone) + ", " + coord(p.lat, p.lon)));
     var night = el("div", "tonight");
     night.appendChild(el("p", "hint", "Loading tonight…"));
     body.appendChild(night);
@@ -685,7 +689,7 @@
     list.textContent = "";
     if (!n) return;
     $("near-title").textContent = "Best within 3 h of " + (origin || coord(n.lat, n.lon)) +
-      ", scored at " + clock(n.computed_at);
+      ", scored at " + clock(n.computed_at, n.timezone);
     var good = n.sites.filter(function (s) { return s.score >= 1; })
       .sort(function (a, b) { return b.score - a.score || a.drive_minutes - b.drive_minutes; });
     if (!good.length) {
