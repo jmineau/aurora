@@ -90,6 +90,7 @@ class CheckResult:
                 if self.ovation.visible_elevation_deg is not None
                 else None
             ),
+            "aurora_equatorward": self.ovation.visible_equatorward,
             "kp_index": round(self.kp.kp_index, 1),
             "cloud_cover_pct": round(self.weather.cloud_cover, 1),
             "cloud_poleward_pct": round(self.weather.cloud_cover_poleward, 1),
@@ -229,6 +230,7 @@ class AuroraChecker:
         )
         ovation.visible_probability = visible_prob
         ovation.visible_elevation_deg = visible_elev
+        ovation.visible_equatorward = equatorward
 
         # Cloud that matters is along the line of sight to the aurora: overhead for
         # a high display, toward the horizon for a low one.  When the aurora is on

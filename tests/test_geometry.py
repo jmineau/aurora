@@ -471,3 +471,29 @@ class TestEquatorwardSampling:
         assert res.ovation.visible_probability > 30.0
         assert res.bundle.cloud_cover == pytest.approx(0.0)
         assert res.score.visibility_score > 20.0
+        # The page is told which way to look.
+        assert res.ovation.visible_equatorward is True
+        assert res.to_dict()["aurora_equatorward"] is True
+
+        # The same oval from 60°N is toward the pole.
+        pole, eq = sample_profiles(interp, [(60.0, lon)], dists)[0]
+        south = OVATIONResult(
+            probability=0.0,
+            observation_time=when,
+            forecast_time=when,
+            poleward_profile=pole,
+            equatorward_profile=eq,
+        )
+        res = AuroraChecker().assemble(
+            60.0,
+            lon,
+            when,
+            south,
+            KpResult(kp_index=3.0),
+            weather,
+            AODResult(aod=0.05),
+            TerrainResult(elevation_m=50.0, horizon_deg=0.0),
+            LightPollutionResult(bortle=2.0),
+        )
+        assert res.ovation.visible_probability
+        assert res.to_dict()["aurora_equatorward"] is False

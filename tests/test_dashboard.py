@@ -834,6 +834,7 @@ class FakeResult:
             "kp_index": 6.3,
             "ovation_probability": 80.0,
             "aurora_elevation_deg": 4.2,
+            "aurora_equatorward": True,
             "cloud_cover_pct": 60.0,
             "cloud_poleward_pct": 70.0,
             "aod_550nm": 0.05,
@@ -880,6 +881,12 @@ class TestPoint:
         d = r.json()
         assert (d["lat"], d["lon"]) == (41.7, -111.8)
         assert d["visibility_score"] == 37.2 and d["limiting_factor"] == "cloud"
+        # Which side to look, and the place's zone for the time of the check.
+        assert d["aurora_equatorward"] is True and d["timezone"] == "America/Denver"
+        js = web.get("/static/dashboard.js").text
+        assert '(p.aurora_equatorward ? "equator." : "pole.")' in js
+        assert '(p.aurora_equatorward ? "" : " / "' in js  # no poleward cloud then
+        assert "clock(p.checked_at, p.timezone)" in js
         assert "private_extra" not in d
         web.get(
             "/api/public/point", params={"lat": 41.71, "lon": -111.79}
@@ -1917,6 +1924,7 @@ class TestNearby:
             25.0,
             180,
         )
+        assert d["timezone"] == "America/Denver"
         sites = d["sites"]
         assert 100 < len(sites) < 200  # ~25 km lattice in a ~170 km radius
         assert max(s["drive_minutes"] for s in sites) <= 180
@@ -2540,17 +2548,18 @@ def test_best_spots_say_when_they_were_scored_and_leave_a_map_that_moved_on():
         js.index("  function showNear(origin)") : js.index("  function clearPoint()")
     ]
     seen = _run_node(
-        _ELEMENTS + "function clock(iso) { return '<' + iso + '>'; }"
+        _ELEMENTS + "function clock(iso, zone) { return '<' + iso + ' ' + zone + '>'; }"
         "function coord(lat, lon) { return lat + ', ' + lon; }"
         "var drawn = 0; function drawGrid() { drawn++; } function drawNear() {}"
         "function getJSON() { return new Promise(function () {}); }"
         "function at(min) { return new Date(Date.now() - min * 60000).toISOString(); }"
         "function said() { return $('near').kids.map(function (k) { return k.text; }); }"
-        "var scored = at(29), old = { computed_at: scored, lat: 41.7, lon: -111.8, sites: [] };"
+        "var scored = at(29), old = { computed_at: scored, timezone: 'America/Denver',"
+        " lat: 41.7, lon: -111.8, sites: [] };"
         "var state = { point: {}, near: old };"
         + near
         + "showNear('Logan'); var out = { title: $('near-title').text === "
-        "'Best within 3 h of Logan, scored at <' + scored + '>' };"
+        "'Best within 3 h of Logan, scored at <' + scored + ' America/Denver>' };"
         "dropOldNear(); out.kept = state.near !== null;"
         "old.computed_at = at(31); dropOldNear();"
         "out.near = state.near; out.hidden = $('near-sec').hidden; out.said = said();"
@@ -2570,6 +2579,21 @@ def test_best_spots_say_when_they_were_scored_and_leave_a_map_that_moved_on():
         "forgotten": None,
         "drawn": 1,  # without the cells of the answer before
     }
+
+
+def test_the_map_page_tells_the_time_at_the_place_and_draws_centred_rasters_there():
+    js = (common.STATIC_DIR / "dashboard.js").read_text()
+    clock = next(line for line in js.splitlines() if "function clock(" in line)
+    seen = _run_node(
+        (common.STATIC_DIR / "forecast_time.js").read_text()
+        + clock
+        + "console.log(JSON.stringify(['America/Chicago', 'Asia/Kolkata'].map(function (z) {"
+        " return clock('2026-01-15T07:04:00Z', z).slice(0, 5); })));"  # with or without AM
+    )
+    assert seen == ["01:04", "12:34"]
+    # An elevation or horizon cell is centred on a multiple of 0.1°, so its
+    # picture begins half a cell west of the light pollution's.
+    assert 'name === "bortle" ? LP_BOUNDS : [[-75, -180.05], [75, 179.95]]' in js
 
 
 def test_the_meteor_page_asks_again_when_seen_an_hour_later():

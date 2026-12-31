@@ -69,6 +69,7 @@ class OVATIONResult:
     # Geometry-aware fields, filled in by the checker once terrain is known.
     visible_probability: float | None = None  # best prob above the horizon, 0–100
     visible_elevation_deg: float | None = None  # elevation it appears at
+    visible_equatorward: bool = False  # it is on the equatorward side of the sky
 
 
 def _build_interpolator(data: dict) -> RegularGridInterpolator:
