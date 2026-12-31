@@ -857,7 +857,16 @@ def test_a_report_takes_a_plus_code_and_says_what_to_paste_for_an_unknown_street
     assert r.status_code == 422
     assert "plus code from Google Maps" in r.json()["detail"]
     assert "N Frk" not in r.text
+    # A short code pasted without its town is told so.
+    r = elsewhere(api, who, "W7CR+22")
+    assert r.status_code == 422 and "needs its town" in r.json()["detail"]
     assert memory_db.query(Observation).count() == 1
+    # A full code is not a search: it works with the allowance spent.
+    spent = Budget(per_minute=1, per_day=1)
+    spent.take()
+    monkeypatch.setattr(member, "_place_budget", spent)
+    assert elsewhere(api, who, "85H9W7CR+23", NIGHT - HOUR).status_code == 201
+    assert elsewhere(api, who, "W7CR+23 Snowville", NIGHT - HOUR).status_code == 429
 
 
 @pytest.mark.parametrize(

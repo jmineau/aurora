@@ -27,7 +27,8 @@ curl -u admin:PASSWORD -X POST http://localhost:8000/subscribe \
   -d '{"channel": "email", "recipient": "you@example.com", "locations": ["Logan, Utah"], "threshold": 30}'
 ```
 
-- `locations` are place names or `"lat,lon"` strings. Each becomes its own
+- `locations` are place names, `"lat,lon"` strings or
+  [plus codes](dashboard.md#things-to-know). Each becomes its own
   subscription.
 - `threshold` is the minimum score (0 to 100) that triggers an alert. Good
   starting points: 25 at high latitudes, 40 at mid-latitudes. Once the server

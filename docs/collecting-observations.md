@@ -20,7 +20,7 @@ time someone actually looked at the sky. Delete the three EXAMPLE rows first.
 |---|---|---|
 | `observed_at_local` | yes | Local date + clock time you looked, `YYYY-MM-DD HH:MM` (24-hour). The importer derives the time zone from the location, so just use local wall-clock time. |
 | `lat`, `lon` | preferred | Decimal degrees of where you were (e.g. `64.8378,-147.7164`). Leave blank if you don't know them and fill `place` instead. |
-| `place` | if no lat/lon | A place name the importer can geocode, e.g. `"Fairbanks, AK"`. Quote it if it contains a comma. |
+| `place` | if no lat/lon | A place name the importer can geocode, e.g. `"Fairbanks, AK"`, or a [plus code](dashboard.md#things-to-know). Quote it if it contains a comma. |
 | `saw` | yes | `y` if the aurora was visible to the eye, `n` if not. |
 | `intensity` | yes | `0` nothing · `1` faint / camera-only · `2` clear glow or arc · `3` bright / structured / moving. Use `0` whenever `saw=n`. |
 | `notes` | optional | Anything useful: cloud, moon, direction you looked, how long, whether it was a photo. Quote if it contains a comma. |

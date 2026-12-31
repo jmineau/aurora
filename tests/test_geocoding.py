@@ -116,6 +116,9 @@ def test_a_plus_code_is_the_middle_of_its_cell(code, south, west, north, east):
         # Next to a pole there is no area beyond it.
         ("CFX22222+22", 89.6, 0.0, "2222+22"),
         ("2CXXXXXX+XX", -81.0, 0.0, "XXXXXX+XX"),
+        # A town across the 180 degree line from its spot (not a row of that file).
+        ("5VMX4XXH+XX", -16.80, -179.95, "4XXH+XX"),
+        ("5VMX4XXH+XX", -16.80, 180.0, "4XXH+XX"),
     ],
 )
 def test_a_short_plus_code_is_the_one_nearest_its_town(
@@ -143,9 +146,14 @@ def test_what_is_not_a_plus_code(cache_file, monkeypatch):
     monkeypatch.setattr(geocoding._nominatim, "min_delay_seconds", 0)
     # A short code alone could be anywhere, and these two are off the globe.
     for typed in ("9QCJ+2V", "F2222222+22", "2X222222+22"):
-        with pytest.raises(ValueError, match="plus code"):
+        with pytest.raises(geocoding.PlusCodeError, match="plus code"):
             geocoding.geocode(typed)
     assert calls == []
+    # Coordinates and a full code are read here; anything else may be searched for.
+    assert [
+        geocoding.needs_search(t)
+        for t in ("41.9,-112.7", "85H9W7CR+22", "85h9w7cr+22 x", "W7CR+22 Snowville")
+    ] == [False, False, False, True]
     # An odd number of digits, one that no code has, and a name with a plus in it.
     for typed in ("9QC+2V Mason", "9QCA+2V Mason", "Bed + Breakfast, Mason"):
         with pytest.raises(ValueError, match="Could not geocode"):

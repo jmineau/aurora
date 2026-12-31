@@ -85,7 +85,7 @@ from opennight.db import (
     utcnow,
 )
 from opennight.factors.weather import ARCHIVE_START
-from opennight.geocoding import parse_latlon
+from opennight.geocoding import needs_search
 from opennight.private import admin
 from opennight.public.common import (
     CONTENT_SECURITY_POLICY,
@@ -606,8 +606,8 @@ def _locate(place: str, spot: Spot | None) -> tuple[float, float]:
     """Coordinates of a place a member picked or typed; 422 when there is no such place."""
     if spot is not None and place.strip():
         return spot.lat, spot.lon
-    # Coordinates are not searched for, so they are never held up.
-    if parse_latlon(place) is None:
+    # Coordinates and a full plus code are not searched for, so they are never held up.
+    if needs_search(place):
         wait = _place_budget.take()
         if wait is not None:
             raise too_many(wait, "place searches")

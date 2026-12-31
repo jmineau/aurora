@@ -14,7 +14,7 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 from pydantic import BaseModel
 
-from opennight.geocoding import geocode
+from opennight.geocoding import PlusCodeError, geocode
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -104,12 +104,14 @@ def locate(place: str) -> tuple[float, float]:
         status_code=422,
         detail="That place was not found: the map this search uses does not "
         "know every street. Try coordinates like 41.92,-112.71, a plus code "
-        "from Google Maps like 85H9W7CR+22, or a town nearby.",
+        "from Google Maps like W7CR+22 Snowville, Utah, or a town nearby.",
     )
     if not place.strip():
         raise not_found
     try:
         return geocode(place)
+    except PlusCodeError as exc:  # its text says what is wrong with the code
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     except ValueError:
         raise not_found from None
     except Exception as exc:

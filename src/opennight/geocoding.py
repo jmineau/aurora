@@ -76,6 +76,16 @@ _PLUS_CODE = re.compile(
 )
 
 
+class PlusCodeError(ValueError):
+    """A plus code that cannot be read.  Its text is for the person who typed it."""
+
+
+def needs_search(text: str) -> bool:
+    """Whether `geocode` may ask Nominatim for *text*: not for coordinates or a full plus code."""
+    plus = _PLUS_CODE.fullmatch(text)
+    return parse_latlon(text) is None and not (plus and len(plus[1]) == 8)
+
+
 def _plus_code_centre(digits: str) -> tuple[float, float]:
     """Return the middle of a full plus code's cell; *digits* is the code without its "+"."""
     lat, lon, size = -90.0, -180.0, 400.0
@@ -95,7 +105,9 @@ def _from_plus_code(start: str, end: str, near: str | None) -> tuple[float, floa
     """Coordinates of the plus code *start*+*end*; a short one is the one nearest the place *near*."""
     missing = 8 - len(start)
     if missing and not near:
-        raise ValueError(f"A short plus code needs its town after it: {start}+{end}")
+        raise PlusCodeError(
+            "A short plus code needs its town after it, as in W7CR+22 Snowville, Utah."
+        )
     if not missing:
         lat, lon = _plus_code_centre(start + end)
     else:
@@ -125,8 +137,10 @@ def _from_plus_code(start: str, end: str, near: str | None) -> tuple[float, floa
             lon -= area
         elif town_lon - lon > area / 2:
             lon += area
+        # A town across the 180 degree line from its spot.
+        lon = lon - 360 if lon >= 180 else lon + 360 if lon < -180 else lon
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-        raise ValueError(f"Not a plus code on the globe: {start}+{end}")
+        raise PlusCodeError("That plus code is not a spot on the globe.")
     return lat, lon
 
 
