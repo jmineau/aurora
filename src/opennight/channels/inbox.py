@@ -25,8 +25,9 @@ week).  Processed mail is marked seen; other mail
 in the folder is left alone.
 
 Email subscribers (``channel="email"``) reply to the alert directly: after the
-Garmin pass, ``_process_email_reply`` handles unseen mail from each active email
-subscriber's address, and a leading Y/N becomes an ``Observation`` with
+Garmin pass, ``_process_email_reply`` handles unseen mail from each email
+subscriber's address (one with a place that is on, or alerted in the last 24
+hours), and a leading Y/N becomes an ``Observation`` with
 ``source="email_reply"``.  Anything else from them is marked seen and logged.  Nothing is ever sent back to the device from here
 (each message costs satellite allowance).
 """
@@ -49,6 +50,7 @@ from html.parser import HTMLParser
 from typing import cast
 
 import httpx
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from opennight import channels
@@ -62,8 +64,13 @@ from opennight.channels.inreach import (
     record_page,
 )
 from opennight.config import settings
-from opennight.db import SessionLocal, Subscription, utcnow
-from opennight.observations import _naive_utc, parse_reply, record_observation
+from opennight.db import Recipient, SessionLocal, Subscription, utcnow
+from opennight.observations import (
+    _REPLY_WINDOW,
+    _naive_utc,
+    parse_reply,
+    record_observation,
+)
 
 log = logging.getLogger(__name__)
 
@@ -88,6 +95,9 @@ class InboxResult:
 # ── Parsing (pure) ────────────────────────────────────────────────────────────
 
 
+_TEXT_BYTES = 64_000  # how much of a mail's body is read
+
+
 def message_text(msg: email.message.Message) -> str:
     """Plain-text body of an email (HTML stripped if there is no text part)."""
     if isinstance(msg, email.message.EmailMessage):
@@ -103,7 +113,10 @@ def message_text(msg: email.message.Message) -> str:
         )
     if part is None:
         return ""
-    payload = cast(bytes, part.get_payload(decode=True) or b"")
+    # A reply is a few words, and Garmin puts its link right under the
+    # message: the start is enough, and reading the tags of a mail of
+    # megabytes would take seconds.
+    payload = cast(bytes, part.get_payload(decode=True) or b"")[:_TEXT_BYTES]
     try:
         content = payload.decode(part.get_content_charset() or "utf-8", "replace")
     except (LookupError, ValueError):
@@ -366,10 +379,24 @@ def poll_once(
         )
         db = session_factory()
         try:
+            # Also who was alerted and then stopped or paused their alerts: the
+            # reply to that alert is still an answer, for as long as one links.
+            # Not a closed account's: it gets nothing, and gives nothing.
+            barred = select(Recipient.id).where(Recipient.barred_at.is_not(None))
             addresses = [
                 r
                 for (r,) in db.query(Subscription.recipient)
-                .filter(Subscription.channel == "email", Subscription.active.is_(True))
+                .filter(
+                    Subscription.channel == "email",
+                    or_(
+                        Subscription.active.is_(True),
+                        Subscription.last_alerted_at >= utcnow() - _REPLY_WINDOW,
+                    ),
+                    or_(
+                        Subscription.recipient_id.is_(None),
+                        Subscription.recipient_id.not_in(barred),
+                    ),
+                )
                 .distinct()
             ]
         finally:

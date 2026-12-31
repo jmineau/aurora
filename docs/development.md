@@ -44,6 +44,13 @@ HOST=127.0.0.1 PORT=8765 DATABASE_URL=sqlite:////tmp/opennight-dev.db uv run ope
 
 Each cold start costs about 400 Open-Meteo calls for the map grid.
 
+A copy started from the service's own checkout shares its `data/` folder, and
+with it `data/grid_kept.json`: the copy starts with the map the service kept
+when it last stopped, and as it stops it writes its own there, which the
+service would show until its first build if it restarts within the hour.
+Delete the file after stopping the copy, or start the copy from another
+checkout.
+
 ## The rules that keep it extensible
 
 - **The scoring core does no I/O.** `score.py`, `geometry.py` and the factor

@@ -123,7 +123,9 @@ async def test_requests_are_spaced_across_home_points(monkeypatch):
         await roads.lookup(client, HOME, {"a": (40.92, -113.06)})
         await roads.lookup(client, (41.74, -111.83), {"a": (41.82, -111.32)})
 
-    assert sent[1] - sent[0] >= 0.05
+    # Without the pause the two are microseconds apart.  Not the whole 0.05:
+    # the sleep's timer and this clock differ by a few milliseconds.
+    assert sent[1] - sent[0] >= 0.04
 
 
 async def test_lookup_is_off_without_a_server(monkeypatch):

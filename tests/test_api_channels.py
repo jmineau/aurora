@@ -227,9 +227,11 @@ async def test_the_body_limit_counts_the_pieces_and_leaves_a_photo_alone():
 
     # The upload reads its own body, with its own limit.
     await send_100_kb("/api/member/observations/1/photo")
-    with pytest.raises(HTTPException) as refused:
-        await send_100_kb("/subscribe")
-    assert refused.value.status_code == 413
+    # Only that route: not whatever ends in the same word.
+    for path in ("/subscribe", "/api/member/unsubscribe/photo"):
+        with pytest.raises(HTTPException) as refused:
+            await send_100_kb(path)
+        assert refused.value.status_code == 413
 
 
 def test_a_rejected_body_is_not_sent_back(api):

@@ -46,7 +46,7 @@ The split is by **who the data belongs to**:
 | Surface | Audience | Contents | Auth |
 |---|---|---|---|
 | `/`, `/sky`, `/gallery`, `/meteors`, `/comets`, `/static/*`, `/api/public/*` | anyone | Space weather and model output, and whether the member page is at this address. Never a recipient, token, address of a subscription or log row. | none |
-| `/account`, `/account/observations`, `/api/member/*` | a subscriber | Only that person's own subscriptions and observations. The page itself holds no data. | the token from a link mailed to their address, sent as a header |
+| `/account`, `/account/observations`, `/api/member/*` | a subscriber | Only that person's own subscriptions and observations. The page itself holds no data. | the token their browser got for a code mailed to their address, sent as a header |
 | `/account#stop=<token>`, `/api/member/unsubscribe/<token>` | a subscriber | Stopping the alerts. | possession of the link in an alert email |
 | sign-up, `/confirm/<token>` (not built) | a subscriber | Confirming a sign-up. | possession of the link |
 | `/sms/inbound` | Twilio | Inbound SMS webhook. | Twilio signature |
@@ -181,9 +181,9 @@ How it works, and why:
   always private again. To stop showing a photo the list is written before
   the row is committed, so a failure leaves it shown and says so, never
   hidden on the member's page and still public. The list is written again at
-  start and once a day, which also brings in an answer that a later reply or
-  report replaced, or a Kp that was looked up later. A correction on the member
-  page is brought in at once, or then if the list cannot be written.
+  start and once a day, which also brings in a Kp that was looked up later. A
+  correction on the member page and an answer that a later reply or report
+  replaced are brought in at once, or then if the list cannot be written.
 - **Nobody has to keep the email.** The browser stays signed in until "Sign
   out". On a new device, or after signing out, the member asks for another
   code. Whoever can read the mailbox can get in; that is equally true of any
