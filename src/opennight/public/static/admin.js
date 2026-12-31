@@ -71,7 +71,10 @@
       note.textContent = "Sending…";
       send("/api/admin/inreach/" + id + "/test")
         .then(function (d) { note.textContent = "Garmin took the test for " + d.conversation_masked + "."; })
-        .catch(function (e) { note.textContent = e.message; })
+        // Without the server's own answer (a dropped connection, a proxy that gave up) it may have gone out.
+        .catch(function (e) {
+          note.textContent = e.message + (e.answered ? "" : " The message may still have been sent: check the device before pressing again.");
+        })
         .then(function () { b.disabled = false; });
     });
     return b;
@@ -267,8 +270,10 @@
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (d) {
         // A validation error sends a list, not a sentence.
-        if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "That did not work (HTTP " + r.status + ").");
-        return d;
+        if (r.ok) return d;
+        var e = new Error(typeof d.detail === "string" ? d.detail : "That did not work (HTTP " + r.status + ").");
+        e.answered = typeof d.detail === "string";
+        throw e;
       });
     });
   }

@@ -3647,11 +3647,16 @@ def test_an_inreach_is_not_paired_twice_or_without_a_place(
     assert pair(api, me, device.id + 1).status_code == 404
     off_the_globe = pair(api, me, device.id, place="95,200")
     assert off_the_globe.status_code == 422
-    assert "latitude" in off_the_globe.json()["detail"]
+    # The sentence the member page gives: it says what else can be typed.
+    assert "coordinates" in off_the_globe.json()["detail"]
     assert pair(api, me, device.id, place="").status_code == 422
     assert memory_db.query(Subscription).filter_by(channel="inreach").count() == 0
 
-    assert pair(api, me, device.id).status_code == 201
+    # The place is stored as typed, without the spaces around it.
+    assert pair(api, me, device.id, place=f"  {SPOT} ").status_code == 201
+    assert (
+        memory_db.query(Subscription).filter_by(channel="inreach").one().address == SPOT
+    )
     again = pair(api, me, device.id)
     assert again.status_code == 409 and "already" in again.json()["detail"]
     (sub,) = memory_db.query(Subscription).filter_by(channel="inreach").all()
@@ -3667,6 +3672,25 @@ def test_an_inreach_is_not_paired_twice_or_without_a_place(
     memory_db.commit()
     assert pair(api, me, device.id).status_code == 201
     assert memory_db.query(Subscription).filter_by(channel="inreach").count() == 2
+
+
+def test_a_place_search_that_is_down_pairs_nothing_and_says_so(
+    api, admin_is_me, people, device, memory_db, monkeypatch
+):
+    """Nominatim's failures are not ValueError: they must not come out as a bare 500."""
+    me, asked = member_token(people[ME][0]), []
+
+    def down(place):
+        asked.append(place)
+        raise OSError("the place search did not answer")
+
+    monkeypatch.setattr(common, "geocode", down)
+    # Only spaces: refused before the search is asked.
+    assert pair(api, me, device.id, place="   ").status_code == 422 and asked == []
+    r = pair(api, me, device.id, place="Snowville, Utah")
+    assert r.status_code == 502 and "Coordinates" in r.json()["detail"]
+    assert asked == ["Snowville, Utah"]
+    assert memory_db.query(Subscription).filter_by(channel="inreach").count() == 0
 
 
 @pytest.mark.parametrize("act", [pair, send_test])

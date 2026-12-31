@@ -54,13 +54,13 @@ from opennight.db import (
     recipient_for,
     utcnow,
 )
-from opennight.geocoding import geocode
 from opennight.public.common import (
     CONTENT_SECURITY_POLICY,
     STATIC_DIR,
     Budget,
     CalibrationOut,
     calibration_out,
+    locate,
     too_many,
 )
 
@@ -658,10 +658,8 @@ def pair_inreach(
     conv = _conversation(db, conversation_id)
     key = conv.conversation_key
     # Before anything is written: a name is looked up over the network.
-    try:
-        lat, lon = geocode(req.place)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    place = req.place.strip()
+    lat, lon = locate(place)
     channel = channels.InReachNotifier.channel
     # After the lookup, which takes seconds: a second press finds the first one's row.
     if (
@@ -682,7 +680,7 @@ def pair_inreach(
         channel=channel,
         recipient=key,
         recipient_id=recipient_for(db, channel, key).id,
-        address=req.place,
+        address=place,
         lat=lat,
         lon=lon,
     )
