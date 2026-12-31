@@ -35,7 +35,7 @@ from opennight.config import settings
 from opennight.db import init_db
 from opennight.geocoding import init_cache
 from opennight.private import admin, json_api, member
-from opennight.public import api, comets
+from opennight.public import api, comets, grid
 
 logging.basicConfig(
     level=logging.INFO,
@@ -128,9 +128,12 @@ async def lifespan(app: FastAPI):
             settings.imap_user,
             settings.imap_poll_seconds,
         )
+    # The map of the last run, until this one has built its own.
+    grid.restore()
     yield
     scheduler.shutdown(wait=False)
     log.info("Scheduler stopped.")
+    grid.keep()
 
 
 app = FastAPI(

@@ -243,7 +243,9 @@ else answers 422.
 | `GET /api/public/elevation.png` | The elevation raster as a map overlay, if built |
 | `GET /api/public/horizon.png` | Terrain height toward the pole (map box only), if built |
 
-`/grid` can answer 503 "being prepared" right after a restart. `updating` is true
+`/grid` can answer 503 "being prepared" right after a start; after a restart it
+answers with the grid of the last run, as `updating`, if that is under an hour
+old. `updating` is true
 while a newer grid is being built: ask again in about 15 seconds. `stale` is true
 when live data is missing and the grid may be out of date.
 `/point`, `/tonight`, `/meteors`, `/comets`, `/nearby` and `/locate` can cost upstream calls, so they

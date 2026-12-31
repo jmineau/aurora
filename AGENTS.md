@@ -435,7 +435,12 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   `ttl_s`, or no forecast ever stands in). When a build of the map fails, it
   serves its previous grid as stale. The next try
   is a minute later, not at the next check of the cycle. A GFS file holds one
-  hour, so the map marks a grid made with an older one as stale. The NOAA
+  hour, so the map marks a grid made with an older one as stale. After a start
+  the grid the server wrote as it stopped (`grid.keep`, `data/grid_kept.json`)
+  stands in until the first build, if it was under an hour old at the start
+  and has this version's fields. A field added to or taken from `GridSnapshot`
+  needs no migration; one that changes what it holds, or a new time field,
+  needs a look at `grid.restore`. The NOAA
   caches fall back the same way (OVATION 1 h, Kp 30 min, the Kp outlook 6 h).
   For OVATION and Kp the limit counts from the time inside the data too: a
   file NOAA stopped updating is a failed refresh, however well it downloads.

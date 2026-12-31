@@ -781,6 +781,82 @@ class TestGridEndpoint:
         assert r.json()["updating"] is False
         assert "max-age" in r.headers["cache-control"]
 
+    def test_the_map_of_the_last_run_stands_in_after_a_restart(self, web, monkeypatch):
+        """A restart must not blank the map for the minutes its first build takes."""
+        import asyncio
+
+        first = web.get("/api/public/grid").json()
+        web.__exit__(None, None, None)  # the server stops...
+        grid.reset_caches()
+        public_api.reset_caches()
+        gate = asyncio.Event()
+
+        async def slow_weather(client, spec):
+            await gate.wait()
+            return make_weather(len(spec.points()), when=dt.datetime.now(dt.UTC))
+
+        monkeypatch.setattr(grid, "fetch_cell_weather", slow_weather)
+        monkeypatch.setattr(grid, "_WAIT_REFRESH_S", 0.05)
+        web.__enter__()  # ...and starts again
+        r = web.get("/api/public/grid")
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+        assert r.json() == first | {"updating": True}
+        # It is minutes old, and still this run builds its own at once.
+        assert web.calls["weather"] == 1 and web.calls["sw"] == 2
+        monkeypatch.setattr(grid, "_WAIT_REFRESH_S", 5.0)
+        web.portal.call(gate.set)
+        r = web.get("/api/public/grid")
+        assert r.json()["computed_at"] > first["computed_at"]
+        assert r.json()["updating"] is False
+        # From here on it is a map like any other: kept by caches, not built again.
+        again = web.get("/api/public/grid")
+        assert again.json() == r.json() and "max-age" in again.headers["cache-control"]
+        assert web.calls["sw"] == 2
+
+    def test_a_kept_map_this_server_cannot_use_is_not_shown(self, web):
+        web.get("/api/public/grid")
+        grid.keep()
+        kept = json.loads(grid._KEPT_PATH.read_text())
+        old = (dt.datetime.now(dt.UTC) - dt.timedelta(hours=2)).isoformat()
+        for text in (
+            json.dumps(kept | {"computed_at": old}),  # the cloud of hours ago
+            json.dumps(
+                kept | {"spec": kept["spec"] | {"lat_step": 1.0}}
+            ),  # another box
+            json.dumps(
+                {k: v for k, v in kept.items() if k != "moon"}
+            ),  # an older version
+            json.dumps(kept | {"new_layer": []}),  # a newer one
+            json.dumps(kept)[:-20],  # cut off while it was written
+            "[]",
+            None,  # no file
+        ):
+            grid.reset_caches()
+            if text is None:
+                grid._KEPT_PATH.unlink()
+            else:
+                grid._KEPT_PATH.write_text(text)
+            grid.restore()
+            assert grid._grid_cache is None, text and text[:60]
+        grid._KEPT_PATH.write_text(json.dumps(kept))
+        grid.restore()
+        assert grid._grid_cache is not None and grid._restored
+
+    def test_a_kept_map_comes_back_as_it_was_built(self, web):
+        """With the fine layer the live map has, type for type."""
+        web.get("/api/public/grid")
+        built = dataclasses.replace(
+            grid._grid_cache,
+            fine=grid.FineScore(
+                lats=[42.5, 42.75], lons=[-115.0], score=[[7], [8]], cloud=[[90], [10]]
+            ),
+        )
+        grid._grid_cache = built
+        grid.keep()
+        grid.reset_caches()
+        grid.restore()
+        assert grid._grid_cache == built and grid._grid_cache is not built
+
     def test_cloud_of_an_earlier_hour_is_marked_stale(self, web, monkeypatch):
         """NOAA is down and the map was made with the last file."""
 

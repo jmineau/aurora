@@ -46,10 +46,11 @@ import asyncio
 import contextlib
 import datetime as dt
 import functools
+import json
 import logging
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from typing import Any, cast
 
 import httpx
@@ -60,7 +61,7 @@ from scipy.ndimage import map_coordinates
 from opennight import geometry, openmeteo
 from opennight.calibration import model as cal_module
 from opennight.calibration.model import Calibration
-from opennight.config import Settings, settings
+from opennight.config import DATA_DIR, Settings, settings
 from opennight.factors import aod as aod_module
 from opennight.factors import gfs, light_pollution
 from opennight.factors import ovation as ovation_module
@@ -591,15 +592,22 @@ _RETRY_AFTER_FAILURE_S = 120.0
 _last_failure: tuple[dt.datetime, str] | None = None
 _WAIT_COLD_S = 10.0  # how long a request waits for the first grid
 _WAIT_REFRESH_S = 2.0  # ...and for a refresh, when an older grid can be served
+# The grid a server had when it stopped stands in after the next start, so the
+# map is not "warming up" for the minutes the first build takes.  It is one
+# write per stop, not one per build: the folder may be on an SD card.
+_KEPT_PATH = DATA_DIR / "grid_kept.json"
+_KEPT_MAX_AGE_S = 3600.0  # the cloud in it is of an hour; older is not shown
+_restored = False  # the grid in memory is the kept one: build a new one at once
 
 
 def reset_caches() -> None:
     """Forget everything cached in memory (tests; also after changing the grid settings)."""
-    global _grid_cache, _build_task, _last_failure
+    global _grid_cache, _build_task, _last_failure, _restored
     if _build_task is not None and not _build_task.done():
         with contextlib.suppress(RuntimeError):  # its event loop is already closed
             _build_task.cancel()
     _grid_cache = _build_task = None
+    _restored = False
     cell_bortle.cache_clear()
     _fine_static.cache_clear()
     _last_failure = None
@@ -609,9 +617,55 @@ def _age_s(then: dt.datetime, now: dt.datetime) -> float:
     return (now - then).total_seconds()
 
 
+def keep() -> None:
+    """Write the grid in memory to disk, for ``restore``.  For when the server stops."""
+    if _grid_cache is None:
+        return
+    try:
+        _KEPT_PATH.write_text(
+            json.dumps(asdict(_grid_cache), default=dt.datetime.isoformat)
+        )
+        log.info("The map of %s is kept for the next start.", _grid_cache.computed_at)
+    except (OSError, TypeError, ValueError) as exc:
+        log.warning("The map was not kept for the next start: %s", exc)
+
+
+def restore() -> None:
+    """
+    Take the grid that ``keep`` wrote as the one to show until the first build.
+
+    Not one of another box or of another version of the server (its fields
+    differ), and not one over an hour old.  For when the server starts, which
+    a file it cannot read must never stop.
+    """
+    global _grid_cache, _restored
+    try:
+        text = _KEPT_PATH.read_text()
+    except OSError:
+        return  # none was kept
+    try:
+        d = json.loads(text)
+        for key in ("computed_at", "weather_at", "forecast_time"):
+            d[key] = dt.datetime.fromisoformat(d[key])
+        d["spec"] = GridSpec(**d["spec"])
+        d["fine"] = d["fine"] and FineScore(**d["fine"])
+        g = GridSnapshot(**d)
+        age = _age_s(g.computed_at, dt.datetime.now(dt.UTC))
+    except Exception as exc:
+        log.info("The kept map is not one this version reads: %r", exc)
+        return
+    if g.spec != GridSpec.from_settings():
+        log.info("The kept map is of another area.")
+    elif age >= _KEPT_MAX_AGE_S:
+        log.info("The kept map of %s is too old to show.", g.computed_at)
+    else:
+        _grid_cache, _restored = g, True
+        log.info("Showing the map of %s until the first build.", g.computed_at)
+
+
 async def _build(spec: GridSpec, calibration: Calibration | None) -> None:
     """Build one grid and publish it.  Never raises: a failure is recorded."""
-    global _grid_cache, _last_failure
+    global _grid_cache, _last_failure, _restored
     now = dt.datetime.now(dt.UTC)
     try:
         async with httpx.AsyncClient() as client:
@@ -624,6 +678,7 @@ async def _build(spec: GridSpec, calibration: Calibration | None) -> None:
             compute_grid, spec, sw, weather, bortle, when, calibration
         )
         _last_failure = None
+        _restored = False
     except Exception as exc:
         log.warning("Grid build failed: %s", exc)
         _last_failure = (now, str(exc))
@@ -637,7 +692,8 @@ async def get_grid(calibration: Calibration | None = None) -> GridSnapshot:
     for it.  Scoring alone takes longer than that on a Raspberry Pi, so the older
     grid is what a request usually gets then, marked ``updating``.  ``stale`` means
     that the last build failed, or that it had to use the cloud of an earlier hour
-    because NOAA did not answer.  Raises ``GridUnavailable`` when there is no grid at all:
+    because NOAA did not answer.  After a start the grid of the last run stands
+    in the same way until the first build is done (``restore``).  Raises ``GridUnavailable`` when there is no grid at all:
     the first build is still running, or upstream is down.
     """
     global _build_task
@@ -654,6 +710,7 @@ async def get_grid(calibration: Calibration | None = None) -> GridSnapshot:
     g = current()
     if (
         g is not None
+        and not _restored
         and _last_failure is None
         and _age_s(g.computed_at, now) < GRID_TTL_S
     ):

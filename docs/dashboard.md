@@ -69,9 +69,12 @@ The map fills the window, with cards on it.
   the page shows the forecast the score uses, in the score's cells. The
   model covers North America and most of the northern hemisphere's high
   latitudes; elsewhere the layer is empty.
-- **The map is built on demand.** The first visit after the server restarts
+- **The map is built on demand.** The first visit after the server starts
   can answer "the map is being prepared" while it fetches the weather and scores
-  every cell (about 10 seconds on a Raspberry Pi 4); the page retries by itself.
+  every cell (a minute or two on a Raspberry Pi 4); the page retries by itself.
+  After a restart the page shows the map the server had when it stopped, with
+  "Updating the map…", if that one is under an hour old: the server writes it
+  to `data/grid_kept.json` as it stops.
   The grid is then cached for 15 minutes, its cloud forecast for an hour and its
   aerosol forecast for six (up to a day while Open-Meteo does not answer, so the
   rest of the map still updates). After a quiet spell the page shows the last map with

@@ -29,6 +29,8 @@ data/observations.csv
 # Each developer's own agent instructions (they point at AGENTS.md)
 CLAUDE.local.md
 
+# The map a server keeps for its next start
+data/grid_kept.json
 # Written by older versions, not read any more
 data/grid_elevation.json
 data/elevation.npy
