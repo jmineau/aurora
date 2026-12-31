@@ -4,7 +4,7 @@ Geocoding helper with on-disk pickle cache.
 ``suggest`` finds places for a name that is still being typed.  It asks Photon,
 because Nominatim's usage policy forbids that use.
 
-Accepts plain addresses, "lat,lon" strings, or (lat, lon) tuples.
+Accepts plain addresses, "lat,lon" strings and plus codes.
 ``reverse_place`` names a coordinate (for reach alerts; cached by the caller).
 Nominatim results are cached to disk so repeated lookups across restarts
 don't hit the API.
@@ -66,27 +66,68 @@ def parse_latlon(text: str) -> tuple[float, float] | None:
     return (float(match.group(1)), float(match.group(2))) if match else None
 
 
-# Nominatim's place_rank of a county: a town, a village or a postcode has more.
-_COUNTY_RANK = 12
+# A plus code (Open Location Code), which Google Maps shows for any spot: the
+# digits, and how a short one is completed from a place nearby, are from
+# https://github.com/google/open-location-code (docs/specification.md).
+_PLUS_DIGITS = "23456789CFGHJMPQRVWX"
+_PLUS_CODE = re.compile(
+    rf"\s*((?:[{_PLUS_DIGITS}]{{2}}){{1,4}})\+([{_PLUS_DIGITS}]{{2,5}})(?:[\s,]+(\S.*?))?\s*",
+    re.IGNORECASE,
+)
 
 
-def _town_of(address: str) -> Location | None:
-    """
-    Find the town of a street address that Nominatim does not know, or None.
+def _plus_code_centre(digits: str) -> tuple[float, float]:
+    """Return the middle of a full plus code's cell; *digits* is the code without its "+"."""
+    lat, lon, size = -90.0, -180.0, 400.0
+    for i in range(0, 10, 2):  # five pairs: 20 degrees, 1, 0.05, 0.0025, 0.000125
+        size /= 20
+        lat += _PLUS_DIGITS.index(digits[i]) * size
+        lon += _PLUS_DIGITS.index(digits[i + 1]) * size
+    high = wide = size
+    for digit in digits[10:]:  # then each digit is one cell of 5 rows by 4 columns
+        high, wide = high / 5, wide / 4
+        row, column = divmod(_PLUS_DIGITS.index(digit), 4)
+        lat, lon = lat + row * high, lon + column * wide
+    return lat + high / 2, lon + wide / 2
 
-    Nominatim finds nothing unless every word matches, so a road that its map
-    lacks or spells another way hides the town as well.  Only for text that
-    starts with a street line (a number before the first comma), and never as
-    far as a county, a state or a country: those would put a place hundreds
-    of kilometres off without a word.
-    """
-    street, _, rest = address.partition(",")
-    if not rest.strip() or not re.search(r"\d", street):
-        return None
-    found = cast("Location | None", _nominatim(_geolocator.geocode, rest.strip()))
-    if found is None or found.raw.get("place_rank", 0) <= _COUNTY_RANK:
-        return None
-    return found
+
+def _from_plus_code(start: str, end: str, near: str | None) -> tuple[float, float]:
+    """Coordinates of the plus code *start*+*end*; a short one is the one nearest the place *near*."""
+    missing = 8 - len(start)
+    if missing and not near:
+        raise ValueError(f"A short plus code needs its town after it: {start}+{end}")
+    if not missing:
+        lat, lon = _plus_code_centre(start + end)
+    else:
+        assert near is not None
+        town_lat, town_lon = geocode(near)
+        # The digits left out are the town's own; the area they choose among
+        # is this many degrees on a side.
+        area = 20.0 ** (2 - missing // 2)
+        first, south, west, size = (
+            "",
+            min(town_lat, 89.9999) + 90,
+            town_lon + 180,
+            400.0,
+        )
+        for _ in range(missing // 2):
+            size /= 20
+            first += _PLUS_DIGITS[int(south // size)] + _PLUS_DIGITS[int(west // size)]
+            south, west = south % size, west % size
+        lat, lon = _plus_code_centre(first + start + end)
+        # The town may be just across the edge of its area: then the code of
+        # that name in the next area is the nearer one, and the one meant.
+        if lat - town_lat > area / 2 and lat - area >= -90:
+            lat -= area
+        elif town_lat - lat > area / 2 and lat + area <= 90:
+            lat += area
+        if lon - town_lon > area / 2:
+            lon -= area
+        elif town_lon - lon > area / 2:
+            lon += area
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValueError(f"Not a plus code on the globe: {start}+{end}")
+    return lat, lon
 
 
 def geocode(address: str) -> tuple[float, float]:
@@ -95,9 +136,9 @@ def geocode(address: str) -> tuple[float, float]:
 
     Accepts:
       - "lat,lon" strings          e.g. "64.2,-21.9"
+      - Plus codes                 e.g. "93PJR7QM+4C", or a short one with its
+        town, "R7QM+4C Fairbanks, AK": the middle of the code's cell
       - Plain addresses            e.g. "Fairbanks, AK"
-      - Street addresses           e.g. "12 Main St, Fairbanks, AK": the town's
-        coordinates when the street is not found (`_town_of`)
 
     Raises ValueError if the address cannot be geocoded or is off the globe.
     """
@@ -111,6 +152,10 @@ def geocode(address: str) -> tuple[float, float]:
             )
         return bare
 
+    plus = _PLUS_CODE.fullmatch(address)
+    if plus:
+        return _from_plus_code(plus[1].upper(), plus[2].upper(), plus[3])
+
     if address in _cache:
         return _cache[address]
 
@@ -118,8 +163,6 @@ def geocode(address: str) -> tuple[float, float]:
         if address in _cache:  # found while this call waited
             return _cache[address]
         location = cast("Location | None", _nominatim(_geolocator.geocode, address))
-        if location is None:
-            location = _town_of(address)
         if location is None:
             raise ValueError(f"Could not geocode address: {address!r}")
 

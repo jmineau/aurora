@@ -112,7 +112,7 @@ src/opennight/
   config.py          Settings, from the environment and .env
   db.py              SQLAlchemy models and the SQLite migrations
   observations.py    record Observations and link them to a snapshot; parse Y/N
-  geocoding.py       Nominatim, with an on-disk cache; Photon for suggestions while typing
+  geocoding.py       Nominatim, with an on-disk cache; plus codes; Photon for suggestions while typing
   messages.py        the alert texts (pure)
   channels/          how alerts go out and replies come in
     __init__.py      channel registry, deliver(), mask_recipient()

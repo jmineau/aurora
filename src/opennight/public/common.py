@@ -102,8 +102,9 @@ def locate(place: str) -> tuple[float, float]:
     """Coordinates of a place someone typed; 422 when there is no such place."""
     not_found = HTTPException(
         status_code=422,
-        detail="That place was not found. Try a town nearby, or coordinates "
-        "like 41.92,-112.71.",
+        detail="That place was not found: the map this search uses does not "
+        "know every street. Try coordinates like 41.92,-112.71, a plus code "
+        "from Google Maps like 85H9W7CR+22, or a town nearby.",
     )
     if not place.strip():
         raise not_found
