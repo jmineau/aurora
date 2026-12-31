@@ -35,12 +35,6 @@ function photoThumbs(grid, photos, open) {
     button.addEventListener("click", function () { open(p); });
   });
 }
-// A click on the dimmed page around a pop-up closes it. A click on the pop-up's
-// own padding also has the pop-up as its target, hence the edges.
-function closeOutside(e) {
-  var r = this.getBoundingClientRect();
-  if (e.target === this && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) this.close();
-}
 // Put one photo in the page's #photo-big, with its caption.
 function showPhoto(p) {
   var big = document.getElementById("photo-big");

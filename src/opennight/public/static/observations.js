@@ -250,14 +250,9 @@
     }, function (e) { settle(o, mine, null, e.message); });
   });
   $("share-about-open").addEventListener("click", function () { $("share-about").showModal(); });
-  // A click on the dimmed page around a pop-up closes it. A click on the pop-up's
-  // own padding also has the pop-up as its target, hence the edges.
-  function closeOutside(e) {
-    if (this === $("detail") && !$("edit").hidden) return;  // a slip would lose the correction
-    var r = this.getBoundingClientRect();
-    if (e.target === this && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) this.close();
-  }
-  $("detail").addEventListener("click", closeOutside);
+  // A click outside a pop-up closes it (nav.js), but not a report that is
+  // being corrected: a slip would lose the correction.
+  $("detail").addEventListener("click", function (e) { if ($("edit").hidden) closeOutside.call(this, e); });
   $("share-about").addEventListener("click", closeOutside);
   // Ticking the box is the agreement to the rules, as the line under it says.
   $("photo-public").addEventListener("change", function () {

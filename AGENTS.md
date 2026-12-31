@@ -131,7 +131,7 @@ src/opennight/
     sky.py           the sky chart: moon and planet positions, /api/public/sky
     limiting_magnitude.py  the faintest star at the zenith, from sky glow, moonlight and twilight: for meteors.py, sky.py and comets.py (pure)
     common.py        what every page shares: security policy, static folder, Budget
-    static/          every page: plain HTML, JS and CSS, no build step; nav.js is the header's links
+    static/          every page: plain HTML, JS and CSS, no build step; nav.js is the header's links and what else every page shares
   private/           the pages and the API that read or write subscribers' data: behind a sign-in, the admin password or a signed webhook
     json_api.py      the private JSON API, /docs, and the Twilio webhook
     admin.py         /admin: the overview, the calibration so far, and inviting a person; the admin password or the admin's member sign-in

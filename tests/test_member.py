@@ -226,7 +226,6 @@ def test_me_lists_only_my_own_subscriptions(api, on, people):
             }
         ],
         "alerted_sites": [],
-        "observations": [],
         "photos": False,
         "is_admin": False,
     }
@@ -913,7 +912,7 @@ def test_a_report_is_not_moved_for_an_address_that_moved_during_the_search(
     assert (obs.lat, obs.lon, obs.place) == (45.94, -90.45, "45.94,-90.45")
 
 
-def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
+def test_my_reports_are_listed_for_me_only_and_a_get_writes_nothing(
     api, on, people, memory_db, monkeypatch
 ):
     who, place = people[ME]
@@ -982,42 +981,40 @@ def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
     )
     memory_db.commit()
 
-    for _ in range(2):
-        r = api.get("/api/member/me", headers=bearer(who))
-        listed = r.json()["observations"]
-        assert [o["note"] for o in listed] == [f"mine {i}" for i in range(10)]
-        assert listed[0] == {
-            "observed_at": "2026-01-15T07:00:00Z",
-            "timezone": "America/Denver",
-            "place": "Logan, UT",
-            "saw_aurora": True,
-            "intensity": None,
-            "clouds": None,
-            "note": "mine 0",
-            "linked": True,
-            "elsewhere": False,
-            "id": memory_db.query(Observation).filter_by(note="mine 0").one().id,
-            "photo": None,
-            "public": False,
-            # Where I stood is the place's, and the sky is what was logged.
-            "lat": 41.7,
-            "lon": -111.8,
-            "sky": {
-                "score": 42.0,
-                "cloud_cover": 10.0,
-                "kp_index": 5.3,
-                "moon_illumination": 0.3,
-                "reconstructed": False,
-            },
-        }
-        assert (listed[9]["place"], listed[9]["linked"]) == ("41.93, -112.71", False)
-        assert "theirs" not in r.text and "Bozeman" not in r.text
-    # The page of all reports gets every one of mine, the eleventh too.
+    # The page of all reports gets every one of mine, the newest first.
     r = api.get("/api/member/observations", headers=bearer(who))
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     everything = r.json()
     assert [o["note"] for o in everything] == [f"mine {i}" for i in range(11)]
-    assert everything[:10] == listed
+    assert everything[0] == {
+        "observed_at": "2026-01-15T07:00:00Z",
+        "timezone": "America/Denver",
+        "place": "Logan, UT",
+        "saw_aurora": True,
+        "intensity": None,
+        "clouds": None,
+        "note": "mine 0",
+        "linked": True,
+        "elsewhere": False,
+        "id": memory_db.query(Observation).filter_by(note="mine 0").one().id,
+        "photo": None,
+        "public": False,
+        # Where I stood is the place's, and the sky is what was logged.
+        "lat": 41.7,
+        "lon": -111.8,
+        "sky": {
+            "score": 42.0,
+            "cloud_cover": 10.0,
+            "kp_index": 5.3,
+            "moon_illumination": 0.3,
+            "reconstructed": False,
+        },
+    }
+    assert (everything[9]["place"], everything[9]["linked"]) == (
+        "41.93, -112.71",
+        False,
+    )
+    assert "theirs" not in r.text and "Bozeman" not in r.text
     assert (everything[9]["lat"], everything[9]["sky"]) == (41.93, None)
     # Named by where it was, not by the place whose sky it is linked to.
     assert everything[10]["place"] == "41.93, -112.71"
@@ -1028,12 +1025,11 @@ def test_me_lists_my_last_reports_only_and_a_get_writes_nothing(
     monkeypatch.setattr(member, "_ALL_REPORTS", 3)
     r = api.get("/api/member/observations", headers=bearer(who))
     assert [o["note"] for o in r.json()] == ["mine 0", "mine 1", "mine 2"]
-    # The other member sees their two and none of mine, on both.
-    for path, key in (("me", "observations"), ("observations", None)):
-        r = api.get(f"/api/member/{path}", headers=bearer(people[OTHER][0]))
-        seen = {o["note"]: o for o in (r.json()[key] if key else r.json())}
-        assert sorted(seen) == ["theirs", "theirs, away"]
-        assert seen["theirs"]["sky"]["reconstructed"] is True
+    # The other member sees their two and none of mine.
+    r = api.get("/api/member/observations", headers=bearer(people[OTHER][0]))
+    seen = {o["note"]: o for o in r.json()}
+    assert sorted(seen) == ["theirs", "theirs, away"]
+    assert seen["theirs"]["sky"]["reconstructed"] is True
     assert memory_db.query(Observation).count() == 14
     assert memory_db.query(AlertLog).count() == 2
 
@@ -1871,7 +1867,10 @@ def test_the_page_of_all_observations_is_served_like_the_member_page(api, on, pe
     # Both pop-ups close from an X at the top and by a click outside them, and
     # the header goes straight back to the dashboard as well as to the alerts.
     assert r.text.count('<button class="x" aria-label="Close">') == 2
-    assert js.count('.addEventListener("click", closeOutside);') == 2
+    assert '$("share-about").addEventListener("click", closeOutside);' in js
+    # But not the report's while it is being corrected.
+    assert 'if ($("edit").hidden) closeOutside.call(this, e);' in js
+    assert "function closeOutside" not in js  # nav.js has the one copy
     assert '<a href="/">Aurora</a>' in r.text
     assert "JSON.stringify({ agree: true })" in js
     # What was seen is named in the report form's words, and the form links here.
