@@ -273,7 +273,7 @@ h3.sec { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
 .wind ~ .fine { margin-bottom: 14px; }
 .wind .stat-value { font-size: 20px; }
 .wind .stat-value small { font-size: 12px; font-weight: 400; color: var(--text-2); }
-.chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart .line.bz { stroke: var(--text); stroke-width: 1.5; }
 .chart .zero { stroke: var(--text-2); stroke-width: 1; }
 .chart .south { fill: var(--oval); opacity: .45; }

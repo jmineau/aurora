@@ -529,8 +529,8 @@
     "strongly south": "The field points strongly south, which feeds the aurora a lot.",
     "south": "The field points south, which feeds the aurora.",
     "slightly south": "The field points slightly south, which feeds the aurora a little.",
-    "near zero": "The field points neither way, so little feeds the aurora.",
-    "north": "The field points north, so little feeds the aurora."
+    "near zero": "The field points neither way, so less feeds the aurora.",
+    "north": "The field points north, so less feeds the aurora."
   };
 
   function signed(q, v) {
@@ -553,8 +553,9 @@
     $("bz").textContent = "Bz " + signed(WIND[0], last.bz);
     $("bz-note").textContent = word;
     var hours = Math.round(w.steps.filter(function (s) { return s.bz !== null && s.bz <= -1; }).length / 12);
-    $("wind-now").textContent = FEEDS[word] + " It can turn within minutes." +
+    var said = FEEDS[word] + " It can turn within minutes." +
       (hours ? " It pointed south for about " + hours + " of the last 6 hours." : "");
+    if ($("wind-now").textContent !== said) $("wind-now").textContent = said;   // read aloud on a change
     // 1.5 million km at the wind's speed, to 5 minutes.
     $("wind-travel").textContent = "Measured 1.5 million km toward the sun" + (last.speed
       ? ", about " + Math.round(1.5e6 / last.speed / 300) * 5 + " minutes before it gets here." : ".");
@@ -588,7 +589,7 @@
     var values = known.map(function (s) { return s[q.key]; });
     // The scale is fixed, so a quiet night looks quiet; it doubles until a storm fits.
     var lo = q.lo, hi = q.hi;
-    while (values.some(function (v) { return v > hi || v < lo; })) { lo *= 2; hi *= 2; }
+    while (values.some(function (v) { return v > hi || (lo < 0 && v < lo); })) { lo *= 2; hi *= 2; }
     var W = Math.max(box.clientWidth, 120), h = q.key === "bz" ? 70 : 40, L = 30, R = 6, T = 7;
     var H = T + h + (hours ? 20 : 7), pw = W - L - R;
     var steps = state.wind, t0 = new Date(steps[0].time).getTime(), span = new Date(steps[steps.length - 1].time) - t0 || 1;
@@ -606,7 +607,8 @@
     var d = "", south = "", before = null;
     known.forEach(function (s) {
       var a = x(s.time).toFixed(1), joined = before && new Date(s.time) - new Date(before.time) <= 10 * 60 * 1000;
-      d += (joined ? "L" : "M") + a + " " + y(s[q.key]).toFixed(1);
+      // "h0": a value alone between two gaps is a dot.
+      d += (joined ? "L" : "M") + a + " " + y(s[q.key]).toFixed(1) + (joined ? "" : "h0");
       if (q.key === "bz" && joined) {
         south += "M" + x(before.time).toFixed(1) + " " + y(0) + "V" + y(Math.min(before.bz, 0)).toFixed(1) +
           "L" + a + " " + y(Math.min(s.bz, 0)).toFixed(1) + "V" + y(0) + "Z";
@@ -645,7 +647,11 @@
     if (known.length) {
       hit.addEventListener("pointermove", show);
       hit.addEventListener("pointerdown", show);
-      hit.addEventListener("pointerleave", function () { tip.hidden = true; mark.setAttribute("visibility", "hidden"); });
+      hit.addEventListener("pointerleave", function (e) {
+        if (e.pointerType === "touch") return;   // the finger lifts to read it
+        tip.hidden = true;
+        mark.setAttribute("visibility", "hidden");
+      });
     }
     root.appendChild(hit);
     box.appendChild(root);
@@ -666,17 +672,19 @@
   function showStorm(watch, steps) {
     var box = $("storm"), now = Date.now();
     box.hidden = !watch;
-    box.textContent = "";
-    if (!watch) return;
+    if (!watch) { box.textContent = ""; return; }
     var from = new Date(watch.start), to = new Date(watch.end);
     // NOAA's days are UTC days; here they are told in the reader's time.
-    var when = function (t) { return t.toLocaleString([], { weekday: "long", hour: "numeric" }); };
+    var when = function (t) {
+      return t.toLocaleString([], { weekday: "long", hour: "numeric", minute: "2-digit" });
+    };
     var icon = svg("svg", { viewBox: "0 0 16 16", width: 16, height: 16, fill: "none", "stroke-width": 1.8,
       "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
     icon.appendChild(svg("path", { d: "M8 2 15 14H1ZM8 7v3M8 12v.01" }));
-    box.appendChild(icon);
     var text = el("span");
-    text.appendChild(el("b", null, "Storm watch, " + STORMS[watch.level] + " (G" + watch.level + ")"));
+    // The level is the highest of the days: the others may have less.
+    var most = watch.level > 1 && to - from > 24 * 3600 * 1000 ? "up to " : "";
+    text.appendChild(el("b", null, "Storm watch, " + most + STORMS[watch.level] + " (G" + watch.level + ")"));
     text.appendChild(document.createTextNode((from > now ? " from " + when(from) : "") + " until " + when(to) + "."));
     var best = (steps || []).filter(function (s) {
       var t = new Date(s.time);
@@ -686,6 +694,9 @@
       text.appendChild(document.createTextNode(" Strongest in the 3 hours from " + when(new Date(best.time)) +
         ": Kp " + Math.round(best.kp) + "."));
     }
+    if (box.textContent === text.textContent) return;   // a screen reader would say it again
+    box.textContent = "";
+    box.appendChild(icon);
     box.appendChild(text);
   }
 

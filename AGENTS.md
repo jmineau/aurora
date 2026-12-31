@@ -442,6 +442,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   needs no migration; one that changes what it holds, or a new time field,
   needs a look at `grid.restore`. The NOAA
   caches fall back the same way (OVATION 1 h, Kp and the solar wind 30 min, the Kp outlook 6 h).
+  The last copy of the storm watch stands in until its days are over.
   For OVATION, Kp and the solar wind the limit counts from the time inside the data too: a
   file NOAA stopped updating is a failed refresh, however well it downloads.
   OVATION's time is the one its grid is for, about an hour after its

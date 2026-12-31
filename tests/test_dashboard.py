@@ -2675,6 +2675,33 @@ def test_the_map_page_tells_the_time_at_the_place_and_draws_centred_rasters_ther
     assert 'name === "bortle" ? LP_BOUNDS : [[-75, -180.05], [75, 179.95]]' in js
 
 
+def test_the_solar_wind_scale_grows_to_fit_and_a_bad_value_cannot_hang_it():
+    js = (common.STATIC_DIR / "dashboard.js").read_text()
+    chart = js[js.index("  function windChart(") : js.index('  $("wind-open")')]
+    signed = js[js.index("  function signed(") : js.index("  function clearWind(")]
+    seen = _run_node(
+        "function node(tag, a) { return { tag, a, style: {}, kids: [], clientWidth: 400,"
+        " appendChild(k) { this.kids.push(k); }, setAttribute() {}, addEventListener() {} }; }"
+        "var svg = node, el = (tag) => node(tag, {}), state = {};"
+        + signed
+        + chart
+        + "function draw(key, lo, hi, values) {"
+        " state.wind = values.map((v, i) => ({ time: new Date(3e5 * i).toISOString(), [key]: v }));"
+        " var box = node(), known = state.wind.filter(s => s[key] !== null);"
+        " windChart(box, { key, name: '', unit: '', lo, hi, digits: 0 }, known, false);"
+        " var kids = box.kids[0].kids;"
+        " return [kids.filter(k => k.tag === 'text').map(k => k.textContent),"
+        "  kids.find(k => k.a.class === 'line ' + key).a.d.match(/[Mh]/g).join('')]; }"
+        "console.log(JSON.stringify([draw('bz', -10, 10, [-25, 3]),"
+        " draw('speed', 0, 800, [900, null, null, 500]), draw('speed', 0, 800, [-9999])]));"
+    )
+    assert seen == [
+        [["−40", "0", "+40"], "Mh"],
+        [["0", "800", "1600"], "MhMh"],  # a gap in the data is a gap in the line
+        [["0", "400", "800"], "Mh"],
+    ]
+
+
 def test_the_meteor_page_asks_again_when_seen_an_hour_later():
     """It never loaded again: the next day it still told of last night."""
     js = (common.STATIC_DIR / "meteors.js").read_text()

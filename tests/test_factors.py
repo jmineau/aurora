@@ -681,6 +681,9 @@ class TestSolarWind:
             _wind_row("2026-12-31T06:05:00", bz=-5.0),
             _wind_row("2026-12-31T06:05:00", active=False, bz=20.0),
             _wind_row("2026-12-31T06:01:00", bz=2.0),
+            _wind_row(
+                "2026-12-31T06:02:00", bz=-9999.9, speed=-9999.9, density=-9999.9
+            ),
             _wind_row("2026-12-30T23:00:00", bz=9.0),  # more than 6 h before
         ]
         feed = json.dumps(rows).encode()
@@ -713,20 +716,32 @@ class TestSolarWind:
 
 
 class TestStormWatch:
-    def test_the_newest_watch_counts_and_its_january_is_next_year(self):
+    def test_a_new_watch_replaces_the_days_it_lists_and_keeps_todays_storm(self):
         days = (
             "Dec 31:  G1 (Minor)   Jan 01 :  G2 (Moderate)   Jan 02:  None (Below G1)"
         )
         data = [
             _watch(1149, "2026-12-30 19:52:12.017", days),
-            _watch(1148, "2026-12-29 22:11:20.893", "Dec 30:  G3 (Strong)"),
+            _watch(
+                1148,
+                "2026-12-29 22:11:20.893",
+                "Dec 30:  G3 (Strong)   Dec 31:  G4 (Severe)   Jan 02:  G1 (Minor)",
+            ),
             {"issue_datetime": "2026-12-30 20:00:00", "message": "ALERT: other"},
         ]
         assert solar_wind._parse_watch(data) == [
+            (dt.date(2026, 12, 30), 3),  # issued on it, so 1149 does not list it
             (dt.date(2026, 12, 31), 1),
-            (dt.date(2027, 1, 1), 2),
+            (dt.date(2027, 1, 1), 2),  # a January in a December watch
         ]
         assert solar_wind._parse_watch([]) == []
+
+    def test_a_watch_that_cannot_be_read_is_an_error_until_it_is_old(self):
+        odd = _watch(1140, "2026-12-20 20:00:00.000", "21 December: G2")
+        with pytest.raises(ValueError, match="no days"):
+            solar_wind._parse_watch([odd])
+        new = _watch(1149, "2026-12-30 19:52:12.017", "Dec 31:  G1 (Minor)")
+        assert solar_wind._parse_watch([odd, new]) == [(dt.date(2026, 12, 31), 1)]
 
     @pytest.mark.parametrize("cancels, left", [(1149, 0), (1148, 1)])
     def test_a_cancellation_ends_only_the_watch_it_names(self, cancels, left):

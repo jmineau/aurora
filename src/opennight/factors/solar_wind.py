@@ -5,7 +5,7 @@ Display-only, like ``kp_outlook``: OVATION is driven by this same solar wind, so
 putting it in the score would count it twice.
 
 The wind is measured about 1.5 million km toward the sun, so it reaches the Earth
-some 30 to 60 minutes later.  NOAA marks the rows of the spacecraft it uses as
+half an hour to over an hour later.  NOAA marks the rows of the spacecraft it uses as
 ``active``; the others in the file are its backups.  Speed and density can be
 missing while the field is not (the particle instruments suffer most in a storm).
 The power file starts anew at 00 UTC, so after that its history is short.
@@ -92,8 +92,10 @@ def _parse_wind(mag: bytes, wind: bytes, power: str) -> list[WindStep]:
         for row in json.loads(feed):
             if row["active"]:
                 for column, name in columns.items():
-                    if row[column] is not None:
-                        add(row["time_tag"], name, float(row[column]))
+                    value = row[column]
+                    # Missing is null; the guard is for a fill value such as -9999.9.
+                    if value is not None and value > (-200 if name == "bz" else 0):
+                        add(row["time_tag"], name, float(value))
     # "2026-12-31_06:10    2026-12-31_06:57      16      15": observed, valid, north, south
     for line in power.splitlines():
         if line[:1].isdigit():
@@ -175,10 +177,11 @@ _WATCH_DAY = re.compile(r"\b([A-Z][a-z]{2} \d{2})\s*:\s+(?:None|G(\d))")
 
 def _parse_watch(data: list) -> list[tuple[dt.date, int]]:
     """
-    Return the storm days (UTC date, G level) of the watch in force; none without one.
+    Return the storm days (UTC date, G level) of the watches in force; none without one.
 
-    Each new watch takes the place of all before it.  A cancellation names the
-    serial number it ends, which can be of a watch already replaced.
+    A watch lists the days after the one it is issued on, and replaces what earlier
+    watches said of those days.  Today's storm, which only an earlier one lists, stays.
+    A cancellation names the serial number of the watch whose days it ends.
     """
 
     def field(message: str, name: str) -> str:
@@ -187,28 +190,32 @@ def _parse_watch(data: list) -> list[tuple[dt.date, int]]:
             raise ValueError(f"no {name!r} in a SWPC storm watch")
         return found[1]
 
-    newest, cancelled = None, set()
-    for entry in sorted(data, key=lambda e: e["issue_datetime"]):
+    storms: dict[dt.date, tuple[int, tuple[str, str]]] = {}  # day: level, its watch
+    entries = [(dt.datetime.fromisoformat(e["issue_datetime"]), e) for e in data]
+    newest = max((issued for issued, _ in entries), default=dt.datetime.min)
+    for issued, entry in sorted(entries, key=lambda pair: pair[0]):
         message = entry["message"].replace("\r", "")
         kind = _WATCH_TEXT.search(message)
-        if kind is None:
+        # The file goes back a month; the days of a watch a week old are over.
+        if kind is None or newest - issued > dt.timedelta(days=7):
             continue
         code = field(message, "Space Weather Message Code")
         if kind[1]:
-            cancelled.add((code, field(message, "Cancel Serial Number")))
-        else:
-            newest = (code, field(message, "Serial Number")), entry, message
-    if newest is None or newest[0] in cancelled:
-        return []
-    issued = dt.datetime.fromisoformat(newest[1]["issue_datetime"]).date()
-    days = []
-    for day, level in _WATCH_DAY.findall(newest[2]):
-        date = dt.datetime.strptime(f"{issued.year} {day}", "%Y %b %d").date()
-        if date < issued - dt.timedelta(days=180):  # a January in a December watch
-            date = date.replace(year=issued.year + 1)
-        if level:
-            days.append((date, int(level)))
-    return days
+            ended = (code, field(message, "Cancel Serial Number"))
+            storms = {day: storm for day, storm in storms.items() if storm[1] != ended}
+            continue
+        listed = {}
+        for day, level in _WATCH_DAY.findall(message):
+            date = dt.datetime.strptime(f"{issued.year} {day}", "%Y %b %d").date()
+            if date < issued.date() - dt.timedelta(days=180):  # January, from December
+                date = date.replace(year=issued.year + 1)
+            listed[date] = int(level or 0)
+        if not listed:
+            raise ValueError("no days in a SWPC storm watch")
+        watch = (code, field(message, "Serial Number"))
+        storms = {day: storm for day, storm in storms.items() if day < min(listed)}
+        storms |= {day: (level, watch) for day, level in listed.items() if level}
+    return [(day, level) for day, (level, _) in sorted(storms.items())]
 
 
 async def fetch_storm_watch(client: httpx.AsyncClient) -> StormWatch | None:

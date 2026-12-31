@@ -53,7 +53,7 @@ The map fills the window, with cards on it.
   directly: NOAA's OVATION model, which it does use, already runs on them. The
   words beside them ("fast", "slightly south") are rules of thumb. The power
   chart starts again at 00 UTC, as NOAA's file does.
-- A line at the top while **NOAA has a geomagnetic storm watch** out, with its level,
+- A line at the top while **NOAA has a geomagnetic storm watch** out, with its highest level,
   when it ends and the strongest hours of the Kp forecast, in your own time.
 - "How to read this": a picture of the line of sight, what the score needs, and
   the data sources.
