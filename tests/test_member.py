@@ -17,7 +17,7 @@ import pytest
 from fastapi import BackgroundTasks, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from PIL import Image
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
@@ -350,11 +350,33 @@ def test_the_link_in_an_alert_turns_off_that_member_only(api, on, people, memory
     assert api.get("/api/member/me", headers=headers).status_code == 401
 
 
-def test_stopping_has_a_limit_that_ends_within_a_minute(api, on, people, monkeypatch):
-    monkeypatch.setattr(member, "_stop_budget", Budget(per_minute=1, per_day=100))
-    assert stop(api, "a").status_code == 204
-    r = stop(api, "a")
-    assert r.status_code == 429 and int(r.headers["retry-after"]) <= 60
+def test_a_made_up_stop_link_writes_nothing_and_a_real_one_is_logged(
+    api, on, people, memory_db, caplog
+):
+    """No limit a flood could spend for everyone: a token nobody has only reads."""
+    who, sub = people[ME]
+    who.unsubscribe_token = "real"
+    memory_db.commit()
+    writes = []
+    event.listen(memory_db.get_bind(), "before_cursor_execute", _note_writes(writes))
+    for _ in range(100):
+        assert stop(api, "made-up").status_code == 204
+    assert writes == [] and "stopped their alerts" not in caplog.text
+    with caplog.at_level("INFO"):
+        assert stop(api, "real").status_code == 204
+    # Said once, by the recipient's id and not by the token.
+    said = [r.getMessage() for r in caplog.records if r.name == member.log.name]
+    assert writes and said == [
+        f"Recipient {who.id} stopped their alerts with the link in an email."
+    ]
+
+
+def _note_writes(writes):
+    def note(conn, cursor, statement, *rest):
+        if statement.lstrip().upper().startswith(("UPDATE", "INSERT", "DELETE")):
+            writes.append(statement)
+
+    return note
 
 
 # ── Changing a subscription ───────────────────────────────────────────────────

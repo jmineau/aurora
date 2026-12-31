@@ -100,7 +100,8 @@ class EmailNotifier:
             # RFC 8058: the mail program's own "unsubscribe" button POSTs here.
             msg["List-Unsubscribe"] = f"<{stop_url}>"
             msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
-            # The link a person opens has the token after the #, which is not sent or logged.
+            # Opening the link sends no token: it is after the #.  The POST of the
+            # button has it in the path, so in an access log: it can only stop alerts.
             body += format_stop_footer(
                 stop_url.replace("/api/member/unsubscribe/", "/account#stop=")
             )

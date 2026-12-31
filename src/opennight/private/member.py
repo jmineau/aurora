@@ -129,9 +129,6 @@ _link_budget = Budget(per_minute=5, per_day=100)
 # How often the code request says that no alerts go to an address.  Past it
 # the answer is the one a member gets, so it no longer tells them apart.
 _no_alerts_budget = Budget(per_minute=5, per_day=50)
-# Open to anyone.  No smaller cap for the day: a flood must not keep a member
-# from stopping their mail for longer than a minute.
-_stop_budget = Budget(per_minute=60, per_day=60 * 24 * 60)
 # A sign-in code: six of the letters and digits that are not read as each
 # other (no 0 O, 1 I L), so about 9e8 of them.  With five tries a code and the
 # limits above, guessing one is out of reach.
@@ -190,7 +187,6 @@ def reset() -> None:
     _code_sent.clear()
     _link_budget._calls.clear()
     _no_alerts_budget._calls.clear()
-    _stop_budget._calls.clear()
     _place_budget._calls.clear()
 
 
@@ -985,11 +981,14 @@ def unsubscribe(token: str, db: Session = Depends(get_db)):
 
     Open, because a mail program's own button sends it (RFC 8058, with a form
     body that is not read).  The answer is the same for a token nobody has.
+    It has no limit that a flood of made-up tokens could spend for everyone:
+    such a token costs one indexed read and writes nothing.
     """
-    wait = _stop_budget.take()
-    if wait is not None:
-        raise too_many(wait, "requests")
-    _turn_off(db, Recipient.unsubscribe_token == token)
+    who = db.query(Recipient.id).filter(Recipient.unsubscribe_token == token).scalar()
+    if who is not None:
+        _turn_off(db, Recipient.id == who)
+        # The only record of why this member's alerts stopped.
+        log.info("Recipient %s stopped their alerts with the link in an email.", who)
 
 
 # ── Signed in ─────────────────────────────────────────────────────────────────

@@ -114,8 +114,10 @@ class Settings(BaseSettings):
     admin_email: str = ""
 
     # The address people reach this server at, e.g. https://aurora.example.net.
-    # It is the start of the links the member page mails.  Blank = the
-    # member page (/account, /api/member/*) answers 404.
+    # It is the start of the links the member page mails, and of the link and
+    # the headers in an alert email that stop the emails (a mail program's own
+    # button needs it to be https and reachable from the internet).  Blank =
+    # the member page (/account, /api/member/*) answers 404.
     public_base_url: str = ""
 
     # Folder for the photos members attach to their reports (one JPEG per
