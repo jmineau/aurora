@@ -616,17 +616,18 @@
     row(dl, "Terrain", Math.round(p.horizon_deg) + "° horizon", f.horiz);
     row(dl, "Elevation", Math.round(p.elevation_m) + " m", f.elev);
     body.appendChild(dl);
-    if (p.cameras.length) {
-      body.appendChild(el("h3", "sec cameras", "Is it out right now?"));
+    if (p.cameras && p.cameras.length) {   // an answer kept from before an update has none
+      body.appendChild(el("h3", "sec cameras", "Live sky cameras"));
       p.cameras.forEach(function (c) {
         var a = el("a", "camera", "Camera: " + c.name);
         a.href = c.url;
         a.target = "_blank";
         a.rel = "noopener";
-        a.appendChild(el("span", null, c.km.toLocaleString() + " km away, dark now"));
+        a.appendChild(el("span", null, c.km.toLocaleString() + " km away, dark there"));
         body.appendChild(a);
       });
-      body.appendChild(el("p", "fine", "These belong to others, and may be off or clouded over."));
+      body.appendChild(el("p", "fine", "Aurora over a camera far away may not be in sight from here. " +
+        "The cameras belong to others, and may be off or clouded over."));
     }
     var actions = el("div", "actions");
     var share = el("button", "btn", "Copy link");

@@ -969,7 +969,9 @@ class TestPoint:
         )  # same 0.1° cell
         assert point_checker == [(41.7, -111.8)]
 
-    def test_cameras_are_the_near_ones_in_the_dark(self, web, point_checker):
+    def test_cameras_are_the_near_ones_in_the_dark(
+        self, web, point_checker, monkeypatch
+    ):
         night = dt.datetime(2026, 12, 31, 7, tzinfo=dt.UTC)
 
         def names(lat, lon, when):
@@ -982,8 +984,13 @@ class TestPoint:
         ]
         assert names(40.8, -111.9, night.replace(hour=19)) == []  # day there
         assert names(51.5, 0.0, night) == []  # too far from all
+        # Churchill has all four in reach: the nearest three.
+        assert names(58.7, -93.8, night)[0] == "Churchill, Canada"
+        assert len(names(58.7, -93.8, night)) == 3
+        hut = cameras.Camera("Hut", 41.0, -111.0, "https://hut.test/")
+        monkeypatch.setattr(public_api, "dark_cameras", lambda *a: [(hut, 12)])
         d = web.get("/api/public/point", params={"lat": 41.7, "lon": -111.8}).json()
-        assert all(c["url"].startswith("https://") for c in d["cameras"])
+        assert d["cameras"] == [{"name": "Hut", "url": "https://hut.test/", "km": 12}]
 
     def test_daylight_is_the_limiting_factor(self):
         assert public_api.limiting_factor({"dark": 0.0, "cloud": 0.1}) == "daylight"

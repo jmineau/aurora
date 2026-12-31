@@ -3,7 +3,7 @@ Live sky cameras near a place, to see whether the aurora is out right now.
 
 Links only: the cameras belong to others, and none of them states terms for showing
 its picture elsewhere.  The list is short on purpose.  Each camera is meant for
-the aurora and was opened by hand on 2026-12-31; look again when one goes away.
+the aurora; its page was opened on 2026-12-31.  Look again when one goes away.
 """
 
 from __future__ import annotations
@@ -11,13 +11,16 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 
+from astral import Observer
+from astral.sun import elevation as solar_elevation
+
 from opennight.lattice import haversine_km
-from opennight.score import _darkness
 
 _NEAREST = 3
-# Farther than this a camera says little about the sky someone could see.
+# Reaches the cameras under the usual oval from most of North America.  From that far
+# they show whether there is aurora at all, not whether it can be seen from here.
 _MAX_KM = 3000.0
-_NIGHT = 12 / 18  # _darkness with the sun 12° down
+_NIGHT_SUN_DEG = -12.0
 
 
 @dataclass(frozen=True)
@@ -50,6 +53,9 @@ def dark_cameras(lat: float, lon: float, now: dt.datetime) -> list[tuple[Camera,
     near = [(haversine_km(lat, lon, c.lat, c.lon), c) for c in CAMERAS]
     near = [(km, c) for km, c in near if km <= _MAX_KM]
     near.sort(key=lambda pair: pair[0])
-    return [(c, round(km)) for km, c in near if _darkness(c.lat, c.lon, now) >= _NIGHT][
-        :_NEAREST
+    dark = [
+        (c, round(km))
+        for km, c in near
+        if solar_elevation(Observer(c.lat, c.lon), now) <= _NIGHT_SUN_DEG
     ]
+    return dark[:_NEAREST]
