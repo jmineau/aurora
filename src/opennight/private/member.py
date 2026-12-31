@@ -5,7 +5,7 @@ The member page: a subscriber signs in with a mailed code and changes their own 
     GET   /account/observations            the page of all my reports (static HTML)
     POST  /api/member/code                 mail me a sign-in code
     POST  /api/member/signin               trade the code for my sign-in token
-    GET   /api/member/me                   my address, subscriptions and last reports
+    GET   /api/member/me                   my address and subscriptions
     PATCH /api/member/subscriptions/{id}   threshold, drive limit, on or off
     POST  /api/member/observations         I looked, at one of my places or elsewhere: saw it or not
     GET   /api/member/observations         all my reports, for the map and the table
@@ -159,7 +159,7 @@ _REPORT_WINDOW = dt.timedelta(days=7)
 _CLOCK_SLACK = dt.timedelta(minutes=5)
 # Place names typed into a report go to Nominatim, which allows one request a second.
 _place_budget = Budget(per_minute=10, per_day=200)
-# How many reports the page lists.
+# How many reports the answer to a new one lists.
 _LAST_REPORTS = 10
 # How many the page of all reports gets.
 _ALL_REPORTS = 1000
@@ -429,8 +429,6 @@ class MemberOut(BaseModel):
     subscriptions: list[SubscriptionOut]
     alerted_sites: list[AlertedSiteOut]
     """Where the member's "worth the drive" alerts of the last 7 days sent them, newest first."""
-    observations: list[ObservationOut]
-    """The member's last reports and replies that the fit can use, newest first."""
     photos: bool
     """Whether this server keeps photos: the report form then takes one."""
     is_admin: bool = False
@@ -517,7 +515,6 @@ def _member_out(db: Session, member: Recipient) -> MemberOut:
             )
             for alert, site in _site_alerts(db, member).limit(_LAST_SITES)
         ],
-        observations=_observations_out(db, member),
         photos=bool(settings.photo_dir),
         is_admin=admin.is_admin_member(member),
     )
@@ -956,7 +953,7 @@ def undo_email(
 @router.get(
     "/me",
     response_model=MemberOut,
-    summary="My address, my subscriptions and my last reports.",
+    summary="My address and my subscriptions.",
 )
 def me(member: Recipient = Depends(require_member), db: Session = Depends(get_db)):
     return _member_out(db, member)

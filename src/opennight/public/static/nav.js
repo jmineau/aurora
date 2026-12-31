@@ -40,6 +40,14 @@ var lastPlace = {
   }
 };
 
+/* A click on the dimmed page around a pop-up closes it: a <dialog> listens
+   for clicks with this.  A click on the pop-up's own padding also has the
+   pop-up as its target, hence the edges. */
+function closeOutside(e) {
+  var r = this.getBoundingClientRect();
+  if (e.target === this && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) this.close();
+}
+
 /* Where the links do not fit in a row they are a list under one button, which
    says the page's name (style.css shows it only there). */
 (function () {

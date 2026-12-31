@@ -2451,6 +2451,24 @@ def test_the_menu_opens_and_closes():
     }
 
 
+def test_a_click_outside_a_pop_up_closes_it():
+    for name in ("dashboard.js", "gallery.js", "observations.js", "photo_view.js"):
+        assert "function closeOutside" not in (common.STATIC_DIR / name).read_text()
+    seen = _run_node(
+        "globalThis.localStorage = { getItem: () => null };"
+        "globalThis.fetch = () => Promise.resolve({ ok: false });"
+        + _HEADER
+        + (common.STATIC_DIR / "nav.js").read_text()
+        + "let closed = 0; const box = { close() { closed++; },"
+        " getBoundingClientRect: () => ({ left: 10, right: 90, top: 10, bottom: 90 }) };"
+        "const click = (target, x, y) => { closeOutside.call(box, { target, clientX: x, clientY: y });"
+        " return closed; };"
+        # On the pop-up's padding, on something inside it, then on the dimmed page.
+        "console.log(JSON.stringify([click(box, 50, 50), click({}, 5, 5), click(box, 5, 50)]));"
+    )
+    assert seen == [0, 0, 1]
+
+
 def test_the_kept_place_is_forgotten_and_a_device_location_loses_its_name():
     nav = (common.STATIC_DIR / "nav.js").read_text()
     kept = _run_node(
