@@ -111,6 +111,7 @@
   function place(sub) {
     var item = el("details", "place"), head = item.appendChild(el("summary")), form = item.appendChild(el("form"));
     item.name = "place";
+    item.id = "place-" + sub.id;  // for its ring on the map
     form.setAttribute("aria-label", sub.address);  // tells one place's "Save" from the next
     head.appendChild(el("h3", "", sub.address));
     var now = head.appendChild(el("span", "now"));
@@ -162,16 +163,34 @@
     return item;
   }
 
-  // The map: a ring at each of my places, and one dot per place I reported from.  The rows
-  // are on their own page (observations.js), and a dot's pop-up links to that
-  // place's rows there.
+  // The map: a ring at each of my places, which opens its settings, and one dot per place
+  // I reported from.  The rows are on their own page (observations.js), and a dot's
+  // pop-up links to that place's rows there.
   var map = null, dots = null, rings = null, spots = [], places = [];
-  function spot(lat, lon, box, look, layer) { L.circleMarker([lat, lon], look).bindPopup(box).addTo(layer); }
+  function spot(lat, lon, box, look, layer) { return L.circleMarker([lat, lon], look).bindPopup(box).addTo(layer); }
+  // One spot is about 100 m; observations.js reads the same key.
+  function keyOf(o) { return o.lat.toFixed(3) + "," + o.lon.toFixed(3); }
+  // Nodes, not a string: Leaflet would insert a string as HTML.
+  function about(p) {
+    var box = el("div");
+    box.appendChild(el("b", "", p.name));
+    box.appendChild(el("div", "", p.n + (p.n === 1 ? " report, " : " reports, ") + p.seen + " with aurora"));
+    box.appendChild(el("div", "", "Last: " + local(p.latest, p.zone, { dateStyle: "medium" })));
+    box.appendChild(el("a", "", p.n === 1 ? "See it" : "See them")).href = "/account/observations#" + p.key;
+    return box;
+  }
   function ring() {
     if (!map) return;
     rings.clearLayers();
     places.forEach(function (s) {
-      spot(s.lat, s.lon, el("b", "", s.address), { radius: 9, weight: 4, fillOpacity: 1, className: "my-place" }, rings);
+      // The ring covers the dot of reports made right here, so it has that dot's pop-up.
+      var here = spots.find(function (p) { return p.key === keyOf(s); });
+      spot(s.lat, s.lon, here ? about(here) : el("b", "", s.address), { radius: 9, weight: 4, fillOpacity: 1, className: "my-place" }, rings)
+        .on("click", function () {
+          var item = $("place-" + s.id);
+          item.open = true;  // and the other one closes, by the shared name
+          item.scrollIntoView({ block: "nearest" });
+        });
     });
   }
   // What a dot's color can say, weakest to strongest of the five ramp steps.
@@ -210,14 +229,9 @@
     });
     dots.clearLayers();
     spots.forEach(function (p) {
-      // Nodes, not a string: Leaflet would insert a string as HTML.
-      var box = el("div");
-      box.appendChild(el("b", "", p.name));
-      box.appendChild(el("div", "", p.n + (p.n === 1 ? " report, " : " reports, ") + p.seen + " with aurora"));
-      box.appendChild(el("div", "", "Last: " + local(p.latest, p.zone, { dateStyle: "medium" })));
-      box.appendChild(el("a", "", p.n === 1 ? "See it" : "See them")).href = "/account/observations#" + p.key;
-      spot(p.lat, p.lon, box, { radius: 8, weight: 1, fillOpacity: 0.9, className: "obs-dot r" + (by.step(p) + 1) }, dots);
+      spot(p.lat, p.lon, about(p), { radius: 8, weight: 1, fillOpacity: 0.9, className: "obs-dot r" + (by.step(p) + 1) }, dots);
     });
+    ring();  // over the dots, or one could take a ring's click
   }
   $("dot-color").addEventListener("change", paint);
   // The next person to sign in on this page must not see the last one's places.
@@ -242,8 +256,7 @@
       spots = [];
       list.forEach(function (o) {
         if (o.lat === null) return;
-        // One spot is about 100 m; observations.js reads the same key.
-        var key = o.lat.toFixed(3) + "," + o.lon.toFixed(3);
+        var key = keyOf(o);
         var p = byKey[key];
         if (!p) spots.push(p = byKey[key] = { key: key, lat: o.lat, lon: o.lon, name: o.place, zone: o.timezone, n: 0, seen: 0, best: 0, latest: 0 });
         p.n += 1;
@@ -261,16 +274,15 @@
         map = L.map("places-map", { worldCopyJump: true, minZoom: 2, zoomControl: false });
         L.control.zoom({ position: "topright" }).addTo(map);
         L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-          maxZoom: 10,
+          maxZoom: 19,  // the closest OpenStreetMap draws, to tell reports on one road apart
           // This page sends no referrer; OpenStreetMap's tile policy asks for one.
           referrerPolicy: "origin",
           attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         }).addTo(map);
-        rings = L.layerGroup().addTo(map);
         dots = L.layerGroup().addTo(map);
+        rings = L.layerGroup().addTo(map);  // last: the first drawing goes in this order
       }
       paint();
-      ring();
       // The box may have been hidden since the map last measured it (signed out).
       map.invalidateSize();
       var points = spots.concat(places).map(function (p) { return [p.lat, p.lon]; });
@@ -278,7 +290,7 @@
       // Beside the card with the places; on a phone that is below the map (style.css).
       var beside = window.matchMedia("(min-width: 801px) and (min-height: 501px)").matches;
       map.fitBounds(L.latLngBounds(points).pad(0.2), {
-        maxZoom: 8, paddingTopLeft: beside ? [460, 80] : [0, 0],
+        maxZoom: 12, paddingTopLeft: beside ? [460, 80] : [0, 0],
         paddingBottomRight: beside ? [20, $("seen").offsetHeight + 50] : [0, 0]
       });
     }).catch(fail);
