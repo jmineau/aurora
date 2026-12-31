@@ -21,8 +21,9 @@ class Notifier(Protocol):
       stored ``Subscription.recipient`` (identity for SMS; the inReach
       conversation key, resolving it if needed).  ValueError → HTTP 422.
     * ``enabled``: False means collect-only (``send`` logs, returns None).
-    * ``send(recipient, subject, body)``: deliver; return a provider message id,
-      or None in collect-only mode.  Raise on failure.
+    * ``send(recipient, subject, body, stop_url)``: deliver; return a provider
+      message id, or None in collect-only mode.  Raise on failure.  A POST to
+      *stop_url* stops these alerts; a channel may leave it out.
     """
 
     channel: ClassVar[str]
@@ -35,4 +36,6 @@ class Notifier(Protocol):
     @property
     def enabled(self) -> bool: ...
 
-    def send(self, recipient: str, subject: str, body: str) -> str | None: ...
+    def send(
+        self, recipient: str, subject: str, body: str, stop_url: str | None = None
+    ) -> str | None: ...

@@ -128,7 +128,9 @@ password.
 (404) unless `PUBLIC_BASE_URL` is set. With it set, the page itself and
 `POST /api/member/code` are open, `POST /api/member/signin` needs the code
 that was mailed, `POST /api/member/email/confirm` and `/undo` need the token
-mailed to the new or the old address of an email change, and everything else
+mailed to the new or the old address of an email change,
+`/api/member/unsubscribe/<token>` needs the token from an alert email and can
+only turn alerts off, and everything else
 needs a subscriber's own sign-in token and shows only that subscriber's places
 ([how it works](service-design.md#member-sign-in)).
 

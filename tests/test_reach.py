@@ -763,7 +763,7 @@ class _Recorder:
     def __init__(self):
         self.sent = []
 
-    def send(self, recipient, subject, body):
+    def send(self, recipient, subject, body, stop_url=None):
         self.sent.append((recipient, body))
         return "id-1"
 

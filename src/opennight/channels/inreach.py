@@ -377,7 +377,9 @@ class InReachNotifier:
             origin + path, json=payload, headers=headers, follow_redirects=False
         )
 
-    def send(self, recipient: str, subject: str, body: str) -> str | None:
+    def send(
+        self, recipient: str, subject: str, body: str, stop_url: str | None = None
+    ) -> str | None:
         # Defensive: never put more than one satellite message's worth of
         # ASCII on the wire, whoever built the body.
         text = messages.to_compact_text(body)

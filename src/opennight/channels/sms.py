@@ -120,6 +120,8 @@ class TwilioSmsNotifier:
     def enabled(self) -> bool:
         return settings.sms_enabled
 
-    def send(self, recipient: str, subject: str, body: str) -> str | None:
+    def send(
+        self, recipient: str, subject: str, body: str, stop_url: str | None = None
+    ) -> str | None:
         # SMS has no subject line; the body already carries the headline.
         return send_sms(recipient, body)

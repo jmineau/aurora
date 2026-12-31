@@ -33,6 +33,7 @@ from opennight.db import (
     Recipient,
     Subscription,
     get_db,
+    new_token,
     utcnow,
 )
 
@@ -194,6 +195,7 @@ async def check_all_subscriptions() -> None:
                     # not be saved afterwards (a locked database, a restart
                     # during the send) would go out again at the next check.
                     sub.last_alerted_at = utcnow()
+                    stop_url = _stop_url(db, sub)
                     db.commit()
                     # The commit emptied the rows.  Read them again here, or
                     # the worker thread that names a reach site would, and
@@ -202,7 +204,9 @@ async def check_all_subscriptions() -> None:
                     if pick is not None:
                         db.refresh(pick.site)
                     sent = (
-                        await _send_alert(sub, result.to_dict(), pick, entry.seen_km)
+                        await _send_alert(
+                            sub, result.to_dict(), pick, entry.seen_km, stop_url
+                        )
                     ).ok
 
                 # The home snapshot is logged every cycle.  ``alerted`` marks the
@@ -227,6 +231,23 @@ async def check_all_subscriptions() -> None:
         db.close()
 
     log.info("Check cycle complete.")
+
+
+def _stop_url(db: Session, sub: Subscription) -> str | None:
+    """
+    Return the address that stops the alerts of *sub*'s recipient, if there is one.
+
+    Only an email recipient has it, and only with the member page on.  The
+    token in it is made for the first alert; the caller commits before it sends.
+    """
+    if not (settings.member_enabled and sub.channel == "email" and sub.recipient_id):
+        return None
+    who = db.query(Recipient).filter(Recipient.id == sub.recipient_id)
+    who.filter(Recipient.unsubscribe_token.is_(None)).update(
+        {Recipient.unsubscribe_token: new_token()}
+    )
+    token = who.with_entities(Recipient.unsubscribe_token).scalar()
+    return f"{settings.public_base_url}/api/member/unsubscribe/{token}"
 
 
 def _snapshot(
@@ -425,6 +446,7 @@ async def _send_alert(
     d: dict,
     pick: reach.ReachPick | None = None,
     seen_km: float | None = None,
+    stop_url: str | None = None,
 ) -> channels.Delivery:
     """
     Send the compact alert via the channel's Notifier: the one delivery call site.
@@ -432,6 +454,7 @@ async def _send_alert(
     *d* is the home point's check payload.  With a reach *pick* the alert is
     about the site instead: its name, coordinates, drive time and chance, then
     the home chance.  *seen_km*: someone saw the aurora that far away.
+    *stop_url*: from ``_stop_url``, for the channels that can offer it.
     """
     if pick is None:
         body = messages.format_alert(
@@ -453,5 +476,10 @@ async def _send_alert(
         )
     # Sends are blocking HTTP calls; keep them off the event loop.
     return await asyncio.to_thread(
-        channels.deliver, sub.channel, sub.recipient, messages.ALERT_SUBJECT, body
+        channels.deliver,
+        sub.channel,
+        sub.recipient,
+        messages.ALERT_SUBJECT,
+        body,
+        stop_url,
     )

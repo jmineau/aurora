@@ -256,6 +256,9 @@ else.
   sent, and snapshots are still logged.
 - Every channel gets the same text from `messages.py`: at most 160 characters,
   the characters common to ASCII and GSM-7, always ending with the Y/N prompt.
+  With the member page on, an email adds a line under it with the link that stops the emails,
+  and the `List-Unsubscribe` headers. It makes both from the `stop_url` that
+  `cycle._stop_url` passes through `deliver`; other channels ignore it.
 - The messages that are not alerts are the member page's mails (`member._mail`):
   the sign-in code, the confirm link of an email change and the notices after
   it. They call the email notifier itself, only when SMTP is
@@ -313,9 +316,12 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   `POST /api/member/code`, which says when no alerts go to an address (a
   member who typed the wrong one must be told) but only a few times a day
   (`_no_alerts_budget`), `POST /api/member/signin`, which checks the mailed
-  code itself, and
+  code itself,
   `POST /api/member/email/confirm` and `/undo`, which check the token mailed
-  to the new or the old address themselves. A test lists the only unguarded
+  to the new or the old address themselves, and
+  `POST /api/member/unsubscribe/{token}`, whose token
+  (`Recipient.unsubscribe_token`, in every alert email) can only turn that
+  recipient's alerts off; it answers the same for a token nobody has. A test lists the only unguarded
   routes by name: a new one on `member.unguarded` is added there on purpose.
   `json_api.unguarded` is for the Twilio webhook alone, which checks its signature.
 - **The member routes** (`member.py`) are 404 unless `PUBLIC_BASE_URL` is set.
@@ -325,7 +331,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   once. Every query on `member.router` filters on that
   `Recipient.id`; an id that belongs to someone else answers like one that does
   not exist. Observations have no `recipient_id`: a member's own are the rows
-  under their address (`Observation.recipient`). The token goes in a header, never in a path, a query or a cookie,
+  under their address (`Observation.recipient`). The sign-in token goes in a header, never in a path, a query or a cookie,
   and a GET never changes anything: mail scanners open links.
 - **A member's photo** is two files in `PHOTO_DIR` (the picture and a small
   one) named by `Observation.photo`, a random name and never the row's id.
@@ -351,7 +357,9 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
 - **A member's address is stored three times**: `Recipient.address` and the
   `recipient` string on their `Subscription` and `Observation` rows, which the
   check cycle and the replies read. `member._move` changes all three in one
-  transaction; anything else that renames a recipient must too.
+  transaction and clears `unsubscribe_token`, or a link mailed to the old
+  address could stop the alerts of the new one; anything else that renames a
+  recipient must do both.
 - **Nothing the signed-in member does may stop the undo of an email change**
   (`Recipient.undo_*`): it is the old mailbox's way back from a change someone
   else made. "Sign out everywhere else" leaves it, and a second change waits until it expires.
@@ -367,7 +375,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   after the search, with the token as the only value: a search takes seconds.
   The two writes of `sign_in` are the exception: it has no token to compare,
   so each carries its own condition in the statement (the tries left, then
-  the code and the token it read).
+  the code and the token it read). So is `cycle._stop_url`, which only fills an
+  empty `unsubscribe_token`.
 - The modules in `private/` import the database, so the public modules must not
   import them (the import-linter contract names the folder).
 - The admin page shows subscribers' email addresses and phone numbers in full. It

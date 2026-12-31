@@ -68,7 +68,7 @@ class _Boom:
     channel = "boom"
     enabled = True
 
-    def send(self, recipient, subject, body):
+    def send(self, recipient, subject, body, stop_url=None):
         raise channels.NotifierError("Garmin returned HTTP 500")
 
 
@@ -156,7 +156,7 @@ class _Recorder:
     def __init__(self):
         self.sent = []
 
-    def send(self, recipient, subject, body):
+    def send(self, recipient, subject, body, stop_url=None):
         self.sent.append((recipient, subject, body))
         return "id-1"
 
@@ -246,7 +246,7 @@ async def test_failed_send_still_logs_snapshot_and_starts_cooldown(
 
     attempts = []
 
-    async def _fail(s, d, pick=None, seen_km=None):
+    async def _fail(s, d, pick=None, seen_km=None, stop_url=None):
         attempts.append(s.recipient)
         return channels.Delivery(ok=False, error="boom")
 

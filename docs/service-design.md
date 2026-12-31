@@ -7,8 +7,7 @@ their own Pi.
 The dashboard, its public API, an admin page and a member page, where
 an email subscriber signs in by a mailed code, changes their own alerts and
 reports what they saw, exist, and the site is public at opennight.app. Public
-sign-up, the unsubscribe link and most admin actions do not yet: those sections
-are proposals.
+sign-up and most admin actions do not yet: those sections are proposals.
 What is left to build is in the [roadmap](roadmap.md#web-service-opennightapp);
 choices that are the owner's are in
 [Decisions for the owner](#decisions-for-the-owner).
@@ -48,7 +47,8 @@ The split is by **who the data belongs to**:
 |---|---|---|---|
 | `/`, `/sky`, `/gallery`, `/meteors`, `/comets`, `/static/*`, `/api/public/*` | anyone | Space weather and model output, and whether the member page is at this address. Never a recipient, token, address of a subscription or log row. | none |
 | `/account`, `/account/observations`, `/api/member/*` | a subscriber | Only that person's own subscriptions and observations. The page itself holds no data. | the token from a link mailed to their address, sent as a header |
-| sign-up, `/confirm/<token>`, `/unsubscribe/<token>` (not built) | a subscriber | Confirming a sign-up; stopping the alerts. | possession of the link |
+| `/account#stop=<token>`, `/api/member/unsubscribe/<token>` | a subscriber | Stopping the alerts. | possession of the link in an alert email |
+| sign-up, `/confirm/<token>` (not built) | a subscriber | Confirming a sign-up. | possession of the link |
 | `/sms/inbound` | Twilio | Inbound SMS webhook. | Twilio signature |
 | `/admin`, `/api/admin/*` | the host | Everything about the instance, with subscribers' email addresses and phone numbers. inReach conversations are masked. | admin password, or the member sign-in of the address in `ADMIN_EMAIL` |
 | the private API: `/subscribe`, `/unsubscribe/{recipient}`, `/subscriptions/{recipient}`, `/pairings`, `/check`, `/report`, `/health`, `/docs`, `/openapi.json` | the host | Includes recipients and inReach tokens. | admin password when `ADMIN_PASSWORD` is set, **else none**; `/health` then answers strangers only `{"status": "ok"}` |
@@ -193,9 +193,12 @@ How it works, and why:
   is no list of devices and no way to sign out one of them from another.
 - **Opening a link never changes anything.** Mail scanners fetch the links in a
   message. `GET /account` returns a page with no data, and every change is a
-  POST or PATCH with the token in a header. The confirm and undo links of an
-  email change show a page with a button for the same reason, and so will the
-  unsubscribe and sign-up links when they are built.
+  POST or PATCH with the token in a header. The one exception is the stop
+  link's POST, which has its token in the path, as a mail program's own button
+  sends it; that token is then in an access log, and can only turn alerts off.
+  The confirm and undo links of an
+  email change and the stop link of an alert show a page with a button for the
+  same reason, and so will the sign-up link when it is built.
 - **Tokens and codes are stored as they are, not hashed**
   (`secrets.token_urlsafe(32)` for a token). A leaked database already holds
   the addresses, the places and the inReach reply tokens; a working sign-in
@@ -287,11 +290,13 @@ Flow:
    subscription. Opening the link alone changes nothing, because mail scanners
    open links. Nothing is ever sent to an address that did not confirm, apart
    from that one confirmation email.
-4. Every alert email carries an unsubscribe link (`/unsubscribe/<token>`) and
-   a `List-Unsubscribe` header. That link can only stop the alerts, and it has
-   its own token. Nothing that signs a member in is in an alert: a code is mailed on request
+4. Every alert email already carries a stop link (`/account#stop=<token>`) and
+   the `List-Unsubscribe` headers of RFC 8058, with
+   `/api/member/unsubscribe/<token>`. They can only stop the alerts, and they have
+   a token of their own (`Recipient.unsubscribe_token`), which a change of address ends. Nothing that signs a member in is in an alert: a code is mailed on request
    ([Member sign-in](#member-sign-in)).
-5. Unsubscribing deletes the recipient's address (see
+5. Unsubscribing deletes the recipient's address; today it turns their places
+   off (see
    [Data model](#what-must-change-in-the-data-model)).
 
 Why email only:
@@ -421,7 +426,8 @@ mode. **Required before exposure**:
 Today: `Recipient(id, channel, address, manage_token, created_at)`, one row per
 address on a channel, plus `pending_address`, `pending_token` and
 `pending_expires_at` while an email change waits for its confirmation, and
-`undo_address`, `undo_token` and `undo_expires_at` while one can be undone;
+`undo_address`, `undo_token` and `undo_expires_at` while one can be undone, and
+`unsubscribe_token` once an alert was mailed;
 `Subscription(channel, recipient, recipient_id, address,
 lat, lon, threshold, active, …)`, which still repeats the recipient string on
 every row, because the check cycle and the replies read it; `AlertLog`;
@@ -431,7 +437,7 @@ an idempotent step in `db._migrate`.
 Proposed, in the order needed:
 
 1. **More on `Recipient`** (phase 3): `verified_at, source ("admin" |
-   "public"), blocked, last_alerted_at` and an unsubscribe token. This is where
+   "public"), blocked, last_alerted_at`. This is where
    verification, the per-recipient location cap and the per-recipient send cap
    (today computed from `Subscription.last_alerted_at`) live. Admin-created
    recipients are inserted as verified. Keep the `recipient` string on

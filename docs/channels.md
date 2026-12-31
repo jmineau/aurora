@@ -28,6 +28,12 @@ replies starting with Y or N, the mailbox poller records it as an observation
 linked to their latest alert. Mail from anyone who is not a subscriber is left
 alone.
 
+With the member page on (`PUBLIC_BASE_URL`), a line under the alert has a link
+that [stops the emails](alerts.md#stopping), and the mail carries the
+`List-Unsubscribe` headers from which many mail programs make an "unsubscribe"
+button of their own. That button needs `PUBLIC_BASE_URL` to be `https://` and
+reachable from the internet.
+
 ## SMS (Twilio)
 
 1. Sign up at [twilio.com](https://twilio.com) and get a phone number (a trial

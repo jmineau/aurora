@@ -137,6 +137,10 @@ class Recipient(Base):
     not confirmed yet (member.py); all three are NULL when there is none.
     The ``undo_*`` columns hold the way back after a confirmed change: the
     address it left, and the token in the undo link mailed there.
+
+    ``unsubscribe_token`` is in the link of every alert email and can only stop
+    this recipient's alerts.  NULL until the first one (cycle.py), and again
+    after a change of address.
     """
 
     __tablename__ = "recipients"
@@ -155,6 +159,9 @@ class Recipient(Base):
     undo_address: Mapped[str | None] = mapped_column(String)
     undo_token: Mapped[str | None] = mapped_column(String)
     undo_expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    unsubscribe_token: Mapped[str | None] = mapped_column(
+        String, unique=True, index=True
+    )
     signin_code: Mapped[str | None] = mapped_column(String)
     signin_expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
     signin_tries: Mapped[int | None] = mapped_column(Integer)
@@ -486,7 +493,8 @@ def _migrate_new_columns(bind: Engine) -> None:
     a night: observations.photo, and sharing it: observations.photo_public_at,
     recipients.photo_terms_at and recipients.barred_at.  A place a member took
     off their page: subscriptions.removed_at.  Alerts from sightings nearby:
-    subscriptions.sighting_km and alert_log.seen_km.
+    subscriptions.sighting_km and alert_log.seen_km.  The link that stops the
+    alert emails: recipients.unsubscribe_token.
     """
     added = []
     for table, column, ddl in (
@@ -507,6 +515,7 @@ def _migrate_new_columns(bind: Engine) -> None:
         ("subscriptions", "removed_at", "DATETIME"),
         ("subscriptions", "sighting_km", "INTEGER"),
         ("alert_log", "seen_km", "FLOAT"),
+        ("recipients", "unsubscribe_token", "VARCHAR"),
     ):
         cols = _columns(bind, table)
         if cols is None or column in cols:
@@ -526,6 +535,17 @@ def _migrate_alert_log_index(bind: Engine) -> None:
         conn.exec_driver_sql(
             "CREATE INDEX IF NOT EXISTS ix_alert_log_subscription_checked "
             "ON alert_log (subscription_id, checked_at)"
+        )
+
+
+def _migrate_unsubscribe_index(bind: Engine) -> None:
+    """Make recipients.unsubscribe_token unique; ALTER TABLE cannot add a UNIQUE column."""
+    if _columns(bind, "recipients") is None:
+        return
+    with bind.begin() as conn:
+        conn.exec_driver_sql(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_recipients_unsubscribe_token "
+            "ON recipients (unsubscribe_token)"
         )
 
 
@@ -619,6 +639,7 @@ def _migrate(bind: Engine) -> None:
     _migrate_observation_recipient(bind)
     _migrate_new_columns(bind)
     _migrate_alert_log_index(bind)
+    _migrate_unsubscribe_index(bind)
     _migrate_recipients(bind)
     _migrate_sign_in_code(bind)
 

@@ -17,7 +17,7 @@ import pytest
 from fastapi import BackgroundTasks, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from PIL import Image
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
@@ -66,6 +66,7 @@ OPEN = (
     "/api/member/signin",
     "/api/member/email/confirm",
     "/api/member/email/undo",
+    "/api/member/unsubscribe/1",
 )
 GUARDED = [(m, p) for m, p in ROUTES if p not in OPEN]
 
@@ -140,6 +141,7 @@ def test_the_route_list_is_what_this_file_expects():
         ("GET", "/api/member/me"),
         ("GET", "/api/member/observations"),
         ("GET", "/api/member/observations/1/photo"),
+        ("GET", "/api/member/unsubscribe/1"),
         ("PATCH", "/api/member/subscriptions/1"),
         ("POST", "/api/member/code"),
         ("POST", "/api/member/email"),
@@ -150,6 +152,7 @@ def test_the_route_list_is_what_this_file_expects():
         ("POST", "/api/member/signin"),
         ("POST", "/api/member/subscriptions"),
         ("POST", "/api/member/token"),
+        ("POST", "/api/member/unsubscribe/1"),
         ("PUT", "/api/member/observations/1"),
         ("PUT", "/api/member/observations/1/photo"),
         ("PUT", "/api/member/observations/1/photo/public"),
@@ -307,6 +310,73 @@ def test_pause_turns_off_only_my_subscriptions(api, on, people, memory_db):
     for address, (_, sub) in people.items():
         memory_db.refresh(sub)
         assert sub.active is (address != ME)
+
+
+# ── The link in an alert email ────────────────────────────────────────────────
+
+
+def stop(api, token, **body):
+    return api.post(f"/api/member/unsubscribe/{token}", **body)
+
+
+def test_the_link_in_an_alert_turns_off_that_member_only(api, on, people, memory_db):
+    who, sub = people[ME]
+    who.unsubscribe_token = "stop-me"
+    memory_db.commit()
+
+    def off():
+        memory_db.expire_all()
+        return [address for address, (_, s) in people.items() if not s.active]
+
+    # Opening it shows the page with the button.
+    r = api.get("/api/member/unsubscribe/stop-me", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/account#stop=stop-me"
+    unknown = stop(api, "nobody")
+    assert off() == []
+
+    # What a mail program's own button sends (RFC 8058).
+    r = stop(api, "stop-me", data={"List-Unsubscribe": "One-Click"})
+    assert off() == [ME]
+    # A stranger's guess is answered like the real one.
+    assert (r.status_code, r.content) == (unknown.status_code, unknown.content)
+    assert dict(r.headers) == dict(unknown.headers)
+    assert r.status_code == 204 and r.headers["cache-control"] == "no-store"
+
+    # Without a body too, again after the alerts were turned on; it signs nobody in.
+    sub.active = True
+    memory_db.commit()
+    assert stop(api, "stop-me").status_code == 204 and off() == [ME]
+    headers = {"Authorization": "Bearer stop-me"}
+    assert api.get("/api/member/me", headers=headers).status_code == 401
+
+
+def test_a_made_up_stop_link_writes_nothing_and_a_real_one_is_logged(
+    api, on, people, memory_db, caplog
+):
+    """No limit a flood could spend for everyone: a token nobody has only reads."""
+    who, sub = people[ME]
+    who.unsubscribe_token = "real"
+    memory_db.commit()
+    writes = []
+    event.listen(memory_db.get_bind(), "before_cursor_execute", _note_writes(writes))
+    for _ in range(100):
+        assert stop(api, "made-up").status_code == 204
+    assert writes == [] and "stopped their alerts" not in caplog.text
+    with caplog.at_level("INFO"):
+        assert stop(api, "real").status_code == 204
+    # Said once, by the recipient's id and not by the token.
+    said = [r.getMessage() for r in caplog.records if r.name == member.log.name]
+    assert writes and said == [
+        f"Recipient {who.id} stopped their alerts with the link in an email."
+    ]
+
+
+def _note_writes(writes):
+    def note(conn, cursor, statement, *rest):
+        if statement.lstrip().upper().startswith(("UPDATE", "INSERT", "DELETE")):
+            writes.append(statement)
+
+    return note
 
 
 # ── Changing a subscription ───────────────────────────────────────────────────
@@ -1531,6 +1601,27 @@ def test_whoever_made_the_change_cannot_put_the_undo_out_of_reach(
     assert who.address == ME
 
 
+def test_a_change_of_address_ends_the_link_in_older_alerts(
+    api, on, smtp, people, memory_db
+):
+    who, sub = people[ME]
+    who.unsubscribe_token = "mailed-to-the-old"
+    memory_db.commit()
+    back = moved(api, who)
+    memory_db.refresh(who)
+    assert who.unsubscribe_token is None
+    assert stop(api, "mailed-to-the-old").status_code == 204
+    memory_db.refresh(sub)
+    assert sub.active
+
+    # And so does the undo, for alerts the other address got.
+    who.unsubscribe_token = "mailed-to-the-new"
+    memory_db.commit()
+    assert undo(api, back).status_code == 200
+    memory_db.refresh(who)
+    assert who.unsubscribe_token is None
+
+
 def test_an_expired_or_wrong_undo_token_changes_nothing(
     api, on, smtp, people, memory_db
 ):
@@ -2122,6 +2213,53 @@ def test_the_answer_to_a_report_leaves_a_form_opened_after_it_alone():
     # The answer neither closes it nor empties it, and a refusal is not written in it.
     assert seen["saved"] == later | free | {"message": "Reported. Thank you."}
     assert seen["refused_later"] == later | free | {"message": "Not saved."}
+
+
+def test_the_page_stops_the_emails_only_when_the_button_is_pressed():
+    seen = _run_node(
+        f"const ACCOUNT_JS = {json.dumps((common.STATIC_DIR / 'account.js').read_text())};"
+        + _ACCOUNT_PAGE
+        + """
+const calls = [], kept = [];
+globalThis.history = { replaceState(a, b, path) { location.hash = ""; calls.push("bar " + path); } };
+globalThis.localStorage = { getItem: () => null, setItem: (k, v) => kept.push(v), removeItem() {} };
+let status = 429;
+globalThis.fetch = async (path, opts) => {
+  calls.push(opts.method + " " + path);
+  return { status, ok: status < 300, headers: { get: () => null },
+    json: async () => { if (status === 204) throw new Error("no body"); return { detail: "Too many." }; } };
+};
+const look = () => ({ calls: calls.splice(0), card: !$("confirm").hidden, signin: !$("signin").hidden,
+  button: $("confirm-yes").textContent, message: $("message").textContent });
+(async () => {
+  const out = {};
+  location.hash = "#stop=tok";
+  new Function(ACCOUNT_JS)();
+  await tick();
+  out.opened = look();
+  $("confirm-yes").fire("click");
+  await tick();
+  out.busy = look();
+  status = 204;
+  $("confirm-yes").fire("click");
+  await tick();
+  out.done = look();
+  out.kept = kept;
+  console.log(JSON.stringify(out));
+})();
+"""
+    )
+    card = {"card": True, "signin": False, "button": "Stop these emails"}
+    post = "POST /api/member/unsubscribe/tok"
+    assert seen["opened"] == card | {"calls": [], "message": ""}
+    # Refused for now: the button stays for another try.
+    assert seen["busy"] == card | {"calls": [post], "message": "Too many."}
+    done = seen["done"]
+    assert done["calls"] == [post, "bar /account"]
+    assert (done["card"], done["signin"]) == (False, True)
+    assert "Alerts to that address are off." in done["message"]
+    assert "sign in" in done["message"]
+    assert seen["kept"] == []  # it signs nobody in
 
 
 # ── A photo of the night ──────────────────────────────────────────────────────
