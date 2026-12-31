@@ -24,7 +24,7 @@ names what takes the most away.
 - **The year's showers**: a list in the order of their next peaks. Each line has
   the best hour within a day of the peak, the rate in that hour next to the ZHR,
   and what holds it down most. All the bars have one scale, so the showers can
-  be compared, and the highest rate is marked "Best here". A line opens for the
+  be compared, and the highest rate, if it is at least 1, is marked "Best here". A line opens for the
   rest: its activity dates, the peak at
   the place's clock, where the radiant stands in the best hour, the moon, and a factor for each thing that lowers the rate. For
   a shower that is active, tonight's best hour too. The Southern Delta

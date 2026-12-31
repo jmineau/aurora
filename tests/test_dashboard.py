@@ -2769,7 +2769,7 @@ def test_the_meteor_page_lists_showers_on_one_scale():
         " peak_reason: reason || null, peak_night: reason ? null : { time: '2027-08-13T10:00:00Z',"
         " rate: rate, radiant_alt: 50, radiant_az: 40, limit: 'moon', factors: { moon: 0.5,"
         " activity: 1, radiant: 1, lp: 1, twilight: 1, cloud: 1 }, cloud: null } }; }"
-        "function text(n) { return n.text + n.kids.map(text).join(''); }"
+        "function text(n) { return (n.text || '') + n.kids.map(text).join(''); }"
         # date, name, bars, count
         "function told(s) { var line = showerRow(s, 150, null).kids[0].kids;"
         " return [line[2].kids.map(function (i) { return i.style.width; }), text(line[3])]; }"
@@ -2777,10 +2777,11 @@ def test_the_meteor_page_lists_showers_on_one_scale():
         " told(shower('Ursids', 15, 0.4)), told(shower('Lyrids', 30, 0, 'radiant')),"
         " told(shower('Perseids', 75, 0, 'past'))]));"
     )
+    unit = " meteors an hour under a perfect sky"  # for a screen reader
     assert seen == [
-        [["100%", "18%"], "about 25 of 150"],
-        [["10%", f"{0.4 / 150 * 100}%"], "under 1 of 15"],
-        [["20%", "0%"], "0 of 30"],
+        [["100%", "18%"], "about 25 of 150" + unit],
+        [["10%", f"{0.4 / 150 * 100}%"], "under 1 of 15" + unit],
+        [["20%", "0%"], "0 of 30" + unit],
         [["50%", "0%"], "over"],
     ]
 

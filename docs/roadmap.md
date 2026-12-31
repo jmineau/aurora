@@ -400,3 +400,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The map page says to look toward the equator when the best aurora is on that side, tells the time of a check at the place, and draws the elevation and terrain layers half a cell further west, where their cells are; a new report is answered with no body (#148).
 - Every alert email has a link, and the headers for a mail program's own button, that stop the emails without signing in (#149).
 - The map is no longer blank after a restart: the server keeps the map it had when it stopped and shows it until the first build is done (#150).
+- The night chart of the meteor page has a named row and a scale of its own for the rate, the heights and the cloud cover, and the year's showers are one list on one scale (#151).

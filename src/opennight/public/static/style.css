@@ -488,7 +488,8 @@ dialog dd { margin: 0; overflow-wrap: anywhere; }
 .shower[open] summary::after { content: "▾"; }
 .shower small { font-size: 12px; font-weight: 400; color: var(--text-2); }
 .shower .date small, .shower .name small { display: block; }
-.shower .name b, .shower .name .pill { margin-right: 8px; }
+.shower h3 { display: inline; margin: 0 8px 0 0; font-size: 14px; }
+.shower .name .pill { margin-right: 8px; }
 .shower .rates { position: relative; height: 10px; }
 .shower .rates i { position: absolute; left: 0; height: 100%; border-radius: 0 4px 4px 0; }
 .shower .count { text-align: right; font-variant-numeric: tabular-nums; }

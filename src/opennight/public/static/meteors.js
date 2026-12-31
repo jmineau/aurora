@@ -96,7 +96,8 @@
       add("rect", { x: x(i), y: RATE.y, width: w, height: CLOUD.y + CLOUD.h - RATE.y, "class": "twilight",
         opacity: h.sun_alt > -6 ? 0.9 : 0.25 + 0.5 * (h.sun_alt + 16) / 10 });
       if (i === n - 1 || hours[i + 1].sun_alt <= -16) {
-        words(from > 0 ? "Dawn" : i < n - 1 ? "Dusk" : "Twilight", (x(from) + x(i + 1)) / 2, 14, "middle");
+        // In a polar night the stretch around noon is both.
+        words(from > 0 && i === n - 1 ? "Dawn" : from === 0 && i < n - 1 ? "Dusk" : "Twilight", (x(from) + x(i + 1)) / 2, 14, "middle");
       }
     });
 
@@ -140,10 +141,10 @@
     names.forEach(function (name) { words(name.text, name.x, name.y, "start", "row"); });
 
     words("Cloud cover", 0, CLOUD.y - 12, "start", "row");
-    var each = Math.ceil(32 / w), step = Math.ceil(40 / w);   // no more words than fit
+    var each = Math.ceil(32 / w), step = Math.ceil(52 / w);   // no more words than fit, "10:30pm" too
     hours.forEach(function (h, i) {
       if (h.cloud !== null) {
-        add("rect", { x: x(i) + 1, y: CLOUD.y, width: Math.max(1, w - 2), height: CLOUD.h, "class": "cloud", opacity: 0.06 + 0.44 * h.cloud / 100 });
+        add("rect", { x: x(i) + 1, y: CLOUD.y, width: Math.max(1, w - 2), height: CLOUD.h, "class": "cloud", opacity: 0.06 + 0.36 * h.cloud / 100 });
       }
       if (i % each === 0) words(h.cloud === null ? "–" : h.cloud + "%", x(i) + w / 2, CLOUD.y + 16, "middle", "row");
       if (i % step === 0) words(hour(h.time).replace(/\s/g, "").toLowerCase(), x(i) + w / 2, H - 6, "middle");
@@ -231,7 +232,7 @@
     else if (s.peak_reason === "past") text = "The peak night is over.";
     else text = limit(look, true);
     var name = el("span", "name");
-    name.appendChild(el("b", null, s.name));
+    name.appendChild(el("h3", null, s.name));
     if (s.active) name.appendChild(el("span", "pill good", "Active now"));
     if (s === best) name.appendChild(el("span", "pill", "Best here"));
     name.appendChild(el("small", null, text));
@@ -246,7 +247,10 @@
     row.appendChild(bar);
     var count = el("span", "count");
     count.appendChild(el("b", null, s.peak_reason === "past" ? "over" : !look ? "0" : rate < 1 ? "under 1" : "about " + rounded(rate)));
-    if (s.peak_reason !== "past") count.appendChild(el("small", null, " of " + s.zhr));
+    if (s.peak_reason !== "past") {
+      count.appendChild(el("small", null, " of " + s.zhr));
+      count.appendChild(el("span", "sr", " meteors an hour under a perfect sky"));
+    }
     row.appendChild(count);
     more.appendChild(row);
 
