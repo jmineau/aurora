@@ -133,7 +133,8 @@ The page and its model: [Meteor showers](meteors.md).
   - [ ] No refraction, and Saturn's rings are left out of its brightness.
   - [ ] The date is not in the page's address, and the page starts empty for a
     visitor without a place.
-  - [ ] Names on the chart can overlap.
+  - [ ] A name that has no room on the chart is left out, on a phone sometimes
+    a well-known one such as Orion.
 
 ## Channels
 
@@ -401,3 +402,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - Every alert email has a link, and the headers for a mail program's own button, that stop the emails without signing in (#149).
 - The map is no longer blank after a restart: the server keeps the map it had when it stopped and shows it until the first build is done (#150).
 - The night chart of the meteor page has a named row and a scale of its own for the rate, the heights and the cloud cover, and the year's showers are one list on one scale (#151).
+- Names on the sky chart no longer cover each other and keep a readable size on a phone, and the text beside it is a short list and tables (#152).

@@ -50,7 +50,7 @@ subscribers can change their own alerts at `/account`. There is no password:
    for 15 minutes; capitals and the hyphen do not matter.
 3. That browser stays signed in, so the email does not need to be kept.
 
-The page lists your places, each on one line with its last score. Click one to change the threshold, set or
+The page lists your places, each on one line with its last score. Click one, or its ring on the map, to change the threshold, set or
 clear the [drive limit](#worth-the-drive) in hours of driving, choose how near a
 [sighting](#when-someone-nearby-sees-it) must be for an alert, and turn its
 alerts off or on. Each number has a slider and a box to type in.

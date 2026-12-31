@@ -647,7 +647,10 @@ def test_the_page_says_when_and_where_to_look():
     # Not tonight any more: the first night it can be looked for is named.
     assert "Binoculars needed from your place on Mon, Oct 14." in text
     assert "Look west around 7:45 PM, 13° above the horizon." in text
-    assert "It should be magnitude 6.1; a comet there needs 3.7 or brighter" in text
+    assert (
+        "It should be magnitude 6.1 (smaller is brighter); a comet there needs 3.7 or brighter"
+        in text
+    )
     assert seen["headings"] == [
         "Where to look, facing west",
         "The coming nights",
@@ -684,15 +687,36 @@ def test_with_no_comet_bright_a_visitor_gets_the_short_answer_and_the_admin_the_
     seen = page([faint])
     assert seen["none"] is False and seen["note"] is True and seen["text"] == ""
     assert seen["noneText"] == (
-        "The brightest should be Comet Tsuchinshan-ATLAS (C/2023 A3), at magnitude 9.1. "
-        "This page, and its link in the menu, show when one is expected to be brighter "
-        "than magnitude 7."
+        "The brightest, Comet Tsuchinshan-ATLAS (C/2023 A3), should be about 7 times too faint. "
+        "When there is one to look for, this page and the menu will show it."
     )
     admin = page([faint], admin=True)
     assert admin["none"] is False and admin["note"] is False
     assert admin["noneText"] == seen["noneText"]
     assert admin["text"].startswith("Comet Tsuchinshan-ATLAS C/2023 A3")
     assert "Too faint for binoculars from your place" in admin["text"]
+
+
+@pytest.mark.parametrize(
+    ("magnitude", "elongation", "words"),
+    [
+        (9.9, 60.0, "should be about 14 times too faint"),
+        (7.0, 60.0, "should be just too faint"),
+        # 6.97, rounded: bright enough, and hidden by the sun.
+        (7.0, 8.0, "is too close to the sun in the sky"),
+    ],
+)
+def test_the_short_answer_says_why_no_comet_is_shown(magnitude, elongation, words):
+    report = nights(comet(m1=12.0)).model_copy(
+        update={"magnitude": magnitude, "elongation": elongation}
+    )
+    assert f"(C/2023 A3), {words}. " in page([report])["noneText"]
+
+
+def test_a_bright_comet_near_the_sun_is_not_called_faint():
+    report = nights(now=dt.datetime(2024, 10, 9, 1, tzinfo=UTC))
+    assert report.magnitude < comets.BRIGHT_MAGNITUDE and not report.bright
+    assert "is too close to the sun in the sky. " in page([report])["noneText"]
 
 
 def test_a_comet_that_is_never_up_has_no_drawing_of_where_to_look():

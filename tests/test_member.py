@@ -2078,6 +2078,10 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     # Leaflet inserts a string as HTML: the one pop-up is built from nodes.
     assert 'var box = el("div");' in js
     assert js.count("bindPopup(") == 1 and "bindTooltip" not in js
+    # A place's ring on the map opens its settings in the list.
+    assert 'item.id = "place-" + sub.id;' in js and '$("place-" + s.id)' in js
+    # Leaflet first draws the layers in the order they joined the map: rings on top.
+    assert js.index("dots = L.layerGroup()") < js.index("rings = L.layerGroup()")
     for value in ("saw", "when"):
         assert f'<option value="{value}">' in page and f"{value}: {{" in js
     # The map forgets a member who signs out, and drops an answer that comes
@@ -2213,6 +2217,71 @@ def test_the_answer_to_a_report_leaves_a_form_opened_after_it_alone():
     # The answer neither closes it nor empties it, and a refusal is not written in it.
     assert seen["saved"] == later | free | {"message": "Reported. Thank you."}
     assert seen["refused_later"] == later | free | {"message": "Not saved."}
+
+
+def test_a_click_on_a_place_on_the_map_opens_its_settings():
+    seen = _run_node(
+        f"const ACCOUNT_JS = {json.dumps((common.STATIC_DIR / 'account.js').read_text())};"
+        + _ACCOUNT_PAGE
+        + """
+// What Leaflet draws, in order; a layer that is cleared drops its own.
+let drawn = [];
+const layer = () => {
+  const l = { addTo: () => l, clearLayers() { drawn = drawn.filter(m => m.layer !== l); } };
+  return l;
+};
+globalThis.L = {
+  map: () => ({ invalidateSize() {}, fitBounds() {} }),
+  control: { zoom: layer }, tileLayer: layer, layerGroup: layer,
+  latLngBounds: () => ({ pad() {} }),
+  circleMarker: (at, look) => ({ look, bindPopup(box) { this.box = box; return this; },
+    addTo(l) { this.layer = l; drawn.push(this); return this; },
+    on(type, f) { this[type] = f; return this; } }),
+};
+window.matchMedia = () => ({ matches: true });
+El.prototype.style = { setProperty() {} };
+El.prototype.appendChild = function (child) { (this.children = this.children || []).push(child); return child; };
+// The page's elements are found by the id the script gives them.
+const made = [];
+document.createElement = () => { const e = new El(); e.scrollIntoView = () => { e.shown = true; }; made.push(e); return e; };
+document.getElementById = id => made.find(e => e.id === id) || $(id);
+const place = (id, lat) => ({ id, lat, lon: -90.45, address: "Place " + id, threshold: 30,
+  max_drive_minutes: null, sighting_km: null, active: true, score: 0 });
+const report = lat => ({ lat, lon: -90.45, place: "Report", timezone: "UTC",
+  observed_at: "2026-12-24T05:00:00Z", saw_aurora: true, intensity: 3 });
+globalThis.fetch = async path => ({ status: 200, ok: true, headers: { get: () => null },
+  json: async () => path === "/api/member/me"
+    ? { subscriptions: [place(1, 45.93), place(2, 46.5)], alerted_sites: [] }
+    : [report(45.93), report(45.97)] });
+(async () => {
+  $("dot-color").value = "saw";
+  new Function(ACCOUNT_JS)();
+  await tick();
+  const order = () => drawn.map(m => m.look.className);
+  const out = { order: order() };
+  $("dot-color").fire("change");
+  out.recolored = order();
+  const item = id => made.find(e => e.id === "place-" + id);
+  const rings = drawn.filter(m => m.look.className === "my-place");
+  out.seen_through = rings.map(m => m.look.fillOpacity);
+  out.boxes = rings.map(m => [m.box.textContent].concat((m.box.children || []).map(c => c.textContent)));
+  rings[1].click();
+  out.open = [1, 2].map(id => [item(id).open, !!item(id).shown]);
+  console.log(JSON.stringify(out));
+})();
+"""
+    )
+    # The rings stay over the dots, or a report made at a place would take its click.
+    assert seen["order"] == ["obs-dot r5"] * 2 + ["my-place"] * 2
+    assert seen["recolored"] == seen["order"]
+    assert seen["open"] == [[False, False], [True, True]]
+    # The dot under a ring shows through it, and its reports are in the ring's
+    # pop-up, under the place's own name.
+    assert seen["seen_through"] == [0, 0]
+    here, elsewhere = seen["boxes"]
+    assert here[1:3] == ["Place 1", "1 report, 1 with aurora"]
+    assert here[-1] == "See it"
+    assert elsewhere == ["Place 2"]
 
 
 def test_the_page_stops_the_emails_only_when_the_button_is_pressed():

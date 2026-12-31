@@ -89,9 +89,32 @@ var skyMath = (function () {
   var POINTS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
   function compass(az) { return POINTS[Math.round(az / 22.5) % 16]; }
 
+  // Where each label goes, or null where it does not fit.  A label is
+  // { x, y, w, h, gap }: beside a dot at x, y (to the right, or else left,
+  // below or above it, `gap` from its middle) or, without a gap, on that point
+  // or a little off it.  The first labels in the list choose first.  A
+  // box is [middle x, middle y, width, height]; `taken` are the boxes to keep
+  // clear, and nothing goes further than `edge` from the middle of the chart.
+  function placeLabels(labels, taken, edge) {
+    var boxes = taken.slice();
+    return labels.map(function (l) {
+      var side = l.gap + l.w / 2, line = l.gap + l.h / 2;
+      var tries = l.gap ? [[side, 0], [-side, 0], [0, line], [0, -line]] : [[0, 0], [0, l.h], [0, -l.h], [0.6 * l.w, 0], [-0.6 * l.w, 0]];
+      for (var i = 0; i < tries.length; i++) {
+        var box = [l.x + tries[i][0], l.y + tries[i][1], l.w, l.h];
+        var fits = Math.abs(box[0]) + l.w / 2 <= edge && Math.abs(box[1]) + l.h / 2 <= edge &&
+          boxes.every(function (b) {
+            return Math.abs(b[0] - box[0]) >= (b[2] + box[2]) / 2 || Math.abs(b[1] - box[1]) >= (b[3] + box[3]) / 2;
+          });
+        if (fits) { boxes.push(box); return [box[0], box[1]]; }
+      }
+      return null;
+    });
+  }
+
   return {
     altaz: altaz, ofDate: ofDate, xy: xy, moonPath: moonPath, sunward: sunward,
-    nightRange: nightRange, opening: opening, compass: compass
+    nightRange: nightRange, opening: opening, compass: compass, placeLabels: placeLabels
   };
 })();
 if (typeof module !== "undefined") module.exports = skyMath;

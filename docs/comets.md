@@ -8,9 +8,10 @@ last asked for on another page, else at a signed-in member's first place.
 Most of the time no comet is bright enough to look for. The link to this page
 shows in the menu only while one is expected to be brighter than magnitude 7 and
 at least 11° from the sun in the sky. Without one the page names the brightest
-comet and its magnitude, and nothing more. The host, signed in as the admin,
-always has the link and sees the page filled in for the brightest comet, to
-check it.
+comet and says about how many times too faint it should be, or that it is too
+close to the sun, and nothing more. The host, signed in as the admin, always has
+the link and sees a preview of the page under that answer, filled in for the
+brightest comet.
 
 A smaller magnitude is brighter. The faintest stars a dark sky shows are about
 magnitude 6.5, and a comet has to do better than a star.
