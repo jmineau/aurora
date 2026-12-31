@@ -171,9 +171,9 @@
   // One spot is about 100 m; observations.js reads the same key.
   function keyOf(o) { return o.lat.toFixed(3) + "," + o.lon.toFixed(3); }
   // Nodes, not a string: Leaflet would insert a string as HTML.
-  function about(p) {
+  function about(p, name) {
     var box = el("div");
-    box.appendChild(el("b", "", p.name));
+    box.appendChild(el("b", "", name));
     box.appendChild(el("div", "", p.n + (p.n === 1 ? " report, " : " reports, ") + p.seen + " with aurora"));
     box.appendChild(el("div", "", "Last: " + local(p.latest, p.zone, { dateStyle: "medium" })));
     box.appendChild(el("a", "", p.n === 1 ? "See it" : "See them")).href = "/account/observations#" + p.key;
@@ -183,9 +183,10 @@
     if (!map) return;
     rings.clearLayers();
     places.forEach(function (s) {
-      // The ring covers the dot of reports made right here, so it has that dot's pop-up.
+      // The ring lies over the dot of reports made right here: that dot shows through
+      // it, and its reports are in the ring's pop-up.
       var here = spots.find(function (p) { return p.key === keyOf(s); });
-      spot(s.lat, s.lon, here ? about(here) : el("b", "", s.address), { radius: 9, weight: 4, fillOpacity: 1, className: "my-place" }, rings)
+      spot(s.lat, s.lon, here ? about(here, s.address) : el("b", "", s.address), { radius: 9, weight: 4, fillOpacity: 0, className: "my-place" }, rings)
         .on("click", function () {
           var item = $("place-" + s.id);
           item.open = true;  // and the other one closes, by the shared name
@@ -229,7 +230,7 @@
     });
     dots.clearLayers();
     spots.forEach(function (p) {
-      spot(p.lat, p.lon, about(p), { radius: 8, weight: 1, fillOpacity: 0.9, className: "obs-dot r" + (by.step(p) + 1) }, dots);
+      spot(p.lat, p.lon, about(p, p.name), { radius: 8, weight: 1, fillOpacity: 0.9, className: "obs-dot r" + (by.step(p) + 1) }, dots);
     });
     ring();  // over the dots, or one could take a ring's click
   }

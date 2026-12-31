@@ -2240,6 +2240,7 @@ globalThis.L = {
 };
 window.matchMedia = () => ({ matches: true });
 El.prototype.style = { setProperty() {} };
+El.prototype.appendChild = function (child) { (this.children = this.children || []).push(child); return child; };
 // The page's elements are found by the id the script gives them.
 const made = [];
 document.createElement = () => { const e = new El(); e.scrollIntoView = () => { e.shown = true; }; made.push(e); return e; };
@@ -2261,7 +2262,10 @@ globalThis.fetch = async path => ({ status: 200, ok: true, headers: { get: () =>
   $("dot-color").fire("change");
   out.recolored = order();
   const item = id => made.find(e => e.id === "place-" + id);
-  drawn.filter(m => m.look.className === "my-place")[1].click();
+  const rings = drawn.filter(m => m.look.className === "my-place");
+  out.seen_through = rings.map(m => m.look.fillOpacity);
+  out.boxes = rings.map(m => [m.box.textContent].concat(m.box.children.map(c => c.textContent)));
+  rings[1].click();
   out.open = [1, 2].map(id => [item(id).open, !!item(id).shown]);
   console.log(JSON.stringify(out));
 })();
@@ -2271,6 +2275,13 @@ globalThis.fetch = async path => ({ status: 200, ok: true, headers: { get: () =>
     assert seen["order"] == ["obs-dot r5"] * 2 + ["my-place"] * 2
     assert seen["recolored"] == seen["order"]
     assert seen["open"] == [[False, False], [True, True]]
+    # The dot under a ring shows through it, and its reports are in the ring's
+    # pop-up, under the place's own name.
+    assert seen["seen_through"] == [0, 0]
+    here, elsewhere = seen["boxes"]
+    assert here[1:3] == ["Place 1", "1 report, 1 with aurora"]
+    assert here[-1] == "See it"
+    assert elsewhere == ["Place 2"]
 
 
 def test_the_page_stops_the_emails_only_when_the_button_is_pressed():
