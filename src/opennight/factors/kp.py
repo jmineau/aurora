@@ -145,19 +145,19 @@ _ARCHIVE_URL = "https://kp.gfz-potsdam.de/app/json/"
 
 
 def _select_kp(payload: dict, when: dt.datetime) -> float | None:
-    """Pick the 3-hour Kp interval containing *when* from a GFZ JSON response."""
-    times = payload.get("datetime", [])
-    values = payload.get("Kp", [])
-    target = when.strftime("%Y-%m-%dT%H:%M:%SZ")
-    chosen = None
-    for t, v in zip(times, values, strict=False):
-        if t <= target:
-            chosen = v
-        else:
-            break
-    if chosen is None and values:
-        chosen = values[0]
-    return float(chosen) if chosen is not None else None
+    """
+    Return the Kp of the 3-hour block of UTC that contains *when* in a GFZ answer.
+
+    None when the answer has no such block.  Kp is an index of one block: in a
+    storm it moves by several units from one to the next, so the value of
+    another block says nothing about this one, and the caller waits for the
+    archive instead (``backfill.link_pending``).
+    """
+    for t, v in zip(payload.get("datetime", []), payload.get("Kp", []), strict=False):
+        start = dt.datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ")
+        if start <= when < start + dt.timedelta(hours=3):
+            return float(v) if v is not None else None
+    return None
 
 
 async def fetch_kp_archive(
