@@ -98,8 +98,8 @@ The page and its model: [Meteor showers](meteors.md).
 - [ ] **Alerts** for a shower's peak night at a subscriber's place. The alert
   text says "aurora" today and the threshold is an aurora score, so this needs
   its own text and its own setting.
-- [ ] **Browser check.** The page was written without a browser: the chart, the
-  phone layout and a screen reader are untried.
+- [ ] **Browser check.** The chart and the list were looked at in Firefox, at the
+  width of a computer and of a phone. A real phone and a screen reader are untried.
 - [ ] **No check against counts.** The rates were never compared with what
   observers reported for a place and night (the IMO's visual database has
   such counts).
@@ -133,7 +133,8 @@ The page and its model: [Meteor showers](meteors.md).
   - [ ] No refraction, and Saturn's rings are left out of its brightness.
   - [ ] The date is not in the page's address, and the page starts empty for a
     visitor without a place.
-  - [ ] Names on the chart can overlap.
+  - [ ] A name that has no room on the chart is left out, on a phone sometimes
+    a well-known one such as Orion.
 
 ## Channels
 
@@ -400,4 +401,6 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The map page says to look toward the equator when the best aurora is on that side, tells the time of a check at the place, and draws the elevation and terrain layers half a cell further west, where their cells are; a new report is answered with no body (#148).
 - Every alert email has a link, and the headers for a mail program's own button, that stop the emails without signing in (#149).
 - The map is no longer blank after a restart: the server keeps the map it had when it stopped and shows it until the first build is done (#150).
+- The night chart of the meteor page has a named row and a scale of its own for the rate, the heights and the cloud cover, and the year's showers are one list on one scale (#151).
+- Names on the sky chart no longer cover each other and keep a readable size on a phone, and the text beside it is a short list and tables (#152).
 - A reply to an alert still counts after its member paused or stopped the alerts, a reply that changes a report corrects its shared photo at once, an archived Kp is only that of its own 3-hour block, hours without a connection no longer use up the day's public searches, and the map's layers are drawn at the middle of each row of pixels (#155).

@@ -40,7 +40,14 @@
     return Math.abs(lat).toFixed(1) + "°" + (lat < 0 ? "S" : "N") + ", " + Math.abs(lon).toFixed(1) + "°" + (lon < 0 ? "W" : "E");
   }
   function where(alt, az) { return Math.round(alt) + "° up in the " + math.compass(az); }
-  function magnitude(m) { return "magnitude " + m.toFixed(1).replace("-", "−"); }
+  function number(m) { return m.toFixed(1).replace("-", "−"); }
+  function magnitude(m) { return "magnitude " + number(m); }
+  // A table row: a name, its brightness and where to look.
+  function row(name, what, alt, az) {
+    var tr = el("tr");
+    [name, what, where(alt, az)].forEach(function (text) { tr.appendChild(el("td", null, text)); });
+    return tr;
+  }
 
   var state = {
     place: null,     // { lat, lon, label }
@@ -60,8 +67,10 @@
   svg("circle", { r: R }, clip);
   svg("circle", { r: R, "class": "dome" }, chart);
   [30, 60].forEach(function (alt) { svg("circle", { r: (90 - alt) / 90 * R, "class": "ring" }, chart); });
+  var points = [];        // the boxes of the four letters, which labels keep clear of
   [["N", 0], ["E", 90], ["S", 180], ["W", 270]].forEach(function (p) {
     var at = math.xy(-6.5, p[1], R);
+    points.push([at[0], at[1], 9, 9]);
     svg("text", { x: at[0], y: at[1], "class": "point" }, chart, p[0]);
   });
   var layers = {};
@@ -87,7 +96,12 @@
     catalog.figures.forEach(function (f) {
       f.segments = f[1].map(function () { return svg("line", { "class": "figure" }, layers.lines); });
       f.label = svg("text", { "class": "figure-name" }, layers.names, f[0]);
+      f.brightest = Math.min.apply(null, f[1].map(function (pair) {
+        return Math.min(catalog.stars[pair[0]][2], catalog.stars[pair[1]][2]);
+      }));
     });
+    // The order in which names get their place on the chart: the brightest first.
+    catalog.figures.sort(function (a, b) { return a.brightest - b.brightest; });
   }
 
   function buildBodies(data) {
@@ -116,16 +130,31 @@
     }
   }
 
-  function draw() {
+  // A label for placeLabels.  Text has the same size on the screen however large
+  // the chart is, so its width in pixels is measured once.
+  function label(node, x, y, gap, scale) {
+    if (!node.pixels) {
+      show(node, true);
+      node.pixels = node.getComputedTextLength() * scale;
+    }
+    return { node: node, x: x, y: y, w: (node.pixels + 4) / scale, h: 16 / scale, gap: gap };
+  }
+
+  function draw(e) {
     var data = state.data, catalog = state.catalog;
     if (!data || !catalog) return;
     var i = +$("time").value, step = data.steps[i], lat = data.lat;
     var limit = $("dark").checked ? step.limit_dark : step.limit;
     var withLines = $("lines").checked;
     var spots = state.spots = [];
-    // What a tap said was of another time.
-    if (!ring.hasAttribute("display")) $("pick").textContent = "Tap a star or a planet for its name.";
-    show(ring, false);
+    var scale = chart.getScreenCTM().a;   // pixels to one unit of the chart
+    chart.style.setProperty("--pixel", 1 / scale + "px");
+    var taken = points.slice(), starLabels = [], figureLabels = [], bodyLabels = [];
+    // What a tap said was of another time.  Not after a resize, which a phone sends as it scrolls.
+    if (!e || e.type !== "resize") {
+      if (!ring.hasAttribute("display")) $("pick").textContent = "Tap a star or a planet for its name.";
+      show(ring, false);
+    }
 
     // Stars: gone below the horizon, faint when the sky is too bright for them.
     var at = state.stars.map(function (s) {
@@ -136,15 +165,16 @@
     catalog.stars.forEach(function (s, k) {
       var p = at[k], dot = catalog.dots[k], seen = s[2] <= limit;
       show(dot, p.alt > 0);
-      if (catalog.labels[k]) show(catalog.labels[k], p.alt > 0 && seen);
       if (p.alt <= 0) return;
       dot.setAttribute("cx", p.xy[0].toFixed(1));
       dot.setAttribute("cy", p.xy[1].toFixed(1));
       dot.setAttribute("class", seen ? "star" : "star faint");
       if (catalog.labels[k]) {
-        catalog.labels[k].setAttribute("x", (p.xy[0] + 3.5).toFixed(1));
-        catalog.labels[k].setAttribute("y", (p.xy[1] - 2).toFixed(1));
-        if (seen) named.push(s[3] + " (" + where(p.alt, p.az) + ")");
+        taken.push([p.xy[0], p.xy[1], 4, 4]);
+        if (seen) {
+          starLabels.push(label(catalog.labels[k], p.xy[0], p.xy[1], 3, scale));
+          named.push(row(s[3], number(s[2]), p.alt, p.az));
+        }
       }
       spots.push({
         x: p.xy[0], y: p.xy[1],
@@ -185,29 +215,42 @@
       var alt = Math.atan2(sz, Math.sqrt(sx * sx + sy * sy)) * 180 / Math.PI;
       var az = (Math.atan2(sx, sy) * 180 / Math.PI + 360) % 360;
       var mid = math.xy(alt, az, R);
-      show(f.label, withLines && alt > 12);
-      f.label.setAttribute("x", mid[0].toFixed(1));
-      f.label.setAttribute("y", mid[1].toFixed(1));
-      if (alt > 12) figures.push(f[0]);
+      if (alt <= 12) return;
+      if (withLines) figureLabels.push(label(f.label, mid[0], mid[1], 0, scale));
+      figures.push(f[0]);
     });
 
     // The moon and the planets.
-    var list = [];
+    var list = [], down = [];
     bodies.forEach(function (b, k) {
       var alt = step.alt[k], az = step.az[k], p = math.xy(alt, az, R);
       var seen = k === 0 || data.magnitudes[k] <= limit;
       show(b.g, alt > 0);
-      show(b.label, alt > 0);
       var turn = k === 0 ? " rotate(" + math.sunward(alt, az, step.sun_alt, step.sun_az, R).toFixed(0) + ")" : "";
       b.g.setAttribute("transform", "translate(" + p[0].toFixed(1) + " " + p[1].toFixed(1) + ")" + turn);
       b.g.setAttribute("class", seen ? "" : "faint");
-      b.label.setAttribute("x", (p[0] + (k === 0 ? 6 : 4)).toFixed(1));
-      b.label.setAttribute("y", (p[1] - 2.5).toFixed(1));
-      var what = k === 0 ? Math.round(data.moon_lit * 100) + "% lit" : magnitude(data.magnitudes[k]);
-      var text = b.name + ": " + what + ", " +
-        (alt > 0 ? where(alt, az) + (seen ? "" : ", too faint for this sky at this time") : "below the horizon");
-      list.push(text);
-      if (alt > 0) spots.push({ x: p[0], y: p[1], text: text + ".", body: true });
+      if (alt <= 0) { down.push(b.name); return; }
+      var size = k === 0 ? 4.5 : 2.6;
+      taken.push([p[0], p[1], 2 * size, 2 * size]);
+      bodyLabels.push(label(b.label, p[0], p[1], size + 1, scale));
+      var lit = Math.round(data.moon_lit * 100) + "% lit";
+      list.push(row(b.name, k === 0 ? lit : number(data.magnitudes[k]) + (seen ? "" : ", too faint now"), alt, az));
+      spots.push({
+        x: p[0], y: p[1], body: true,
+        text: b.name + ": " + (k === 0 ? lit : magnitude(data.magnitudes[k])) + ", " + where(alt, az) +
+          (seen ? "" : ", too faint for this sky at this time") + "."
+      });
+    });
+
+    // The names, where there is room: planets first, then stars, then constellations.
+    catalog.labels.concat(bodies.map(function (b) { return b.label; }), catalog.figures.map(function (f) { return f.label; }))
+      .forEach(function (node) { if (node) show(node, false); });
+    var labels = bodyLabels.concat(starLabels, figureLabels);
+    math.placeLabels(labels, taken, 112).forEach(function (place, k) {
+      if (!place) return;
+      show(labels[k].node, true);
+      labels[k].node.setAttribute("x", place[0].toFixed(1));
+      labels[k].node.setAttribute("y", place[1].toFixed(1));
     });
 
     // Where aurora shows first: low toward the magnetic pole.
@@ -226,21 +269,27 @@
     $("clock").textContent = clock(ms);
     $("time").setAttribute("aria-valuetext", clock(ms));
     $("time").style.setProperty("--at", (i - $("time").min) / Math.max(1, $("time").max - $("time").min) * 100 + "%");
-    $("seeing").textContent = (step.sun_alt >= 0 ? "The sun is up. " : (step.sun_alt > -18 ? "Twilight. " : "") +
-      "Faintest star here: " + magnitude(step.limit) + ", about " + step.stars.toLocaleString() + " stars in reach. " +
-      "From a dark place: " + magnitude(step.limit_dark) + ", about " + step.stars_dark.toLocaleString() + ". ") +
-      (data.bortle_mapped ? "Light pollution here is Bortle " + Math.round(data.bortle) + " of 9."
-        : "This server has no light pollution map, so a rural sky is assumed.");
-    var cloud = state.cloud.place === state.shown ? state.cloud.hours[Math.floor(ms / 3600000) * 3600000] : undefined;
-    $("cloud").textContent = cloud === undefined ? "" : "Cloud forecast for this hour: " + cloud + "%.";
-    var up = $("up");
-    up.textContent = "";
-    list.forEach(function (text) { up.appendChild(el("li", null, text)); });
-    up.appendChild(el("li", null, "Bright stars: " + (named.length ? named.join(", ") : "none") + "."));
-    up.appendChild(el("li", null, "Constellations: " + (figures.length ? figures.join(", ") : "none") + "."));
-    if (data.aurora_az !== null) {
-      up.appendChild(el("li", null, "If there is aurora, it shows first low in the " + math.compass(data.aurora_az) + "."));
+    var sunUp = step.sun_alt >= 0, facts = $("seeing");
+    facts.textContent = "";
+    function fact(name, value) { facts.appendChild(el("dt", null, name)); facts.appendChild(el("dd", null, value)); }
+    if (step.sun_alt > -18) fact("Sun", sunUp ? "up" : "down, twilight");
+    if (!sunUp) {
+      fact("Faintest star here", magnitude(step.limit) + ", about " + step.stars.toLocaleString() + " stars");
+      fact("From a dark place", magnitude(step.limit_dark) + ", about " + step.stars_dark.toLocaleString() + " stars");
     }
+    fact("Light pollution", data.bortle_mapped ? "Bortle " + Math.round(data.bortle) + " of 9"
+      : "no map on this server: a rural sky is assumed");
+    var cloud = state.cloud.place === state.shown ? state.cloud.hours[Math.floor(ms / 3600000) * 3600000] : undefined;
+    if (cloud !== undefined) fact("Cloud forecast", cloud + "% this hour");
+    if (data.aurora_az !== null) fact("Aurora, if any", "shows first low in the " + math.compass(data.aurora_az));
+    $("up").replaceChildren.apply($("up"), list);
+    $("up-table").hidden = !list.length;
+    $("down").textContent = down.length ? "Below the horizon: " + down.join(", ") + "." : "";
+    $("bright").replaceChildren.apply($("bright"), named);
+    $("bright-count").textContent = named.length;
+    $("bright-box").hidden = !named.length;
+    $("figures").textContent = figures.sort().join(", ");
+    $("figures-count").textContent = figures.length;
   }
 
   // ── A tap names the nearest thing ──────────────────────────────────────────
@@ -331,6 +380,7 @@
 
   // ── Controls ───────────────────────────────────────────────────────────────
   $("time").addEventListener("input", draw);
+  window.addEventListener("resize", draw);   // the names keep their size, so another number of them fits
   $("lines").addEventListener("change", draw);
   $("dark").addEventListener("change", draw);
   $("date").addEventListener("change", function () { if ($("date").checkValidity() && state.place) load($("date").value); });

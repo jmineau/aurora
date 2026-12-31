@@ -1,6 +1,6 @@
 /* The sky chart page, on top of style.css. */
 .sky { max-width: 1300px; }
-.sky-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 28px; }
+.sky-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 28px; margin-bottom: 16px; }
 @media (min-width: 900px) { .sky-layout { grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); align-items: start; } }
 .sky-chart { margin: 0; }
 /* The whole chart stays in the window, so that the slider under it is in reach. */
@@ -8,8 +8,12 @@
 .sky-chart p { margin: 6px 0 0; }
 #pick { min-height: 1.4em; }
 .sky-side h2 { margin: 0 0 10px; font-size: 20px; overflow-wrap: anywhere; }
-.sky-side ul { margin: 0; padding-left: 20px; }
-.sky-side li { margin-bottom: 4px; }
+.sky-side dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0 0 20px; font-size: 14px; }
+.sky-side dt { color: var(--text-2); }
+.sky-side dd { margin: 0; }
+.sky-side table { font-size: 14px; }
+.sky-side th:first-child, .sky-side td:first-child { padding-left: 0; }
+.sky-side details { margin-top: 12px; font-size: 14px; }
 .sky-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 12px; font-size: 14px; }
 .sky-controls .check { display: flex; align-items: center; gap: 6px; min-height: 34px; }
 .sky-controls input[type="date"] {
@@ -36,14 +40,16 @@
 /* The chart.  Its units are its own: the horizon is a circle of radius 100. */
 #chart .dome { fill: #0b0d11; stroke: var(--border); stroke-width: 1; }
 #chart .ring { fill: none; stroke: var(--border); stroke-width: .4; stroke-dasharray: 1.5 3; }
-#chart text { font-family: inherit; fill: var(--text-2); pointer-events: none; }
-#chart .point { font-size: 9px; font-weight: 600; text-anchor: middle; dominant-baseline: central; fill: var(--text); }
+#chart text { font-family: inherit; fill: var(--text-2); pointer-events: none; text-anchor: middle; dominant-baseline: central; }
+#chart .point { font-size: 9px; font-weight: 600; fill: var(--text); }
 #chart .star { fill: var(--text); }
 #chart .faint { opacity: .16; }
 #chart .faint-stars { fill: none; stroke: var(--text); stroke-linecap: round; }
 #chart .figure { stroke: var(--accent); stroke-width: .5; stroke-opacity: .5; }
-#chart .figure-name { font-size: 4.6px; text-anchor: middle; letter-spacing: .08em; text-transform: uppercase; fill: var(--accent); fill-opacity: .75; }
-#chart .name { font-size: 5.2px; fill: var(--text); }
+/* Names have the same size on the screen on every chart (sky.js sets --pixel), and an edge that keeps lines and stars off the letters. */
+#chart .name, #chart .figure-name { stroke: #0b0d11; stroke-width: calc(5 * var(--pixel)); stroke-linejoin: round; paint-order: stroke; }
+#chart .name { font-size: calc(13 * var(--pixel)); fill: var(--text); }
+#chart .figure-name { font-size: calc(12 * var(--pixel)); fill: var(--accent); }
 #chart .name.body { font-weight: 600; }
 #chart .aurora { fill: none; stroke: var(--oval); stroke-width: 3; stroke-opacity: .6; stroke-linecap: round; }
 #chart .picked { fill: none; stroke: var(--text); stroke-width: .8; }

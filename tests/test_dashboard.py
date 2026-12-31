@@ -2760,6 +2760,39 @@ def test_the_meteor_page_dates_its_night():
     }
 
 
+def test_the_meteor_page_lists_showers_on_one_scale():
+    """Each had a bar as wide as its own ZHR: 10 an hour looked as good as 150."""
+    js = (common.STATIC_DIR / "meteors.js").read_text()
+    words = js[js.index("  var zone = null;") : js.index("  // ── Tonight")]
+    rows = js[js.index("  // ── Each shower") : js.index("  // ── A place")]
+    seen = _run_node(
+        _ELEMENTS
+        + "var bare = node; node = function () { var n = bare(); n.style = {}; return n; };"
+        + (common.STATIC_DIR / "forecast_time.js").read_text()
+        + words
+        + rows
+        + "function shower(name, zhr, rate, reason) { return { name: name, zhr: zhr,"
+        " active: false, peak: '2027-08-13T08:00:00Z', start: '2027-07-17', end: '2027-08-24',"
+        " peak_reason: reason || null, peak_night: reason ? null : { time: '2027-08-13T10:00:00Z',"
+        " rate: rate, radiant_alt: 50, radiant_az: 40, limit: 'moon', factors: { moon: 0.5,"
+        " activity: 1, radiant: 1, lp: 1, twilight: 1, cloud: 1 }, cloud: null } }; }"
+        "function text(n) { return (n.text || '') + n.kids.map(text).join(''); }"
+        # date, name, bars, count
+        "function told(s) { var line = showerRow(s, 150, null).kids[0].kids;"
+        " return [line[2].kids.map(function (i) { return i.style.width; }), text(line[3])]; }"
+        "console.log(JSON.stringify([told(shower('Geminids', 150, 27)),"
+        " told(shower('Ursids', 15, 0.4)), told(shower('Lyrids', 30, 0, 'radiant')),"
+        " told(shower('Perseids', 75, 0, 'past'))]));"
+    )
+    unit = " meteors an hour under a perfect sky"  # for a screen reader
+    assert seen == [
+        [["100%", "18%"], "about 25 of 150" + unit],
+        [["10%", f"{0.4 / 150 * 100}%"], "under 1 of 15" + unit],
+        [["20%", "0%"], "0 of 30" + unit],
+        [["50%", "0%"], "over"],
+    ]
+
+
 def test_the_installed_app_is_dark(api):
     """Without a manifest Android puts the see-through logo on a white tile."""
     manifest = api.get("/static/manifest.webmanifest").json()

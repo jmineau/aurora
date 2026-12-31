@@ -52,27 +52,23 @@
     <h2 id="tonight-title">Tonight</h2>
     <p class="why" id="tonight-text"></p>
     <div class="chart" id="night-chart"></div>
-    <ul class="key" id="night-key" hidden>
-      <li><i class="k-rate"></i>Meteors an hour</li>
-      <li><i class="k-radiant"></i>Radiant height</li>
-      <li><i class="k-moon"></i>Moon height</li>
-      <li><i class="k-cloud"></i>Cloud</li>
-      <li><i class="k-twilight"></i>Twilight</li>
-    </ul>
+    <p class="fine" id="night-guide" hidden>How to read it: the meteors come from one point in the sky, the radiant.
+    The higher it is, the more of them you see. Moonlight, cloud and twilight take them away.</p>
     <details id="night-details" hidden>
       <summary>Hour by hour</summary>
       <div class="table-wrap"><table>
-        <thead><tr><th>Hour</th><th class="num">Meteors an hour</th><th class="num">Radiant</th><th class="num">Moon</th><th class="num">Cloud</th><th class="num">Faintest star</th></tr></thead>
+        <thead><tr><th>Hour</th><th class="num">Meteors an hour</th><th class="num">Radiant</th><th class="num">Moon</th><th class="num">Cloud cover</th><th class="num">Faintest star</th></tr></thead>
         <tbody id="night-rows"></tbody>
       </table></div>
     </details>
     <p class="fine" id="sky-text"></p>
   </section>
 
-  <section id="showers-sec" aria-labelledby="showers-title" hidden>
+  <section class="box" id="showers-sec" aria-labelledby="showers-title" hidden>
     <h2 id="showers-title">The year's showers</h2>
-    <p class="hint">Meteors an hour at the peak.</p>
-    <div class="columns" id="showers"></div>
+    <p class="hint">The best hour around each shower's next peak, and how many meteors to expect in it. Open a shower for more.</p>
+    <ul class="key"><li><i class="here"></i>Your sky</li><li><i class="zhr"></i>Perfect sky</li></ul>
+    <div id="showers"></div>
   </section>
 
   <details class="box">
