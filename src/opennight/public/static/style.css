@@ -89,13 +89,19 @@ input { accent-color: var(--accent); }
 .btn:disabled { opacity: .55; cursor: default; }
 select { padding: 6px 10px; }
 @media (pointer: coarse) { .btn, .tabs a, select, .x { min-height: 44px; } .x { min-width: 44px; } }
-:is(.btn, .linklike, a, select, input, summary, .spot, .x, .photo-thumb, .photo-patch):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:is(.btn, .linklike, .info, a, select, input, summary, .spot, .x, .photo-thumb, .photo-patch):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* A card over the map. */
 .float { background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); }
 .stat { display: grid; align-content: center; gap: 1px; white-space: nowrap; }
 .stat-label { font-size: 12px; color: var(--text-2); }
 .stat-value { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.15; }
+/* "?" beside a label. What takes the finger is wider than the circle. */
+.info {
+  position: relative; width: 16px; height: 16px; margin-left: 2px; padding: 0; border: 1px solid var(--accent); border-radius: 50%;
+  font: inherit; font-size: 11px; font-weight: 650; line-height: 14px; color: var(--accent); background: none; cursor: pointer;
+}
+.info::after { content: ""; position: absolute; inset: -12px; }
 .stat-note, .updated { font-size: 13px; color: var(--text-2); }
 
 /* ── The map pages: the map fills the window, everything else floats on it ── */
@@ -269,10 +275,17 @@ h3.sec { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
 #storm svg { flex: none; stroke: var(--warn); }
 .banner.error { color: var(--bad); }
 
+/* What each Kp means; the row of the Kp now is marked. */
+.kp-scale { padding: 8px 12px; border-radius: 10px; background: var(--surface-2); font-size: 13px; }
+.kp-scale dt { min-width: 3em; text-align: center; border-radius: 6px; font-weight: 650; }
+.kp-scale .here { background: var(--accent); color: var(--surface); }
+.kp-scale .here + dd::after { content: " · now"; color: var(--accent); }
+
 /* The solar wind: a number and a small chart to a row. */
 .wind { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
-.wind > div { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 8px; align-items: center; margin-bottom: 8px; }
+.wind > div { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 8px; align-items: center; margin-bottom: 14px; }
 .wind .stat { white-space: normal; }
+.wind > div .fine { grid-column: 1 / -1; margin: 0; }
 #wind-key { margin: 8px 0; font-size: 12px; }
 .wind ~ .fine { margin-bottom: 14px; }
 .wind .stat-value { font-size: 20px; }

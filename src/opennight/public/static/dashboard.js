@@ -414,6 +414,11 @@
   function showConditions(c) {
     $("kp").textContent = c.kp.value.toFixed(1);
     $("kp-level").textContent = c.kp.level;
+    $("kp-scale").querySelectorAll("dt").forEach(function (dt) {   // "3–4": the row that Kp now is in
+      var ends = dt.textContent.split("–"), kp = Math.floor(c.kp.value), here = kp >= ends[0] && kp <= ends[ends.length - 1];
+      dt.classList.toggle("here", here);
+      if (here) dt.setAttribute("aria-current", "true"); else dt.removeAttribute("aria-current");
+    });
     var edge = c.ovation.north_edge_lat;
     $("edge").textContent = edge === null ? "–" : Math.round(edge) + "°N";
     $("about-model").textContent = c.calibration.active
@@ -510,6 +515,12 @@
     box.appendChild(tip);
   }
 
+  $("kp-about-open").addEventListener("click", function () {
+    var d = $("kp-about");
+    if (d.showModal) d.showModal(); else d.setAttribute("open", "");
+  });
+  $("kp-about").addEventListener("click", closeOutside);
+
   // The 27-day outlook: one Kp a day, asked for when it is opened.
   $("kp-days-open").addEventListener("click", function () {
     var d = $("kp-days"), list = $("kp-days-list");
@@ -539,20 +550,25 @@
   }
   var WIND = [
     { key: "bz", name: "North–south field (Bz)", unit: "nT", lo: -10, hi: 10, digits: 1,
+      about: "The one to watch. The farther below zero, and the longer it stays there, the better. Hours at −10 or lower can start a storm.",
       word: function (v) { return above(v, [-10, -5, -1, 1], ["strongly south", "south", "slightly south", "near zero", "north"]); } },
     { key: "speed", name: "Speed", unit: "km/s", lo: 0, hi: 800, digits: 0,
+      about: "Faster is better. About 400 is usual; fast streams run from 500 to 800.",
       word: function (v) { return above(v, [350, 500, 700], ["slow", "typical", "fast", "very fast"]); } },
     { key: "density", name: "Density", unit: "per cm³", lo: 0, hi: 10, digits: 0,
+      about: "Denser pushes harder on Earth's field. It matters less than the field and the speed.",
       word: function (v) { return above(v, [3, 10], ["thin", "typical", "dense"]); } },
     { key: "power", name: "Aurora power, north", unit: "GW", lo: 0, hi: 60, digits: 0,
+      about: "The result: NOAA's estimate of the energy going into the whole northern aurora. Higher is brighter and wider.",
       word: function (v) { return above(v, [20, 50, 100], ["low", "moderate", "high", "very high"]); } }
   ];
+  // The word for the field: what it means, in the pop-up and under the number in the bar.
   var FEEDS = {
-    "strongly south": "The field points strongly south, which feeds the aurora a lot.",
-    "south": "The field points south, which feeds the aurora.",
-    "slightly south": "The field points slightly south, which feeds the aurora a little.",
-    "near zero": "The field points neither way, so less feeds the aurora.",
-    "north": "The field points north, so less feeds the aurora."
+    "strongly south": ["The field points strongly south, which feeds the aurora a lot.", "helps a lot"],
+    "south": ["The field points south, which feeds the aurora.", "helps aurora"],
+    "slightly south": ["The field points slightly south, which feeds the aurora a little.", "helps a little"],
+    "near zero": ["The field points neither way, so less feeds the aurora.", "not helping"],
+    "north": ["The field points north, so less feeds the aurora.", "not helping"]
   };
 
   function signed(q, v) {
@@ -573,9 +589,9 @@
     state.wind = w.steps;
     var last = w.steps[w.steps.length - 1], word = WIND[0].word(last.bz);
     $("bz").textContent = "Bz " + signed(WIND[0], last.bz);
-    $("bz-note").textContent = word;
+    $("bz-note").textContent = FEEDS[word][1];
     var hours = Math.round(w.steps.filter(function (s) { return s.bz !== null && s.bz <= -1; }).length / 12);
-    var said = FEEDS[word] + " It can turn within minutes." +
+    var said = "Now: " + FEEDS[word][0].replace("The", "the") + " It can turn within minutes." +
       (hours ? " It pointed south for about " + hours + " of the last 6 hours." : "");
     if ($("wind-now").textContent !== said) $("wind-now").textContent = said;   // read aloud on a change
     // 1.5 million km at the wind's speed, to 5 minutes.
@@ -602,6 +618,8 @@
       stat.appendChild(el("span", "stat-note", fresh ? q.word(end[q.key]) : "no data"));
       row.appendChild(stat);
       row.appendChild(chart);
+      var south = fresh && q.key === "power" && end.power_south;
+      row.appendChild(el("p", "fine", q.about + (south ? " The southern aurora gets " + Math.round(south) + " GW." : "")));
       box.appendChild(row);
       windChart(chart, q, known, i === WIND.length - 1);
     });
@@ -680,11 +698,13 @@
     box.appendChild(tip);
   }
 
-  $("wind-open").addEventListener("click", function () {
+  function openWind() {
     var d = $("wind");
     if (d.showModal) d.showModal(); else d.setAttribute("open", "");
     drawWind();   // now that it has a width
-  });
+  }
+  $("wind-open").addEventListener("click", openWind);
+  $("wind-about-open").addEventListener("click", openWind);
   $("wind").addEventListener("click", closeOutside);
 
   // ── NOAA's storm watch ─────────────────────────────────────────────────────

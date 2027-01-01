@@ -57,6 +57,7 @@ class WindStep:
     speed: float | None  # km/s
     density: float | None  # protons per cm3
     power: float | None  # OVATION's northern hemispheric power, GW
+    power_south: float | None  # and the southern
 
 
 @dataclass(frozen=True)
@@ -99,9 +100,10 @@ def _parse_wind(mag: bytes, wind: bytes, power: str) -> list[WindStep]:
     # "2026-12-31_06:10    2026-12-31_06:57      16      15": observed, valid, north, south
     for line in power.splitlines():
         if line[:1].isdigit():
-            observed, _, north, _ = line.split()
-            if north[0].isdigit():  # "n/a" is missing data
-                add(observed.replace("_", "T"), "power", float(north))
+            observed, _, north, south = line.split()
+            for name, gw in (("power", north), ("power_south", south)):
+                if gw[0].isdigit():  # "n/a" is missing data
+                    add(observed.replace("_", "T"), name, float(gw))
 
     newest = max((t for t, v in values.items() if "bz" in v), default=None)
     if newest is None:
@@ -118,6 +120,7 @@ def _parse_wind(mag: bytes, wind: bytes, power: str) -> list[WindStep]:
             speed=mean(t, "speed"),
             density=mean(t, "density"),
             power=mean(t, "power"),
+            power_south=mean(t, "power_south"),
         )
         for t in sorted(values)
         if newest - _HISTORY <= t <= newest

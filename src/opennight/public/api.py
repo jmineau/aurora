@@ -298,6 +298,8 @@ class WindStepOut(BaseModel):
     """Protons per cm3."""
     power: float | None
     """OVATION's hemispheric power in the north, GW."""
+    power_south: float | None
+    """The same in the south, GW."""
 
 
 class SolarWindOut(BaseModel):

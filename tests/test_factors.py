@@ -691,8 +691,10 @@ class TestSolarWind:
         steps = solar_wind._parse_wind(feed, feed, power)
         at = dt.datetime(2026, 12, 31, 6, 0, tzinfo=dt.UTC)
         assert steps == [
-            solar_wind.WindStep(at, 2.0, 500.0, 3.0, 19.0),
-            solar_wind.WindStep(at + dt.timedelta(minutes=5), -4.0, 500.0, 3.0, None),
+            solar_wind.WindStep(at, 2.0, 500.0, 3.0, 19.0, 17.0),
+            solar_wind.WindStep(
+                at + dt.timedelta(minutes=5), -4.0, 500.0, 3.0, None, None
+            ),
         ]
 
     async def test_a_feed_that_stopped_is_an_error(self, monkeypatch):
@@ -706,7 +708,7 @@ class TestSolarWind:
 
     async def test_a_failed_refresh_keeps_the_last_wind(self, monkeypatch):
         now = dt.datetime.now(dt.UTC)
-        held = [solar_wind.WindStep(now, -4.0, 500.0, 3.0, 19.0)]
+        held = [solar_wind.WindStep(now, -4.0, 500.0, 3.0, 19.0, 17.0)]
         monkeypatch.setattr(solar_wind, "_cache", (held, now))
         asked = []
         async with httpx.AsyncClient(transport=_failing(asked, (503, b""))) as client:
