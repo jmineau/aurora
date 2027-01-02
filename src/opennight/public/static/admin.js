@@ -53,9 +53,27 @@
     target.appendChild(t);
   }
 
+  // What became of a send: a pill, and beside a failed one the reason.
+  function sendState(r) {
+    var kinds = { sent: "good", collected: "off", failed: "warn" };
+    if (!r.delivery_status) return "–";
+    var box = el("span");
+    box.appendChild(pill(r.delivery_status === "collected" ? "collect-only" : r.delivery_status,
+      kinds[r.delivery_status] || "off"));
+    // The notification that went with a mail: "shown" is the phone's own word for it.
+    if (r.push) {
+      box.appendChild(document.createTextNode(" "));
+      box.appendChild(pill("notification " + r.push, r.push === "shown" ? "good" : "off"));
+    }
+    if (r.delivery_error) box.appendChild(document.createTextNode(" " + r.delivery_error));
+    return box;
+  }
+
   var alertColumns = [
     { label: "Checked", get: function (r) { return when(r.checked_at); } },
     { label: "Location", get: function (r) { return r.address || "–"; } },
+    { label: "To", get: function (r) { return r.recipient ? r.channel + " " + r.recipient : "–"; } },
+    { label: "Send", cls: "wrap", get: sendState },
     { label: "Score", cls: "num", get: function (r) { return num(r.visibility_score, 1); } },
     { label: "Kp", cls: "num", get: function (r) { return num(r.kp_index, 1); } },
     { label: "Aurora %", cls: "num", get: function (r) { return num(r.ovation_prob); } },
@@ -133,8 +151,9 @@
 
     table($("channels"), [
       { label: "Channel", get: function (r) { return r.channel; } },
-      { label: "Status", get: function (r) { return r.sending ? pill("sending", "good") : pill("collect-only", "warn"); } },
-      { label: "Active subscriptions", cls: "num", get: function (r) { return String(r.active_subscriptions); } }
+      { label: "Status", get: function (r) { return r.sending ? pill("sending", "good") : r.channel === "push" ? pill("off", "off") : pill("collect-only", "warn"); } },
+      // No subscription names "push": its row counts the phones it reaches.
+      { label: "Active subscriptions", cls: "num", get: function (r) { return r.devices === null ? String(r.active_subscriptions) : r.devices + (r.devices === 1 ? " device" : " devices"); } }
     ], d.channels, "No channels.");
 
     table($("subscriptions"), [

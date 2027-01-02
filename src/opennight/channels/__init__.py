@@ -17,11 +17,16 @@ owns these things about its channel:
 Adding a channel means writing one class with those members in its own module
 (``sms.py``, ``inreach.py``, ``email.py``) and adding it to ``_REGISTRY``;
 the call site, the ``Subscription`` model, ``/subscribe`` and ``/health`` pick it
-up from there.  Only email uses ``subject`` and ``stop_url``.
+up from there.  Only email uses ``stop_url``; email and ``push`` use ``subject``.
+
+``push.py`` (notifications from the site) is the one channel no subscription
+names: its devices belong to an email member, and the check loop sends an
+alert for that member's place to them first and then as the email.
 
 Failures: ``deliver()`` never raises.  It logs at ERROR and, if ``NTFY_URL`` is
 set, POSTs a one-line notice there, so a broken channel is noticed without a
-retry loop.
+retry loop.  The log line, the notice and the ``Delivery`` it returns name the
+recipient masked.
 
 ``inbox.py`` is the other direction: the mailbox that reads the replies.
 """
@@ -29,6 +34,7 @@ retry loop.
 from __future__ import annotations
 
 import logging
+import traceback
 from dataclasses import dataclass
 
 import httpx
@@ -36,6 +42,7 @@ import httpx
 from opennight.channels.base import Notifier, NotifierError
 from opennight.channels.email import EmailNotifier
 from opennight.channels.inreach import InReachNotifier, extract_token, normalize_token
+from opennight.channels.push import PushNotifier
 from opennight.channels.sms import TwilioSmsNotifier
 from opennight.config import settings
 from opennight.messages import NAME
@@ -48,6 +55,7 @@ __all__ = [
     "InReachNotifier",
     "Notifier",
     "NotifierError",
+    "PushNotifier",
     "TwilioSmsNotifier",
     "deliver",
     "enabled_channels",
@@ -84,7 +92,8 @@ def mask_recipient(recipient: str) -> str:
 # ── Registry ──────────────────────────────────────────────────────────────────
 
 _REGISTRY: dict[str, Notifier] = {
-    n.channel: n for n in (TwilioSmsNotifier(), InReachNotifier(), EmailNotifier())
+    n.channel: n
+    for n in (TwilioSmsNotifier(), InReachNotifier(), EmailNotifier(), PushNotifier())
 }
 CHANNELS: tuple[str, ...] = tuple(_REGISTRY)
 DEFAULT_CHANNEL = TwilioSmsNotifier.channel
@@ -105,7 +114,7 @@ def normalize_recipient(channel: str, recipient: str) -> str:
 
 
 def enabled_channels() -> dict[str, bool]:
-    """{channel: really sends?} for /health.  False means collect-only."""
+    """{channel: really sends?} for /health.  False means collect-only; for "push", off."""
     return {ch: get_notifier(ch).enabled for ch in CHANNELS}
 
 
@@ -114,19 +123,38 @@ def enabled_channels() -> dict[str, bool]:
 
 @dataclass(frozen=True)
 class Delivery:
+    """What became of one send.  *error* has the recipient masked."""
+
     ok: bool
     message_id: str | None = None
     error: str | None = None
+    push_key: str | None = None
+    """The one-time key of the notification that went with an email alert (cycle.py)."""
+
+    @property
+    def status(self) -> str:
+        """``AlertLog.delivery_status``: "sent", "collected" (collect-only) or "failed"."""
+        if not self.ok:
+            return "failed"
+        return "sent" if self.message_id else "collected"
 
 
 def deliver(
-    channel: str, recipient: str, subject: str, body: str, stop_url: str | None = None
+    channel: str,
+    recipient: str,
+    subject: str,
+    body: str,
+    stop_url: str | None = None,
+    *,
+    notice: bool = True,
 ) -> Delivery:
     """
     Send through *channel*'s notifier.  Never raises; failures are reported.
 
     ``ok`` is True for a real send and for a collect-only log (message_id None).
     A POST to *stop_url* stops these alerts; the channel may offer it.
+    *notice* off keeps a failure in the log and away from ``NTFY_URL``: for a
+    send that is not the alert itself (the notification beside a mail that went).
     """
     notifier = get_notifier(channel)
     try:
@@ -135,15 +163,22 @@ def deliver(
         )
     except Exception as exc:
         who = mask_recipient(recipient)
-        log.error(
-            "Alert via %s to %s failed: %s", channel, recipient, exc, exc_info=True
-        )
-        # The provider's own text often names the recipient too.
+        # The provider's own text often names the recipient too, and the
+        # traceback repeats that text.
         reason = str(exc).replace(recipient, who)
-        notify_failure(
-            f"{NAME}: {channel} alert to {who} failed: {reason}. Check the server log."
+        log.error(
+            "Alert via %s to %s failed: %s\n%s",
+            channel,
+            who,
+            reason,
+            "".join(traceback.format_exception(exc)).replace(recipient, who),
         )
-        return Delivery(ok=False, error=str(exc))
+        if notice:
+            notify_failure(
+                f"{NAME}: {channel} alert to {who} failed: {reason}. "
+                "Check the server log."
+            )
+        return Delivery(ok=False, error=reason)
 
 
 def notify_failure(line: str) -> None:

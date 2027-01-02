@@ -132,8 +132,15 @@ async def lifespan(app: FastAPI):
             cal.n_samples,
             cal.n_positive,
         )
+    if settings.twilio_account_sid and not settings.sms_enabled:
+        log.warning(
+            "TWILIO_FROM_NUMBER is not a phone number like +12125551234: "
+            "no text can be sent from it."
+        )
     for channel, enabled in channels.enabled_channels().items():
-        if not enabled:
+        # Not for notifications from the site: without their keys nothing is
+        # logged in their place, the alert goes as the email alone.
+        if not enabled and channel != channels.PushNotifier.channel:
             log.warning(
                 "Channel %r not configured – collect-only: alerts are logged, not sent.",
                 channel,
@@ -175,13 +182,19 @@ _PHOTO_PATH = re.compile(r"/api/member/observations/\d+/photo")
 
 
 class BodyLimit:
-    """Answer 413 once a request's body passes ``_BODY_BYTES``, however it is sent."""
+    """Answer 413 once a body that is read passes ``_BODY_BYTES``, however it is sent."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or _PHOTO_PATH.fullmatch(scope["path"]):
+        # No GET here takes a body, and a file answer reads on to see the client
+        # leave: a 413 raised from there would cut the file off.
+        if (
+            scope["type"] != "http"
+            or scope["method"] in ("GET", "HEAD")
+            or _PHOTO_PATH.fullmatch(scope["path"])
+        ):
             await self.app(scope, receive, send)
             return
         seen = 0

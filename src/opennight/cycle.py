@@ -4,7 +4,9 @@ The check cycle: score every subscription, decide who is alerted, send, log.
 The scheduler (``main.py``) runs ``check_all_subscriptions`` every
 CHECK_INTERVAL_MINUTES.  An alert goes out when a subscription's score meets its
 threshold AND its cooldown has elapsed, through its channel
-(``channels.deliver``: Twilio SMS, email or Garmin inReach).  A recipient with
+(``channels.deliver``: Twilio SMS, email or Garmin inReach).  An email member
+who turned notifications on gets it on their phones first, then as the email
+(``channels/push.py``).  A recipient with
 several subscriptions gets at most one alert per RECIPIENT_ALERT_GAP_HOURS, for
 the best-scoring location.  A subscription with ``max_drive_minutes`` also
 scores nearby sites and alerts on one that is worth the drive (``reach.py``).
@@ -30,6 +32,7 @@ from opennight.config import settings
 from opennight.db import (
     AlertLog,
     Observation,
+    PushDevice,
     Recipient,
     Subscription,
     get_db,
@@ -44,12 +47,19 @@ checker = AuroraChecker()
 # How long after someone saw the aurora others nearby are still told.
 _SIGHTING_AGE = dt.timedelta(hours=1)
 # What subscribers said themselves: not the JSON API, which can be open, nor an import.
-_REPLIES = ("email_reply", "sms_reply", "inreach_reply")
+_REPLIES = ("email_reply", "sms_reply", "inreach_reply", "push_reply")
 _SIGHTING_SOURCES = (*_REPLIES, "member_page")
 # The darkness from which it is worth sending someone out: the sun 9 degrees down.
 _DARK = 0.5
 # From this much cloud on the sight line, percent, a sighting elsewhere is no use.
 _OVERCAST = 80.0
+# After this many checks in a row that scored no place at all (NOAA down, say),
+# the host is told once, and once more when a check scores again.
+_UNSCORED_CHECKS = 3
+# Kept in memory: a restart starts the count again.
+_unscored = 0
+# As much of a failed send's reason as a snapshot keeps.
+_ERROR_CHARS = 200
 
 
 @dataclass
@@ -161,6 +171,8 @@ async def check_all_subscriptions() -> None:
                     "Error processing subscription id=%d (%s)", sub.id, sub.address
                 )
 
+        await _watch_scoring(len(subs), len(scored))
+
         sightings = _recent_sightings(db, utcnow())
         for entry in scored:
             if not entry.qualifies:
@@ -186,7 +198,7 @@ async def check_all_subscriptions() -> None:
                     else "",
                 )
 
-                sent = False
+                delivery = None
                 if should_alert:
                     # Cooldown starts on every attempt, failed or not: a failure
                     # is reported (log + ntfy), never retried each cycle, since an
@@ -196,6 +208,7 @@ async def check_all_subscriptions() -> None:
                     # during the send) would go out again at the next check.
                     sub.last_alerted_at = utcnow()
                     stop_url = _stop_url(db, sub)
+                    notify = _notifies(db, sub)
                     db.commit()
                     # The commit emptied the rows.  Read them again here, or
                     # the worker thread that names a reach site would, and
@@ -203,20 +216,28 @@ async def check_all_subscriptions() -> None:
                     db.refresh(sub)
                     if pick is not None:
                         db.refresh(pick.site)
-                    sent = (
-                        await _send_alert(
-                            sub, result.to_dict(), pick, entry.seen_km, stop_url
-                        )
-                    ).ok
+                    delivery = await _send_alert(
+                        sub, result.to_dict(), pick, entry.seen_km, stop_url, notify
+                    )
+                sent = delivery is not None and delivery.ok
 
                 # The home snapshot is logged every cycle.  ``alerted`` marks the
                 # snapshot a sent alert was about (a Y/N reply links to it): the
                 # site's for a reach alert, else this one.
-                home = _snapshot(sub, result, alerted=sent and pick is None)
+                about = home = _snapshot(sub, result, alerted=sent and pick is None)
                 home.seen_km = entry.seen_km if sent else None
                 db.add(home)
                 if sent and pick is not None:
-                    db.add(_snapshot(sub, pick.result, alerted=True, pick=pick))
+                    about = _snapshot(sub, pick.result, alerted=True, pick=pick)
+                    db.add(about)
+                if delivery is not None:
+                    # What became of the attempt, on the snapshot it was about;
+                    # a failed one has only the home snapshot.
+                    about.delivery_status = delivery.status
+                    about.delivery_error = (delivery.error or "")[:_ERROR_CHARS] or None
+                    # Set when a phone's push service took the notification: it
+                    # answers this alert, and marks it as shown (member.py).
+                    about.push_key = delivery.push_key
 
                 db.commit()
 
@@ -231,6 +252,32 @@ async def check_all_subscriptions() -> None:
         db.close()
 
     log.info("Check cycle complete.")
+
+
+async def _watch_scoring(active: int, scored: int) -> None:
+    """
+    Tell the host when the checks stop scoring, and when they score again.
+
+    A check that cannot score (NOAA down, or a feed that stopped updating) sends
+    no alert and logs no snapshot, so without this only the server's log says so.
+    One notice per outage, to ``NTFY_URL``; nothing about any subscriber is in it.
+    """
+    global _unscored
+    if scored:
+        if _unscored >= _UNSCORED_CHECKS:
+            await asyncio.to_thread(
+                channels.notify_failure,
+                f"{messages.NAME}: the checks score again. Alerts can go out.",
+            )
+        _unscored = 0
+    elif active:
+        _unscored += 1
+        if _unscored == _UNSCORED_CHECKS:
+            await asyncio.to_thread(
+                channels.notify_failure,
+                f"{messages.NAME}: the last {_UNSCORED_CHECKS} checks could score "
+                "no place. No alert goes out until one does. Check the server log.",
+            )
 
 
 def _stop_url(db: Session, sub: Subscription) -> str | None:
@@ -447,6 +494,7 @@ async def _send_alert(
     pick: reach.ReachPick | None = None,
     seen_km: float | None = None,
     stop_url: str | None = None,
+    notify: bool = False,
 ) -> channels.Delivery:
     """
     Send the compact alert via the channel's Notifier: the one delivery call site.
@@ -455,6 +503,8 @@ async def _send_alert(
     about the site instead: its name, coordinates, drive time and chance, then
     the home chance.  *seen_km*: someone saw the aurora that far away.
     *stop_url*: from ``_stop_url``, for the channels that can offer it.
+    *notify*: from ``_notifies``; the alert then goes out as the email and
+    to the member's phones after it, and counts as sent if either went.
     """
     if pick is None:
         body = messages.format_alert(
@@ -474,12 +524,63 @@ async def _send_alert(
             # Where to drive to: the road beside the grid node, when it is known.
             pick.road or (site.lat, site.lon),
         )
+
     # Sends are blocking HTTP calls; keep them off the event loop.
-    return await asyncio.to_thread(
+    mail = await asyncio.to_thread(
         channels.deliver,
         sub.channel,
         sub.recipient,
         messages.ALERT_SUBJECT,
         body,
         stop_url,
+    )
+    if not notify:
+        return mail
+    # The notification goes last.  Its key is stored with the snapshot, right
+    # after this returns: a phone that shows it, or answers it, must not get
+    # there while the mail is still on its way.  With the mail gone the alert
+    # went, so a phone that did not take it is no failure to tell the host of.
+    push = await asyncio.to_thread(
+        channels.deliver,
+        channels.PushNotifier.channel,
+        sub.recipient,
+        *messages.format_notification(body),
+        notice=not mail.ok,
+    )
+    errors = [
+        f"{name}: {tried.error or 'failed'}"
+        for name, tried in (("notification", push), ("email", mail))
+        if not tried.ok
+    ]
+    return channels.Delivery(
+        ok=push.ok or mail.ok,
+        # "sent" when either of the two left this server.
+        message_id=mail.message_id or push.message_id,
+        # Names the one that did not go, beside a status that may say "sent".
+        error="; ".join(errors) or None,
+        push_key=push.message_id,
+    )
+
+
+def _notifies(db: Session, sub: Subscription) -> bool:
+    """
+    Whether an alert for *sub* also goes to its member's phones.
+
+    An email place with "Notify my phone" on (``Subscription.notify``), whose
+    member has a device that its push service still knows, on a server that
+    has the keys to send with.
+    """
+    if sub.channel != channels.EmailNotifier.channel or sub.notify is False:
+        return False
+    if not settings.push_enabled:
+        # Devices from before the keys were taken out: a notification that is
+        # only logged must not make a mail that failed count as sent.
+        return False
+    return (
+        db.query(PushDevice.id)
+        .filter(
+            PushDevice.recipient_id == sub.recipient_id, PushDevice.gone_at.is_(None)
+        )
+        .first()
+        is not None
     )

@@ -40,6 +40,7 @@ import gzip
 import io
 import json
 import logging
+import os.path
 import time
 from collections.abc import Callable
 from typing import Generic, TypeVar
@@ -1480,13 +1481,18 @@ class _RecheckedStaticFiles(StaticFiles):
     Without a ``Cache-Control`` a browser may keep a file for a tenth of its
     age, so after an update a page ran its new HTML with the old stylesheet.
     The pages are in this folder too, so they carry their policy here as well.
+    The service worker (``sw.js``) is allowed the whole site from here.
     """
 
-    def file_response(self, *args, **kwargs) -> Response:
-        response = super().file_response(*args, **kwargs)
+    def file_response(self, full_path, *args, **kwargs) -> Response:
+        response = super().file_response(full_path, *args, **kwargs)
         response.headers["Cache-Control"] = "no-cache"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+        if os.path.basename(full_path) == "sw.js":
+            # A worker may serve only the folder it is in unless its file says
+            # more, and the pages it shows notifications for are at /.
+            response.headers["Service-Worker-Allowed"] = "/"
         return response
 
 

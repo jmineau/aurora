@@ -19,6 +19,7 @@ What it does:
 
 - **Aurora alerts** by SMS (Twilio), email (SMTP) or to a Garmin inReach satellite
   messenger, one short line per alert, at most one per person every few hours.
+  An email subscriber can also get them as notifications on their phone.
 - **Worth the drive**: when home is cloudy but a site within your chosen drive
   is clear, the alert names that site instead.
 - **A live aurora map**: the visibility score, the auroral oval and where it can

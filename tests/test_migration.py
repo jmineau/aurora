@@ -366,6 +366,60 @@ def test_subscriptions_gets_the_removed_column(tmp_path):
     db.close()
 
 
+def test_alert_log_gets_what_became_of_a_send(tmp_path):
+    engine = _pre_reach_db(tmp_path)
+    added = {"delivery_status", "delivery_error"}
+    assert not added & {c["name"] for c in inspect(engine).get_columns("alert_log")}
+    init_db(engine)
+    init_db(engine)  # idempotent
+    assert added <= {c["name"] for c in inspect(engine).get_columns("alert_log")}
+    with engine.connect() as conn:
+        # A row from before says nothing about its send, and keeps the rest.
+        assert conn.execute(
+            text("SELECT id, alerted, delivery_status, delivery_error FROM alert_log")
+        ).all() == [(10, 1, None, None)]
+
+
+def test_notifications_get_their_columns_and_the_device_table(tmp_path):
+    from sqlalchemy.orm import sessionmaker
+
+    from opennight.db import PushDevice
+
+    engine = _pre_reach_db(tmp_path)
+    assert "push_devices" not in inspect(engine).get_table_names()
+    init_db(engine)
+    init_db(engine)  # idempotent
+    insp = inspect(engine)
+    assert {"push_key", "push_shown_at"} <= {
+        c["name"] for c in insp.get_columns("alert_log")
+    }
+    assert {i["name"]: i["column_names"] for i in insp.get_indexes("alert_log")}[
+        "ix_alert_log_push_key"
+    ] == ["push_key"]
+    with engine.connect() as conn:
+        # A place that was there notifies a phone once its member has one.
+        assert conn.execute(text("SELECT id, notify FROM subscriptions")).all() == [
+            (3, 1),
+            (4, 1),
+        ]
+        assert conn.execute(
+            text("SELECT id, push_key, push_shown_at FROM alert_log")
+        ).all() == [(10, None, None)]
+    db = sessionmaker(bind=engine)()
+    sub = db.get(Subscription, 4)
+    db.add(
+        PushDevice(
+            recipient_id=sub.recipient_id, endpoint="https://x", p256dh="p", auth="a"
+        )
+    )
+    # A place added from now on has the switch on too.
+    db.add(Subscription(channel="email", recipient="a@b.co", address="x", lat=1, lon=2))
+    db.commit()
+    assert db.query(PushDevice).one().gone_at is None
+    assert all(s.notify for s in db.query(Subscription))
+    db.close()
+
+
 def test_phone_era_database_also_gets_reach_columns(tmp_path):
     engine = _old_db(tmp_path)
     init_db(engine)

@@ -56,6 +56,19 @@ clear the [drive limit](#worth-the-drive) in hours of driving, choose how near a
 alerts off or on. Each number has a slider and a box to type in.
 "Pause all alerts" at the bottom turns every place off.
 
+If the host has set up
+[notifications](channels.md#notifications-from-the-site), the page has a
+"Notifications" part. "Turn on notifications" asks the phone or browser you
+are on to allow them, and from then on an alert for your places shows there
+as well as in your mail. On an iPhone or iPad, add OpenNight to the Home
+Screen first and open it from there; in a browser tab the page says so. The
+devices that have notifications are listed, each with "Remove", and "Send me
+a test" shows one on all of them. A place's "Notify my phone" box, ticked at
+first, decides whether its alerts go to your devices or come by email only.
+"Sign out" ends the notifications of the browser you sign out of. If you undo
+a change of your address, they end on all your devices: turn them on again on
+each.
+
 "Add a place" takes a town, a street address, coordinates like
 `41.92,-112.71` or a [plus code](dashboard.md#things-to-know), and
 [suggests places as you type](dashboard.md#things-to-know). Its alerts
@@ -185,7 +198,8 @@ host.
   OpenNight is a nowcast, so the lead time is short. Look when the alert arrives.
 
 A failed send still starts the cooldown, so a broken channel is not retried
-every cycle. If `NTFY_URL` is set, each failure posts a one-line notice there.
+every cycle. If `NTFY_URL` is set, each failure posts a one-line notice there,
+and the [admin page](admin.md) lists it with its reason.
 The cooldown is saved before the alert goes out. If the server stops between
 the two, or fails while it writes the message, that alert is lost rather than
 sent twice.
@@ -259,7 +273,11 @@ hundreds of km apart can see the same one.
 ## Replying
 
 Reply **Y** if you saw the aurora, **N** if you looked and did not. Any channel
-works: an SMS reply, an email reply, or a message from the inReach. Each reply
+works: an SMS reply, an email reply, or a message from the inReach. A
+notification has the two answers as buttons, "Saw it" and "Looked, didn't see
+it", where the phone shows buttons; a tap on it opens a page with both and
+"Didn't look", which stores nothing, because someone who did not look says
+nothing about the sky. Each reply
 is stored as an observation and linked to the conditions of the alert it
 answers; this is the data the model is fitted on, and "N" replies matter as
 much as "Y". A quick Y can also

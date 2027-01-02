@@ -31,6 +31,9 @@ CONTENT_SECURITY_POLICY = "; ".join(
         "img-src 'self' data: https://tile.openstreetmap.org https://unpkg.com"
         " https://geo.weather.gc.ca",
         "connect-src 'self'",
+        # The service worker that shows notifications (static/sw.js); without
+        # this line unpkg.com would do too, through script-src.
+        "worker-src 'self'",
         "object-src 'none'",
         "base-uri 'none'",
         "form-action 'self'",

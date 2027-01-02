@@ -48,6 +48,7 @@ The split is by **who the data belongs to**:
 | `/`, `/sky`, `/gallery`, `/meteors`, `/comets`, `/static/*`, `/api/public/*` | anyone | Space weather and model output, and whether the member page is at this address. Never a recipient, token, address of a subscription or log row. | none |
 | `/account`, `/account/observations`, `/api/member/*` | a subscriber | Only that person's own subscriptions and observations. The page itself holds no data. | the token their browser got for a code mailed to their address, sent as a header |
 | `/account#stop=<token>`, `/api/member/unsubscribe/<token>` | a subscriber | Stopping the alerts. | possession of the link in an alert email |
+| `/account#alert=<key>`, `/api/member/push/shown`, `/api/member/push/answer` | a subscriber's phone | Saying that one alert's notification was shown, and whether they saw the aurora. Nothing is read. | possession of the one-time key that notification carried, for 24 hours |
 | sign-up, `/confirm/<token>` (not built) | a subscriber | Confirming a sign-up. | possession of the link |
 | `/sms/inbound` | Twilio | Inbound SMS webhook. | Twilio signature |
 | `/admin`, `/api/admin/*` | the host | Everything about the instance, with subscribers' email addresses and phone numbers. inReach conversations are masked. | admin password, or the member sign-in of the address in `ADMIN_EMAIL` |
@@ -446,10 +447,11 @@ Proposed, in the order needed:
 2. **Pending state**: `Subscription.status` (`pending | active | paused`)
    replacing the `active` boolean, plus `confirm_token` and
    `confirm_expires_at` on `Recipient`. Pending rows are deleted on expiry.
-3. **Delivery outcome on `AlertLog`** (phase 2): `delivery_status`
-   (`sent | collect_only | failed`), `delivery_error`, `channel`. Today a
-   failed send is logged as `alerted=False` and shows only in the server log,
-   so the admin page cannot show failures yet.
+3. **Delivery outcome on `AlertLog`**: done. `delivery_status`
+   (`sent | collected | failed`) and `delivery_error` are on the snapshot
+   the alert was about, and the admin page lists them. A failed send is still
+   `alerted=False`, so no reply links to it. The channel is the
+   subscription's.
 4. **Deletion**: unsubscribing a public recipient deletes the `Recipient` row
    and nulls `Observation.recipient` / `phone` on their reports, keeping the
    anonymous `(lat, lon, time, saw_aurora)` label for calibration. Today rows
