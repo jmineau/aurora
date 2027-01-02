@@ -6,9 +6,9 @@ thing you can do is **record the blank nights too**. A "clear sky, looked north,
 saw nothing" entry is as valuable as a photo.
 
 An email subscriber can report a night on the
-[member page](alerts.md#changing-your-alerts) instead: one of the last 7 days at
-one of their places or at a site an alert sent them to, and one of any age at a
-place they type in. The spreadsheet is for many nights at once and for people
+[member page](alerts.md#changing-your-alerts) instead: of any age at one of their
+places or a place they type in, and at a site an alert sent them to in the last
+7 days. The spreadsheet is for many nights at once and for people
 who are not subscribers.
 
 Fill in [`data/observations_template.csv`](https://github.com/opennight/opennight/blob/main/data/observations_template.csv) — one row per

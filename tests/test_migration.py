@@ -400,7 +400,7 @@ def test_notifications_get_their_columns_and_the_device_table(tmp_path):
         # A place that was there notifies a phone once its member has one.
         # And its alerts still go by email.
         assert conn.execute(
-            text("SELECT id, notify, email FROM subscriptions")
+            text("SELECT id, notify, email FROM subscriptions WHERE nickname IS NULL")
         ).all() == [(3, 1, 1), (4, 1, 1)]
         assert conn.execute(
             text("SELECT id, push_key, push_shown_at FROM alert_log")

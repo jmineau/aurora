@@ -53,7 +53,7 @@ subscribers can change their own alerts at `/account`. There is no password:
 The page lists your places, each on one line with its last score, its
 threshold, the channels its alerts come by and a switch that turns them off
 or on. Click one, or its ring on the map, to change the threshold and the
-channels; "More" has the [drive limit](#worth-the-drive) in hours of driving,
+channels; "More" has a nickname for the place, the [drive limit](#worth-the-drive) in hours of driving,
 how near a [sighting](#when-someone-nearby-sees-it) must be for an alert, and
 "Remove place". Each number has a slider and a box to type in. A change is
 saved as soon as you make it. The lowest threshold is 1: at 0 a place alerts
@@ -86,7 +86,9 @@ add App again on each.
 "Add a place" takes a town, a street address, coordinates like
 `41.92,-112.71` or a [plus code](dashboard.md#things-to-know), and
 [suggests places as you type](dashboard.md#things-to-know). Its alerts
-start at the default threshold. A page holds five places. "Remove place" takes a
+start at the default threshold. A nickname ("Home", "The cabin"), set under "More", stands
+for the address on your pages, in the list for a report and in the
+alerts. A page holds five places. "Remove place" takes a
 place off the page and stops its alerts. The server keeps the sky it logged
 there and your reports from it, and adding the same place again, typed the
 same way, brings it back with its settings.
@@ -94,11 +96,11 @@ same way, brings it back with its settings.
 Beside "My places", "Report a night" opens a form for a night you
 looked, whether or not an alert came. Choose where you stood: one of your places, a site a
 ["worth the drive"](#worth-the-drive) alert sent you to in the last 7 days (the newest five are listed), or
-"Somewhere else" and type the place (a town, coordinates like
+"Somewhere else" and type the place (a place with its alerts off is in the list too; a town, coordinates like
 `41.92,-112.71`, or a [plus code](dashboard.md#things-to-know) from Google Maps). Then give the time you looked (local time at that place),
 what you saw, and whether the sky where you looked was clear, partly cloudy or cloudy
-("Not sure" stores no answer). The time must be within the last 7 days, except for
-"Somewhere else", which takes any night since 1940. Nights you saw nothing
+("Not sure" stores no answer). The night can be any since 1940, except at a site an
+alert sent you to. Nights you saw nothing
 count as much as sightings. A report is refused when the sun was up at the
 place. If the server's host keeps photos, the form takes
 [one photo](#a-photo-of-the-night) too. It is sent after the report is saved;
@@ -111,9 +113,9 @@ left.
 
 - **At one of your places** the report is linked to what the server logged
   about the sky there nearest that time, which is what the
-  [calibration](calibration.md) learns from. It is refused when the server
-  logged nothing for the place within 3 hours: it logs a place only while its
-  alerts are on. The server keeps one answer from you for each time it logged
+  [calibration](calibration.md) learns from. When the server logged nothing for
+  the place within 3 hours (it logs a place only while its alerts are on), the
+  report is saved as one from somewhere else. The server keeps one answer from you for each time it logged
   the place (every `CHECK_INTERVAL_MINUTES`): a later report for about the
   same time replaces it, and so does a Y or N reply that disagrees with it,
   when the alert was about the place itself at that time.
@@ -121,8 +123,7 @@ left.
   logged at the site when the alert was sent, the same as a Y or N reply to
   it. Give a time in the 12 hours after the alert. The newest answer for an
   alert replaces the earlier one.
-- **Somewhere else** nothing was logged. Use it for an old night too, also at
-  one of your own places. The report is saved and shows as
+- **Somewhere else** nothing was logged. The report is saved and shows as
   waiting until the server has looked the sky up in weather archives, which
   it tries once a day; the archives run some days behind. A second report for
   the same place in the same clock hour replaces the first: the archives are
@@ -136,7 +137,8 @@ The map behind the page has a green ring at each of your places, and one dot per
 place you reported from (your newest 1000 reports and replies). The list in the
 "My observations" card chooses what a dot's color says: the strongest thing you
 saw there, or how recent your latest report there is. Click a dot for the place's name, its number of reports and
-a link to them. The map's tiles come from OpenStreetMap, as on the dashboard.
+a link to them. "Name this spot" there makes it one of your places, with its alerts
+off, so that you can choose it by name for the next report. The map's tiles come from OpenStreetMap, as on the dashboard.
 
 "Table" opens a page with all of them: when, where, what you saw, the score
 the server gave at that time, and your note. Click a report's time for its

@@ -440,6 +440,11 @@ td.wrap { white-space: normal; min-width: 180px; }
 .place[open] > summary::after, .channel[open] > summary::after, .more[open] > summary::after { margin-top: 4px; transform: rotate(-135deg); }
 .inside { display: grid; gap: 6px; padding: 0 14px 6px; }
 .more > summary { font-size: 13px; color: var(--text-2); }
+.nick { display: grid; grid-template-columns: 6em minmax(0, 1fr); align-items: center; gap: 10px; margin-bottom: 6px; color: var(--text-2); }
+.place .nick input { width: 100%; margin: 0; }
+.naming { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.naming input { flex: 1; min-width: 0; padding: 6px 10px; font: inherit; font-size: 16px; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; }
+.naming .fine { flex-basis: 100%; margin: 0; }
 .more > .slide { margin-bottom: 6px; }
 .more > .linklike { display: block; min-height: 34px; margin-left: auto; }
 .switch {

@@ -492,7 +492,7 @@ class TestPage:
         # A member's own place stays out of the address bar.
         assert (
             "if (!home) {\n      history.replaceState" in js
-            and "mine.address, true)" in js
+            and "mine.nickname || mine.address, true)" in js
         )
 
     def test_names_every_source_it_uses(self, web):

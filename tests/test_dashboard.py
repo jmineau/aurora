@@ -1607,7 +1607,7 @@ class TestPage:
         assert js.count("state.fitted = true;") == 3
         # A member's own place opens by itself and stays out of the address bar.
         assert "if (!home) {\n      history.replaceState" in js
-        assert "mine.address, true)" in js
+        assert "mine.nickname || mine.address, true)" in js
         # The dock scrolls inside the phone's sheet, so the sheet's height is what covers the map.
         assert (
             'return aside() ? 0 : $("sheet").offsetHeight || $("dock").offsetHeight;'

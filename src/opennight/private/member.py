@@ -68,6 +68,7 @@ from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import (
+    AfterValidator,
     BaseModel,
     BeforeValidator,
     Field,
@@ -172,8 +173,7 @@ _CONFIRM_TTL = dt.timedelta(hours=24)
 # time, or whoever made the first could put the undo out of reach.
 _UNDO_TTL = dt.timedelta(days=7)
 _DEAD_LINK = "That link has been used or is too old."
-# How far back a night can be reported where the server logged the sky; a place
-# typed in goes back to ARCHIVE_START.
+# How long the site an alert sent them to is offered for a report.
 _REPORT_WINDOW = dt.timedelta(days=7)
 # A phone's clock may be a little ahead of the server's.
 _CLOCK_SLACK = dt.timedelta(minutes=5)
@@ -331,6 +331,8 @@ class SubscriptionOut(BaseModel):
     id: int
     address: str
     """The place as it was typed when subscribing."""
+    nickname: str | None
+    """What the member calls it; shown instead of the address."""
     lat: float
     lon: float
     threshold: float
@@ -343,6 +345,14 @@ class SubscriptionOut(BaseModel):
     """"Email": its alerts go to my address.  They do anyway while no device gets them."""
     score: float | None
     """The last check's score there; None when that was over an hour ago."""
+
+
+def _one_line(value: str | None) -> str | None:
+    return " ".join(value.split()) or None if value else None
+
+
+Nickname = Annotated[str | None, Field(max_length=40), AfterValidator(_one_line)]
+"""What a member calls a place; empty is none."""
 
 
 class Spot(BaseModel):
@@ -425,6 +435,8 @@ class ObservationOut(BaseModel):
     """IANA zone of the place, to show the time in; None without coordinates."""
     place: str
     """The place as the member typed it, in the report or when subscribing, or the site an alert sent them to."""
+    nickname: str | None
+    """What the member calls one of their places, for every report made there."""
     saw_aurora: bool
     intensity: int | None
     clouds: str | None
@@ -491,6 +503,8 @@ class SubscriptionPatch(BaseModel):
     """Show this place's alerts on my devices."""
     email: bool = True
     """Mail this place's alerts to me.  One of the two stays on."""
+    nickname: Nickname = None
+    """Null or empty takes it away."""
 
     @field_validator("max_drive_minutes", "sighting_km")
     @classmethod
@@ -509,6 +523,9 @@ class PlaceIn(BaseModel):
     """A town, an address, or "lat,lon"."""
     spot: Spot | None = None
     """Where it is, when it was picked from the suggestions."""
+    nickname: Nickname = None
+    active: bool = True
+    """Off for a place to report from, without alerts."""
 
 
 class TokenOut(BaseModel):
@@ -578,6 +595,7 @@ def _subscription_out(db: Session, sub: Subscription) -> SubscriptionOut:
     return SubscriptionOut(
         id=sub.id,
         address=sub.address,
+        nickname=sub.nickname,
         lat=sub.lat,
         lon=sub.lon,
         score=last.visibility_score if last else None,
@@ -645,6 +663,10 @@ def _site_alerts(
     )
 
 
+def _spot_key(lat: float, lon: float) -> str:
+    return f"{lat:.3f},{lon:.3f}"
+
+
 def _observations_out(db: Session, member: Recipient) -> list[ObservationOut]:
     # An observation has no recipient_id: a member's own are the ones under
     # their address, which _move keeps in step with the Recipient row.
@@ -662,6 +684,16 @@ def _observations_out(db: Session, member: Recipient) -> list[ObservationOut]:
         .order_by(Observation.observed_at.desc(), Observation.id.desc())
         .limit(_ALL_REPORTS)
     )
+    # By the spot, about 100 m wide as on the page's map (keyOf in account.js):
+    # reports made before the place was named, or added, have its name too.
+    nicknames = {
+        _spot_key(s.lat, s.lon): s.nickname
+        for s in db.query(Subscription).filter(
+            Subscription.recipient_id == member.id,
+            Subscription.removed_at.is_(None),
+            Subscription.nickname.is_not(None),
+        )
+    }
     out = []
     for obs, home, logged, site in rows:
         # A report elsewhere, and an answer about a site, carry their own place.
@@ -680,6 +712,9 @@ def _observations_out(db: Session, member: Recipient) -> list[ObservationOut]:
                 or (f"{obs.lat:.2f}, {obs.lon:.2f}" if obs.lat is not None else None)
                 or (home and home.address)
                 or "?",
+                nickname=None
+                if lat is None or lon is None
+                else nicknames.get(_spot_key(lat, lon)),
                 saw_aurora=obs.saw_aurora,
                 intensity=obs.intensity,
                 clouds=obs.clouds,
@@ -1267,7 +1302,8 @@ def add_place(
         # Removed before: the same row comes back, with its settings and history.
         # shortcut: places removed and never added again are not counted, so a
         # member can leave many rows; cap them when strangers can sign up.
-        same.removed_at, same.active, same.address = None, True, name
+        same.removed_at, same.active, same.address = None, req.active, name
+        same.nickname = req.nickname or same.nickname
     else:
         db.add(
             Subscription(
@@ -1275,6 +1311,8 @@ def add_place(
                 recipient=member.address,
                 recipient_id=member.id,
                 address=name,
+                nickname=req.nickname,
+                active=req.active,
                 lat=lat,
                 lon=lon,
             )
@@ -1683,20 +1721,12 @@ def _refuse_unusable(
             status_code=422,
             detail="That time is in the future. Check the date and the time.",
         )
-    if req.location is not None:
-        if at < ARCHIVE_START - margin:
-            raise HTTPException(
-                status_code=422,
-                detail="Reports are taken from January 1, 1940 (UTC) on, where the "
-                "weather archive starts.",
-            )
-    # An alert's site has its own rule (_ALERT_NIGHT): an older time there is a
-    # typo, and must not be sent to "Somewhere else", which would take it.
-    elif req.subscription_id is not None and age > _REPORT_WINDOW + margin:
+    # An alert's site has its own, narrower rule (_ALERT_NIGHT).
+    if req.alert_id is None and at < ARCHIVE_START - margin:
         raise HTTPException(
             status_code=422,
-            detail="Give a time in the last 7 days here. For an older night choose "
-            '"Somewhere else" and type the place.',
+            detail="Reports are taken from January 1, 1940 (UTC) on, where the "
+            "weather archive starts.",
         )
 
 
@@ -1769,27 +1799,21 @@ def report_observation(
     At one of their own places the label goes on the snapshot logged for it
     nearest in time, and replaces the member's earlier one on it.  At the site
     an alert sent them to it goes on that alert's snapshot, as a Y/N reply
-    would.  Anywhere else nothing was logged: the report is stored with its
-    coordinates and ``backfill.link_pending`` reconstructs the conditions later.
+    would.  Anywhere else nothing was logged, nor at a place of theirs whose
+    alerts were off then: the report is stored with its coordinates and
+    ``backfill.link_pending`` reconstructs the conditions later.
     Wherever it is, a report that would replace one with a photo is refused
     (409): that one is corrected with "Edit" instead.
 
     Nothing is stored for a time the fit could not use: in the future, before
-    the weather archive starts, in daylight, or, at one of their places, with
-    no snapshot within reach (a place is logged only while its alerts are on).
-    At their places and an alert's site it must also be in the last 7 days.
+    the weather archive starts, or in daylight.  At an alert's site it must
+    also be in the 12 hours after the alert.
 
     The answer has no body: ``Location`` names the stored report, for its photo.
     """
     name, lat, lon, when, sub, alert = _place_and_time(db, member, req)
     if sub is not None and observations.nearest_snapshot(db, [sub.id], when) is None:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Not saved: the server has no record of the sky at {name} "
-            "within 3 hours of that time. It keeps one only while the place's "
-            'alerts are on. Choose "Somewhere else" and type the place to have '
-            "the sky looked up from the weather archives.",
-        )
+        sub = None  # as a typed place: its sky is looked up in the archives
     # An email change may have finished while the place was looked up.  It
     # replaces the token with the address, so this refuses a report under the
     # old address, which the member's own list would not show.

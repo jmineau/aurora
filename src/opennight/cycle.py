@@ -502,9 +502,13 @@ async def _send_alert(
     the place's email off it goes to the phones, and by email only when no
     phone took it: an alert is never lost to a phone that is gone.
     """
+    # A nickname of emoji alone would leave nothing in a text.
+    home = (
+        messages.to_compact_text(sub.nickname or "") and sub.nickname
+    ) or sub.address
     if pick is None:
         body = messages.format_alert(
-            sub.address, d, messages.site_timezone(sub.lat, sub.lon), seen_km
+            home, d, messages.site_timezone(sub.lat, sub.lon), seen_km
         )
     else:
         site = pick.site
@@ -513,7 +517,7 @@ async def _send_alert(
         body = messages.format_reach_alert(
             label,
             pick.result.to_dict(),
-            sub.address,
+            home,
             d,
             pick.drive_minutes,
             messages.site_timezone(site.lat, site.lon),

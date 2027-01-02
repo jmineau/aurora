@@ -1217,7 +1217,7 @@
     // A signed-in member starts at their own first place.
     navMember.then(function (me) {
       var mine = me && me.subscriptions.filter(function (s) { return s.active; })[0];
-      if (mine && !choice) selectPoint(mine.lat, mine.lon, false, mine.address, true);
+      if (mine && !choice) selectPoint(mine.lat, mine.lon, false, mine.nickname || mine.address, true);
     });
   }
   refresh();

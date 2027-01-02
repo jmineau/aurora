@@ -215,17 +215,16 @@ changing it:
   place, and another hour or place takes it off its snapshot, for
   `backfill.link_pending` to find a new one.
 - A report from the member page at one of the member's places links to the
-  home snapshot of that place nearest in time. It is refused, not stored,
-  when none is within 3 h (an unlinked label does nothing) and when the sun
-  was up there (the fit has no feature for daylight).
+  home snapshot of that place nearest in time. With none within 3 h (its
+  alerts were off) it waits for its conditions like a report at a typed place.
+  It is refused when the sun was up there (the fit has no feature for daylight).
 - A report from the member page at the site of one of the member's reach
   alerts (`alert_id`) goes on that alert's snapshot, like a Y/N reply to it:
   `record_observation(alert=...)`.
 - A report at a typed place has no snapshot: `record_observation(link="later")`
   stores it with its coordinates, and `backfill.link_pending` (the server's
   daily `link_pending` job, and `opennight import --pending`) gives it a
-  reconstructed one. It may be of any night since `weather.ARCHIVE_START`; a
-  report at one of the member's places only of the last 7 days. `POST /report`
+  reconstructed one. It may be of any night since `weather.ARCHIVE_START`. `POST /report`
   with a `location` waits the same way but goes through `"nearest"`, which
   adds a new row each time: never send a member's report through that. A newer
   one at the same coordinates in the same clock hour (UTC) replaces it: the
