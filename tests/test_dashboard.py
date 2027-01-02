@@ -2792,6 +2792,32 @@ def test_the_solar_wind_scale_grows_to_fit_and_a_bad_value_cannot_hang_it():
     ]
 
 
+def test_the_aurora_power_chart_names_its_two_lines_on_their_outer_sides():
+    js = (common.STATIC_DIR / "dashboard.js").read_text()
+    chart = js[js.index("  function windChart(") : js.index('  $("wind-open")')]
+    signed = js[js.index("  function signed(") : js.index("  function clearWind(")]
+    seen = _run_node(
+        "function node(tag, a) { return { tag, a, style: {}, kids: [], clientWidth: 400,"
+        " appendChild(k) { this.kids.push(k); }, setAttribute() {}, addEventListener() {} }; }"
+        "var svg = node, el = (tag) => node(tag, {}), state = {};"
+        + signed
+        + chart
+        + "function draw(rows) {"
+        " state.wind = rows.map(([power, south], i) =>"
+        "  ({ time: new Date(3e5 * i).toISOString(), power, power_south: south }));"
+        " var box = node();"
+        " windChart(box, { key: 'power', also: 'power_south', name: '', unit: 'GW', lo: 0, hi: 60,"
+        "  digits: 0 }, state.wind, false);"
+        " var kids = box.kids[0].kids, names = {};"
+        " kids.forEach(k => { if (/north|south/.test(k.textContent)) names[k.textContent] = k.a.y; });"
+        " return [kids.filter(k => /^line/.test(k.a.class)).length,"
+        "  names.north === undefined ? null : names.north < names.south ? 'north' : 'south']; }"
+        "console.log(JSON.stringify([draw([[36, 30], [37, 31]]), draw([[30, 36], [31, 37]]),"
+        " draw([[36, null]])]));"
+    )
+    assert seen == [[2, "north"], [2, "south"], [1, None]]
+
+
 def test_the_meteor_page_asks_again_when_seen_an_hour_later():
     """It never loaded again: the next day it still told of last night."""
     js = (common.STATIC_DIR / "meteors.js").read_text()

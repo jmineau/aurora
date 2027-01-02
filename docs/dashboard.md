@@ -62,7 +62,7 @@ The map fills the window, with cards on it.
   dates. Nothing else on the site uses it.
 - **Solar wind**: the north-south field (Bz) now and whether it helps the aurora, and
   "Last 6 hours" (or the "?"): charts of the
-  field, the speed, the density and NOAA's estimate of the aurora's power, each with a
+  field, the speed, the density and NOAA's estimate of the aurora's power in the north and the south, each with a
   line on how to read it. A field that points south feeds the aurora. The score does not use these numbers
   directly: NOAA's OVATION model, which it does use, already runs on them. The
   words beside them ("fast", "slightly south", "helps a little") are rules of thumb. The power

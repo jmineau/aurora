@@ -558,8 +558,8 @@
     { key: "density", name: "Density", unit: "per cm³", lo: 0, hi: 10, digits: 0,
       about: "Denser pushes harder on Earth's field. It matters less than the field and the speed.",
       word: function (v) { return above(v, [3, 10], ["thin", "typical", "dense"]); } },
-    { key: "power", name: "Aurora power, north", unit: "GW", lo: 0, hi: 60, digits: 0,
-      about: "The result: NOAA's estimate of the energy going into the whole northern aurora. Higher is brighter and wider.",
+    { key: "power", also: "power_south", name: "Aurora power", unit: "GW", lo: 0, hi: 60, digits: 0,
+      about: "The result: NOAA's estimate of the energy going into the whole aurora around each pole. Higher is brighter and wider.",
       word: function (v) { return above(v, [20, 50, 100], ["low", "moderate", "high", "very high"]); } }
   ];
   // The word for the field: what it means, in the pop-up and under the number in the bar.
@@ -581,7 +581,7 @@
     $("bz").textContent = "–";
     $("bz-note").textContent = "";
     $("wind-now").textContent = message;
-    $("wind-charts").hidden = $("wind-key").hidden = true;
+    $("wind-charts").hidden = true;
     $("wind-travel").textContent = "";
   }
 
@@ -597,7 +597,7 @@
     // 1.5 million km at the wind's speed, to 5 minutes.
     $("wind-travel").textContent = "Measured 1.5 million km toward the sun" + (last.speed
       ? ", about " + Math.round(1.5e6 / last.speed / 300) * 5 + " minutes before it gets here." : ".");
-    $("wind-charts").hidden = $("wind-key").hidden = false;
+    $("wind-charts").hidden = false;
     if ($("wind").open) drawWind();
   }
 
@@ -612,14 +612,24 @@
       // A value from half an hour ago is not "now": the row then has its line and no number.
       var fresh = end && new Date(now.time) - new Date(end.time) <= 15 * 60 * 1000;
       var value = el("span", "stat-value", fresh ? signed(q, end[q.key]) + " " : "– ");
-      value.appendChild(el("small", null, q.unit));
+      value.appendChild(el("small", null, q.unit + (q.key === "power" ? " north" : "")));
       stat.appendChild(el("span", "stat-label", q.name));
       stat.appendChild(value);
+      if (fresh && q.key === "power" && end.power_south !== null) {
+        var south = el("span", "stat-value", Math.round(end.power_south) + " ");
+        south.appendChild(el("small", null, q.unit + " south"));
+        stat.appendChild(south);
+      }
       stat.appendChild(el("span", "stat-note", fresh ? q.word(end[q.key]) : "no data"));
       row.appendChild(stat);
       row.appendChild(chart);
-      var south = fresh && q.key === "power" && end.power_south;
-      row.appendChild(el("p", "fine", q.about + (south ? " The southern aurora gets " + Math.round(south) + " GW." : "")));
+      if (q.key === "bz") {
+        var key = el("p", "wind-key");
+        key.appendChild(el("span", "swatch oval"));
+        key.appendChild(document.createTextNode(" Field pointing south"));
+        row.appendChild(key);
+      }
+      row.appendChild(el("p", "fine", q.about));
       box.appendChild(row);
       windChart(chart, q, known, i === WIND.length - 1);
     });
@@ -627,10 +637,11 @@
 
   function windChart(box, q, known, hours) {
     var values = known.map(function (s) { return s[q.key]; });
+    if (q.also) values = values.concat(known.map(function (s) { return s[q.also]; }).filter(function (v) { return v !== null; }));
     // The scale is fixed, so a quiet night looks quiet; it doubles until a storm fits.
     var lo = q.lo, hi = q.hi;
     while (values.some(function (v) { return v > hi || (lo < 0 && v < lo); })) { lo *= 2; hi *= 2; }
-    var W = Math.max(box.clientWidth, 120), h = q.key === "bz" ? 70 : 40, L = 30, R = 6, T = 7;
+    var W = Math.max(box.clientWidth, 120), h = q.key === "bz" || q.also ? 70 : 40, L = 30, R = 6, T = 7;
     var H = T + h + (hours ? 20 : 7), pw = W - L - R;
     var steps = state.wind, t0 = new Date(steps[0].time).getTime(), span = new Date(steps[steps.length - 1].time) - t0 || 1;
     var x = function (time) { return L + (new Date(time) - t0) / span * pw; };
@@ -644,19 +655,35 @@
       root.appendChild(t);
     });
     // A gap in the data is a gap in the line.
-    var d = "", south = "", before = null;
-    known.forEach(function (s) {
-      var a = x(s.time).toFixed(1), joined = before && new Date(s.time) - new Date(before.time) <= 10 * 60 * 1000;
-      // "h0": a value alone between two gaps is a dot.
-      d += (joined ? "L" : "M") + a + " " + y(s[q.key]).toFixed(1) + (joined ? "" : "h0");
-      if (q.key === "bz" && joined) {
-        south += "M" + x(before.time).toFixed(1) + " " + y(0) + "V" + y(Math.min(before.bz, 0)).toFixed(1) +
-          "L" + a + " " + y(Math.min(s.bz, 0)).toFixed(1) + "V" + y(0) + "Z";
-      }
-      before = s;
-    });
+    var south = "", trace = function (key) {
+      var d = "", before = null;
+      known.forEach(function (s) {
+        if (s[key] === null) return;
+        var a = x(s.time).toFixed(1), joined = before && new Date(s.time) - new Date(before.time) <= 10 * 60 * 1000;
+        // "h0": a value alone between two gaps is a dot.
+        d += (joined ? "L" : "M") + a + " " + y(s[key]).toFixed(1) + (joined ? "" : "h0");
+        if (key === "bz" && joined) {
+          south += "M" + x(before.time).toFixed(1) + " " + y(0) + "V" + y(Math.min(before.bz, 0)).toFixed(1) +
+            "L" + a + " " + y(Math.min(s.bz, 0)).toFixed(1) + "V" + y(0) + "Z";
+        }
+        before = s;
+      });
+      return d;
+    };
+    var line = trace(q.key);
     if (south) root.appendChild(svg("path", { d: south, "class": "south" }));
-    root.appendChild(svg("path", { d: d, "class": "line " + q.key }));
+    root.appendChild(svg("path", { d: line, "class": "line " + q.key }));
+    var both = q.also ? known.filter(function (s) { return s[q.also] !== null; }) : [];
+    if (both.length) {
+      root.appendChild(svg("path", { d: trace(q.also), "class": "line " + q.also }));
+      // Each name at the end of its line, on the side away from the other line.
+      var last = both[both.length - 1], over = last[q.key] >= last[q.also];
+      [[q.key, "north", over], [q.also, "south", !over]].forEach(function (n) {
+        var name = svg("text", { x: W - R, y: y(last[n[0]]) + (n[2] ? -6 : 13), "text-anchor": "end" });
+        name.textContent = n[1];
+        root.appendChild(name);
+      });
+    }
     if (hours) {
       var each = pw < 280 ? 2 : 1, hour = new Date(t0);
       for (hour.setMinutes(60, 0, 0); x(hour) < W - R - 45; hour.setHours(hour.getHours() + each)) {
@@ -674,7 +701,7 @@
     var show = function (e) {
       var r = root.getBoundingClientRect(), at = (e.clientX - r.left) / r.width * W;
       var s = known.reduce(function (a, b) { return Math.abs(x(b.time) - at) < Math.abs(x(a.time) - at) ? b : a; });
-      tip.textContent = signed(q, s[q.key]) + " " + q.unit + " · " +
+      tip.textContent = signed(q, s[q.key]) + (q.also && s[q.also] !== null ? " north, " + signed(q, s[q.also]) + " south" : "") + " " + q.unit + " · " +
         new Date(s.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
       // Kept inside the pop-up, which cuts off what sticks out.
       tip.style.left = Math.min(Math.max(x(s.time), 60), W - 60) / W * 100 + "%";
