@@ -5,7 +5,9 @@ import threading
 import time
 
 import httpx
+import numpy as np
 
+from opennight.factors import light_pollution
 from opennight.public import api as public_api
 from tests.test_dashboard import near, web  # noqa: F401
 
@@ -42,8 +44,12 @@ async def test_meteors_lets_other_requests_in(near):  # noqa: F811
     assert await longest_stop(near.app, "/api/public/meteors") < 0.5
 
 
-async def test_nearby_lets_other_requests_in(near):  # noqa: F811
-    assert await longest_stop(near.app, "/api/public/nearby") < 0.5
+async def test_nearby_lets_other_requests_in(near, monkeypatch):  # noqa: F811
+    # With a raster the choice of each viewpoint takes its time too.
+    grid = np.full((1800, 3600), 4.0, dtype=np.float32)
+    monkeypatch.setattr(light_pollution, "_grid", grid)
+    # About 0.05 as it is; 0.23 or more with the pauses or the threads taken out.
+    assert await longest_stop(near.app, "/api/public/nearby") < 0.15
 
 
 async def test_one_meteor_report_at_a_time(near, monkeypatch):  # noqa: F811
@@ -66,3 +72,20 @@ async def test_one_meteor_report_at_a_time(near, monkeypatch):  # noqa: F811
             *(c.get(f"/api/public/meteors?lat=4{i}&lon=-111") for i in range(3))
         )
     assert [r.status_code for r in answers] == [200] * 3
+
+
+async def test_requests_for_one_new_place_share_a_report(near, monkeypatch):  # noqa: F811
+    report, made = public_api.meteors_module.report, []
+
+    def counted(*args):
+        made.append(args)
+        return report(*args)
+
+    monkeypatch.setattr(public_api.meteors_module, "report", counted)
+    monkeypatch.setattr(public_api, "_meteors_lock", asyncio.Lock())
+    transport = httpx.ASGITransport(app=near.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+        answers = await asyncio.gather(
+            *(c.get("/api/public/meteors?lat=41&lon=-111") for _ in range(3))
+        )
+    assert [r.status_code for r in answers] == [200] * 3 and len(made) == 1

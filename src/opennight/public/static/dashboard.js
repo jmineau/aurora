@@ -1094,6 +1094,10 @@
       selectPoint(r.lat, r.lon, true, q);
     }).catch(function (err) {
       if (mine !== choice) return;
+      if (err.status === 404) {
+        var still = function () { return mine === choice; };
+        return $("q").offer(q, err.message, still).then(function (text) { if (still()) searchMsg(text); });
+      }
       searchMsg(err.status === 429 ? busy("The place search", err) + " You can still enter lat, lon." : err.message);
     });
   });

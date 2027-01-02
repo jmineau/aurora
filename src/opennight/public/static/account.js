@@ -71,6 +71,7 @@
             : r.status === 422 ? "The server did not accept those values."
             : "That did not work (HTTP " + r.status + ").");
           e.status = r.status;
+          e.noPlace = r.headers.get("X-Place") === "not-found";
           throw e;
         });
       });
@@ -468,8 +469,12 @@
       ev.target.reset();
       render(me);
       say("Added " + name + ". Its alerts are on.");
-    }).catch(fail).then(function () { button.disabled = false; });
+    }).catch(function (e) {
+      if (!e.noPlace) { fail(e); return; }
+      return $("place-name").offer(name, e.message).then(say);
+    }).then(function () { button.disabled = false; });
   });
+  $("place-name").addEventListener("place", function () { say("Press \"Add\" to get alerts there."); });
   $("pause").addEventListener("click", function () {
     api("POST", "/api/member/pause").then(function (me) {
       render(me);
@@ -511,6 +516,7 @@
     $("report-share").hidden = !file;
   }
   $("report-photo").addEventListener("change", named);
+  $("report-other").addEventListener("place", function () { problem(""); });
   // Each report starts from an empty form, after a save and after "Cancel".
   var forms = 0;  // how many were closed, so that an answer knows its form from a later one
   $("report-dialog").addEventListener("close", function () {
@@ -542,12 +548,13 @@
     var form = forms;
     var place = $("report-place").value;  // "s" or "a" and an id, or "other"
     var id = Number(place.slice(1));
+    var where = $("report-other").value.trim();
     var photo = $("report-photo").files[0], share = !$("report-share").hidden && $("report-public").checked;
     api("POST", "/api/member/observations", {
       // One of the three: a place of mine, an alert's site, or one I typed.
       subscription_id: place[0] === "s" ? id : undefined,
       alert_id: place[0] === "a" ? id : undefined,
-      location: place === "other" ? $("report-other").value : undefined,
+      location: place === "other" ? where : undefined,
       spot: place === "other" ? $("report-other").picked : undefined,
       observed_at: when,
       saw_aurora: saw[0] === "y",
@@ -574,6 +581,10 @@
         say("Your report is saved, but the photo is not. You can add it to the report under \"Table\". The reason: " + e.message);
       });
     }).catch(function (e) {
+      if (e.noPlace && form === forms) {
+        var still = function () { return form === forms; };
+        return $("report-other").offer(where, e.message, still).then(function (text) { (still() ? problem : say)(text); });
+      }
       if (token && form === forms) { problem(e.message); return; }
       // Signed out meanwhile (401): the page is the sign-in form now.
       if (!token) $("report-dialog").close();

@@ -115,7 +115,7 @@ src/opennight/
   config.py          Settings, from the environment and .env
   db.py              SQLAlchemy models and the SQLite migrations
   observations.py    record Observations and link them to a snapshot; parse Y/N
-  geocoding.py       Nominatim, with an on-disk cache; plus codes; Photon for suggestions while typing
+  geocoding.py       Nominatim, with an on-disk cache; plus codes; Photon for suggestions while typing; US addresses from the Census Bureau to pick from
   messages.py        the alert texts (pure)
   channels/          how alerts go out and replies come in
     __init__.py      channel registry, deliver(), mask_recipient()
@@ -470,10 +470,11 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   public route that takes more than a few milliseconds of processor per
   request needs a cache, a `Budget` or both.
 - **A long calculation must let other requests in between** (`test_event_loop.py`
-  measures it). `asyncio.to_thread` is enough for plain Python. It is not for code
-  that makes many small numpy calls (`np.interp`, `np.clip` on one number): each
-  releases Python's lock and takes it back before the event loop gets it. Put an
-  `await asyncio.sleep(0)` in such a loop instead, as `nearby.sites_near` does.
+  measures it). `asyncio.to_thread` is enough unless the code keeps making a call that
+  gives up Python's lock for a moment (`np.interp`, or `Path.exists()`, as the raster
+  loaders do while their file is missing). Such a call every few milliseconds keeps
+  the event loop from ever getting the lock. Put an `await asyncio.sleep(0)` in the
+  loop instead, as `nearby.sites_near` does.
 - Every page runs under `public.common.CONTENT_SECURITY_POLICY`: no inline script,
   style or event handler, and a new external host must be added to the policy.
 - **The service worker is `/static/sw.js`**, served with
@@ -544,6 +545,9 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   be set to its clearest value in that screen, or good sites are dropped.
 - **A name that is still being typed goes to Photon** (`geocoding.suggest`),
   never to Nominatim, whose usage policy forbids autocomplete.
+- **The US Census address search guesses** (a street in Kentucky for one in
+  London, Ontario), so its answers (`geocoding.us_addresses`) are only ever
+  offered to a person to pick from. `geocode` never uses them.
 - **Every Nominatim request goes through `geocoding._nominatim`**, which spaces
   them a second apart, as its usage policy asks.
 - Per-site elevation and horizon are fetched once and stored on `Subscription`

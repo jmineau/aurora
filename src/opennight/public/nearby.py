@@ -202,7 +202,8 @@ async def sites_near(
     points = []
     for n in nodes:
         # About a millisecond a site, here and in the scoring: let other requests in between.
-        # Not a thread: numpy's many small calls there would keep the event loop from Python's lock.
+        # Not a thread: the look for a missing raster file at each site would keep the event
+        # loop from Python's lock.
         await asyncio.sleep(0)
         v = viewpoint(n)
         points.append(dataclasses.replace(n, lat=v[0], lon=v[1]))

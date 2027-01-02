@@ -58,7 +58,7 @@ from opennight.config import settings
 from opennight.factors import aod, light_pollution, terrain, weather
 from opennight.factors.kp_outlook import fetch_kp_days, fetch_kp_outlook
 from opennight.factors.solar_wind import fetch_solar_wind, fetch_storm_watch
-from opennight.geocoding import PlusCodeError, geocode, suggest
+from opennight.geocoding import PlusCodeError, geocode, suggest, us_addresses
 from opennight.messages import site_timezone
 from opennight.public import comets as comets_module
 from opennight.public import grid as grid_module
@@ -570,6 +570,7 @@ _comets_budget = Budget(per_minute=10, per_day=500)
 # Nominatim allows one request a second.
 _locate_budget = Budget(per_minute=10, per_day=500)
 # Photon asks for fair use and names no number.  A typed name takes one to three.
+# The US Census address search, which names none either, is asked out of it too.
 _places_budget = Budget(per_minute=60, per_day=3000)
 
 
@@ -751,7 +752,7 @@ async def tonight(
 
 # ── Meteors: the showers at one point ─────────────────────────────────────────
 # Sun, moon and radiant are computed here, about half a second on a small
-# server, so an answer not in the cache draws on the point budget.  The cloud
+# server, so an answer not in the cache draws on a budget of its own.  The cloud
 # forecast is the point check's (two coordinates, shared cache); without it
 # the page still works, and says that its rates assume a clear sky.
 
@@ -839,6 +840,11 @@ async def meteors(
     now = dt.datetime.now(dt.UTC)
     bortle = light_pollution.fetch_light_pollution(*key).bortle
     async with _meteors_lock:
+        # Another request may have just made it: nothing awaits between the report and the cache.
+        hit = _meteors_cache.get(key) or _meteors_clear_cache.get(key)
+        if hit is not None:
+            _cache(response, 600 if hit.cloud_forecast else _NO_FORECAST_TTL_S)
+            return hit
         report = await asyncio.to_thread(
             meteors_module.report,
             *key,
@@ -1392,24 +1398,30 @@ async def locate(response: Response, q: str = Query(min_length=2, max_length=80)
     return hit
 
 
-_places_cache: dict[str, PlacesOut] = {}
+_places_cache: dict[tuple[str, bool], PlacesOut] = {}
 _PLACES_CACHE_MAX = 2000
 
 
 @api.get(
     "/places",
     response_model=PlacesOut,
-    summary="Places whose name starts like the text typed so far.",
+    summary="Places whose name starts like the text typed so far, or US addresses like it.",
 )
-async def places(response: Response, q: str = Query(min_length=3, max_length=200)):
+async def places(
+    response: Response,
+    q: str = Query(min_length=3, max_length=200),
+    address: bool = Query(
+        False, description="US street addresses, for a text /locate did not find."
+    ),
+):
     query = " ".join(q.split()).lower()
-    hit = _places_cache.get(query)
+    hit = _places_cache.get((query, address))
     if hit is None:
         wait = _places_budget.take()
         if wait is not None:
             raise too_many(wait, "place searches")
         try:
-            found = await suggest(query)
+            found = await (us_addresses if address else suggest)(query)
         except (httpx.HTTPError, ValueError, LookupError, TypeError) as exc:
             log.warning("Place suggestions failed: %s", type(exc).__name__)
             raise HTTPException(
@@ -1422,7 +1434,7 @@ async def places(response: Response, q: str = Query(min_length=3, max_length=200
         )
         if len(_places_cache) >= _PLACES_CACHE_MAX:
             del _places_cache[next(iter(_places_cache))]
-        _places_cache[query] = hit
+        _places_cache[query, address] = hit
     _cache(response, 3600)
     return hit
 
