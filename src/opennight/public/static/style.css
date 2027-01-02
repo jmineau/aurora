@@ -396,8 +396,8 @@ td.wrap { white-space: normal; min-width: 180px; }
 .notice:not(:empty) { position: sticky; top: 0; z-index: 1; padding: 4px 0 10px; background: var(--surface); }
 /* The cards on the left, with room at the sides for their shadows. */
 .side { position: fixed; left: 0; top: 68px; z-index: 900; width: 444px; max-height: calc(100vh - 68px); overflow-y: auto; padding: 0 12px 12px; }
-.card, .side > .notice:not(:empty) { padding: 14px 16px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
-.card + .card { margin-top: 12px; }
+#account > .card, .side > .notice:not(:empty) { padding: 14px 16px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+#account > .card + .card { margin-top: 12px; }
 .side > .notice:not(:empty) { margin-bottom: 12px; }
 #seen { position: fixed; right: 12px; bottom: 34px; z-index: 900; width: 320px; padding: 14px 16px; }
 #seen h2 { margin: 0; font-size: 16px; }
@@ -496,10 +496,11 @@ form.place { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20
 .place input[type="range"]::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: var(--accent); }
 .place input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--accent); }
 .place input[type="number"] { width: 100%; margin: 0; padding: 4px 6px; }
-.where { display: flex; align-items: flex-end; gap: 4px; max-width: 100%; }
-.where label { min-width: 0; }
+/* The list, the button beside it and, under both, what the button answered: no height until then. */
+.where { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 4px; max-width: 100%; }
+.where label { max-width: calc(100% - 48px); }
 #report-here-note { flex: 1 1 100%; margin: 0; }
-#report-here-note:empty { margin-top: -10px; }  /* no row of its own: takes back the form's gap */
+#report-here-note:not(:empty) { margin-top: 6px; }
 @media (pointer: coarse) {
   .place input[type="range"] { height: 44px; }
   .place input[type="range"]::-webkit-slider-thumb { width: 28px; height: 28px; margin-top: -11px; }
@@ -551,9 +552,9 @@ dialog dd { margin: 0; overflow-wrap: anywhere; }
   #places-map { position: relative; flex: none; height: 38vh; }
   #seen, .side { max-height: none; overflow: visible; border-radius: 0; box-shadow: none; }
   .side { order: 1; padding: 14px 16px; background: var(--surface); }
-  .card, .side > .notice:not(:empty) { padding: 0; border-radius: 0; box-shadow: none; }
+  #account > .card, .side > .notice:not(:empty) { padding: 0; border-radius: 0; box-shadow: none; }
   .side > .notice:not(:empty) { padding: 4px 0 10px; }
-  .card + .card { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+  #account > .card + .card { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
   .side:has(> #signin:not([hidden]), > #confirm:not([hidden])) { width: 100%; margin-top: 24px; }
   :root .member .leaflet-top { top: 0; }
   .place input:not([type="checkbox"]), .place select { font-size: 16px; }  /* as .search input */

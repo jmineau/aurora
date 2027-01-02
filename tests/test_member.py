@@ -2421,7 +2421,7 @@ class El {
   appendChild(child) { this.children.push(child); return child; }
   get firstChild() { return this.children[0]; }
   querySelectorAll() { return []; }
-  prepend() {} focus() {} reportValidity() { return true; }
+  prepend() {} focus() {} scrollIntoView() { this.shown = true; } reportValidity() { return true; }
   setAttribute(name, value) { this.attrs[name] = value; }
   reset() { this.resets = (this.resets || 0) + 1; }
   querySelector() { return this.button = this.button || new El(); }
@@ -2547,6 +2547,7 @@ globalThis.fetch = async (path, opts) => {
 const open = () => !$("place-form").hidden;
 (async () => {
   const out = {};
+  $("place-form").hidden = true;  // as in the page
   new Function(ACCOUNT_JS)();
   await tick();
   out.no_places = open();
@@ -2554,6 +2555,7 @@ const open = () => !$("place-form").hidden;
   $("place-form").fire("submit");
   await tick();
   out.added = open();
+  out.answer = [$("message").textContent.slice(0, 15), $("message").shown];
   $("place-add").fire("click");
   out.pressed = open();
   $("place-add").fire("click");
@@ -2566,6 +2568,8 @@ const open = () => !$("place-form").hidden;
     assert seen == {
         "no_places": True,
         "added": False,
+        # On a phone the line can be out of view from where the button is.
+        "answer": ["Added Logan, UT", True],
         "pressed": True,
         "pressed_again": False,
     }

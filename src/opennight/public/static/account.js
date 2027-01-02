@@ -20,7 +20,11 @@
     if (text !== undefined && text !== null) n.textContent = text;
     return n;
   }
-  function say(text) { $("message").textContent = text; }
+  // On a phone the line is below the map and "Report a night": the answer comes into view.
+  function say(text) {
+    $("message").textContent = text;
+    if (text) $("message").scrollIntoView({ block: "nearest" });
+  }
   function fail(e) { say(e.message); }
 
   var token = null;
@@ -344,6 +348,7 @@
     thisDevice = null;
     $("push-devices").textContent = "";
     $("app-channel").hidden = true;
+    $("place-form").reset();
     adding(false);
     if (map) { dots.clearLayers(); rings.clearLayers(); map.closePopup(); }
     $("places-map").hidden = $("dot-key").hidden = true;
