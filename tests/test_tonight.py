@@ -215,10 +215,25 @@ class TestEndpoint:
 
     def test_reuses_the_terrain_of_a_checked_point(self, web, upstream, point_checker):
         web.get("/api/public/point?lat=41.7&lon=-111.8")
+        # Even if other outlooks have evicted its terrain, a fresh check suffices.
+        public_api._terrain_cache.clear()
         assert web.get("/api/public/tonight?lat=41.7&lon=-111.8").status_code == 200
         assert upstream["terrain"] == 0
+        assert public_api._terrain_cache.get((41.7, -111.8)) is None
         web.get("/api/public/tonight?lat=45&lon=-100")
         assert upstream["terrain"] == 1
+
+    def test_terrain_outlives_both_forecasts(self, web, upstream, point_checker):
+        web.get("/api/public/point?lat=41.7&lon=-111.8")
+        public_api._point_cache.clear()
+        for _ in range(2):
+            public_api._tonight_cache.clear()
+            for lat in (41.7, 45):
+                assert (
+                    web.get(f"/api/public/tonight?lat={lat}&lon=-111.8").status_code
+                    == 200
+                )
+        assert upstream == {"weather": 4, "terrain": 1}
 
     def test_shares_the_point_budget(self, web, upstream, monkeypatch):
         monkeypatch.setattr(

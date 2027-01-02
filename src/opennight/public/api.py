@@ -551,11 +551,16 @@ class PointCache(Generic[_V]):
 
 
 _point_cache: PointCache[PointOut] = PointCache(_POINT_TTL_S, _POINT_CACHE_MAX)
+# The ground does not change with the forecast. Keep the unrounded values for
+# the last 500 sites, shared by point checks and the hourly outlook.
+_terrain_cache: PointCache[terrain.TerrainResult] = PointCache(
+    float("inf"), _POINT_CACHE_MAX
+)
 
 
 # Open-Meteo's free tier allows 10,000 coordinates a day and 5,000 an hour.  Point
 # checks and nearby searches stop once the whole server has used this many; the rest
-# is for the alerts and the map, which go on.  A point costs 8 (cloud 2, AOD 1, terrain
+# is for the alerts and the map, which go on. A new point costs 8 (cloud 2, AOD 1, terrain
 # 5), a nearby search about 150 (twice that in new areas without data/elevation.npy),
 # the map about 400 every 6 h (grid.py), and a subscription with a drive limit about
 # 150 an hour while its area could win (reach.WEATHER_SITES x 3).  Raise with a paid plan.
@@ -588,6 +593,7 @@ def reset_caches() -> None:
     global _grid_body
     _grid_body = None
     _point_cache.clear()
+    _terrain_cache.clear()
     _tonight_cache.clear()
     _meteors_cache.clear()
     _meteors_clear_cache.clear()
@@ -632,7 +638,12 @@ async def point(
     if wait is not None:
         raise too_many(wait, "point checks")
     try:
-        result = await request.app.state.checker.check(*key)
+        site = _terrain_cache.get(key)
+        result = await request.app.state.checker.check(
+            *key,
+            elevation_m=site.elevation_m if site is not None else None,
+            horizon_deg=site.horizon_deg if site is not None else None,
+        )
     except Exception as exc:
         log.warning("Public point check failed at %s: %s", key, exc)
         raise HTTPException(
@@ -666,6 +677,7 @@ async def point(
             for c, km in dark_cameras(*key, dt.datetime.now(dt.UTC))
         ],
     )
+    _terrain_cache.put(key, result.terrain)
     _point_cache.put(key, out)
     _cache(response, 300)
     return out
@@ -708,6 +720,10 @@ async def tonight(
         async with httpx.AsyncClient(verify=_TLS) as client:
 
             async def site():
+                cached = _terrain_cache.get(key)
+                if cached is not None:
+                    return cached
+                # The point may still be fresh after other outlooks evicted its terrain.
                 if checked is not None:
                     return terrain.TerrainResult(
                         elevation_m=checked.elevation_m,
@@ -747,6 +763,9 @@ async def tonight(
         hours=[TonightHourOut(**vars(h)) for h in hours],
         best=top.time if top is not None and top.score >= 1 else None,
     )
+    # Never put the rounded fields from a PointOut back into the terrain cache.
+    if checked is None:
+        _terrain_cache.put(key, site_terrain)
     _tonight_cache.put(key, out)
     _cache(response, 600)
     return out
