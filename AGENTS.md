@@ -342,10 +342,11 @@ else.
   out: those labels exist because there was something to see.
 - Email replies need an exact sender check: IMAP `FROM` is a substring match.
   And `From` is only what the sender wrote: `inbox.sender_confirmed` asks for
-  the mail provider's `dmarc=pass` (or an aligned `dkim=pass`), from the topmost
-  server's `Authentication-Results` only, since those below came with the mail.
-  It reads the raw header, because decoding one can bring a forged result to
-  life. No such header, no label.
+  the mail provider's `dmarc=pass`, from the topmost server's
+  `Authentication-Results` only, since those below came with the mail. Parts of
+  the provider's own are the sender's choice too, so every DMARC result in them
+  must be a pass for that domain. Don't parse quotes and comments to find "the
+  real one": that is what a forged mail plays with.
   The poller reads the mail of an address with an active email subscription
   or one alerted in the last 24 h, so the answer to an alert still counts
   after its member paused or stopped the alerts. Only the start of a mail is

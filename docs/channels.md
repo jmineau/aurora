@@ -33,10 +33,18 @@ alone.
 Anyone can write any address into a mail as its sender, so a reply counts only
 when your mail provider confirmed it: the provider checks each mail it takes in
 and writes the result into an `Authentication-Results` header. OpenNight asks
-for `dmarc=pass`, or for the signature (`dkim=pass`) of the sender's own domain
-when that domain has no DMARC. The header is a standard (RFC 8601), but only
-Fastmail's was tried. With a provider that writes none, no email reply counts. A
-reply that was not confirmed is marked read, and the server's log says so.
+for `dmarc=pass` there. So:
+
+- Use a provider that checks DMARC on every mail it takes in. With one that
+  writes no result of its own, a real reply does not count, but a forged one can:
+  then leave `IMAP_HOST` blank, or read only inReach messages with it. Only
+  Fastmail's header was tried.
+- A subscriber whose own domain has no DMARC record cannot answer by email.
+- The provider confirms the domain, not the person in front of the `@`.
+
+A reply that was not confirmed is marked read, and the server's log says so. The
+subscriber is not told; the member page and the buttons of a notification take
+their answer too.
 
 With the member page on (`PUBLIC_BASE_URL`), a line under the alert has a link
 that [stops the emails](alerts.md#stopping), and the mail carries the

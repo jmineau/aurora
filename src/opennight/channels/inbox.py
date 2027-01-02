@@ -39,6 +39,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import email
+import email.errors
 import email.message
 import email.policy
 import email.utils
@@ -133,62 +134,60 @@ def message_text(msg: email.message.Message) -> str:
     return content.strip()
 
 
-# A quoted string, or a comment with none inside it.
-_ASIDE = re.compile(r'"(?:\\.|[^"\\])*"|\((?:\\.|[^()\\])*\)')
-_SIGNED_BY = re.compile(r"\bheader\.[di]=(?:[^\s@]*@)?(\S+)")
-
-
-def _auth_results(field: str) -> tuple[str, list[str]]:
-    """
-    Split an Authentication-Results header (RFC 8601): (server, results).
-
-    Comments and quoted strings are left out, since a sender can choose what is
-    in them: a mailbox may be called "; dmarc=pass".
-    """
-    for _ in range(3):  # a comment may hold another
-        field = _ASIDE.sub(" ", field)
-    server, *results = field.lower().split(";")
-    return server.strip(), [" ".join(r.split()) for r in results]
+_DMARC = re.compile(r"(?<![\w.-])dmarc=(\w+)")
+_DMARC_FROM = re.compile(r"(?<![\w.-])header\.from=([^\s;]+)")
 
 
 def sender_confirmed(msg: email.message.Message, address: str) -> bool:
     """
     Whether the mail provider confirmed that *address*'s domain sent this mail.
 
-    The provider writes what it found in an ``Authentication-Results`` header
-    above those that came with the mail, which the sender may have made up.  It
-    may write several (Fastmail does), so this reads the first of the topmost
-    server's that is about DMARC or DKIM.  DMARC must have passed for the
-    domain, or, for a domain that has no DMARC, its own DKIM signature.
-    Without such a header nothing is confirmed.
+    The provider writes what it found in ``Authentication-Results`` headers
+    (RFC 8601) above those that came with the mail, which the sender may have
+    made up.  It may write several, so all of the topmost server's are read.
+    The sender also chooses parts of the provider's own (a mailbox may be
+    called "; dmarc=pass"), so nothing here tells a result from a quote or a
+    comment: every DMARC result in them must be a pass, and every domain it is
+    for must be *address*'s.  Made-up text can then only add a reason to refuse.
+
+    This holds for a provider that checks DMARC on every mail.  With one that
+    does not, the results could be the sender's own.
     """
-    # The raw values: reading them decodes =?utf-8?q?...?=, which would bring
-    # back a ";" that the provider had to take as part of a name.
+    # The raw values: reading them would decode =?utf-8?q?...?=.
     fields = [
-        _auth_results(str(value))
+        str(value).lower()
         for name, value in msg.raw_items()
         if name.lower() == "authentication-results"
     ]
+    servers = [field.partition(";")[0].strip() for field in fields]
+    text = ";".join(
+        f for f, server in zip(fields, servers, strict=True) if server == servers[0]
+    )
     domain = address.rpartition("@")[2].lower()
-    for server, results in fields:
-        if server != fields[0][0]:
-            continue
-        dmarc = [r for r in results if r.startswith("dmarc=")]
-        dkim = [r for r in results if r.startswith("dkim=")]
-        if not dmarc and not dkim:
-            continue
-        if any(
-            r.startswith("dmarc=pass ") and f"header.from={domain}" in r.split()
-            for r in dmarc
-        ):
-            return True
-        return any(
-            domain == by or domain.endswith(f".{by}")
-            for r in dkim
-            if r.startswith("dkim=pass ")
-            for by in _SIGNED_BY.findall(r)
-        )
-    return False
+    return set(_DMARC.findall(text)) == {"pass"} and {
+        by.strip('"])') for by in _DMARC_FROM.findall(text)
+    } == {domain}
+
+
+def _only_from(msg: email.message.Message, address: str) -> bool:
+    """
+    Whether the mail has one ``From`` line, and it ends with *address*.
+
+    Python may read a line otherwise than the provider did: it drops
+    "From : a@example.com", and some versions take "a@example.com;.evil.org"
+    for a@example.com.
+    """
+    lines = [str(v) for name, v in msg.raw_items() if name.lower() == "from"]
+    unread = (
+        email.errors.MisplacedEnvelopeHeaderDefect,
+        email.errors.MissingHeaderBodySeparatorDefect,
+    )
+    return (
+        len(lines) == 1
+        and lines[0].lower().rstrip("> \t\r\n").endswith(address)
+        and msg.get_unixfrom() is None  # the same, as the first line
+        and not any(isinstance(d, unread) for d in msg.defects)
+    )
 
 
 class _HtmlText(HTMLParser):
@@ -397,7 +396,7 @@ def _process_email_reply(
     # IMAP FROM is a substring match; require the exact sender.
     if email.utils.parseaddr(str(msg.get("From", "")))[1].lower() != address:
         return None
-    if len(msg.get_all("From", [])) > 1 or not sender_confirmed(msg, address):
+    if not (_only_from(msg, address) and sender_confirmed(msg, address)):
         log.warning(
             "Email from %s ignored: the mail provider did not confirm its sender.",
             address,

@@ -152,7 +152,9 @@ The page and its model: [Meteor showers](meteors.md).
   the next alert then replies to an older message.
 - [ ] Email replies have not been exercised against a real mailbox. A reply whose
   sender the mail provider did not confirm is dropped, and its writer is not
-  told. That provider's header was only seen in Fastmail's form.
+  told; that includes everyone whose domain has no DMARC record. The provider's
+  header was only seen in Fastmail's form, and nothing checks that the provider
+  writes one.
 - [ ] **Notifications from the site have not been tried on a phone.** The
   service worker and the page's part of it ran against a stand-in for a
   browser only. Not known: whether an iPhone shows the two answer buttons (a
