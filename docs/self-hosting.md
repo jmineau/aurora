@@ -92,7 +92,8 @@ The oval summary in the bottom bar is for the northern hemisphere only.
 
 ## 4. Set the admin password
 
-Put one in `.env` and restart:
+Put one in `.env`, then run `docker compose up -d` (`docker compose restart` does
+not read `.env` again):
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(24))"
@@ -202,8 +203,9 @@ git pull && docker compose up -d --build   # update
 without a password. Now they are off until you set one (step 4), and your own
 commands need `-u admin:PASSWORD`. Images built then may hold a copy of what
 was in `data/`, the database and photos with it. If you put one in a registry or
-gave it to someone, delete it there; here, `docker image prune` and
-`docker builder prune` remove what the new build replaced.
+gave it to someone, delete it there. Here, `docker image prune` and
+`docker builder prune --all` remove what the new build replaced, and
+`docker image rm aurora` the image from before the rename, if there is one.
 
 **What the log keeps.** A line for each request, with the visitor's internet
 address, the time and the page, but not what they searched for. A place is named

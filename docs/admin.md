@@ -5,7 +5,7 @@
 The admin page is off, and every admin URL answers 404, until it has a way
 in: `ADMIN_PASSWORD`, or `ADMIN_EMAIL` together with the member page
 ([below](#opening-it-with-your-own-sign-in)). Set a long random password in
-`.env` and restart:
+`.env` and restart (with Docker: `docker compose up -d`):
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(24))"
@@ -150,7 +150,7 @@ These are always open, password or not:
 | `/`, `/meteors`, `/sky`, `/comets`, `/gallery`, `/static/` | The dashboard, the meteor shower page, the sky chart, the comets page and the photo gallery |
 | `/api/public/` | The dashboard's data (no subscriber data) |
 | `/sms/inbound` | The Twilio webhook (refuses requests Twilio did not sign) |
-| `/health` | `{"status": "ok"}` |
+| `/health` | `{"status": "ok"}`; without a password also which channels are on and how the server is set up, with no subscriber data |
 
 With `ADMIN_EMAIL` and the member page on, the `/admin` page itself is open
 too. It holds no data: `/api/admin/` still needs the admin's sign-in or the

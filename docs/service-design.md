@@ -62,9 +62,9 @@ Rules that keep the split honest:
    go through a deliberately written function with its own test, never a query
    in a public module.
 2. A subscriber is identified by a random token in a link, never by their phone
-   or email in a URL. The private `GET /subscriptions/{recipient}` lets anyone who
-   knows a phone number list that person's locations; that shape must not
-   become public.
+   or email in a URL. The private `GET /subscriptions/{recipient}` lists a
+   person's locations by phone number to whoever has the admin password; that
+   shape must not become public.
 3. Every admin route hangs off one router with the auth dependency, so a new
    route cannot forget it. The member routes that need a token hang off one
    router in the same way, and every query on it filters on the member the

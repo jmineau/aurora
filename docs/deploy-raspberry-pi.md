@@ -37,10 +37,15 @@ DATABASE_URL=sqlite:////home/pi/opennight/aurora.db   # absolute path (note 4 sl
 CHECK_INTERVAL_MINUTES=15                            # OVATION updates ~every 30 min
 TWILIO_VALIDATE_SIGNATURE=true                       # the default: refuse unsigned webhook calls
 PORT=8000                                            # change if taken (Pi-hole's web UI often uses 8000)
-ADMIN_PASSWORD=<a long random one>                   # opens /admin and the JSON API; both are off without it
 ```
 
-`python3 -c "import secrets; print(secrets.token_urlsafe(24))"` prints a password.
+Set an admin password too. The admin page and the JSON API of step 5 are off
+without one. This adds a random one to `.env` and shows it:
+
+```bash
+sed -i '/^ADMIN_PASSWORD=/d' .env
+python3 -c "import secrets; print('ADMIN_PASSWORD=' + secrets.token_urlsafe(24))" | tee -a .env
+```
 
 ## 3. Build the light-pollution raster
 
@@ -122,9 +127,11 @@ sudo tailscale funnel --bg --set-path=/sms/inbound http://127.0.0.1:8000/sms/inb
 tailscale funnel status
 ```
 
-`tailscale funnel 8000`, which this guide used to say, publishes the whole server:
-the dashboard, and the admin page behind its password. If you ran that and want
-only the webhook public, run `sudo tailscale funnel reset` first.
+The status must list `/sms/inbound` and nothing else. Funnel makes everything public
+that Tailscale serves on port 443, so a `tailscale serve 8000` from earlier, or the
+`tailscale funnel 8000` this guide used to say, publishes the whole server. Turn
+those off first with `sudo tailscale funnel --https=443 off`, then run the command
+above again.
 
 Then in the Twilio console, set the phone number's **A MESSAGE COMES IN** webhook
 to `https://<pi>.<tailnet>.ts.net/sms/inbound` (POST). Only
