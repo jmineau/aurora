@@ -460,4 +460,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The private JSON API is off until the host sets a password, and the Docker image holds nothing of a host's `data/` (#197).
 - "Change address" is with the account on My sky, and the Email channel says where it is (#196).
 - My sky is three cards: places, observations with "Report a night", and the account with its channels (#198).
-- Each browser has a sign-in of its own, which ends after 90 days without a visit; the database keeps only its hash (#200).
+- Each browser has a sign-in of its own, which ends after 90 days without a visit; the database keeps only its hash (#201).
