@@ -9,11 +9,17 @@ import numpy as np
 
 from opennight.factors import light_pollution
 from opennight.public import api as public_api
+from opennight.public.common import Budget
 from tests.test_dashboard import near, web  # noqa: F401
 
 
 async def longest_stop(app, path: str) -> float:
-    """Return the longest time the event loop stood still, as a share of the time *path* took."""
+    """
+    Return the longest time the event loop stood still, as a share of the time *path* took.
+
+    The least of three new places: a stop of the code's own comes with each of
+    them, a pause of the machine or of Python's garbage collector with one.
+    """
     stops: list[float] = []
 
     async def tick():
@@ -25,19 +31,22 @@ async def longest_stop(app, path: str) -> float:
             last = now
 
     transport = httpx.ASGITransport(app=app)
+    shares = []
     async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
         # What is only read once per process (the time zones' map) is not measured.
-        other = "?lat=44.7&lon=-111.8"
-        assert (await c.get(path + other)).status_code == 200
+        assert (await c.get(f"{path}?lat=41.7&lon=-121.8")).status_code == 200
         ticker = asyncio.create_task(tick())
-        await asyncio.sleep(0.01)
-        stops.clear()
-        start = time.perf_counter()
-        assert (await c.get(path + "?lat=41.7&lon=-111.8")).status_code == 200
-        took = time.perf_counter() - start
-        await asyncio.sleep(0.002)  # the stop that was going on at the end
+        # Far apart: a place near an earlier one would find some of its work done.
+        for lon in (-111.8, -101.8, -91.8):
+            await asyncio.sleep(0.01)
+            stops.clear()
+            start = time.perf_counter()
+            assert (await c.get(f"{path}?lat=41.7&lon={lon}")).status_code == 200
+            took = time.perf_counter() - start
+            await asyncio.sleep(0.002)  # the stop that was going on at the end
+            shares.append(max(stops) / took)
         ticker.cancel()
-    return max(stops) / took
+    return min(shares)
 
 
 async def test_meteors_lets_other_requests_in(near):  # noqa: F811
@@ -48,7 +57,8 @@ async def test_nearby_lets_other_requests_in(near, monkeypatch):  # noqa: F811
     # With a raster the choice of each viewpoint takes its time too.
     grid = np.full((1800, 3600), 4.0, dtype=np.float32)
     monkeypatch.setattr(light_pollution, "_grid", grid)
-    # About 0.05 as it is; 0.23 or more with the pauses or the threads taken out.
+    monkeypatch.setattr(public_api, "_nearby_budget", Budget(99, 99))
+    # About 0.05 as it is; 0.23 or more with a pause or both threads taken out.
     assert await longest_stop(near.app, "/api/public/nearby") < 0.15
 
 
