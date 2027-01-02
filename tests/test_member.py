@@ -2539,7 +2539,7 @@ const ask = answer => { $("report-here").fire("click"); answer(asks.pop()); retu
 (async () => {
   const out = {};
   await open();
-  out.opened = [asks.length, $("report-here-box").hidden];
+  out.opened = [asks.length, $("report-here").hidden];
   out.home = ask(a => a.ok(at(41.7011, -111.8004, 12)));
   $("report-place").value = "";
   out.rough_at_home = ask(a => a.ok(at(41.7, -111.8, 900)));
@@ -2585,11 +2585,11 @@ const ask = answer => { $("report-here").fire("click"); answer(asks.pop()); retu
   out.with_a_site = ask(a => a.ok(at(46.78, -92.1, 12)));
   window.isSecureContext = false;
   await open();
-  out.on_http = $("report-here-box").hidden;
+  out.on_http = $("report-here").hidden;
   window.isSecureContext = true;
   device(undefined);
   await open();
-  out.without = $("report-here-box").hidden;
+  out.without = $("report-here").hidden;
   console.log(JSON.stringify(out));
 })();
 """

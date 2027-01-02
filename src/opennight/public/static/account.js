@@ -446,7 +446,7 @@
   }
   ["input", "place"].forEach(function (typed) { $("report-other").addEventListener(typed, function () { here(""); }); });
   // Browsers give a page on plain http no location.
-  $("report-here-box").hidden = !navigator.geolocation || !window.isSecureContext;
+  $("report-here").hidden = !navigator.geolocation || !window.isSecureContext;
   $("report-here").addEventListener("click", function () {
     here("Asking your device for its location…");
     var mine = asked;

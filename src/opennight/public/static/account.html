@@ -117,11 +117,13 @@
   <h2 id="report-title">Report a night</h2>
   <p>Report every night you looked, even when you saw nothing. If you saw the aurora in the last hour, members nearby may get an alert. It does not say who you are or where you stood.</p>
   <form class="place" id="report-form">
-    <label>Where you stood <select id="report-place" required></select></label>
-    <div class="here-box" id="report-here-box" hidden>
-      <button type="button" class="linklike" id="report-here">Use my location</button>
-      <p class="fine" id="report-here-note" role="status"></p>
+    <div class="where">
+      <label>Where you stood <select id="report-place" required></select></label>
+      <button type="button" class="btn icon" id="report-here" title="Use my location" aria-label="Use my location" hidden><svg
+        viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle
+        cx="10" cy="10" r="5"/><path d="M10 1v4M10 15v4M1 10h4M15 10h4"/></svg></button>
     </div>
+    <p class="fine" id="report-here-note" role="status"></p>
     <label class="grow" hidden>Town, coordinates or plus code <input id="report-other" type="text" aria-label="Town, coordinates or plus code" data-places autocomplete="off" maxlength="200" placeholder="Snowville, UT or 41.92,-112.71"></label>
     <label>When you looked (local time there) <input id="report-when" type="datetime-local" required></label>
     <label>What you saw
