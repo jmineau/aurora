@@ -446,3 +446,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The event loop test measures three places, so one pause of the machine does not fail it (#186).
 - The server's log leaves out the places, addresses and tokens it used to hold (#188).
 - Opening the site clears its notifications, and the thanks for an answer goes by itself (#189).
+- The lowest threshold a member can set is 1; only the host's own sign-in can set less (#190).
