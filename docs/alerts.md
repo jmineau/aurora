@@ -56,7 +56,9 @@ or on. Click one, or its ring on the map, to change the threshold and the
 channels; "More" has the [drive limit](#worth-the-drive) in hours of driving,
 how near a [sighting](#when-someone-nearby-sees-it) must be for an alert, and
 "Remove place". Each number has a slider and a box to type in. A change is
-saved as soon as you make it. "Pause all alerts" at the bottom turns every
+saved as soon as you make it. The lowest threshold is 1: at 0 a place alerts
+as often as the cooldown allows, by day too. Only the host's own sign-in
+([`ADMIN_EMAIL`](configuration.md)) can set less, to try an alert out. "Pause all alerts" at the bottom turns every
 place off.
 
 There are two channels, "Email" and, if the host has set up
@@ -290,7 +292,8 @@ works: an SMS reply, an email reply, or a message from the inReach. A
 notification has the two answers as buttons, "Saw it" and "Looked, didn't see
 it", where the phone shows buttons; a tap on it opens a page with both and
 "Didn't look", which stores nothing, because someone who did not look says
-nothing about the sky. Each reply
+nothing about the sky. Opening the site clears its notifications, and the
+buttons with them; a report on your page answers the same. Each reply
 is stored as an observation and linked to the conditions of the alert it
 answers; this is the data the model is fitted on, and "N" replies matter as
 much as "Y". A quick Y can also

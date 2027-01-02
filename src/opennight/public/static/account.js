@@ -80,7 +80,8 @@
   // A slider and a box to type the same value in.  The box counts in `unit`s of
   // `per`.  `save` gets the value once a change is made (the slider let go, the box
   // left); a stored value between two steps stays until then, and is what shows.
-  function slider(label, value, max, step, unit, per, save) {
+  // Both start at `min`, or at 0.
+  function slider(label, value, max, step, unit, per, save, min) {
     var row = el("div", "slide"), i = el("input"), box = el("input"), after = el("span"), moved = false;
     function said() {
       i.style.setProperty("--at", 100 * i.value / max + "%");  // where the track's color ends
@@ -89,12 +90,13 @@
     }
     function show(v) { box.value = String(Math.round(v / per * 100) / 100); said(); }
     box.type = "number";
-    box.min = "0";
+    box.min = String((min || 0) / per);
     box.max = String(max / per);
     box.step = "any";
     box.required = true;
     i.type = "range";
-    i.max = String(max);  // before the value, which is cut to it
+    i.min = String(min || 0);
+    i.max = String(max);  // both before the value, which is cut to them
     i.step = String(step);
     i.value = String(value || 0);
     [i, box].forEach(function (n) { n.setAttribute("aria-label", label + (unit && ", in " + unit)); });
@@ -117,7 +119,7 @@
   var saving = Promise.resolve(), waiting = 0;
   // A place is one line with its switch, and its settings open under it: one at a
   // time, by the shared name.
-  function place(sub) {
+  function place(sub, host) {
     var box = el("div", "place"), item = box.appendChild(el("details"));
     var head = item.appendChild(el("summary")).appendChild(el("div")), inside = item.appendChild(el("div", "inside"));
     item.name = "place";
@@ -140,7 +142,8 @@
     active.setAttribute("role", "switch");
     active.setAttribute("aria-label", "Alerts for " + sub.address);
     active.addEventListener("change", function () { save({ active: active.checked }); });
-    var threshold = inside.appendChild(slider("Alert at", sub.threshold, 100, 1, "", 1, function (v) { save({ threshold: v }); }));
+    // At 0 a place alerts as often as the cooldown allows: only the host's sign-in may, for a drill.
+    var threshold = inside.appendChild(slider("Alert at", sub.threshold, 100, 1, "", 1, function (v) { save({ threshold: v }); }, host ? 0 : 1));
     var pills = inside.appendChild(el("div", "pills"));
     pills.setAttribute("role", "group");
     pills.setAttribute("aria-label", "Channels for " + sub.address);
@@ -390,7 +393,7 @@
     places = me.subscriptions;
     if (!places.length) list.appendChild(el("p", "empty", "You have no places yet. Add one to get alerts for it."));
     places.forEach(function (s) {
-      list.appendChild(place(s)).firstChild.open = places.length === 1 || open.indexOf(s.id) >= 0;
+      list.appendChild(place(s, me.is_admin)).firstChild.open = places.length === 1 || open.indexOf(s.id) >= 0;
     });
     channels();
     ring();

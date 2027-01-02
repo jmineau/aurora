@@ -470,6 +470,43 @@ def test_patch_refuses_values_the_check_cycle_cannot_use(
     assert (sub.threshold, sub.active, sub.max_drive_minutes) == (30, True, None)
 
 
+def test_only_the_host_can_set_a_threshold_below_one(
+    api, on, people, memory_db, monkeypatch
+):
+    who, sub = people[ME]
+    url = f"/api/member/subscriptions/{sub.id}"
+    for low in (0, 0.99):
+        # At 0 a place alerts as often as the cooldown allows.
+        r = api.patch(
+            url, headers=bearer(who), json={"threshold": low, "active": False}
+        )
+        assert r.status_code == 422
+        assert r.json() == {"detail": 'The lowest "Alert at" is 1.'}
+    memory_db.refresh(sub)
+    # Nothing of a refused change is kept.
+    assert (sub.threshold, sub.active) == (30, True)
+    r = api.patch(url, headers=bearer(who), json={"threshold": 1})
+    assert r.status_code == 200 and r.json()["threshold"] == 1
+
+    # A place that is lower already keeps its value while something else changes.
+    sub.threshold = 0.5
+    memory_db.commit()
+    r = api.patch(url, headers=bearer(who), json={"max_drive_minutes": 60})
+    assert r.status_code == 200 and r.json()["threshold"] == 0.5
+
+    # The host's own sign-in may go to 0, for a drill.
+    monkeypatch.setattr(settings, "admin_email", ME)
+    r = api.patch(url, headers=bearer(who), json={"threshold": 0})
+    assert r.status_code == 200 and r.json()["threshold"] == 0
+    other, theirs = people[OTHER]
+    r = api.patch(
+        f"/api/member/subscriptions/{theirs.id}",
+        headers=bearer(other),
+        json={"threshold": 0},
+    )
+    assert r.status_code == 422
+
+
 # ── My observations ───────────────────────────────────────────────────────────
 
 
@@ -2354,10 +2391,13 @@ const place = (id, lat) => ({ id, lat, lon: -90.45, address: "Place " + id, thre
   max_drive_minutes: null, sighting_km: null, active: true, score: 0 });
 const report = lat => ({ lat, lon: -90.45, place: "Report", timezone: "UTC",
   observed_at: "2026-12-24T05:00:00Z", saw_aurora: true, intensity: 3 });
+let host = false;
 globalThis.fetch = async path => ({ status: 200, ok: true, headers: { get: () => null },
   json: async () => path === "/api/member/me"
-    ? { subscriptions: [place(1, 45.93), place(2, 46.5)], alerted_sites: [] }
+    ? { subscriptions: [place(1, 45.93), place(2, 46.5)], alerted_sites: [], is_admin: host }
     : [report(45.93), report(45.97)] });
+// Of each slider and its box, in the order of a place's settings.
+const lowest = () => made.filter(e => e.type === "range" || e.type === "number").map(e => e.min);
 (async () => {
   $("dot-color").value = "saw";
   new Function(ACCOUNT_JS)();
@@ -2372,6 +2412,12 @@ globalThis.fetch = async path => ({ status: 200, ok: true, headers: { get: () =>
   out.boxes = rings.map(m => [m.box.textContent].concat((m.box.children || []).map(c => c.textContent)));
   rings[1].click();
   out.open = [1, 2].map(id => [item(id).open, !!item(id).shown]);
+  out.lowest = lowest();
+  made.length = 0;
+  host = true;
+  new Function(ACCOUNT_JS)();
+  await tick();
+  out.lowest_for_the_host = lowest();
   console.log(JSON.stringify(out));
 })();
 """
@@ -2387,6 +2433,9 @@ globalThis.fetch = async path => ({ status: 200, ok: true, headers: { get: () =>
     assert here[1:3] == ["Place 1", "1 report, 1 with aurora"]
     assert here[-1] == "See it"
     assert elsewhere == ["Place 2"]
+    # "Alert at" starts at 1, its slider and its box; only the host's goes to 0.
+    assert seen["lowest"] == ["1", "1", "0", "0", "0", "0"] * 2
+    assert seen["lowest_for_the_host"] == ["0"] * 12
 
 
 def test_the_page_stops_the_emails_only_when_the_button_is_pressed():
@@ -4378,6 +4427,11 @@ def test_email_is_a_switch_of_each_place_and_one_channel_stays_on(
     assert (sub.email, sub.notify, sub.threshold) == (False, True, 30)
     r = api.patch(path, headers=bearer(who), json={"notify": False, "email": True})
     assert (r.json()["email"], r.json()["notify"]) == (True, False)
+    # Two requests at once can leave both off: the place can still be switched off.
+    sub.email = False
+    memory_db.commit()
+    r = api.patch(path, headers=bearer(who), json={"active": False})
+    assert r.status_code == 200 and r.json()["active"] is False
 
 
 def test_the_first_device_adds_app_where_it_was_added_from(
@@ -4421,6 +4475,23 @@ def test_the_first_device_adds_app_where_it_was_added_from(
     memory_db.commit()
     assert add_device(api, who, place=people[OTHER][1].id).status_code == 404
     assert memory_db.query(PushDevice).count() == 0
+
+
+def test_a_second_tab_adding_the_same_first_device_is_told_so(
+    api, on, people, pushes, memory_db, monkeypatch
+):
+    who = people[ME][0]
+    # The other tab's row is there, but this request's look for it found none.
+    add_device(api, who)
+    query = member.Session.query
+
+    def blind(self, *what):
+        found = query(self, *what)
+        return found.filter(False) if what == (PushDevice,) else found
+
+    monkeypatch.setattr(member.Session, "query", blind)
+    r = add_device(api, who)
+    assert r.status_code == 409 and "just added" in r.json()["detail"]
 
 
 def test_a_phone_says_it_showed_the_notification(api, on, people, memory_db):
@@ -4570,11 +4641,17 @@ def test_the_worker_shows_every_push_says_so_and_takes_the_answer():
     seen = _run_node(
         f"const SW = {json.dumps((common.STATIC_DIR / 'sw.js').read_text())};"
         + """
-const shown = [], fetched = [], opened = [], on = {};
+const shown = [], fetched = [], opened = [], closed = [], waits = [], on = {};
 let online = true;
+globalThis.setTimeout = (f, ms) => { waits.push(ms); f(); };
 globalThis.self = {
   addEventListener: (type, f) => { on[type] = f; },
-  registration: { showNotification: async (title, o) => { shown.push(Object.assign({ title }, o)); } },
+  registration: {
+    showNotification: async (title, o) => { shown.push(Object.assign({ title }, o)); },
+    // What the phone still shows under a tag: the newest of it.
+    getNotifications: async ({ tag }) => shown.filter(n => n.tag === tag).slice(-1)
+      .map(n => ({ close() { closed.push(n.body); } })),
+  },
   clients: { openWindow: async url => { opened.push(url); } },
 };
 globalThis.fetch = async (path, opts) => {
@@ -4593,10 +4670,11 @@ const tap = (action, key) => run("notificationclick", { action, notification: { 
   await tap("", "k/1");
   await tap("", null);
   await tap("yes", "k/1");
+  const kept = closed.length;  // the worker stays awake until the thanks is closed
   await tap("no", "k/1");
   online = false;
   await tap("no", "k/1");
-  console.log(JSON.stringify({ pushed, shown, fetched, opened }));
+  console.log(JSON.stringify({ pushed, shown, fetched, opened, closed, waits, kept }));
 })();
 """
     )
@@ -4636,6 +4714,12 @@ const tap = (action, key) => run("notificationclick", { action, notification: { 
     assert saved["data"] == {"key": None}
     # One that did not get through keeps the key: a tap opens the page to answer.
     assert "did not get through" in lost["body"] and lost["data"] == {"key": "k/1"}
+    # The thanks goes by itself after a few seconds, or the dot on the app's icon
+    # would stay for it.  The one that did not get through waits for its tap.
+    assert seen["waits"] == [4000, 4000]
+    assert seen["closed"] == [saved["body"], saved["body"]]
+    # Within the event: a browser may stop the worker once the event is over.
+    assert seen["kept"] == 1
 
 
 def test_the_page_turns_notifications_on_only_after_a_tap_and_lists_the_devices():
@@ -4785,14 +4869,16 @@ const sent = [], created = [];
 document.createElement = () => { const e = new El(); created.push(e); return e; };
 const place = { id: 3, address: "Logan, UT", lat: 41.7, lon: -111.8, score: 4, threshold: 30, max_drive_minutes: 120,
   sighting_km: null, active: true, notify: true, email: true };
-let refuse = false, has_device = true;
+let refuse = false, has_device = true, slow = null;
 globalThis.fetch = async (path, opts) => {
   let body = [];
   if (path === "/api/member/me") body = { address: "me@example.com", subscriptions: [Object.assign({}, place)], alerted_sites: [], push_key: "BPub", has_device };
   else if (opts.method === "PATCH") {
     sent.push(JSON.parse(opts.body));
+    const change = sent[sent.length - 1];
+    if (slow) await slow;
     if (refuse) return { status: 422, ok: false, headers: { get: () => null }, json: async () => ({ detail: "No." }) };
-    body = Object.assign(place, sent[sent.length - 1]);
+    body = Object.assign(place, change);
   } else if (path.startsWith("/api/member/push")) body = { devices: has_device ? [{ id: 7, label: "Chrome on Android", gone: false }] : [], this: null };
   return { status: 200, ok: true, headers: { get: () => null }, json: async () => Object.assign(Array.isArray(body) ? [] : {}, body) };
 };
@@ -4814,6 +4900,15 @@ const press = async text => { named(text).fire("click"); await tick(); return no
   const range = created.find(e => e.type === "range"), row = created.find(e => e.className === "slide");
   range.value = "45"; range.fire("input"); row.fire("change"); await tick();
   out.slid = now();
+  // Two presses of an arrow key before the first is answered: the slider stays ahead.
+  let answer;
+  slow = new Promise(done => { answer = done; });
+  for (const v of ["46", "47"]) { range.value = v; range.fire("input"); row.fire("change"); }
+  await tick();
+  out.ahead = range.value;
+  answer(); slow = null; await tick();
+  out.caught_up = Object.assign(now(), { shows: range.value });
+  range.value = "45"; range.fire("input"); row.fire("change"); await tick(); now();
   refuse = true;
   range.value = "60"; range.fire("input"); row.fire("change"); await tick();
   out.refused = Object.assign(now(), { shows: range.value });
@@ -4844,6 +4939,13 @@ const press = async text => { named(text).fire("click"); await tick(); return no
     assert "needs one channel" in seen["last"]["message"]
     assert seen["slid"]["sent"] == [{"threshold": 45}]
     assert seen["slid"]["line"] == "Now 4, alert at 45 by App"
+    assert seen["ahead"] == "47"
+    caught_up = seen["caught_up"]
+    assert caught_up["sent"] == [{"threshold": 46}, {"threshold": 47}]
+    assert (caught_up["shows"], caught_up["line"]) == (
+        "47",
+        "Now 4, alert at 47 by App",
+    )
     # After a refusal the page shows what the server has.
     refused = seen["refused"]
     assert (refused["sent"], refused["message"]) == ([{"threshold": 60}], "No.")
