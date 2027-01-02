@@ -187,7 +187,7 @@ async def check_all_subscriptions() -> None:
                     result.score.visibility_score,
                     sub.threshold,
                     should_alert,
-                    f"  reach site={pick.site.grid_key} score={pick.result.score.visibility_score:.1f}"
+                    f"  reach site={pick.site.id} score={pick.result.score.visibility_score:.1f}"
                     f" drive={pick.drive_minutes:.0f}min"
                     if pick
                     else f"  seen {entry.seen_km:.0f} km away"

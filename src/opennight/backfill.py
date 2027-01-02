@@ -308,7 +308,13 @@ async def link_pending(
             db.commit()
         except Exception as exc:  # keep going; most often the archive lags
             db.rollback()
-            lines.append(f"still waiting: {which}: {type(exc).__name__}: {exc}")
+            # An HTTP error's own text holds the URL, with the coordinates.
+            why = (
+                f"HTTP {exc.response.status_code}"
+                if isinstance(exc, httpx.HTTPStatusError)
+                else exc
+            )
+            lines.append(f"still waiting: {which}: {type(exc).__name__}: {why}")
             continue
         lines.append(f"linked: {which}")
     return lines

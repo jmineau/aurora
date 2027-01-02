@@ -590,8 +590,9 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   takes the rest out of every finished line (what follows a `?` in a URL, email
   addresses, phone numbers, conversation ids), because an upstream error's text
   holds the whole URL. uvicorn runs with `log_config=None` so that its lines go
-  through it too, and httpx logs only warnings. Only a collect-only channel
-  writes an alert's text.
+  through it too, and httpx logs only warnings. Two exceptions: a collect-only
+  channel writes an alert's text, and an answer of Garmin's that was not
+  understood is logged with its first 500 characters.
 - SQLite runs in WAL mode: a backup needs `aurora.db`, `-wal` and `-shm`
   together, or `sqlite3 .backup`.
 - A write waits for SQLite's lock 30 s in a worker thread (a sync route) and 5 s

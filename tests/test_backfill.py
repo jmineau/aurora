@@ -376,6 +376,30 @@ class TestLinkPending:
         assert memory_db.query(AlertLog).count() == 0
         assert memory_db.query(Observation.alert_log_id).distinct().all() == [(None,)]
 
+    def test_an_archive_that_refuses_is_named_without_the_place(
+        self, memory_db, monkeypatch
+    ):
+        import asyncio
+
+        import httpx
+
+        import opennight.backfill as bf
+
+        async def refused(client, lat, lon, when):
+            url = f"https://archive.example.com/v1?latitude={lat}"
+            request = httpx.Request("GET", url)
+            httpx.Response(429, request=request).raise_for_status()
+
+        _stub_fetches(monkeypatch, None)
+        monkeypatch.setattr(bf, "fetch_weather_archive", refused)
+        memory_db.add(
+            Observation(observed_at=JULY3, saw_aurora=False, lat=41.7, lon=-112.7)
+        )
+        memory_db.commit()
+        assert asyncio.run(link_pending(memory_db, None)) == [
+            "still waiting: no. 1, 2026-07-04 06:00 UTC: HTTPStatusError: HTTP 429"
+        ]
+
     def test_the_daily_job_links_a_capped_number_and_never_raises(
         self, memory_db, monkeypatch, caplog
     ):

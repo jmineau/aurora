@@ -202,9 +202,10 @@ git pull && docker compose up -d --build   # update
 **What the log keeps.** A line for each request, with the visitor's internet
 address, the time and the page, but not what they searched for. A place is named
 by its number (`sub=3`, "#" on the [admin page](admin.md)), and an email address, phone number or inReach conversation is shortened.
-The exception is a channel without credentials: it logs the text of each alert
-it would have sent, which can name the place. A proxy in front of the server
-keeps a log of its own.
+Two lines can hold more: a channel without credentials logs the text of each
+alert it would have sent, which can name the place, and an answer of Garmin's
+that the server does not understand is logged with its first 500 characters. A
+proxy in front of the server keeps a log of its own.
 
 **Updating from before the rename.** The compose service was called `aurora`.
 Stop it, or its container keeps the port and the new one cannot start. Stay in

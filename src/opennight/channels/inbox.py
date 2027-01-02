@@ -15,7 +15,7 @@ stable conversation, then:
   ``source="inreach_reply"``, linked to the latest alerted snapshot for the
   conversation, exactly like the SMS webhook does for a phone number;
 * **pairing**: no active subscription uses the conversation → it is listed at
-  ``GET /pairings`` (the token is logged at INFO) so the owner can finish
+  ``GET /pairings`` with its token so the owner can finish
   with ``POST /subscribe``.
 
 If the page can't be read (token expired, page changed) the token is matched

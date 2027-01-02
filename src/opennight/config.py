@@ -58,8 +58,8 @@ class Settings(BaseSettings):
 
     # ── Mailbox (optional, IMAP) ──────────────────────────────────────────────
     # Polled for inReach messages (Y/N replies become observations, anything else
-    # is a pairing request: the token is logged and listed at GET /pairings) and
-    # for Y/N replies from email subscribers.
+    # is a pairing request: logged, and listed with its token at GET /pairings)
+    # and for Y/N replies from email subscribers.
     # Set IMAP_HOST, IMAP_USER and IMAP_PASSWORD together, or none of them.
     imap_host: str = ""
     imap_port: int = 993
@@ -188,7 +188,12 @@ class Settings(BaseSettings):
     # computed and logged, so the calibration fit can give it a weight.
     weight_horiz: float = 0.0
 
-    model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
+    model_config = {
+        "env_file": ".env",
+        "env_file_encoding": "utf-8",
+        # The error of a wrong setting stops the server and lands in its log.
+        "hide_input_in_errors": True,
+    }
 
     @property
     def sms_enabled(self) -> bool:

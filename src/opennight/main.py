@@ -51,12 +51,13 @@ class PrivateFormatter(logging.Formatter):
     """
 
     # What follows a "?" in an address, and the paths that end in a token or
-    # a recipient.
-    _QUERY = re.compile(r"(\?|/unsubscribe/|/subscriptions/)\S+")
+    # a recipient (the member's own end in the number of a place, which stays).
+    _QUERY = re.compile(r"(\?|/unsubscribe/|/subscriptions/(?!\d+\s))\S+")
     # An email address, a phone number, or the id of an inReach conversation.
-    # The look-behind keeps the search of a very long word short.
+    # The look-behind and the limit (RFC 5321's) keep the search of a very
+    # long word short.
     _RECIPIENT = re.compile(
-        r"(?<![\w.+%-])[\w.+%-]+@[\w.-]+"
+        r"(?<![\w.+%-])[\w.+%-][\w.+%'-]{0,63}@[\w.-]+"
         r"|\+\d{7,15}\b"
         r"|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b",
         re.IGNORECASE,

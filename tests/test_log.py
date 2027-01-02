@@ -1,17 +1,17 @@
 """
 What the server's log leaves out: places, addresses, numbers and tokens.
 
-The formatter is tested on finished lines, as it writes them; that the lines of
-uvicorn and httpx reach it, or are not written, is the set-up's part.
+The formatter is tested on finished lines, as it writes them, and the set-up
+once in a process of its own.
 """
 
 import logging
+import subprocess
 import sys
 import time
 
 import httpx
 import pytest
-import uvicorn
 
 from opennight import main
 
@@ -42,12 +42,17 @@ def written(message, *args, exc_info=None) -> str:
             "Max retries exceeded with url: /search?... (Caused by X)",
         ),
         ("{'kim.b@example.com': (550, b'no')}", "{'k...@example.com': (550, b'no')}"),
+        ("reply from o'brien@example.com: Y", "reply from o...@example.com: Y"),
         ("SMS opt-out from +15551234567: 2", "SMS opt-out from ...4567: 2"),
         (
             "conversation legacy:66666666-7777-4888-9999-aaaaaaaaaaaa.",
             "conversation legacy:...aaaa.",
         ),
         # Nothing here is private.
+        (
+            '1.2.3.4:0 - "PATCH /api/member/subscriptions/3 HTTP/1.1" 200',
+            '1.2.3.4:0 - "PATCH /api/member/subscriptions/3 HTTP/1.1" 200',
+        ),
         (
             "sub=3  score=41.0  alert=True  drive=75min",
             "sub=3  score=41.0  alert=True  drive=75min",
@@ -74,14 +79,24 @@ def test_a_very_long_path_does_not_hold_up_the_server():
     start = time.perf_counter()
     written("%s", "a" * 60_000)
     written("%s", "1a.-" * 15_000)
+    written("%s", "a'" * 30_000)
     assert time.perf_counter() - start < 0.5
 
 
-def test_the_requests_go_through_the_formatter_and_httpx_is_quiet(monkeypatch):
-    given = {}
-    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: given.update(kw, app=app))
-    main.start([])
-    # None: uvicorn adds no handler of its own, so its lines reach the root's.
-    assert uvicorn.Config(**given).log_config is None
-    assert isinstance(main._handler.formatter, main.PrivateFormatter)
-    assert not logging.getLogger("httpx").isEnabledFor(logging.INFO)
+def test_the_server_logs_through_the_formatter():
+    """In a process of its own: here pytest has handlers on the root logger."""
+    code = (
+        "import logging, uvicorn\n"
+        "from opennight import main\n"
+        "uvicorn.run = lambda app, **kw: uvicorn.Config(app, **kw)\n"
+        "main.start([])\n"
+        "logging.getLogger('uvicorn.access').info('GET /places?q=secret')\n"
+        "logging.getLogger('httpx').info('GET https://example.com/secret')\n"
+    )
+    ran = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=60
+    )
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout == ""
+    assert ran.stderr.count("GET /places?...") == 1
+    assert "secret" not in ran.stderr
