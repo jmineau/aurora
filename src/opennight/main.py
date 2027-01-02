@@ -40,10 +40,41 @@ from opennight.geocoding import init_cache
 from opennight.private import admin, json_api, member
 from opennight.public import api, comets, grid
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s  %(levelname)-8s  %(name)s  %(message)s",
+
+class PrivateFormatter(logging.Formatter):
+    """
+    Log lines without what people typed, where they are, or how to reach them.
+
+    It reads the finished line, so it also covers the text of an error, which
+    often holds the address asked for with every coordinate in it.  A place or
+    a token in plain words it cannot know: no log call may pass one.
+    """
+
+    # What follows a "?" in an address, and the paths that end in a token or
+    # a recipient.
+    _QUERY = re.compile(r"(\?|/unsubscribe/|/subscriptions/)\S+")
+    # An email address, a phone number, or the id of an inReach conversation.
+    # The look-behind keeps the search of a very long word short.
+    _RECIPIENT = re.compile(
+        r"(?<![\w.+%-])[\w.+%-]+@[\w.-]+"
+        r"|\+\d{7,15}\b"
+        r"|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b",
+        re.IGNORECASE,
+    )
+
+    def format(self, record: logging.LogRecord) -> str:
+        line = self._QUERY.sub(r"\1...", super().format(record))
+        return self._RECIPIENT.sub(lambda m: channels.mask_recipient(m[0]), line)
+
+
+_handler = logging.StreamHandler()
+_handler.setFormatter(
+    PrivateFormatter("%(asctime)s  %(levelname)-8s  %(name)s  %(message)s")
 )
+logging.basicConfig(level=logging.INFO, handlers=[_handler])
+# A line for every request it makes, with the address: a road lookup has the
+# coordinates in its path.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger(__name__)
 
 scheduler = AsyncIOScheduler()
@@ -289,7 +320,12 @@ def start(argv: list[str] | None = None) -> None:
         description="Run the server. Its settings are environment variables or lines in .env.",
     ).parse_args(argv)
     uvicorn.run(
-        "opennight.main:app", host=settings.host, port=settings.port, reload=False
+        "opennight.main:app",
+        host=settings.host,
+        port=settings.port,
+        reload=False,
+        # Its own set-up would write the requests past PrivateFormatter.
+        log_config=None,
     )
 
 

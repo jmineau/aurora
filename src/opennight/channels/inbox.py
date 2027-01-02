@@ -184,10 +184,7 @@ def process_message(
     token = extract_token(text)
     subject = str(msg.get("Subject", ""))[:120]
     if token is None:
-        log.info(
-            "Mail from Garmin without an inReach reply link (subject %r); skipping.",
-            subject,
-        )
+        log.info("Mail from Garmin without an inReach reply link; skipping.")
         return InboxResult("ignored")
 
     first_line = text.splitlines()[0][:160] if text else ""
@@ -202,14 +199,12 @@ def process_message(
             if isinstance(exc, GarminUnavailable) and _is_recent(msg):
                 raise
             log.warning(
-                "inReach token %s could not be resolved (%s); skipping this mail.",
-                token,
+                "An inReach token could not be resolved (%s); skipping this mail.",
                 exc,
             )
             return InboxResult("ignored", token)
         log.warning(
-            "inReach token %s did not resolve (%s); matched a stored conversation.",
-            token,
+            "An inReach token did not resolve (%s); matched a stored conversation.",
             exc,
         )
     else:
@@ -243,18 +238,15 @@ def process_message(
 
     if any(s.active for s in subs):
         log.info(
-            "Message in paired inReach conversation %s (not a Y/N reply): %r",
+            "Message in paired inReach conversation %s is not a Y/N reply.",
             key,
-            first_line,
         )
         return InboxResult("message", key)
 
     log.info(
-        "inReach pairing request: conversation %s, token %s (%s). "
-        "Subscribe with channel=inreach and that token.",
+        "inReach pairing request: conversation %s. Pair it on the admin page, or "
+        "subscribe with its token from GET /pairings.",
         key,
-        token,
-        subject,
     )
     return InboxResult("pairing", key)
 

@@ -199,6 +199,13 @@ docker compose logs -f                 # what it is doing
 git pull && docker compose up -d --build   # update
 ```
 
+**What the log keeps.** A line for each request, with the visitor's internet
+address, the time and the page, but not what they searched for. A place is named
+by its number (`sub=3`, "#" on the [admin page](admin.md)), and an email address, phone number or inReach conversation is shortened.
+The exception is a channel without credentials: it logs the text of each alert
+it would have sent, which can name the place. A proxy in front of the server
+keeps a log of its own.
+
 **Updating from before the rename.** The compose service was called `aurora`.
 Stop it, or its container keeps the port and the new one cannot start. Stay in
 the folder you have, since a new clone has an empty `data/`:

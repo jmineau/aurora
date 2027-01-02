@@ -167,9 +167,7 @@ async def check_all_subscriptions() -> None:
             except Exception:
                 # First: after a failed write the row cannot be read until then.
                 db.rollback()
-                log.exception(
-                    "Error processing subscription id=%d (%s)", sub.id, sub.address
-                )
+                log.exception("Error processing subscription id=%d", sub.id)
 
         await _watch_scoring(len(subs), len(scored))
 
@@ -184,9 +182,8 @@ async def check_all_subscriptions() -> None:
             try:
                 should_alert = sub.id in winners
                 log.info(
-                    "sub=%d  %s  score=%.1f  threshold=%.1f  alert=%s%s",
+                    "sub=%d  score=%.1f  threshold=%.1f  alert=%s%s",
                     sub.id,
-                    sub.address,
                     result.score.visibility_score,
                     sub.threshold,
                     should_alert,
@@ -244,9 +241,7 @@ async def check_all_subscriptions() -> None:
             except Exception:
                 # First: after a failed write the row cannot be read until then.
                 db.rollback()
-                log.exception(
-                    "Error processing subscription id=%d (%s)", sub.id, sub.address
-                )
+                log.exception("Error processing subscription id=%d", sub.id)
 
     finally:
         db.close()
@@ -371,9 +366,7 @@ async def _reach_pick(
         return await reach.best_site(db, checker, sub, result)
     except Exception:
         db.rollback()  # first, as in check_all_subscriptions
-        log.exception(
-            "Reach scoring failed for subscription id=%d (%s)", sub.id, sub.address
-        )
+        log.exception("Reach scoring failed for subscription id=%d", sub.id)
         return None
 
 

@@ -389,7 +389,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   (`AlertLog.push_key`, in one alert's notification) can only mark that alert
   as shown and answer it as a Y/N reply does, for as long as a reply counts;
   both answer the same for a key nobody has and take from a `Budget`. The
-  key is in the body, never in the path: the access log keeps paths. The
+  key is in the body, never in the path: an access log keeps paths. The
   service worker sends them, and it cannot read the sign-in. A test lists the only unguarded
   routes by name: a new one on `member.unguarded` is added there on purpose.
   `json_api.unguarded` is for the Twilio webhook alone, which checks its signature.
@@ -585,6 +585,13 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   DDL (`tests/test_migration.py`). A new nullable column is an `ALTER TABLE`;
   SQLite can't drop a column or a NOT NULL in place, so rebuild the table as
   `_migrate_subscription_channel` does.
+- **The log names no place and nobody.** A log call gives a row's id, never an
+  address, coordinates, a token or what someone wrote. `main.PrivateFormatter`
+  takes the rest out of every finished line (what follows a `?` in a URL, email
+  addresses, phone numbers, conversation ids), because an upstream error's text
+  holds the whole URL. uvicorn runs with `log_config=None` so that its lines go
+  through it too, and httpx logs only warnings. Only a collect-only channel
+  writes an alert's text.
 - SQLite runs in WAL mode: a backup needs `aurora.db`, `-wal` and `-shm`
   together, or `sqlite3 .backup`.
 - A write waits for SQLite's lock 30 s in a worker thread (a sync route) and 5 s

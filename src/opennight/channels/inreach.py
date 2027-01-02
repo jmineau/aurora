@@ -185,7 +185,7 @@ def record_page(
     if conv is None:
         conv = InReachConversation(conversation_key=key, first_seen_at=utcnow())
         db.add(conv)
-        log.info("New inReach conversation %s (token %s).", key, token)
+        log.info("New inReach conversation %s.", key)
     f = page.fields
     conv.messenger = page.messenger
     conv.conversation_id = f.get("ConversationId")
@@ -297,8 +297,7 @@ class InReachNotifier:
             return parse_reply_page(resp.text, str(resp.url))
         except NotifierError:
             log.warning(
-                "inReach reply page for token %s not understood, body: %s",
-                token,
+                "inReach reply page not understood, body: %s",
                 resp.text[:500],
             )
             raise
@@ -323,17 +322,15 @@ class InReachNotifier:
             page = self.resolve(conv.latest_token)
         except (NotifierError, httpx.TransportError) as exc:
             log.warning(
-                "inReach token %s for conversation %s did not resolve (%s); token expired? "
-                "Using the stored ids from the newest message seen.",
-                conv.latest_token,
+                "The newest inReach token of conversation %s did not resolve (%s); token "
+                "expired? Using the stored ids from the newest message seen.",
                 conv.conversation_key,
                 exc,
             )
             return
         if page.conversation_key != conv.conversation_key:
             log.warning(
-                "inReach token %s now resolves to conversation %s, not %s; keeping stored ids.",
-                conv.latest_token,
+                "An inReach token now resolves to conversation %s, not %s; keeping stored ids.",
                 page.conversation_key,
                 conv.conversation_key,
             )

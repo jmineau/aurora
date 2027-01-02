@@ -261,7 +261,7 @@ class TestLinkPending:
         memory_db.commit()
 
         (line,) = asyncio.run(link_pending(memory_db, None))
-        assert line.startswith("linked: 2026-07-04 06:00 UTC @ 41.681,-112.708")
+        assert line.startswith("linked: no. 1, 2026-07-04 06:00 UTC")
         snapshot = memory_db.get(AlertLog, away.alert_log_id)
         assert snapshot.backfilled and snapshot.subscription_id is None
         assert (snapshot.checked_at, snapshot.kp_index) == (JULY3, 7.3)
@@ -368,9 +368,11 @@ class TestLinkPending:
 
         for _ in range(2):  # neither is given up on, nor linked
             waiting, sun = asyncio.run(link_pending(memory_db, None))
-            assert waiting.startswith("still waiting: 2026-07-04 06:00 UTC")
+            assert waiting.startswith("still waiting: no. 1, 2026-07-04 06:00 UTC")
             assert "Kp archive" in waiting
-            assert sun.startswith("left out (the sun was up): 2026-07-04 19:00 UTC")
+            assert sun.startswith(
+                "left out (the sun was up): no. 2, 2026-07-04 19:00 UTC"
+            )
         assert memory_db.query(AlertLog).count() == 0
         assert memory_db.query(Observation.alert_log_id).distinct().all() == [(None,)]
 
@@ -401,9 +403,9 @@ class TestLinkPending:
         # The two oldest; the third waits for tomorrow's run.
         # Only this module's lines: another one may warn once per process.
         mine = [r for r in caplog.records if r.name == "opennight.backfill"]
-        assert [r.getMessage()[:43] for r in mine] == [
-            "Waiting report linked: 2026-07-04 04:00 UTC",
-            "Waiting report linked: 2026-07-04 05:00 UTC",
+        assert [r.getMessage() for r in mine] == [
+            "Waiting report linked: no. 1, 2026-07-04 04:00 UTC",
+            "Waiting report linked: no. 2, 2026-07-04 05:00 UTC",
         ]
         waiting = memory_db.query(Observation).filter_by(alert_log_id=None).one()
         assert waiting.observed_at == JULY3

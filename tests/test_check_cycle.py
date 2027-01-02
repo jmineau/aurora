@@ -789,3 +789,14 @@ async def test_only_the_email_goes_where_no_phone_is_to_be_notified(
     (only,) = member_place.sent
     assert only[0] == ("sms" if why == "a text" else "email")
     assert cycle.db.query(AlertLog).one().push_key is None
+
+
+async def test_the_check_cycle_names_no_place(cycle, caplog):
+    cycle.add(40.0, 80.0)
+    cycle.add(41.0, 10.0)
+    del cycle.scores[41.0]  # its check fails
+    with caplog.at_level("INFO"):
+        await cycle.run()
+    assert "sub=1  score=80.0" in caplog.text
+    assert "Error processing subscription id=2" in caplog.text
+    assert "site 4" not in caplog.text
