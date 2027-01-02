@@ -71,9 +71,15 @@ Setup, once:
    "pair") to that address.
 3. Within `IMAP_POLL_SECONDS` OpenNight reads the link, finds the conversation on
    Garmin's reply page, logs `inReach pairing request: conversation ...` and
-   lists it at [`GET /pairings`](http-api.md#pending-inreach-pairings). (Without
-   IMAP, open the email yourself and copy the `inreachlink.com` link.)
-4. Subscribe with `{"channel": "inreach", "recipient": "<that token or link>", ...}`.
+   lists it under "Pending inReach pairings" on the [admin page](admin.md#pairing-an-inreach)
+   and at [`GET /pairings`](http-api.md#pending-inreach-pairings).
+4. On the admin page, signed in as the admin, type the place beside the
+   conversation and press "Subscribe". Then press "Send a test (1 message)"
+   and see it arrive on the device.
+
+Without the admin's sign-in, or without IMAP (open the email yourself and copy
+the `inreachlink.com` link), subscribe with
+[`POST /subscribe`](http-api.md): `{"channel": "inreach", "recipient": "<that token or link>", ...}`.
 
 Keep the mailbox polled while you travel: every message you send from the
 device refreshes the conversation's newest token, and alerts reply to the most
@@ -90,7 +96,8 @@ retries a send at most once, only when it cannot have been delivered. Reply
 :::{warning}
 Garmin's reply page is undocumented and is read by scraping, so it may change
 without notice. A failed send is logged with Garmin's response (and posted to
-`NTFY_URL` if set). Send a test alert to the real device before each trip.
+`NTFY_URL` if set). Before each trip, send a test from the admin page
+("Send a test (1 message)" beside the device's place) and see it arrive.
 :::
 
 ## Failure notices

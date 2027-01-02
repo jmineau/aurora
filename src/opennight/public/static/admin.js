@@ -1,4 +1,5 @@
-/* Aurora admin page: renders GET /api/admin/overview and /calibration, and adds a person.
+/* Aurora admin page: renders GET /api/admin/overview and /calibration, adds a person,
+   and pairs or tests an inReach.
    Two ways in: the browser sends the Basic credentials it was given for /admin,
    or this page sends the sign-in the account page stored (the admin's own).
    Everything is inserted with textContent (inReach messages are untrusted text). */
@@ -61,7 +62,61 @@
     { label: "Sight-line cloud %", cls: "num", get: function (r) { return num(r.cloud_cover); } }
   ];
 
+  // Sends one satellite message, which its owner pays for: the button says so.
+  function testButton(id, note) {
+    var b = el("button", "btn", "Send a test (1 message)");
+    b.type = "button";
+    b.addEventListener("click", function () {
+      b.disabled = true;
+      note.textContent = "Sending…";
+      send("/api/admin/inreach/" + id + "/test")
+        .then(function (d) { note.textContent = "Garmin took the test for " + d.conversation_masked + "."; })
+        // Without the server's own answer (a dropped connection, a proxy that gave up) it may have gone out.
+        .catch(function (e) {
+          note.textContent = e.message + (e.answered ? "" : " The message may still have been sent: check the device before pressing again.");
+        })
+        .then(function () { b.disabled = false; });
+    });
+    return b;
+  }
+  function status() {
+    var note = el("p", "fine");
+    note.setAttribute("role", "status");
+    return note;
+  }
+  function testCell(r) {
+    if (!r.conversation_id) return "";
+    var box = el("div"), note = status();
+    box.appendChild(testButton(r.conversation_id, note));
+    box.appendChild(note);
+    return box;
+  }
+  function pairCell(r) {
+    var box = el("div"), form = box.appendChild(el("form", "search")), note = status();
+    var place = form.appendChild(el("input")), go = form.appendChild(el("button", "btn main", "Subscribe"));
+    place.type = "text";
+    place.required = true;
+    place.maxLength = 200;
+    place.autocomplete = "off";
+    place.placeholder = "A place, or lat,lon";
+    place.setAttribute("aria-label", "The place this device gets alerts for");
+    go.type = "submit";
+    form.appendChild(testButton(r.id, note));
+    box.appendChild(note);
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      go.disabled = true;
+      note.textContent = "Looking the place up…";
+      // The device then shows under Subscriptions, so the page is drawn again.
+      send("/api/admin/inreach/" + r.id + "/subscribe", { place: place.value }).then(load)
+        .catch(function (e) { note.textContent = e.message; go.disabled = false; });
+    });
+    return box;
+  }
+
   function render(d) {
+    // Pairing and a test take the admin's sign-in, not the password.
+    var signedIn = !!memberToken();
     $("updated").textContent = "As of " + when(d.generated_at);
     $("pairings-box").hidden = !d.pairings.length;
     var h = d.health, health = $("health");
@@ -91,14 +146,16 @@
       { label: "Status", get: function (r) { return r.active ? pill("active", "good") : pill("inactive", "off"); } },
       { label: "Last alert", get: function (r) { return when(r.last_alerted_at); } },
       { label: "Created", get: function (r) { return when(r.created_at); } }
-    ], d.subscriptions, "No subscriptions yet.");
+    ].concat(signedIn && d.subscriptions.some(function (r) { return r.conversation_id; })
+      ? [{ label: "inReach", cls: "wrap", get: testCell }] : []), d.subscriptions, "No subscriptions yet.");
 
     table($("pairings"), [
       { label: "Conversation", get: function (r) { return r.conversation_masked; } },
       { label: "From", get: function (r) { return r.sender_masked || "–"; } },
       { label: "Last message", cls: "wrap", get: function (r) { return r.last_message || "–"; } },
       { label: "Last seen", get: function (r) { return when(r.last_seen_at); } }
-    ], d.pairings, "No inReach is waiting to be paired.");
+    ].concat(signedIn ? [{ label: "Pair it", cls: "wrap", get: pairCell }] : []),
+    d.pairings, "No inReach is waiting to be paired.");
 
     table($("alerts"), alertColumns, d.recent_alerts, "No alerts yet.");
   }
@@ -203,6 +260,23 @@
       return r.json();
     });
   }
+  // A change: the admin's sign-in in its header, and the server's own sentence when it refuses.
+  function send(path, body) {
+    return fetch(path, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json", "X-Member-Token": memberToken() || "" },
+      cache: "no-store",
+      body: JSON.stringify(body || {})
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        // A validation error sends a list, not a sentence.
+        if (r.ok) return d;
+        var e = new Error(typeof d.detail === "string" ? d.detail : "That did not work (HTTP " + r.status + ").");
+        e.answered = typeof d.detail === "string";
+        throw e;
+      });
+    });
+  }
   function load() {
     $("updated").textContent = "Loading…";
     var token = memberToken();
@@ -226,18 +300,7 @@
     var button = ev.target.querySelector("button"), note = $("add-message");
     button.disabled = true;
     note.textContent = "Sending the invite…";
-    fetch("/api/admin/people", {
-      method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json", "X-Member-Token": memberToken() || "" },
-      cache: "no-store",
-      body: JSON.stringify({ email: $("add-email").value })
-    }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (d) {
-        // The server's own sentence when it sent one (a validation error sends a list).
-        if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "That did not work (HTTP " + r.status + ").");
-        return d;
-      });
-    }).then(function (d) {
+    send("/api/admin/people", { email: $("add-email").value }).then(function (d) {
       note.textContent = "Invited " + d.recipient_masked + ". They show below once they add a place.";
       ev.target.reset();
       load();

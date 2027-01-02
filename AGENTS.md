@@ -137,7 +137,7 @@ src/opennight/
     static/          every page: plain HTML, JS and CSS, no build step; nav.js is the header's links and what else every page shares
   private/           the pages and the API that read or write subscribers' data: behind a sign-in, the admin password or a signed webhook
     json_api.py      the private JSON API, /docs, and the Twilio webhook
-    admin.py         /admin: the overview, the calibration so far, and inviting a person; the admin password or the admin's member sign-in
+    admin.py         /admin: the overview, the calibration so far, inviting a person, and pairing and testing an inReach; the admin password or the admin's member sign-in
     member.py        /account, /account/observations and /api/member/*: a subscriber's own places and reports, by a mailed code
 data/                scripts that build the rasters and the sky chart's star table, and the CSV template for opennight import.
                      The rasters (bortle.npy; optional elevation.npy, horizon.npy) are not in git
@@ -267,7 +267,11 @@ else.
   it. They call the email notifier itself, only when SMTP is
   configured: a collect-only send would write the code or the link to the log.
   The admin's invite (`admin.add_person`) goes the same way, and carries
-  nothing that signs anyone in.
+  nothing that signs anyone in. So does the admin's test message to an inReach
+  (`admin.send_inreach_test`, `messages.TEST_MESSAGE`): it calls the inReach
+  notifier itself, only when inReach is configured, has no Y/N prompt, and
+  starts no cooldown and logs no snapshot. It has its own `Budget`, because
+  each one costs the device's owner a message.
 - `deliver()` never raises. It logs an error and posts a notice with the
   recipient masked to `NTFY_URL`. The cooldown starts on every attempt, failed or
   not, so a broken channel is not retried every cycle. It is committed before
