@@ -775,8 +775,9 @@ _NO_FORECAST_TTL_S = 60
 _meteors_clear_cache: PointCache[MeteorsOut] = PointCache(
     _NO_FORECAST_TTL_S, _POINT_CACHE_MAX
 )
-# One report at a time: each more thread would keep the event loop waiting longer.
-_meteors_lock = asyncio.Lock()
+# One report at a time, of meteors or comets: each more thread would keep the event
+# loop waiting longer.
+_report_lock = asyncio.Lock()
 
 
 def _cloud_by_hour(hourly: dict) -> dict[str, float]:
@@ -842,7 +843,7 @@ async def meteors(
     cloud = await _cloud_at(key, _cloud_by_hour)
     now = dt.datetime.now(dt.UTC)
     bortle = light_pollution.fetch_light_pollution(*key).bortle
-    async with _meteors_lock:
+    async with _report_lock:
         # Another request may have just made it: nothing awaits between the report and the cache.
         hit = _meteors_cache.get(key) or _meteors_clear_cache.get(key)
         if hit is not None:
@@ -896,7 +897,6 @@ _comets_cache: PointCache[CometsOut] = PointCache(_TONIGHT_TTL_S, _POINT_CACHE_M
 _comets_clear_cache: PointCache[CometsOut] = PointCache(
     _NO_FORECAST_TTL_S, _POINT_CACHE_MAX
 )
-_comets_lock = asyncio.Lock()  # one report at a time, as for the meteors
 
 
 @api.get(
@@ -938,7 +938,7 @@ async def comets(
 
     bortle = light_pollution.fetch_light_pollution(*key).bortle
     zone = site_timezone(*key)
-    async with _comets_lock:
+    async with _report_lock:
         # Another request may have just made it: nothing awaits between the report and the cache.
         hit = _comets_cache.get(key) or _comets_clear_cache.get(key)
         if hit is not None:
