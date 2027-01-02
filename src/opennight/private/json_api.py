@@ -11,9 +11,9 @@ The private JSON API, and Twilio's webhook for SMS replies.
     POST   /sms/inbound                Twilio webhook for SMS Y/N replies
 
 Two routers.  ``legacy`` predates the dashboard and returns recipients and
-inReach tokens: it is open on a private instance, and with ADMIN_PASSWORD set
-every route on it needs admin credentials.  ``unguarded`` holds only the webhook,
-which checks Twilio's signature instead.
+inReach tokens: every route on it needs the admin password, and is off while
+none is set.  ``unguarded`` holds only the webhook, which checks Twilio's
+signature instead.
 """
 
 import datetime as dt
@@ -45,7 +45,7 @@ from opennight.private import admin
 
 log = logging.getLogger(__name__)
 
-legacy = APIRouter(dependencies=[Depends(admin.require_admin_if_enabled)])
+legacy = APIRouter(dependencies=[Depends(admin.require_admin_password)])
 unguarded = APIRouter()
 
 

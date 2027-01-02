@@ -69,8 +69,17 @@ jobs:
         with:
           persist-credentials: false
 
+      # A host's data/ holds the database and members' photos.
+      - name: Put a host's files in data/
+        run: |
+          mkdir -p data/photos
+          touch data/aurora.db data/aurora.db-wal data/geocode_cache.pkl data/photos/a.jpg
+
       - name: Build
         run: docker build --tag opennight .
+
+      - name: The image has only the files of data/ that are in git
+        run: diff <(git ls-files data | xargs -n1 basename | LC_ALL=C sort) <(docker run --rm opennight ls -A data | LC_ALL=C sort)
 
       - name: Smoke test
         run: docker run --rm opennight python -c "import opennight.main"

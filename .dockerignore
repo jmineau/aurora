@@ -10,6 +10,7 @@ docs
 *.db-wal
 *.db-shm
 geocode_cache.pkl
-data/*.npy
-data/*.json
-data/observations.csv
+# Only what is in git: a host's data/ is mounted, and never goes into the image.
+data/*
+!data/*.py
+!data/observations_template.csv

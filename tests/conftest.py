@@ -146,3 +146,18 @@ def api(memory_db, monkeypatch):
             yield client
     finally:
         main.app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def admin_auth(monkeypatch):
+    """Set the admin password, and return the credentials for the private JSON API."""
+    from opennight.config import settings
+
+    monkeypatch.setattr(settings, "admin_password", "a password for the tests")
+    return ("admin", settings.admin_password)
+
+
+@pytest.fixture()
+def as_host(api, admin_auth):
+    """Send the admin password with every request of *api*."""
+    api.auth = admin_auth
