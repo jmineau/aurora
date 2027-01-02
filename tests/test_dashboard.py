@@ -2792,7 +2792,7 @@ def test_the_solar_wind_scale_grows_to_fit_and_a_bad_value_cannot_hang_it():
     ]
 
 
-def test_the_aurora_power_chart_names_its_two_lines_on_their_outer_sides():
+def test_the_aurora_power_chart_has_a_line_for_each_hemisphere():
     js = (common.STATIC_DIR / "dashboard.js").read_text()
     chart = js[js.index("  function windChart(") : js.index('  $("wind-open")')]
     signed = js[js.index("  function signed(") : js.index("  function clearWind(")]
@@ -2808,14 +2808,14 @@ def test_the_aurora_power_chart_names_its_two_lines_on_their_outer_sides():
         " var box = node();"
         " windChart(box, { key: 'power', also: 'power_south', name: '', unit: 'GW', lo: 0, hi: 60,"
         "  digits: 0 }, state.wind, false);"
-        " var kids = box.kids[0].kids, names = {};"
-        " kids.forEach(k => { if (/north|south/.test(k.textContent)) names[k.textContent] = k.a.y; });"
-        " return [kids.filter(k => /^line/.test(k.a.class)).length,"
-        "  names.north === undefined ? null : names.north < names.south ? 'north' : 'south']; }"
-        "console.log(JSON.stringify([draw([[36, 30], [37, 31]]), draw([[30, 36], [31, 37]]),"
-        " draw([[36, null]])]));"
+        " var kids = box.kids[0].kids;"
+        " return [kids.filter(k => k.tag === 'text')[2].textContent,"
+        "  ...['power', 'power_south'].map(c => (kids.find(k => k.a.class === 'line ' + c)"
+        "   .a.d.match(/[ML]/g) || []).join(''))]; }"
+        "console.log(JSON.stringify([draw([[36, 30], [37, 31]]), draw([[36, 70], [37, null]])]));"
     )
-    assert seen == [[2, "north"], [2, "south"], [1, None]]
+    # The scale fits the larger of the two; a missing value leaves only its own line short.
+    assert seen == [["60", "ML", "ML"], ["120", "ML", "M"]]
 
 
 def test_the_meteor_page_asks_again_when_seen_an_hour_later():

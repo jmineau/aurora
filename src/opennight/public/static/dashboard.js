@@ -611,12 +611,12 @@
       var end = known[known.length - 1], now = state.wind[state.wind.length - 1];
       // A value from half an hour ago is not "now": the row then has its line and no number.
       var fresh = end && new Date(now.time) - new Date(end.time) <= 15 * 60 * 1000;
-      var value = el("span", "stat-value", fresh ? signed(q, end[q.key]) + " " : "– ");
+      var value = el("span", "stat-value " + q.key, fresh ? signed(q, end[q.key]) + " " : "– ");
       value.appendChild(el("small", null, q.unit + (q.key === "power" ? " north" : "")));
       stat.appendChild(el("span", "stat-label", q.name));
       stat.appendChild(value);
-      if (fresh && q.key === "power" && end.power_south !== null) {
-        var south = el("span", "stat-value", Math.round(end.power_south) + " ");
+      if (q.also) {   // the numbers have the colours of their lines
+        var south = el("span", "stat-value " + q.also, (fresh && end[q.also] !== null ? signed(q, end[q.also]) : "–") + " ");
         south.appendChild(el("small", null, q.unit + " south"));
         stat.appendChild(south);
       }
@@ -673,17 +673,7 @@
     var line = trace(q.key);
     if (south) root.appendChild(svg("path", { d: south, "class": "south" }));
     root.appendChild(svg("path", { d: line, "class": "line " + q.key }));
-    var both = q.also ? known.filter(function (s) { return s[q.also] !== null; }) : [];
-    if (both.length) {
-      root.appendChild(svg("path", { d: trace(q.also), "class": "line " + q.also }));
-      // Each name at the end of its line, on the side away from the other line.
-      var last = both[both.length - 1], over = last[q.key] >= last[q.also];
-      [[q.key, "north", over], [q.also, "south", !over]].forEach(function (n) {
-        var name = svg("text", { x: W - R, y: y(last[n[0]]) + (n[2] ? -6 : 13), "text-anchor": "end" });
-        name.textContent = n[1];
-        root.appendChild(name);
-      });
-    }
+    if (q.also) root.appendChild(svg("path", { d: trace(q.also), "class": "line " + q.also }));
     if (hours) {
       var each = pw < 280 ? 2 : 1, hour = new Date(t0);
       for (hour.setMinutes(60, 0, 0); x(hour) < W - R - 45; hour.setHours(hour.getHours() + each)) {
