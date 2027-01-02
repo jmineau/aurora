@@ -20,7 +20,7 @@ choices that are the owner's are in
 | Admin authentication | **HTTP Basic auth with one password** (`ADMIN_PASSWORD`), or **the owner's own member sign-in** (`ADMIN_EMAIL`); off unless one is set. With the member sign-in `/admin` can be published; with the password alone, leave it off the public tunnel and reach it over Tailscale. |
 | Member sign-in | **A short code mailed to the subscriber** and typed into `/account`, no passwords. Built: see [Member sign-in](#member-sign-in). |
 | Public sign-up | **Email only, double opt-in**, with an unsubscribe link in every alert. SMS and inReach stay admin-created. |
-| Abuse limits | Edge rate limits per visitor, plus server-wide budgets in the app for anything that costs an upstream call or sends a message. |
+| Abuse limits | Server-wide budgets in the app for anything that costs an upstream call or sends a message, and a part of each day's budget for one visitor. Edge rate limits against floods. |
 | Data model | A `Recipient` table holds the address and its token (built); verification and caps join it with public sign-up. Add delivery status to `AlertLog`; keep SQLite, in WAL mode. |
 | First step before going public | **Set `ADMIN_PASSWORD`**, which locks the private JSON API (`/subscribe`, `/subscriptions/…`, `/pairings`, `/check`, `/report`, `/docs`). |
 
@@ -207,8 +207,9 @@ How it works, and why:
   adds little to that.
 - **"Email me a code" cannot be used against strangers.** It mails only an
   address that is already an email recipient (one whose alerts were turned off
-  still is, and can turn them back on), at most once a minute and ten times a
-  day per address, and 5 times a minute and 100 a day for the whole server.
+  still is, and can turn them back on), at most once a minute and twenty times a
+  day per address (ten for one visitor), and 5 times a minute and 100 a day for the
+  whole server (30 for one visitor).
   The mail goes out after the answer. A request
   that mails nothing leaves the code of the last mail as it is. Every refusal
   of a sign-in is the same sentence, whatever the reason. The limits are
@@ -218,11 +219,11 @@ How it works, and why:
   So `POST /api/member/code` does tell whether an address is a member here
   (it gets alerts, or the host invited it):
   a `404` for one that is not (a closed account included). It says so at
-  most 5 times a minute and 50 times a day for the whole server; past that an
+  most 5 times a minute and 50 times a day for the whole server, 10 for one visitor; past that an
   unknown address gets the answer a member gets. One thing still differs
   then: an address that gets a code is written to the database before the
   answer, so it answers a little later. Whether someone gets aurora alerts is
-  little to learn; a per-visitor limit at the edge slows the testing further.
+  little to learn.
   A `202` means the address is an email recipient, one whose alerts are all
   turned off included.
 - **The upgrade signs everyone out once.** Before the code, the token itself
@@ -324,9 +325,18 @@ Three kinds of abuse, each with its own control:
 | **Burning the upstream allowance** (Open-Meteo, Nominatim, the US Census address search, Photon) | Built: `/point`, `/tonight`, `/meteors`, `/comets`, `/nearby`, `/locate` and `/places` are cached and have server-wide per-minute and per-day budgets; grid requests are paced. A place name typed into a member's report has its own server-wide budget. |
 | **Bots hammering the form** | Per-IP rate limit at the edge (Cloudflare: a free rate-limiting rule on `/api/public/subscriptions`); a honeypot field; add Cloudflare Turnstile only if bots actually show up. |
 
-The app's budgets are deliberately **server-wide, not per visitor**. What they
-protect is this server's allowance with its upstreams, and visitors are cheap
-to fake. Per-visitor fairness is the edge proxy's job.
+The app's budgets are **server-wide**: what they protect is this server's
+allowance with its upstreams, and visitors are cheap to fake. Within a day's
+budget one visitor gets only a part (`Budget.per_visitor`), so that a single
+script does not use it up for everyone; several addresses together still can, and
+an IPv6 line with more than one `/64` has several. Without `data/elevation.npy`
+one visitor's searches in new areas can also reach the hourly stop on weather
+calls (`_SEARCH_CEILING_HOUR`), which ends everyone's searches for up to an hour.
+This is in the app because Cloudflare's free rate limit rule counts over 10
+seconds and cannot hold a daily limit. A visitor is the address the request came
+from, so the proxy has to be one the server trusts (`FORWARDED_ALLOW_IPS`); an
+address on a private network is not counted, or everyone behind an untrusted
+proxy would share one visitor's part.
 
 ### The scaling limit that matters
 
@@ -394,12 +404,13 @@ ingress:
 ```
 
 The app limits the sign-in codes itself. A member's address gets one a minute and
-ten a day, and all of them together 5 a minute and 100 a day; a request for an
-address with no alerts uses up none. So someone who knows a member's address can
-use up that member's codes for the day, and someone who knows ten can stop
-everyone's. The budgets for point checks and best spots are for the whole server,
-so one visitor can use up a day's worth. Cloudflare's free plan prevents none of
-this: its one rate limit rule counts over 10 seconds and blocks for 10 seconds.
+twenty a day, and all of them together 5 a minute and 100 a day; a request for an
+address with no alerts uses up none. One visitor gets ten of an address's codes,
+30 of the server's, and 20 tries at a code a day, so it takes several internet
+addresses to use up a member's codes, or everyone's. The budgets for point checks,
+best spots and the other searches have a part for one visitor too. Cloudflare's
+free plan could not do this: its one rate limit rule counts over 10 seconds and
+blocks for 10 seconds.
 Add `sms/inbound$` to the path only when
 Twilio should reach the server by this name.
 

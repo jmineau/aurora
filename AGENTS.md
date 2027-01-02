@@ -367,7 +367,9 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   or through another module.** That guarantees no recipient, token or log row can reach a public
   response. New public data is a new typed field, added on purpose.
 - Public endpoints are cached. Those that can cause upstream calls per request
-  take from a server-wide `Budget`.
+  take from a server-wide `Budget`, with `who=visitor(request)` so that one
+  visitor gets only a part of the day. A private address is nobody
+  (`common.visitor`): behind a proxy the server does not trust, all visitors have it.
 - **A new route goes on `json_api.legacy`, `admin.router`, the public `api`
   router or one of the two member routers, never on `app`.** `legacy` (the
   private JSON API and `/docs`) asks for the admin password when

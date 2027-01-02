@@ -15,8 +15,9 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from fastapi import BackgroundTasks, HTTPException
+from fastapi import BackgroundTasks, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials
+from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import create_engine, event
 from sqlalchemy.exc import OperationalError
@@ -1217,7 +1218,7 @@ def test_an_address_that_gets_no_alerts_is_told_so_a_few_times_a_day(
 ):
     """A member who types another address of theirs must not wait for a mail."""
     budget = member._no_alerts_budget
-    assert (budget.per_minute, budget.per_day) == (5, 50)
+    assert (budget.per_minute, budget.per_day, budget.per_visitor) == (5, 50, 10)
     for n in range(5):
         told = ask(api, f"stranger{n}@example.com")
         assert (told.status_code, told.json()) == (404, {"detail": member.NO_ALERTS})
@@ -1325,7 +1326,7 @@ def test_a_new_code_replaces_the_one_before(api, on, smtp, people, clock):
     assert sign_in(api, ME, second).status_code == 200
 
 
-def test_a_code_is_mailed_once_a_minute_and_ten_times_a_day_per_address(
+def test_a_code_is_mailed_once_a_minute_and_twenty_times_a_day_per_address(
     api, on, smtp, people, monkeypatch, clock
 ):
     # More mails than the server sends in a minute; the cap has its own test.
@@ -1337,13 +1338,92 @@ def test_a_code_is_mailed_once_a_minute_and_ten_times_a_day_per_address(
     # Another member's minute is their own.
     ask(api, OTHER)
     assert [m["To"] for m in sent()] == [ME, OTHER]
-    for _ in range(12):
+    for _ in range(22):
         clock[0] += 61
         ask(api, ME)
-    assert [m["To"] for m in sent()].count(ME) == 10
+    assert [m["To"] for m in sent()].count(ME) == 20
     clock[0] += 86_400
     ask(api, ME)
-    assert [m["To"] for m in sent()].count(ME) == 11
+    assert [m["To"] for m in sent()].count(ME) == 21
+
+
+def test_one_visitor_cannot_use_up_a_members_codes(
+    api, on, smtp, people, monkeypatch, clock
+):
+    monkeypatch.setattr(member, "_link_budget", common.Budget(100, 100))
+    other, mine = (TestClient(api.app, client=(ip, 1)) for ip in ("8.8.8.8", "1.1.1.1"))
+    for _ in range(12):
+        clock[0] += 61
+        # The same answer past the limit: it must not tell who is a member.
+        assert ask(other, ME).json() == {"detail": member.CODE_ANSWER}
+    assert len(sent()) == 10
+    clock[0] += 61
+    ask(mine, ME)
+    assert len(sent()) == 11
+
+
+def test_one_visitor_cannot_use_up_the_servers_mails(
+    api, on, smtp, people, monkeypatch
+):
+    assert member._link_budget.per_visitor == 30
+    monkeypatch.setattr(member, "_link_budget", common.Budget(100, 100, 1))
+    other, mine = (TestClient(api.app, client=(ip, 1)) for ip in ("8.8.8.8", "1.1.1.1"))
+    assert ask(other, ME).json() == ask(other, OTHER).json()
+    assert [m["To"] for m in sent()] == [ME]
+    member._code_sent.clear()
+    ask(mine, OTHER)
+    assert [m["To"] for m in sent()] == [ME, OTHER]
+
+
+def test_one_visitor_is_told_of_unknown_addresses_a_few_times_a_day(
+    api, on, smtp, people, monkeypatch
+):
+    monkeypatch.setattr(member._no_alerts_budget, "per_minute", 99)
+    other, mine = (TestClient(api.app, client=(ip, 1)) for ip in ("8.8.8.8", "1.1.1.1"))
+    told = [ask(other, f"s{n}@example.com").status_code for n in range(11)]
+    assert told == [404] * 10 + [202]
+    assert ask(mine, "s@example.com").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "route, budget", [("shown", "_shown_budget"), ("answer", "_answer_budget")]
+)
+def test_one_visitor_cannot_use_up_everyones_notification_answers(
+    api, on, monkeypatch, route, budget
+):
+    day = getattr(member, budget)
+    assert day.per_visitor and day.per_visitor <= day.per_day / 5
+    monkeypatch.setattr(member, budget, Budget(99, 99, 1))
+    other, mine = (TestClient(api.app, client=(ip, 1)) for ip in ("8.8.8.8", "1.1.1.1"))
+    guess = {"key": "x", "saw_aurora": True} if route == "answer" else {"key": "x"}
+    sent_by = [
+        who.post(f"/api/member/push/{route}", json=guess).status_code
+        for who in (other, other, mine)
+    ]
+    assert sent_by == [204, 429, 204]
+
+
+def test_visitors_behind_an_untrusted_proxy_are_not_counted_together(api, on, people):
+    gateway = TestClient(api.app, client=("172.17.0.1", 1))
+    for _ in range(member._TRIES_PER_VISITOR + 1):
+        assert sign_in(gateway, ME, "AAA-AAA").status_code == 403
+
+
+def test_one_visitor_can_try_a_few_codes_a_day(api, on, smtp, people, monkeypatch):
+    monkeypatch.setattr(member, "_MAX_TRIERS", 2)
+    ask(api, ME)
+    code = code_in(sent()[0])
+    other, mine = (TestClient(api.app, client=(ip, 1)) for ip in ("8.8.8.8", "1.1.1.1"))
+    for n in range(member._TRIES_PER_VISITOR):
+        assert sign_in(other, f"{n}@example.com", "AAA-AAA").status_code == 403
+    # Past the limit nothing is looked at: not even the right code, and no try is counted.
+    for _ in range(member._CODE_TRIES):
+        refused = sign_in(other, ME, code)
+        assert refused.status_code == 429 and refused.headers["retry-after"]
+    assert sign_in(mine, ME, code).status_code == 200
+    # Only so many visitors are remembered.
+    sign_in(TestClient(api.app, client=("9.9.9.9", 1)), ME, code)
+    assert list(member._tried) == ["1.1.1.1", "9.9.9.9"]
 
 
 def test_a_request_that_mails_nothing_leaves_the_code_as_it_is(
@@ -1362,7 +1442,8 @@ def test_a_request_that_mails_nothing_leaves_the_code_as_it_is(
 
 def test_the_mail_is_sent_after_the_response(on, smtp, people, memory_db):
     background = BackgroundTasks()
-    out = member.request_code(member.EmailIn(email=ME), background, memory_db)
+    asked = Request({"type": "http", "client": None})
+    out = member.request_code(member.EmailIn(email=ME), asked, background, memory_db)
     assert out.detail == member.CODE_ANSWER
     assert sent() == [] and len(background.tasks) == 1
 

@@ -19,6 +19,8 @@ import time
 import httpx
 import numpy as np
 import pytest
+from fastapi import Request
+from fastapi.testclient import TestClient
 from PIL import Image
 
 from opennight import geometry, openmeteo
@@ -33,7 +35,7 @@ from opennight.factors.ovation import _build_interpolator
 from opennight.factors.weather import WeatherResult
 from opennight.private import admin, member
 from opennight.public import api as public_api
-from opennight.public import cameras, common, grid, nearby
+from opennight.public import cameras, comets, common, grid, nearby
 from opennight.score import FactorBundle, compute_score, sightline_cloud_cover
 
 NIGHT = dt.datetime(2026, 12, 10, 8, 0, tzinfo=dt.UTC)  # 01:00 MST
@@ -1076,6 +1078,63 @@ class TestBudget:
         assert b.take(61.0) is None  # third of the day
         assert b.take(200.0) == 86_400 - 200 + 1  # day cap
         assert b.take(86_401.0) is None
+
+    def test_one_visitor_gets_a_part_of_the_day(self):
+        b = common.Budget(per_minute=99, per_day=4, per_visitor=2)
+        assert b.take(0.0, "a") is None and b.take(10.0, "a") is None
+        assert b.take(20.0, "a") == 86_400 - 20 + 1
+        assert b.take(20.0, "b") is None  # the refusal took nothing
+        assert b.take(30.0) is None  # nobody in particular has no part of their own
+        assert b.take(40.0) == 86_400 - 40 + 1  # the day's cap still holds
+        assert b.take(86_401.0, "a") is None
+
+    @pytest.mark.parametrize(
+        "address, who",
+        [
+            ("8.8.8.8", "8.8.8.8"),
+            ("::ffff:8.8.8.8", "8.8.8.8"),
+            ("2600:1700:1:2:3:4:5:6", "2600:1700:1:2::/64"),
+            ("2600:1700:1:2::9", "2600:1700:1:2::/64"),
+            ("127.0.0.1", None),
+            ("172.17.0.1", None),  # the Docker gateway: everyone, behind a proxy
+            ("100.101.102.103", None),  # a tailnet
+            ("testclient", None),
+        ],
+    )
+    def test_who_a_visitor_is(self, address, who):
+        scope = {"type": "http", "client": (address, 1)}
+        assert common.visitor(Request(scope)) == who
+        assert common.visitor(Request({"type": "http", "client": None})) is None
+
+    @pytest.mark.parametrize(
+        "route, budget",
+        [
+            ("point", "_point_budget"),
+            ("tonight", "_point_budget"),
+            ("nearby", "_nearby_budget"),
+            ("meteors", "_meteors_budget"),
+            ("comets", "_comets_budget"),
+            ("locate", "_locate_budget"),
+            ("places", "_places_budget"),
+        ],
+    )
+    def test_every_search_counts_its_visitor(self, near, monkeypatch, route, budget):
+        """The budget is asked with the visitor's address; what it answers is tested above."""
+        asked = []
+
+        def take(now=None, who=None):
+            asked.append(who)
+            return 77
+
+        monkeypatch.setattr(comets, "kept", lambda now: object())
+        assert getattr(public_api, budget).per_visitor
+        monkeypatch.setattr(getattr(public_api, budget), "take", take)
+        someone = TestClient(near.app, client=("8.8.8.8", 1))
+        r = someone.get(
+            f"/api/public/{route}", params={"lat": 41.0, "lon": -112.0, "q": "logan"}
+        )
+        assert (r.status_code, r.headers["retry-after"]) == (429, "77")
+        assert asked == ["8.8.8.8"]
 
 
 class TestKpOutlook:

@@ -105,6 +105,7 @@ from opennight.public.common import (
     Budget,
     locate,
     too_many,
+    visitor,
 )
 from opennight.score import _darkness
 
@@ -124,7 +125,7 @@ _PAGE_HEADERS = {
 # The code request is open to anyone who can reach the server, and the confirm
 # link of an email change goes to an address a member typed.  Each of those
 # mails comes out of the allowance the alerts need: a sign-in code once a
-# minute and ten times a day per address, a confirm link once an hour per
+# minute and twenty times a day per address (ten for one visitor), a confirm link once an hour per
 # member and address while the last one still works, and one cap on both for
 # the whole server (5 a minute, 100 a day).  A member's confirm links have an
 # allowance of their own under that cap, or one sign-in could use it all up
@@ -135,10 +136,17 @@ _link_sent: dict[str, float] = {}
 _CONFIRMS_PER_DAY = 10  # tries, sent or not
 _confirms_sent: dict[str, Budget] = {}  # by member id
 _code_sent: dict[str, Budget] = {}
-_link_budget = Budget(per_minute=5, per_day=100)
+# One visitor can have half of an address's codes sent, and try 20 codes a day, so
+# one who knows a member's address cannot keep them from signing in.
+_CODES_PER_DAY = 20
+_CODES_PER_VISITOR = 10
+_TRIES_PER_VISITOR = 20
+_MAX_TRIERS = 10_000  # visitors remembered; past it the first is forgotten
+_tried: dict[str, Budget] = {}  # by visitor
+_link_budget = Budget(per_minute=5, per_day=100, per_visitor=30)
 # How often the code request says that no alerts go to an address.  Past it
 # the answer is the one a member gets, so it no longer tells them apart.
-_no_alerts_budget = Budget(per_minute=5, per_day=50)
+_no_alerts_budget = Budget(per_minute=5, per_day=50, per_visitor=10)
 # A sign-in code: six of the letters and digits that are not read as each
 # other (no 0 O, 1 I L), so about 9e8 of them.  With five tries a code and the
 # limits above, guessing one is out of reach.
@@ -191,8 +199,8 @@ _MAX_DEVICES = 10
 # Shared by all members: a test is one request to a push service per device.
 _push_test_budget = Budget(per_minute=10, per_day=200)
 # The two routes a notification's key opens, for every phone together.
-_shown_budget = Budget(per_minute=120, per_day=5000)
-_answer_budget = Budget(per_minute=30, per_day=1000)
+_shown_budget = Budget(per_minute=120, per_day=5000, per_visitor=500)
+_answer_budget = Budget(per_minute=30, per_day=1000, per_visitor=100)
 
 
 def reset() -> None:
@@ -200,6 +208,7 @@ def reset() -> None:
     _link_sent.clear()
     _confirms_sent.clear()
     _code_sent.clear()
+    _tried.clear()
     _link_budget._calls.clear()
     _no_alerts_budget._calls.clear()
     _place_budget._calls.clear()
@@ -725,18 +734,18 @@ def _confirms(key: str) -> Budget:
     )
 
 
-def _may_mail(key: str, code: bool = False) -> bool:
+def _may_mail(key: str, code: bool = False, who: str | None = None) -> bool:
     """
     Take one member mail from the limits; False if it may not go.
 
     *key* names what is limited: an address for a sign-in *code*, a member and
-    an address for a confirm link.  429 past the member's own allowance of
+    an address for a confirm link.  *who* asks for a code (visitor()).  429 past the member's own allowance of
     confirm links: "on its way" would be untrue, and it says nothing of others.
     """
     now = time.monotonic()
     if code:
-        sent = _code_sent.setdefault(key, Budget(per_minute=1, per_day=10))
-        if sent.take(now) is not None:
+        sent = _code_sent.setdefault(key, Budget(1, _CODES_PER_DAY, _CODES_PER_VISITOR))
+        if sent.take(now, who) is not None:
             return False
     elif now - _link_sent.get(key, -_LINK_GAP_S) < _LINK_GAP_S:
         return False
@@ -748,8 +757,10 @@ def _may_mail(key: str, code: bool = False) -> bool:
         wait = _confirms(key).take(now)
         if wait is not None:
             raise too_many(wait, "email changes")
-    if _link_budget.take() is not None:
-        log.warning("Member mail not sent: the server-wide cap is reached.")
+    if _link_budget.take(who=who) is not None:
+        log.warning(
+            "Member mail not sent: the cap for the server or one visitor is reached."
+        )
         return False
     if not code:
         _link_sent[key] = now
@@ -782,14 +793,17 @@ def _mail(address: str, subject: str, body: str, key: str = "") -> None:
     dependencies=[Depends(_no_store)],
 )
 def request_code(
-    req: EmailIn, background: BackgroundTasks, db: Session = Depends(get_db)
+    req: EmailIn,
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
 ):
     """
     Mail a sign-in code, if the address is an email recipient.
 
     Nothing is ever mailed to a stranger.  An address that gets no alerts is
     told so (404), or its member would wait for a mail that never comes; that
-    is said a few times a day for the whole server, and past that the answer
+    is said a few times a day for the server and for a visitor, and past that the answer
     is the member's, so it does not tell a list of addresses apart.  A closed
     account answers like an address that gets none.
     A new code replaces the one before it.
@@ -801,9 +815,9 @@ def request_code(
     member = db.query(Recipient).filter_by(channel="email", address=address).first()
     # A closed account (opennight photos bar) gets no way back in.
     if member is None or member.barred_at is not None:
-        if _no_alerts_budget.take() is None:
+        if _no_alerts_budget.take(who=visitor(request)) is None:
             raise HTTPException(status_code=404, detail=NO_ALERTS, headers=_NO_STORE)
-    elif _may_mail(address, code=True):
+    elif _may_mail(address, code=True, who=visitor(request)):
         code = "".join(secrets.choice(_CODE_CHARS) for _ in range(6))
         stored = {
             Recipient.signin_code: code,
@@ -839,13 +853,22 @@ def request_code(
     summary="Sign in with the code that was mailed to an address.",
     dependencies=[Depends(_no_store)],
 )
-def sign_in(req: SignInRequest, db: Session = Depends(get_db)):
+def sign_in(req: SignInRequest, request: Request, db: Session = Depends(get_db)):
     """
     Trade a mailed code for the member's sign-in token.
 
     One refusal for every reason (no such member, no code, an old one, too
     many tries, the wrong code), so it says nothing about who is subscribed.
+    429 past one visitor's tries for the day, whatever the address.
     """
+    who = visitor(request)
+    if who is not None:
+        tries = _tried.setdefault(who, Budget(_TRIES_PER_VISITOR, _TRIES_PER_VISITOR))
+        wait = tries.take()
+        if wait is not None:
+            raise too_many(wait, "sign-in tries")
+        if len(_tried) > _MAX_TRIERS:
+            _tried.pop(next(iter(_tried)), None)
     refused = HTTPException(status_code=403, detail=_BAD_CODE)
     try:
         address = normalize_address(req.email)
@@ -1092,7 +1115,7 @@ def _notified_alert(db: Session, key: str) -> AlertLog | None:
     summary="A phone says it showed the notification with this key.",
     dependencies=[Depends(_no_store)],
 )
-def push_shown(req: PushShownIn, db: Session = Depends(get_db)):
+def push_shown(req: PushShownIn, request: Request, db: Session = Depends(get_db)):
     """
     Mark the alert's notification as shown, for the admin page.
 
@@ -1100,7 +1123,7 @@ def push_shown(req: PushShownIn, db: Session = Depends(get_db)):
     sign-in.  The key came in the notification itself and marks only that
     one; the answer is the same for a key nobody has.
     """
-    wait = _shown_budget.take()
+    wait = _shown_budget.take(who=visitor(request))
     if wait is not None:
         raise too_many(wait, "notifications")
     alert = db.query(AlertLog).filter(AlertLog.push_key == req.key).first()
@@ -1117,7 +1140,7 @@ def push_shown(req: PushShownIn, db: Session = Depends(get_db)):
     summary="Saw the aurora or not, answered from the notification with this key.",
     dependencies=[Depends(_no_store)],
 )
-def push_answer(req: PushAnswerIn, db: Session = Depends(get_db)):
+def push_answer(req: PushAnswerIn, request: Request, db: Session = Depends(get_db)):
     """
     Store the answer as a "Y" or "N" to that alert is stored.
 
@@ -1125,7 +1148,7 @@ def push_answer(req: PushAnswerIn, db: Session = Depends(get_db)):
     that one alert and nothing else, and stops working when a reply would.
     The answer is the same for a key nobody has and for one too old.
     """
-    wait = _answer_budget.take()
+    wait = _answer_budget.take(who=visitor(request))
     if wait is not None:
         raise too_many(wait, "answers")
     alert = _notified_alert(db, req.key)

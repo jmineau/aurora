@@ -139,8 +139,12 @@ Whichever you choose:
 - Twilio signs its webhook requests for the public `https://` address, so the
   server must know that a proxied request came in over HTTPS. The container
   sees the proxy as the Docker gateway, which it does not trust by default: put
-  `FORWARDED_ALLOW_IPS=*` in `.env`, together with `AURORA_BIND=127.0.0.1` so
-  that only the proxy can connect. Without it every SMS reply gets a 403.
+  `FORWARDED_ALLOW_IPS=127.0.0.1,172.16.0.0/12,192.168.0.0/16` (the ranges
+  Docker takes its networks from) in `.env`, together with `AURORA_BIND=127.0.0.1`
+  so that only the proxy can connect. Without it every SMS reply gets a 403, and the
+  daily limits per visitor are off, because all visitors have the gateway's address.
+  Do not use `*`: a visitor could then make up the address they come from, and use
+  up someone else's part of those limits.
 
 Cloudflare Tunnel ingress rule for the public paths:
 
