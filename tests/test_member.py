@@ -2087,6 +2087,9 @@ def test_a_reply_from_the_new_address_labels_the_same_alert(
         """A reply as the mailbox poller hands it over; returns the sender's labels."""
         msg = EmailMessage()
         msg["From"] = sender
+        msg["Authentication-Results"] = (
+            f"mx; dmarc=pass header.from={sender.partition('@')[2]}"
+        )
         msg.set_content(text)
         inbox._process_email_reply(memory_db, msg, sender)
         return memory_db.query(Observation).filter_by(recipient=sender).all()
@@ -4822,7 +4825,6 @@ def test_the_service_worker_is_served_for_the_whole_site(api, on):
     page = api.get("/static/account.html").text
     for part in (
         'id="app-channel" hidden',
-        'id="app-add" hidden',
         'id="push-test" hidden',
     ):
         assert part in page
@@ -4952,7 +4954,7 @@ globalThis.fetch = async (path, opts) => {
   return { status: 200, ok: true, headers: { get: () => null }, json: async () => body };
 };
 const look = () => ({ calls: calls.splice(0), dialog: !!$("app-dialog").open, on: !$("push-on").hidden,
-  add: !$("app-add").hidden, channel: !$("app-channel").hidden, test: !$("push-test").hidden,
+  add: !$("app-here").hidden, channel: !$("app-channel").hidden, status: $("app-status").textContent, test: !$("push-test").hidden,
   names: $("channel-names").textContent, note: $("app-note").textContent, steps: !$("app-steps").hidden,
   problem: $("app-problem").textContent, message: $("message").textContent });
 const press = async id => { $(id).fire("click"); await tick(); return look(); };
@@ -4961,7 +4963,7 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
   new Function(ACCOUNT_JS)();
   await tick();
   out.opened = look();
-  out.popup = await press("app-add");
+  out.popup = await press("app-here");
   out.blocked = await press("push-on");
   permission = "granted";
   out.turned_on = await press("push-on");
@@ -4971,7 +4973,7 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
   await tick();
   out.removed = look();
   // On again, and the page is opened again: it asks which device this is.
-  await press("app-add");
+  await press("app-here");
   await press("push-on");
   const again = () => { for (const id in els) delete els[id]; new Function(ACCOUNT_JS)(); return tick().then(look); };
   out.visit = await again();
@@ -4986,7 +4988,7 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
   browser("Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X)");
   new Function(ACCOUNT_JS)();
   await tick();
-  out.iphone = await press("app-add");
+  out.iphone = await press("app-here");
   console.log(JSON.stringify(out));
 })();
 """
@@ -4998,7 +5000,9 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
         "GET /api/member/observations",
         "GET /api/member/push",
     ]
-    assert (opened["add"], opened["channel"], opened["names"]) == (True, False, "Email")
+    assert (opened["add"], opened["channel"], opened["names"]) == (True, True, "Email")
+    # With no device the section is there too, and says so.
+    assert opened["status"] == "Not set up"
     popup = seen["popup"]
     assert (popup["calls"], popup["dialog"], popup["on"]) == ([], True, True)
     assert popup["steps"] is False

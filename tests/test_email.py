@@ -6,8 +6,11 @@ settings validation, and Y/N replies read from the mailbox.
 """
 
 import datetime as dt
+import email
+import email.policy
 import smtplib
 import ssl
+import time
 from email.message import EmailMessage
 from email.utils import getaddresses
 
@@ -262,13 +265,27 @@ class FakeImap:
         pass
 
 
-def reply(text: str, sender: str = ADDR, date: str | None = None) -> EmailMessage:
+# As Fastmail writes it (seen 2027-01-02); the last of its four headers.
+CONFIRMED = (
+    "mx-08.example.net; dkim2=none (no signatures found); "
+    "dkim=pass (2048-bit rsa key sha256) header.d=example.com header.i=@example.com "
+    "header.b=abc header.a=rsa-sha256 header.s=1; "
+    "dmarc=pass policy.published-domain-policy=none "
+    "(p=none,sp=quarantine,d=none,d.eval=none) policy.policy-from=p "
+    "header.from=example.com; spf=pass smtp.mailfrom=friend@example.com"
+)
+
+
+def reply(
+    text: str, sender: str = ADDR, date: str | None = None, auth: str | None = None
+) -> EmailMessage:
     msg = EmailMessage()
     msg["From"] = f"Friend <{sender}>"
     msg["To"] = "aurora@example.com"
     msg["Subject"] = "Re: Aurora alert"
     if date:
         msg["Date"] = date
+    msg["Authentication-Results"] = CONFIRMED if auth is None else auth
     msg.set_content(
         f"{text}\n\nOn Sat, Aurora wrote:\n> OpenNight aurora alert, N Utah: 72% chance."
     )
@@ -425,3 +442,256 @@ class TestEmailReplies:
         )
         assert inbox.parse_reply(inbox.message_text(msg)) is True
         assert fed == [inbox._TEXT_BYTES]
+
+
+def confirmed(*fields: str, address: str = ADDR) -> bool:
+    """Whether a mail with these Authentication-Results, the top one first, is from *address*."""
+    lines = "".join(f"Authentication-Results: {f}\r\n" for f in fields)
+    raw = f"{lines}From: {address}\r\n\r\nY".encode()
+    return inbox.sender_confirmed(
+        email.message_from_bytes(raw, policy=email.policy.default), address
+    )
+
+
+class TestSenderConfirmed:
+    """Anyone can write any address into From; the mail provider says who sent it."""
+
+    def test_an_unconfirmed_reply_is_not_counted(self, memory_db, poll, caplog):
+        _email_sub(memory_db)
+        forged = reply("Y", auth="mx; dmarc=fail header.from=example.com")
+        imap = FakeImap({b"3": forged})
+        assert [r.action for r in poll(imap)] == ["ignored"]
+        assert memory_db.query(Observation).count() == 0
+        assert imap.seen == {b"3"}  # once is enough: the header does not change
+        assert "did not confirm its sender" in caplog.text
+
+    @pytest.mark.parametrize(
+        "line", ["From: a@example.com", "From : a@example.com", "From\t: a@example.com"]
+    )
+    @pytest.mark.parametrize("place", ["first", "middle", "last"])
+    def test_a_mail_with_two_senders_is_not_counted(self, memory_db, poll, line, place):
+        _email_sub(memory_db)
+        imap = FakeImap({b"3": reply("Y")})
+        head, _, body = imap.messages[b"3"].partition(b"\n\n")
+        lines = head.split(b"\n")
+        at = {"first": 0, "middle": 2, "last": len(lines)}[place]
+        lines.insert(at, line.encode())
+        imap.messages[b"3"] = b"\n".join(lines) + b"\n\n" + body
+        poll(imap)
+        assert memory_db.query(Observation).count() == 0
+
+    @pytest.mark.parametrize(
+        "head",
+        [
+            # A lone carriage return ends the headers for Python alone.
+            "Subject: a\rFrom: x@evil.org\r\rY",
+            "no header",
+            "From: " + '"' * 20_000,
+            "From: " + "(" * 400,
+            "Content-Type: " + "(" * 900,
+            "Content-Type: text/plain; " + "a;" * 2_000,
+            "Content-Type: text/plain;\n " + "a;\n " * 2_000 + "a",
+            "X: " + "a" * 300_000,
+            # In a part of the body, and behind a lone carriage return there.
+            'Content-Type: multipart/mixed; boundary="b"\n\n--b\nContent-Type: '
+            + "(" * 900,
+            'Content-Type: multipart/mixed; boundary="b"\n\n--b\rContent-Type: '
+            + "(" * 900,
+            'Content-Type: multipart/mixed; boundary="b"\n\n'
+            + ("--b\nContent-Type: text/plain; " + "a;" * 200 + "\n\n") * 100,
+        ],
+    )
+    def test_a_hostile_mail_does_not_keep_the_next_one_from_being_read(
+        self, memory_db, poll, head
+    ):
+        _email_sub(memory_db)
+        imap = FakeImap({b"3": reply("Y"), b"4": reply("Y")})
+        imap.messages[b"3"] = head.encode() + b"\n" + imap.messages[b"3"]
+        start = time.perf_counter()
+        assert [r.action for r in poll(imap)] == ["observation"]
+        assert time.perf_counter() - start < 2
+        assert imap.seen == {b"3", b"4"}
+        assert memory_db.query(Observation).count() == 1
+
+    def test_a_mail_the_parser_fails_on_does_not_keep_the_next_one_from_being_read(
+        self, memory_db, poll, monkeypatch
+    ):
+        _email_sub(memory_db)
+        parse = email.message_from_bytes
+
+        def fails_on_the_first(raw, **kw):
+            if b"Subject: broken" in raw:
+                raise IndexError
+            return parse(raw, **kw)
+
+        monkeypatch.setattr(email, "message_from_bytes", fails_on_the_first)
+        broken = reply("Y")
+        broken.replace_header("Subject", "broken")
+        imap = FakeImap({b"3": broken, b"4": reply("Y")})
+        assert [r.action for r in poll(imap)] == ["observation"]
+        assert imap.seen == {b"4"}
+
+    def test_a_reply_with_many_attachments_is_counted(self, memory_db, poll):
+        _email_sub(memory_db)
+        mail = reply("Y")
+        for n in range(20):
+            name = f"a picture of the aurora with a long name {n}.jpg"
+            mail.add_attachment(b"x", maintype="image", subtype="jpeg", filename=name)
+        imap = FakeImap({b"3": mail})
+        assert [r.action for r in poll(imap)] == ["observation"]
+
+    @pytest.mark.parametrize(
+        ("sender", "counts"),
+        [
+            (f"{ADDR};.evil.org", False),
+            (f"{ADDR}(.evil.org", False),
+            (f"{ADDR} <x@evil.org>", False),
+            (f"<{ADDR}>;.evil.org", False),
+            (ADDR.upper(), True),
+            (f'"Friend, A." <{ADDR}> ', True),
+        ],
+    )
+    def test_a_from_line_that_can_be_read_in_two_ways_is_not_counted(
+        self, memory_db, sender, counts
+    ):
+        _email_sub(memory_db)
+        raw = f"Authentication-Results: {CONFIRMED}\nFrom: {sender}\n\nY".encode()
+        msg = email.message_from_bytes(raw, policy=email.policy.default)
+        result = inbox._process_email_reply(memory_db, msg, ADDR)
+        # None where Python finds no address in the line, else "ignored".
+        assert (result is not None and result.action == "observation") is counts
+        assert memory_db.query(Observation).count() == counts
+
+    @pytest.mark.parametrize(
+        "fields",
+        [
+            (CONFIRMED,),
+            # Fastmail's others come first; the last came with the mail.
+            (
+                "mx-08.example.net; x-csa=none; x-me-sender=none",
+                "mx-08.example.net; bimi=skipped (DMARC Policy is not at enforcement)",
+                CONFIRMED,
+                "dkim=none (message not signed) header.d=none;dmarc=none action=none "
+                "header.from=example.com;",
+            ),
+            # Folded, in capitals, with a version.
+            (
+                "MX.example.net 1;\r\n\tDMARC=Pass (p=none (sp=none))"
+                "\r\n\theader.from=Example.com",
+            ),
+            # Microsoft's names no server.
+            (
+                "spf=pass smtp.mailfrom=x; dmarc=pass action=none header.from=example.com;",
+            ),
+            (
+                "mx; dmarc=pass action=none header.from=example.com;compauth=pass reason=100",
+            ),
+            # What an earlier server found, repeated in a comment.
+            (
+                "mx; arc=pass (i=1 spf=pass dmarc=pass fromdomain=example.com); "
+                "dmarc=pass (p=NONE) header.from=example.com",
+            ),
+            (
+                "mx; arc=pass (0 oda=1 dmarc=[1,1,header.from=example.com]); "
+                'dmarc=pass header.from="example.com"',
+            ),
+            # OpenDKIM quotes the signature; a value may have "=" in it.
+            (
+                'mx; dkim=pass (2048-bit key; unprotected) header.d=x.org header.b="a/b"; '
+                'spf=pass smtp.mailfrom="b=c@x.org"; dmarc=pass header.from=example.com',
+            ),
+            ("mx; x-dmarc=fail; dmarc=pass header.from=example.com",),
+            ("mx; dmarc=pass x-header.from=x.org header.from=example.com",),
+            # Two programs of one server, in either order.
+            ("mx; dmarc=pass header.from=example.com", "mx; dkim=pass header.d=x.org"),
+            ("mx; dkim=pass header.d=x.org", "mx; dmarc=pass header.from=example.com"),
+        ],
+    )
+    def test_confirmed(self, fields):
+        assert confirmed(*fields)
+
+    @pytest.mark.parametrize(
+        "fields",
+        [
+            (),
+            ("",),
+            ("mx; none",),
+            ("mx; spf=pass smtp.mailfrom=friend@example.com",),
+            ("mx; dmarc=fail header.from=example.com",),
+            ("mx; dmarc=none header.from=example.com",),
+            ("mx; dmarc=bestguesspass header.from=example.com",),
+            ("mx; dmarc=pass",),
+            ("mx; dkim=pass header.d=example.com; dmarc=fail header.from=example.com",),
+            # The provider wrote no DMARC result, and the sender tries to.
+            ("mx; dkim=pass header.s=/dmarc=pass/header.from=example.com",),
+            (
+                'mx; spf=pass smtp.mailfrom="; dmarc=pass header.from=example.com ;"@x.org',
+            ),
+            (
+                r'mx; spf=pass smtp.mailfrom="a=\"; dmarc=pass header.from=example.com ;"',
+            ),
+            ('mx; dkim=pass header.i="; dmarc=pass header.from=example.com ;"@x.org',),
+            ('mx; spf=pass (of "a); dmarc=pass header.from=example.com (b"@x.org)',),
+            (
+                "mx; spf=pass smtp.mailfrom==?utf-8?q?=3B_dmarc=3Dpass_header=2Efrom"
+                "=3Dexample=2Ecom_=3B?=@x.org",
+            ),
+            (
+                "spf.local; spf=pass smtp.helo=/dmarc=pass/header.from=example.com",
+                "mx; dmarc=fail header.from=example.com",
+            ),
+            # Passed, for another domain.
+            ("mx; dmarc=pass header.from=evil.org",),
+            ("mx; dmarc=pass header.from=example.com.evil.org",),
+            ("mx; dmarc=pass header.from=example.com(.evil.org",),
+            ("mx; dmarc=pass header.from=example.com@evil.org",),
+            ("mx; dmarc=pass header.from=sub.example.com",),
+            # Made up by the sender, so below the provider's.
+            ("mx; dmarc=fail header.from=example.com", CONFIRMED),
+            (
+                "mx; dmarc=fail header.from=example.com",
+                "mx; dmarc=pass header.from=example.com",
+            ),
+            ("mx; spf=fail", CONFIRMED),
+            # Hidden in what the sender may choose: the mailbox, quoted, with an
+            # escape, encoded or ending a comment; the selector; the HELO name.
+            *(
+                (f"mx; spf=pass {chosen}; dmarc={real}",)
+                for real in (
+                    "fail header.from=example.com",
+                    "pass header.from=evil.org",
+                )
+                for chosen in (
+                    'smtp.mailfrom="; dmarc=pass header.from=example.com ;"@evil.org',
+                    r'smtp.mailfrom="\"; dmarc=pass header.from=example.com ;"@evil.org',
+                    "smtp.mailfrom==?utf-8?q?=3B_dmarc=3Dpass_header=2Efrom"
+                    "=3Dexample=2Ecom_=3B?=@evil.org",
+                    '(domain of "a); dmarc=pass header.from=example.com (b"@evil.org)',
+                    "header.s=header.from=example.com header.d=example.com",
+                )
+            ),
+            (
+                'mx; x-ptr=fail smtp.helo="; dmarc=pass header.from=example.com"',
+                "mx; dmarc=fail header.from=example.com",
+            ),
+        ],
+    )
+    def test_not_confirmed(self, fields):
+        assert not confirmed(*fields)
+
+    def test_a_huge_header_does_not_hold_up_the_server(self):
+        start = time.perf_counter()
+        for text in (
+            "(",
+            '"',
+            r"\(",
+            r'"\"',
+            "a (",
+            "dmarc=",
+            "header.from=",
+            ";",
+            "=",
+        ):
+            confirmed("mx; dkim=pass " + text * 50_000)
+        confirmed(*["mx; dmarc=pass header.from=example.com"] * 5_000)
+        assert time.perf_counter() - start < 2

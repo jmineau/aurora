@@ -471,7 +471,7 @@
     draws.forEach(function (draw) { draw(); });
     used();
     $("channel-names").textContent = live ? "Email, App" : "Email";
-    $("app-add").hidden = !pushKey || live;
+    if (!live) $("app-used").textContent = "Shows alerts on a phone or computer, also when OpenNight is closed.";
   }
   // The key as pushManager.subscribe takes it: bytes, from base64url.
   function bytes(b64) {
@@ -490,11 +490,11 @@
     var here = d.devices.some(function (dev) { return dev.id === thisDevice && !dev.gone; });
     live = d.devices.some(function (dev) { return !dev.gone; });
     channels();
-    $("app-channel").hidden = !d.devices.length;
-    $("app-here").hidden = here || !live;  // with none live, "Add app notifications" shows
+    $("app-channel").hidden = false;
+    $("app-here").hidden = here;
     $("push-test").hidden = !live;
     $("app-status").textContent = live ? d.devices.filter(function (dev) { return !dev.gone; }).map(function (dev) { return dev.label || "A device"; }).join(", ")
-      : "Stopped. Alerts come by email.";
+      : d.devices.length ? "Stopped. Alerts come by email." : "Not set up";
     var list = $("push-devices");
     list.textContent = "";
     d.devices.forEach(function (dev) {
@@ -557,7 +557,6 @@
     $("app-problem").textContent = "";
     $("app-dialog").showModal();
   }
-  $("app-add").addEventListener("click", function () { openApp(null, false); });
   $("app-here").addEventListener("click", function () { openApp(null, false); });
   $("app-help").addEventListener("click", function () { openApp(null, true); });
   $("app-kinds").addEventListener("click", function (ev) { if (ev.target.dataset.kind) steps(ev.target.dataset.kind); });
