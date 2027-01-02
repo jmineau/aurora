@@ -151,6 +151,24 @@ The page and its model: [Meteor showers](meteors.md).
   the one sent last. A mail held up by a Garmin outage can take that place, and
   the next alert then replies to an older message.
 - [ ] Email replies have not been exercised against a real mailbox.
+- [ ] **Notifications from the site have not been tried on a phone.** The
+  service worker and the page's part of it ran against a stand-in for a
+  browser only. Not known: whether an iPhone shows the two answer buttons (a
+  tap opens the page with them either way), whether each push service takes
+  this server's signature and `VAPID_SUBJECT`, and how a phone words the
+  notification's source.
+- [ ] A member with notifications on gets every alert as an email too: no
+  switch stops the mail, and a notification that failed is not tried again.
+- [ ] A device that its push service refuses for another reason than "gone"
+  (after a new key pair, say) is tried at every alert until the member
+  removes it. "Sign out everywhere else" leaves the other devices'
+  notifications on. The place's name is in the notification, so it shows on
+  a locked screen.
+- [ ] A notification's key is stored once the server has sent to every
+  device of the member. A phone that reports "shown", or answers, while a
+  slow push service still holds up another device of the same member is not
+  counted. The limit on answers is one for the whole server (30 a minute), so
+  one client can use it up for a while.
 - [ ] An alert leaves out a place name in another script (Cyrillic, Greek)
   whole: its text is ASCII, and only Latin letters are spelled in it.
 
@@ -414,3 +432,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The Kp chart has a title, and the hours to come of NOAA's current day count as a forecast on it and in the storm watch line (#164).
 - Pillow 13 and Starlette 1.11, ahead of the full lock upgrade; the body limit leaves GET requests alone (#180).
 - Each alert keeps what became of its send (sent, collect-only or failed, with the reason) and the admin page lists it; `NTFY_URL` hears of three checks in a row that scored no place; a placeholder for `TWILIO_FROM_NUMBER` no longer counts as configured (#181).
+- A member can turn on notifications from the site for each phone or browser: an alert for their place shows there with "Saw it" and "Looked, didn't see it" buttons and still goes out as the email, each place has a "Notify my phone" switch, and the admin page says whether the phone showed it. Not tried on a phone yet (#182).

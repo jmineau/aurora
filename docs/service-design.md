@@ -48,6 +48,7 @@ The split is by **who the data belongs to**:
 | `/`, `/sky`, `/gallery`, `/meteors`, `/comets`, `/static/*`, `/api/public/*` | anyone | Space weather and model output, and whether the member page is at this address. Never a recipient, token, address of a subscription or log row. | none |
 | `/account`, `/account/observations`, `/api/member/*` | a subscriber | Only that person's own subscriptions and observations. The page itself holds no data. | the token their browser got for a code mailed to their address, sent as a header |
 | `/account#stop=<token>`, `/api/member/unsubscribe/<token>` | a subscriber | Stopping the alerts. | possession of the link in an alert email |
+| `/account#alert=<key>`, `/api/member/push/shown`, `/api/member/push/answer` | a subscriber's phone | Saying that one alert's notification was shown, and whether they saw the aurora. Nothing is read. | possession of the one-time key that notification carried, for 24 hours |
 | sign-up, `/confirm/<token>` (not built) | a subscriber | Confirming a sign-up. | possession of the link |
 | `/sms/inbound` | Twilio | Inbound SMS webhook. | Twilio signature |
 | `/admin`, `/api/admin/*` | the host | Everything about the instance, with subscribers' email addresses and phone numbers. inReach conversations are masked. | admin password, or the member sign-in of the address in `ADMIN_EMAIL` |

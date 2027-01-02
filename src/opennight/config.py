@@ -68,6 +68,17 @@ class Settings(BaseSettings):
     imap_folder: str = "INBOX"
     imap_poll_seconds: int = 120
 
+    # ── Notifications from the site (optional, web push) ──────────────────────
+    # A member turns them on from the member page, on each phone or browser.
+    # They are signed with this server's own key pair: `opennight push-keys`
+    # prints a new one.  VAPID_SUBJECT is how a push service reaches the host
+    # about them: mailto:you@example.net, or an https address.  Set all three
+    # or none; without them the page offers no notifications.  A new pair ends
+    # the notifications of every phone until it turns them on again.
+    vapid_private_key: str = ""
+    vapid_public_key: str = ""
+    vapid_subject: str = ""
+
     # ── Failure notices (optional) ────────────────────────────────────────────
     # ntfy topic URL (e.g. https://ntfy.sh/<secret-topic>).  When an alert fails
     # to send, a one-line notice is POSTed here; also when three checks in a row
@@ -203,6 +214,11 @@ class Settings(BaseSettings):
         return bool(self.smtp_host)
 
     @property
+    def push_enabled(self) -> bool:
+        """True when notifications are really sent to the phones' push services."""
+        return bool(self.vapid_private_key)
+
+    @property
     def admin_enabled(self) -> bool:
         """True when ADMIN_PASSWORD is set: it opens /admin and locks the JSON API."""
         return bool(self.admin_password)
@@ -234,6 +250,17 @@ class Settings(BaseSettings):
         if v and not v.startswith(("https://", "http://")):
             raise ValueError(
                 "PUBLIC_BASE_URL must start with https:// or http:// (or be blank)."
+            )
+        return v
+
+    @field_validator("vapid_subject")
+    @classmethod
+    def _vapid_subject_form(cls, v: str) -> str:
+        v = v.strip()
+        # A push service refuses every message signed with another kind.
+        if v and not v.startswith(("mailto:", "https://")):
+            raise ValueError(
+                "VAPID_SUBJECT must start with mailto: or https:// (or be blank)."
             )
         return v
 
@@ -286,6 +313,7 @@ class Settings(BaseSettings):
             ("twilio_account_sid", "twilio_auth_token", "twilio_from_number"),
             ("smtp_host", "smtp_user", "smtp_password"),
             ("imap_host", "imap_user", "imap_password"),
+            ("vapid_private_key", "vapid_public_key", "vapid_subject"),
         ):
             given = [bool(getattr(self, name)) for name in group]
             if any(given) and not all(given):

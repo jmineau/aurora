@@ -1701,6 +1701,14 @@ class TestAdminAuth:
             "sms": 1,
             "inreach": 1,
             "email": 1,
+            "push": 0,  # no subscription names it
+        }
+        # Its row counts the phones it reaches instead.
+        assert {c["channel"]: c["devices"] for c in d["channels"]} == {
+            "sms": None,
+            "inreach": None,
+            "email": None,
+            "push": 0,
         }
         assert {c["channel"]: c["sending"] for c in d["channels"]}[
             "inreach"
@@ -1761,6 +1769,62 @@ class TestAdminAuth:
         )
         assert rows["BWCA"]["delivery_status"] == "collected"
         assert rows["BWCA"]["recipient"] == "...CRET"
+
+    def test_overview_says_what_became_of_an_alerts_notification(self, web, seeded):
+        from opennight.db import PushDevice, recipient_for, utcnow
+
+        bozeman = seeded.query(Subscription).filter_by(address="Bozeman, MT").one()
+        who = recipient_for(seeded, "email", EMAIL)
+        for endpoint, gone in (("https://a", None), ("https://b", utcnow())):
+            seeded.add(
+                PushDevice(
+                    recipient_id=who.id,
+                    endpoint=endpoint,
+                    p256dh="p",
+                    auth="a",
+                    gone_at=gone,
+                )
+            )
+        for score, key, shown, error in (
+            (51.0, "key-1", utcnow(), None),
+            # The push service took it, the phone has not said it showed it,
+            # and the mail did not go.
+            (52.0, "key-2", None, "email: SMTP send failed"),
+            # The notification failed and the mail went.
+            (53.0, None, None, "notification: Chrome on Android: HTTP 410"),
+        ):
+            seeded.add(
+                AlertLog(
+                    subscription_id=bozeman.id,
+                    visibility_score=score,
+                    alerted=True,
+                    delivery_status="sent",
+                    delivery_error=error,
+                    push_key=key,
+                    push_shown_at=shown,
+                )
+            )
+        seeded.commit()
+        r = web.get("/api/admin/overview", auth=("admin", ADMIN_PW))
+        # The key answers an alert without a sign-in: it never leaves the server.
+        assert "key-1" not in r.text and "https://a" not in r.text
+        rows = {a["visibility_score"]: a for a in r.json()["recent_alerts"]}
+        assert [rows[s]["push"] for s in (51.0, 52.0, 53.0, 44.0)] == [
+            "shown",
+            "sent",
+            None,
+            None,
+        ]
+        assert rows[52.0]["delivery_error"] == "email: SMTP send failed"
+        assert rows[53.0]["delivery_error"].startswith("notification: ")
+        # The push row counts the devices a push service still knows.
+        assert {c["channel"]: c["devices"] for c in r.json()["channels"]}["push"] == 1
+        # Without its keys it is off, and the page does not call that
+        # collect-only: nothing is logged in a notification's place.
+        push = next(c for c in r.json()["channels"] if c["channel"] == "push")
+        assert push["sending"] is False
+        script = web.get("/static/admin.js").text
+        assert 'r.channel === "push" ? pill("off", "off")' in script
 
     def test_calibration_says_what_a_fit_would_change(self, web, seeded, monkeypatch):
         def report(saw, n, cloud, linked=True):
@@ -1944,6 +2008,11 @@ class TestLegacyLocked:
             "/api/member/email/confirm",
             "/api/member/email/undo",
             "/api/member/unsubscribe/{token}",
+            # The two routes a notification's one-time key opens: its phone
+            # says it was shown, and its member answers that one alert, as a
+            # "Y" or "N" by text does.  Both answer the same for any key.
+            "/api/member/push/shown",
+            "/api/member/push/answer",
             # admin.page: the page holds no data.  It asks for the password
             # itself, unless the admin's member sign-in is a way in.
             "/admin",

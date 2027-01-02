@@ -153,3 +153,34 @@ def test_the_admins_test_message_is_one_plain_message_with_nothing_to_answer():
     assert messages.to_compact_text(text) == text
     # A "Y" to it would be taken for an answer to some earlier alert.
     assert messages.REPLY_PROMPT not in text and "Reply" not in text
+
+
+def test_a_notification_is_the_alert_line_with_an_answer_instead_of_a_reply():
+    line = messages.format_alert("N Utah", D, "America/Denver")
+    assert messages.format_notification(line) == (
+        "Aurora alert",
+        "N Utah: 72% chance. Kp 6.3, cloud 30%, moon 42% down. 01:10-01:40 MST. "
+        "Saw it? Answer yes or no.",
+    )
+    # The text and the mail keep their wording.
+    assert line.endswith("Saw it? Reply Y or N")
+
+
+def test_a_notification_for_a_place_worth_the_drive_names_the_site_first():
+    line = messages.format_reach_alert(
+        "Logan UT", D, "SLC", {**D, "visibility_score": 15.0}, 80, "America/Denver"
+    )
+    title, body = messages.format_notification(line)
+    assert title == "Aurora alert"
+    assert body == (
+        "Logan UT (1h20) 72%. SLC 15%. Kp 6.3, 01:10-01:40 MST. "
+        "Saw it? Answer yes or no."
+    )
+
+
+def test_a_notification_without_a_place_starts_at_the_chance():
+    # A place too long to fit is left out of the line.
+    line = "OpenNight aurora alert: 72% chance. Saw it? Reply Y or N"
+    assert messages.format_notification(line)[1] == (
+        "72% chance. Saw it? Answer yes or no."
+    )

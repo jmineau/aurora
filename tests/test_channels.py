@@ -19,7 +19,7 @@ TOKEN = "Zx9_kQ2-ab7LmN4pR8sT1uV"  # synthetic reply-link token
 
 class TestRegistry:
     def test_channels(self):
-        assert channels.CHANNELS == ("sms", "inreach", "email")
+        assert channels.CHANNELS == ("sms", "inreach", "email", "push")
         assert channels.DEFAULT_CHANNEL == "sms"
 
     def test_get_notifier_dispatches_by_channel(self):
@@ -37,6 +37,7 @@ class TestRegistry:
             "sms": True,
             "inreach": False,
             "email": False,
+            "push": False,
         }
 
     def test_sms_send_wraps_send_sms(self, monkeypatch):
@@ -135,6 +136,17 @@ class TestDeliver:
         assert channels.Delivery(ok=True, message_id="SM9").status == "sent"
         assert channels.Delivery(ok=True).status == "collected"
         assert channels.Delivery(ok=False, error="boom").status == "failed"
+
+    def test_a_failure_that_is_not_the_alerts_is_logged_and_not_posted(
+        self, monkeypatch, caplog
+    ):
+        """The notification beside a mail that went (cycle._send_alert)."""
+        monkeypatch.setitem(channels._REGISTRY, "boom", _Boom())
+        lines = []
+        monkeypatch.setattr(channels, "notify_failure", lines.append)
+        delivery = channels.deliver("boom", "+15551234567", "s", "b", notice=False)
+        assert (delivery.ok, lines) == (False, [])
+        assert "Garmin returned HTTP 500" in caplog.text
 
     def test_failure_without_ntfy_posts_nothing(self, monkeypatch):
         monkeypatch.setitem(channels._REGISTRY, "inreach", _Boom())
@@ -257,7 +269,7 @@ async def test_failed_send_still_logs_snapshot_and_starts_cooldown(
 
     attempts = []
 
-    async def _fail(s, d, pick=None, seen_km=None, stop_url=None):
+    async def _fail(s, d, pick=None, seen_km=None, stop_url=None, notify=False):
         attempts.append(s.recipient)
         return channels.Delivery(ok=False, error="boom")
 

@@ -128,6 +128,8 @@ class TestSubscribe:
             {"channel": "email", "recipient": "not an address"},
             {"channel": "email", "phone": "+15551234567"},
             {"channel": "sms"},
+            # Notifications are a member's devices, not a kind of subscription.
+            {"channel": "push", "recipient": "a@b.com"},
         ],
     )
     def test_rejected(self, api, body):
@@ -271,7 +273,12 @@ def test_a_rejected_body_is_not_sent_back(api):
 
 def test_health_reports_channels(api):
     body = api.get("/health").json()
-    assert body["channels"] == {"sms": True, "inreach": False, "email": False}
+    assert body["channels"] == {
+        "sms": True,
+        "inreach": False,
+        "email": False,
+        "push": False,
+    }
     assert body["mailbox_enabled"] is False
     assert body["ntfy_enabled"] is False
 

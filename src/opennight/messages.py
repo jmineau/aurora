@@ -15,6 +15,10 @@ label.  A reach ("worth the drive") alert names the site to drive to, its
 coordinates, the drive time and the home score, in the same single line:
 
     OpenNight aurora: Logan UT 41.92,-111.81 (1h20) 62%. SLC 15%. Kp 6.3, 01:10-01:40 MST. Saw it? Reply Y or N
+
+A notification from the site (``format_notification``) is the one exception:
+the same line without its first words, which the phone shows as the title,
+and ending "Saw it? Answer yes or no.".
   The detailed factors (AOD, PWV, Bortle, horizon, poleward cloud) are not
 sent; they are logged in every ``AlertLog`` snapshot.
 """
@@ -39,6 +43,10 @@ TEST_MESSAGE = (
     f"{NAME} test message. Aurora alerts for this device arrive like this one. "
     "No reply needed."
 )
+# A notification has no reply: its two buttons, or the page a tap opens, answer.
+PUSH_PROMPT = "Saw it? Answer yes or no."
+# The member's own test of a phone: nothing to answer.
+PUSH_TEST_MESSAGE = "Test. Aurora alerts for your places show up like this."
 EMAIL_CONFIRM_SUBJECT = f"Confirm your new address for {NAME}"
 EMAIL_CHANGED_SUBJECT = f"Your {NAME} alerts moved to a new address"
 EMAIL_UNDONE_SUBJECT = f"Your {NAME} alerts moved back to the old address"
@@ -253,6 +261,19 @@ def format_reach_alert(
             break
         step()
     return to_compact_text(build())
+
+
+def format_notification(alert: str) -> tuple[str, str]:
+    """
+    Return the title and the body of the notification for an alert line.
+
+    The line is ``format_alert``'s or ``format_reach_alert``'s.  A phone shows
+    the app's name and the title over the body, so the body starts at the
+    place, and it ends with ``PUSH_PROMPT``: nobody can reply to a notification.
+    """
+    body = alert.removesuffix(REPLY_PROMPT) + PUSH_PROMPT
+    body = body.removeprefix(f"{NAME} aurora alert").removeprefix(f"{NAME} aurora")
+    return ALERT_SUBJECT, body.lstrip(",: ")
 
 
 _tf = None
