@@ -435,3 +435,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - A member can turn on notifications from the site for each phone or browser: an alert for their place shows there with "Saw it" and "Looked, didn't see it" buttons and still goes out as the email, each place has a "Notify my phone" switch, and the admin page says whether the phone showed it. Not tried on a phone yet (#182).
 - A search that does not find a street address lists the US addresses like it, from the US Census Bureau, to pick from (#163).
 - The meteor page and "best spots" let other requests in while they calculate (#183).
+- One visitor gets only a part of each day's search budgets, and of a member's sign-in codes and tries (#185).
