@@ -752,7 +752,7 @@ async def tonight(
 
 # ── Meteors: the showers at one point ─────────────────────────────────────────
 # Sun, moon and radiant are computed here, about half a second on a small
-# server, so an answer not in the cache draws on the point budget.  The cloud
+# server, so an answer not in the cache draws on a budget of its own.  The cloud
 # forecast is the point check's (two coordinates, shared cache); without it
 # the page still works, and says that its rates assume a clear sky.
 
@@ -773,6 +773,8 @@ _NO_FORECAST_TTL_S = 60
 _meteors_clear_cache: PointCache[MeteorsOut] = PointCache(
     _NO_FORECAST_TTL_S, _POINT_CACHE_MAX
 )
+# One report at a time: each more thread would keep the event loop waiting longer.
+_meteors_lock = asyncio.Lock()
 
 
 def _cloud_by_hour(hourly: dict) -> dict[str, float]:
@@ -837,13 +839,19 @@ async def meteors(
     cloud = await _cloud_at(key, _cloud_by_hour)
     now = dt.datetime.now(dt.UTC)
     bortle = light_pollution.fetch_light_pollution(*key).bortle
-    report = await asyncio.to_thread(
-        meteors_module.report,
-        *key,
-        now,
-        bortle,
-        lambda when: cloud.get(when.strftime("%Y-%m-%dT%H:00")),
-    )
+    async with _meteors_lock:
+        # Another request may have just made it: nothing awaits between the report and the cache.
+        hit = _meteors_cache.get(key) or _meteors_clear_cache.get(key)
+        if hit is not None:
+            _cache(response, 600 if hit.cloud_forecast else _NO_FORECAST_TTL_S)
+            return hit
+        report = await asyncio.to_thread(
+            meteors_module.report,
+            *key,
+            now,
+            bortle,
+            lambda when: cloud.get(when.strftime("%Y-%m-%dT%H:00")),
+        )
     out = MeteorsOut(
         **report.model_dump(),
         lat=key[0],

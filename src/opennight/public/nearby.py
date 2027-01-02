@@ -30,6 +30,7 @@ Open-Meteo cost, the reason for the approximations (every coordinate is one
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import datetime as dt
 import math
@@ -198,10 +199,14 @@ async def sites_near(
     if not nodes:
         return []
     # From here on each cell is its viewpoint: same key, the viewpoint's coordinates.
-    points = [
-        dataclasses.replace(n, lat=v[0], lon=v[1])
-        for n, v in zip(nodes, map(viewpoint, nodes), strict=True)
-    ]
+    points = []
+    for n in nodes:
+        # About a millisecond a site, here and in the scoring: let other requests in between.
+        # Not a thread: the look for a missing raster file at each site would keep the event
+        # loop from Python's lock.
+        await asyncio.sleep(0)
+        v = viewpoint(n)
+        points.append(dataclasses.replace(n, lat=v[0], lon=v[1]))
     sw = await grid.space_weather(client)
 
     missing = [p for p in points if p.key not in _elevation]
@@ -219,17 +224,21 @@ async def sites_near(
     overhead = await weather_module.fetch_overhead(
         client, [(p.lat, p.lon) for p in points]
     )
-    weather = _with_poleward(points, overhead)
+    weather = await asyncio.to_thread(_with_poleward, points, overhead)
     aod = await aod_module.fetch_aod(client, lat, lon)
 
     distances = geometry.sample_distances(settings.aurora_emission_km * 1000.0)
-    profiles = ovation_module.sample_profiles(
-        sw.interp, [(p.lat, p.lon) for p in points], distances
+    profiles = await asyncio.to_thread(
+        ovation_module.sample_profiles,
+        sw.interp,
+        [(p.lat, p.lon) for p in points],
+        distances,
     )
     sites = []
     for node, p, w, (poleward, equatorward) in zip(
         nodes, points, weather, profiles, strict=True
     ):
+        await asyncio.sleep(0)
         ovation = OVATIONResult(
             probability=0.0,
             observation_time=sw.observation_time,

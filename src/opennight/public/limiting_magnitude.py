@@ -33,6 +33,7 @@ Everything here is calculation: no network, no FastAPI, no database.
 
 from __future__ import annotations
 
+import functools
 import math
 
 import numpy as np
@@ -50,6 +51,9 @@ _EXTINCTION = 0.2
 _FIELD = 0.383 * _NATURAL_SQM - 1.44 - 6.5
 
 
+# Cached, because a report asks for its one place hundreds of times, and np.interp gives up
+# Python's lock for a moment each time, which keeps the event loop from ever getting it.
+@functools.lru_cache(maxsize=128)
 def sky_glow(bortle: float) -> float:
     """Zenith brightness (V mag/arcsec²) of a moonless night sky of a Bortle class."""
     return float(np.interp(bortle, _BORTLE, _SQM))
