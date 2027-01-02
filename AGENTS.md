@@ -262,17 +262,31 @@ else.
   email `Recipient`, and the phones and browsers they turned notifications on
   for are `PushDevice` rows. For a place of such a member with
   `Subscription.notify` on, and only on a server with the keys
-  (`cycle._notifies`), `cycle._send_alert` delivers `push` and then
-  `email`, and the alert is sent if either went: `delivery_status` is the
+  (`cycle._notifies`), `cycle._send_alert` delivers `email` and then
+  `push`, and the alert is sent if either went: `delivery_status` is the
   better of the two and `delivery_error` names the one that failed. Cooldown,
   cap and `alerted` are as for any alert. `AlertLog.push_key` is the one-time
   key the notification carried, set when a push service took it, and
   `push_shown_at` when the phone said it showed it. `/subscribe` refuses the
   channel.
+- **The notification goes last, and nothing slow may follow it.** Its key is
+  stored with the snapshot, which the cycle writes after the send; a phone
+  that reports "shown" or answers before that finds no alert, and is not
+  asked again. With the mail gone the alert went, so a notification that
+  failed then is logged and not posted to `NTFY_URL` (`deliver(notice=False)`).
 - **A device's address is a URL this server POSTs to**, so only the push
   services of the browsers are kept (`push.is_push_service`): anything else
-  could name a machine on the host's own network. Never log or return an
-  address or its keys.
+  could name a machine on the host's own network. The check takes one plain
+  form and refuses the rest (user name, port, backslash, space), because the
+  HTTP client reads an odd address differently from a parser. It runs at
+  registration and again at every send, and the send follows no redirect
+  (`push._session`). Never log or return an address or its keys.
+- **Only a tap on "Turn on notifications" adds a device** (`POST
+  /api/member/push`). A visit asks which device the browser is (`POST
+  /api/member/push/this`), which writes nothing, so a device removed from
+  another browser stays removed. "Sign out" removes the browser's own, and
+  the undo of an email change removes all of the member's
+  (`member.undo_email`): a new way to end a sign-in must end its devices too.
 - **Never send to a push service from tests.** The library has its own HTTP
   client, which `conftest.py` replaces with one that fails; a test gives
   `PushNotifier` its own `post`.
@@ -369,10 +383,11 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   `POST /api/member/unsubscribe/{token}`, whose token
   (`Recipient.unsubscribe_token`, in every alert email) can only turn that
   recipient's alerts off; it answers the same for a token nobody has, and
-  `POST /api/member/push/shown/{key}` and `/answer/{key}`, whose key
+  `POST /api/member/push/shown` and `/answer`, whose key
   (`AlertLog.push_key`, in one alert's notification) can only mark that alert
   as shown and answer it as a Y/N reply does, for as long as a reply counts;
   both answer the same for a key nobody has and take from a `Budget`. The
+  key is in the body, never in the path: the access log keeps paths. The
   service worker sends them, and it cannot read the sign-in. A test lists the only unguarded
   routes by name: a new one on `member.unguarded` is added there on purpose.
   `json_api.unguarded` is for the Twilio webhook alone, which checks its signature.

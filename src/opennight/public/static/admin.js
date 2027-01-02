@@ -151,7 +151,7 @@
 
     table($("channels"), [
       { label: "Channel", get: function (r) { return r.channel; } },
-      { label: "Status", get: function (r) { return r.sending ? pill("sending", "good") : pill("collect-only", "warn"); } },
+      { label: "Status", get: function (r) { return r.sending ? pill("sending", "good") : r.channel === "push" ? pill("off", "off") : pill("collect-only", "warn"); } },
       // No subscription names "push": its row counts the phones it reaches.
       { label: "Active subscriptions", cls: "num", get: function (r) { return r.devices === null ? String(r.active_subscriptions) : r.devices + (r.devices === 1 ? " device" : " devices"); } }
     ], d.channels, "No channels.");

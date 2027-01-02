@@ -384,7 +384,7 @@
       remove.type = "button";
       remove.addEventListener("click", function () {
         remove.disabled = true;
-        // This browser's own: give the address back too, or the next visit would add it again.
+        // This browser's own: give the address back to its push service too.
         (dev.id === thisDevice ? subscribed().then(function (sub) { return sub && sub.unsubscribe(); }) : Promise.resolve())
           .then(function () { return api("DELETE", "/api/member/push/" + dev.id); })
           .then(function (left) {
@@ -405,9 +405,10 @@
     $("push-note").textContent = able ? ""
       : /iPhone|iPad/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent) ? "On an iPhone or iPad, first add OpenNight to the Home Screen (the Share button, then \"Add to Home Screen\") and open it from there. This page can then turn notifications on."
       : "This browser cannot show notifications.";
-    // On here already: tell the server again, as the browser may have a new address.
+    // On in this browser: ask which device of the list it is.  Only asked, never
+    // added: one that was removed elsewhere comes back with a tap on the button alone.
     (able ? subscribed() : Promise.resolve(null)).then(function (sub) {
-      return sub ? api("POST", "/api/member/push", sub.toJSON()) : api("GET", "/api/member/push");
+      return sub ? api("POST", "/api/member/push/this", { endpoint: sub.endpoint }) : api("GET", "/api/member/push");
     }).then(function (d) { if (token === asked) devices(d); }).catch(fail);
   }
   $("push-on").addEventListener("click", function () {
@@ -580,8 +581,17 @@
     }).then(function () { send.disabled = cancel.disabled = false; });
   });
   $("sign-out").addEventListener("click", function () {
-    signOut();
-    say("Signed out on this browser.");
+    // This browser's notifications end with its sign-in, or the next person at it
+    // would be shown this member's alerts.  First at the browser, which needs no
+    // connection; a device the server could not be told of ends at the next alert.
+    var device = thisDevice;
+    (device ? subscribed().then(function (sub) { return sub && sub.unsubscribe(); })
+      .then(function () { return api("DELETE", "/api/member/push/" + device); }) : Promise.resolve())
+      .catch(function () {})
+      .then(function () {
+        signOut();
+        say("Signed out on this browser." + (device ? " It gets no more notifications." : ""));
+      });
   });
 
   // Show the member's page with the remembered token, or the sign-in form without one.
@@ -623,8 +633,7 @@
     },
     // A tap on an alert's notification.  The key answers that alert, without a sign-in.
     "alert=": {
-      inPath: true,
-      path: "/api/member/push/answer/",
+      path: "/api/member/push/answer",
       button: "Saw it",
       title: "Did you see the aurora?",
       text: "This is about the alert you were just sent. A \"no\" from someone who looked helps as much as a \"yes\": both teach the alerts when the sky really shows it.",
@@ -634,12 +643,13 @@
   var link = null;       // the LINKS entry for the link that was opened
   var linkToken = null;
   var yes = $("confirm-yes"), no = $("confirm-no"), skip = $("confirm-skip");
-  // `body` is the answer to an alert; the other links send nothing but their token.
-  function press(body) {
+  // `saw` is the answer to an alert, sent with its key; the other links send nothing
+  // but their token.  Both go in the body, which no log keeps.
+  function press(saw) {
     var done = link.done;
     yes.disabled = no.disabled = skip.disabled = true;
-    (link.inPath ? api("POST", link.path + encodeURIComponent(linkToken), body)
-      : api("POST", link.path, { token: linkToken })).then(function (d) {
+    (link.inPath ? api("POST", link.path + encodeURIComponent(linkToken))
+      : api("POST", link.path, link === LINKS["alert="] ? { key: linkToken, saw_aurora: saw } : { token: linkToken })).then(function (d) {
       // The answer to the other two is this member's new sign-in token: every older one has stopped.
       if (d.token) keep(d.token);
       history.replaceState(null, "", location.pathname);
@@ -655,8 +665,8 @@
       say(e.message);
     }).then(function () { yes.disabled = no.disabled = skip.disabled = false; });
   }
-  yes.addEventListener("click", function () { press(link === LINKS["alert="] ? { saw_aurora: true } : undefined); });
-  no.addEventListener("click", function () { press({ saw_aurora: false }); });
+  yes.addEventListener("click", function () { press(true); });
+  no.addEventListener("click", function () { press(false); });
   // Not a "no": someone who did not look says nothing about the sky, so nothing is sent.
   skip.addEventListener("click", function () {
     history.replaceState(null, "", location.pathname);

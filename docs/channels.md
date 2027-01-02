@@ -40,8 +40,8 @@ reachable from the internet.
 
 Free, and on the phone's lock screen. A member of the
 [member page](alerts.md#changing-your-alerts) turns them on there, on each
-phone or browser, and an alert for one of their places then shows on those
-devices first and still goes out as the email. It is not a kind of
+phone or browser, and an alert for one of their places then goes out as the
+email and shows on those devices right after it. It is not a kind of
 subscription: `/subscribe` refuses `"channel": "push"`.
 
 They need the member page (`PUBLIC_BASE_URL`, over `https://`) and a key pair
@@ -63,8 +63,9 @@ How it works:
 - The browser's push service (Google's for Chrome, Apple's for Safari,
   Mozilla's, Microsoft's) gives the page an address for that device. The
   server keeps it and sends each alert there, encrypted for that device. It
-  sends to those four services only, so a made-up address cannot point it at
-  a machine on your own network.
+  sends to those four services only, checks the address again at each send,
+  and follows no redirect, so a made-up address cannot point it at a machine
+  on your own network.
 - A push service only says that it took the message. The page's service
   worker (`/static/sw.js`) tells the server when the phone has shown it, and
   the [admin page](admin.md) lists that beside the alert.
@@ -77,7 +78,13 @@ How it works:
   device whose push service says it is gone (the app was removed, its data
   cleared) is not tried again, and the page lists it as stopped.
 - The alert counts as sent when the notification or the email went. The admin
-  page names the one that did not.
+  page names the one that did not. `NTFY_URL` hears of a notification that
+  failed only when the email failed too.
+- "Sign out" on the member page ends the notifications of that browser. The
+  undo of an [email change](service-design.md#member-sign-in) ends them on
+  every device of the member, since whoever made the change may have added a
+  phone of their own; the member turns them on again on theirs. A device that
+  was removed comes back only with "Turn on notifications" on that device.
 - Each place has a "Notify my phone" switch on the member page, on by
   default. Off, that place's alerts come by email only.
 

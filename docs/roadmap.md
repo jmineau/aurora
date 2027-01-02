@@ -164,6 +164,11 @@ The page and its model: [Meteor showers](meteors.md).
   removes it. "Sign out everywhere else" leaves the other devices'
   notifications on. The place's name is in the notification, so it shows on
   a locked screen.
+- [ ] A notification's key is stored once the server has sent to every
+  device of the member. A phone that reports "shown", or answers, while a
+  slow push service still holds up another device of the same member is not
+  counted. The limit on answers is one for the whole server (30 a minute), so
+  one client can use it up for a while.
 - [ ] An alert leaves out a place name in another script (Cyrillic, Greek)
   whole: its text is ASCII, and only Latin letters are spelled in it.
 

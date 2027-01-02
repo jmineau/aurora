@@ -118,7 +118,7 @@ GET /health
 
 The scheduler, calibration status, and which channels really send, e.g.
 `"channels": {"sms": true, "inreach": false, "email": false, "push": false}` (false =
-collect-only), plus `mailbox_enabled` and `ntfy_enabled`. With
+collect-only; for `push`, the server has no keys and sends no notifications), plus `mailbox_enabled` and `ntfy_enabled`. With
 `ADMIN_PASSWORD` set, callers without credentials get only `{"status": "ok"}`.
 
 ### Twilio webhook
@@ -196,17 +196,24 @@ nothing: it redirects to `/account#stop=<token>`, the page with the button. The
 token works until the member's address changes.
 
 ```text
-POST /api/member/push/shown/<the key a notification carried>
-POST /api/member/push/answer/<the key a notification carried>
+POST /api/member/push/shown
 Content-Type: application/json
 
-{"saw_aurora": true}
+{"key": "<the key a notification carried>"}
+```
+
+```text
+POST /api/member/push/answer
+Content-Type: application/json
+
+{"key": "<the key a notification carried>", "saw_aurora": true}
 ```
 
 What the service worker of the [notifications](channels.md#notifications-from-the-site)
 sends, and the page a tap on one opens. Neither needs a sign-in token: the key
-came in the notification of one alert. `shown` marks that alert's notification
-as shown (no body). `answer` stores whether the member saw the aurora, as a Y
+came in the notification of one alert. It goes in the body, never in the
+address, which a server's log keeps. `shown` marks that alert's notification
+as shown. `answer` stores whether the member saw the aurora, as a Y
 or N reply to that alert does, while a reply would still count (24 hours);
 the member's newer answer replaces the older. Both answer `204` whether or
 not the key belongs to an alert, and `429` past a limit for the whole server
@@ -234,7 +241,8 @@ else answers 422.
 | `POST /api/member/pause` | Turns all of the member's subscriptions off |
 | `POST /api/member/observations` | Body `{"observed_at": …, "saw_aurora": …}` with the place as exactly one of `subscription_id` (one of the member's own), `alert_id` (the `id` of one of the member's worth-the-drive alerts of the last 7 days, as `alerted_sites` lists them) or `location` (a place name, `"lat,lon"` or a [plus code](dashboard.md#things-to-know) anywhere else), and optionally `spot` (`{"lat": …, "lon": …}`, where `location` is, so that it is not looked up), `intensity` (0 to 3, as for [`POST /report`](#report-a-sighting)), `clouds` (the sky they saw: `clear`, `partly` or `cloudy`) and `note` (up to 500 characters). With `subscription_id` it links what the member saw to the nearest snapshot logged for that subscription, within 3 hours, where the member has one observation per snapshot: a newer report replaces it, and so does a Y/N reply to that snapshot's alert that disagrees with it. With `alert_id` it links to that alert's snapshot of the site, as a Y/N reply to the alert does, and replaces the member's earlier answer to it; `observed_at` must be in the 12 hours after the alert. With `location` it stores the observation with its coordinates and no snapshot, until the server's [daily look-up in the archives](calibration.md#running-it) reconstructs one; a newer report for the same coordinates in the same clock hour (UTC) replaces it. `observed_at` without a UTC offset is the local time at the place; it must be in the last 7 days, or with `location` at or after 1940-01-01 UTC, where the weather archive starts. Answers `201` with no body and the stored report's path, `/api/member/observations/{id}`, in the `Location` header: its photo goes to that path plus `/photo`. 404 for a subscription or an alert that is not the member's; 422 for a time in the future, too old or outside the 12 hours after the alert, when the sun was up at the place, or for a `location` that is not found; 409 when no snapshot of the subscription is within 3 hours, or when the report it would replace has a photo (that one is corrected with `PUT` instead); 429 when the server-wide allowance of place searches is used up (coordinates and a full plus code are not searched for and still work); 502 when the place search does not answer; 401 when the member's address or sign-in changed while the place was looked up. Nothing is stored on a refusal |
 | `GET /api/member/push` | The phones and browsers the member's notifications go to: `devices`, each with `id`, `label` (such as "Chrome on Android"), `created_at`, `last_sent_at` and `gone`, true once its push service said the address no longer exists |
-| `POST /api/member/push` | Body: what the browser's `PushSubscription` gives as JSON, `{"endpoint": …, "keys": {"p256dh": …, "auth": …}}`. Keeps it as one of the member's devices and returns the list with `this`, the device's `id`. The same `endpoint` again is the same device, which then belongs to the member who sent it last. 409 when the server sends no notifications (no `VAPID_` settings) and for an eleventh device, 422 for an `endpoint` that is not at the push service of Chrome, Safari, Firefox or Edge |
+| `POST /api/member/push` | Body: what the browser's `PushSubscription` gives as JSON, `{"endpoint": …, "keys": {"p256dh": …, "auth": …}}`. Keeps it as one of the member's devices and returns the list with `this`, the device's `id`. The page sends it only after a tap on "Turn on notifications". The same `endpoint` again is the same device, which then belongs to the member who sent it last. 409 when the server sends no notifications (no `VAPID_` settings) and for an eleventh device, 422 for an `endpoint` that is not a plain `https://` address at the push service of Chrome, Safari, Firefox or Edge, and for keys that are not a P-256 point of 65 bytes and 16 bytes, as base64url |
+| `POST /api/member/push/this` | Body `{"endpoint": …}`, the address the browser has from its push service. Returns the list as `GET` does, with `this`: the `id` of that browser's device, or null when it is not on the member's list. It adds and changes nothing, so a device that was removed stays removed |
 | `DELETE /api/member/push/{id}` | Removes a device; returns the list. 404 for one that is not the member's |
 | `POST /api/member/push/test` | Sends a test notification to the member's devices and says to how many it went. Not an alert: no snapshot, no cooldown, nothing to answer. 502 when no device took it, 409 when the server sends no notifications, 429 past 10 a minute or 200 a day for the whole server |
 | `POST /api/member/token` | Replaces the token and returns the new one. Every other browser is signed out, a sign-in code that was waiting ends, and an email change that was waiting is cancelled; the undo of a confirmed one is not |

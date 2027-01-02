@@ -72,8 +72,8 @@ OPEN = (
     "/api/member/email/confirm",
     "/api/member/email/undo",
     "/api/member/unsubscribe/1",
-    "/api/member/push/shown/1",
-    "/api/member/push/answer/1",
+    "/api/member/push/shown",
+    "/api/member/push/answer",
 )
 GUARDED = [(m, p) for m, p in ROUTES if p not in OPEN]
 
@@ -159,9 +159,10 @@ def test_the_route_list_is_what_this_file_expects():
         ("POST", "/api/member/observations"),
         ("POST", "/api/member/pause"),
         ("POST", "/api/member/push"),
-        ("POST", "/api/member/push/answer/1"),
-        ("POST", "/api/member/push/shown/1"),
+        ("POST", "/api/member/push/answer"),
+        ("POST", "/api/member/push/shown"),
         ("POST", "/api/member/push/test"),
+        ("POST", "/api/member/push/this"),
         ("POST", "/api/member/signin"),
         ("POST", "/api/member/subscriptions"),
         ("POST", "/api/member/token"),
@@ -3995,15 +3996,29 @@ def pushes(memory_db, monkeypatch):
     return sent
 
 
-def add_device(api, who, name="mine", agent=CHROME, endpoint=None):
+# A device's keys as a browser gives them: a point on the P-256 curve in 65
+# bytes and 16 bytes, base64url without padding.
+P256DH = "BGXeFf7LfsPN-1cPqHq3HOHxjonVl2sHBXzbv_X_hbdgZ9hQmLaQO62CvrDJiPefHylenBKFxYCxmYNhIO0bv34"
+AUTH = "MDEyMzQ1Njc4OWFiY2RlZg"
+
+
+def add_device(api, who, name="mine", agent=CHROME, endpoint=None, keys=None):
+    """What the page sends after a tap on "Turn on notifications"."""
     return api.post(
         "/api/member/push",
         headers=bearer(who) | {"User-Agent": agent},
         json={
             "endpoint": endpoint or FCM + name,
             "expirationTime": None,
-            "keys": {"p256dh": "p-" + name, "auth": "a-" + name},
+            "keys": keys or {"p256dh": P256DH, "auth": AUTH},
         },
+    )
+
+
+def this_device(api, who, name="mine"):
+    """What the page asks at each visit of a browser with notifications on."""
+    return api.post(
+        "/api/member/push/this", headers=bearer(who), json={"endpoint": FCM + name}
     )
 
 
@@ -4054,17 +4069,18 @@ def test_a_member_turns_notifications_on_for_a_phone_and_sees_only_their_own(
     )
     assert mine["created_at"].endswith(("Z", "+00:00"))
     # Not the address or the keys: the page has no use for them.
-    assert "fcm.googleapis.com" not in r.text and "p-mine" not in r.text
+    assert "fcm.googleapis.com" not in r.text and P256DH not in r.text
+    assert AUTH not in r.text
     add_device(api, other, "theirs")
     assert api.get("/api/member/push", headers=bearer(who)).json() == {
         "devices": [mine],
         "this": None,
     }
     row = memory_db.query(PushDevice).filter_by(recipient_id=who.id).one()
-    assert (row.endpoint, row.p256dh, row.auth) == (FCM + "mine", "p-mine", "a-mine")
+    assert (row.endpoint, row.p256dh, row.auth) == (FCM + "mine", P256DH, AUTH)
 
 
-def test_the_page_registers_again_at_each_visit_and_it_stays_one_device(
+def test_a_second_tap_on_the_same_browser_is_the_same_device(
     api, on, people, pushes, memory_db
 ):
     who, other = people[ME][0], people[OTHER][0]
@@ -4075,11 +4091,80 @@ def test_the_page_registers_again_at_each_visit_and_it_stays_one_device(
     again = add_device(api, who).json()
     assert again["this"] == first["this"] and len(again["devices"]) == 1
     assert again["devices"][0]["gone"] is False
-    # Someone else signs in on that browser: the device is theirs now.
+    # Someone else signs in on that browser and taps: the device is theirs now.
     moved = add_device(api, other).json()
     assert moved["this"] == first["this"]
     assert api.get("/api/member/push", headers=bearer(who)).json()["devices"] == []
     assert memory_db.query(PushDevice).count() == 1
+
+
+def test_a_visit_says_which_device_the_browser_is_and_never_adds_one(
+    api, on, people, pushes, memory_db
+):
+    who, other = people[ME][0], people[OTHER][0]
+    mine = add_device(api, who).json()["this"]
+    add_device(api, who, "tablet")
+    r = this_device(api, who)
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert r.json()["this"] == mine and len(r.json()["devices"]) == 2
+    assert "fcm.googleapis.com" not in r.text
+    # Removed from the tablet: the phone's next visit does not bring it back.
+    api.delete(f"/api/member/push/{mine}", headers=bearer(who))
+    after = this_device(api, who).json()
+    assert after["this"] is None and len(after["devices"]) == 1
+    assert memory_db.query(PushDevice).filter_by(endpoint=FCM + "mine").count() == 0
+    # Nor does a visit take someone else's device, or wake one that is gone.
+    theirs = add_device(api, other, "theirs").json()["this"]
+    assert this_device(api, who, "theirs").json()["this"] is None
+    row = memory_db.get(PushDevice, theirs)
+    row.gone_at = utcnow()
+    memory_db.commit()
+    (shown,) = this_device(api, other, "theirs").json()["devices"]
+    assert shown["gone"] is True
+    memory_db.refresh(row)
+    assert (row.recipient_id, row.gone_at is not None) == (other.id, True)
+    # Only the tap on "Turn on notifications" does.
+    assert add_device(api, who).json()["this"] is not None
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        {"p256dh": "x", "auth": AUTH},
+        {"p256dh": P256DH, "auth": "x"},
+        {"p256dh": P256DH, "auth": AUTH[:-2]},  # 15 bytes
+        {"p256dh": P256DH[:-2], "auth": AUTH},  # 64 bytes
+        # 65 bytes that are no point on the curve.
+        {"p256dh": "BAEB" + "AQEB" * 20 + "AQE", "auth": AUTH},
+        # The short form of a point: browsers give the long one.
+        {"p256dh": "AmXeFf7LfsPN-1cPqHq3HOHxjonVl2sHBXzbv_X_hbdg", "auth": AUTH},
+        # Other characters between the right ones, which a lenient reader skips.
+        {"p256dh": P256DH[:40] + "!!!!" + P256DH[40:], "auth": AUTH},
+        {"p256dh": P256DH, "auth": "é" * 22},
+    ],
+)
+def test_keys_no_notification_could_be_sent_with_are_never_kept(
+    api, on, people, pushes, memory_db, keys
+):
+    """They would fail at every alert, and no push service would ever say "gone"."""
+    r = add_device(api, people[ME][0], keys=keys)
+    assert r.status_code == 422
+    assert P256DH not in r.text and AUTH not in r.text
+    assert memory_db.query(PushDevice).count() == 0
+
+
+def test_undoing_an_email_change_ends_the_notifications_of_every_device(
+    api, on, smtp, people, pushes, memory_db
+):
+    """Whoever made the change may have added a phone of their own."""
+    who, other = people[ME][0], people[OTHER][0]
+    add_device(api, who)
+    add_device(api, other, "theirs")
+    token = moved(api, who)
+    add_device(api, who, "the-intruders")
+    assert memory_db.query(PushDevice).filter_by(recipient_id=who.id).count() == 2
+    assert undo(api, token).status_code == 200
+    assert [d.endpoint for d in memory_db.query(PushDevice)] == [FCM + "theirs"]
 
 
 @pytest.mark.parametrize(
@@ -4185,8 +4270,8 @@ def test_notify_my_phone_is_a_switch_of_each_place(api, on, people, memory_db):
 
 def test_a_phone_says_it_showed_the_notification(api, on, people, memory_db):
     alert = alert_with_key(memory_db, people[ME][1])
-    unknown = api.post("/api/member/push/shown/nobody-has-this")
-    r = api.post("/api/member/push/shown/one-time-key")
+    unknown = api.post("/api/member/push/shown", json={"key": "nobody-has-this"})
+    r = api.post("/api/member/push/shown", json={"key": "one-time-key"})
     assert (r.status_code, r.content) == (204, b"")
     # A key nobody has is answered like the real one.
     assert (unknown.status_code, unknown.content, unknown.headers["cache-control"]) == (
@@ -4198,7 +4283,7 @@ def test_a_phone_says_it_showed_the_notification(api, on, people, memory_db):
     first = alert.push_shown_at
     assert first is not None
     # A second phone of the same member: the first time stays.
-    api.post("/api/member/push/shown/one-time-key")
+    api.post("/api/member/push/shown", json={"key": "one-time-key"})
     memory_db.refresh(alert)
     assert alert.push_shown_at == first
 
@@ -4211,13 +4296,14 @@ def test_the_key_answers_its_alert_as_a_reply_does_without_a_sign_in(
     alert = alert_with_key(memory_db, sub)
     # A later alert of theirs: the key still answers the one it came with.
     alert_with_key(memory_db, sub, key="a-later-key", minutes_ago=5)
-    r = api.post("/api/member/push/answer/one-time-key", json={"saw_aurora": saw})
+    answer = {"key": "one-time-key", "saw_aurora": saw}
+    r = api.post("/api/member/push/answer", json=answer)
     assert (r.status_code, r.content) == (204, b"")
     obs = memory_db.query(Observation).one()
     assert (obs.saw_aurora, obs.source, obs.recipient) == (saw, "push_reply", ME)
     assert (obs.alert_log_id, obs.subscription_id) == (alert.id, sub.id)
     # The other button afterwards: one label for the snapshot, the newest answer.
-    api.post("/api/member/push/answer/one-time-key", json={"saw_aurora": not saw})
+    api.post("/api/member/push/answer", json=answer | {"saw_aurora": not saw})
     memory_db.expire_all()
     assert [o.saw_aurora for o in memory_db.query(Observation)] == [not saw]
     # It is on the member's own page like any other report.
@@ -4239,7 +4325,7 @@ def test_a_key_that_answers_nothing_is_answered_the_same(
         alert.alerted = False
     memory_db.commit()
     key = "someone-elses-guess" if why == "unknown" else "one-time-key"
-    r = api.post(f"/api/member/push/answer/{key}", json={"saw_aurora": True})
+    r = api.post("/api/member/push/answer", json={"key": key, "saw_aurora": True})
     assert (r.status_code, r.content) == (204, b"")
     assert memory_db.query(Observation).count() == 0
 
@@ -4250,15 +4336,24 @@ def test_the_keys_routes_are_limited_for_the_whole_server(
     alert_with_key(memory_db, people[ME][1])
     monkeypatch.setattr(member, "_shown_budget", Budget(per_minute=1, per_day=5))
     monkeypatch.setattr(member, "_answer_budget", Budget(per_minute=1, per_day=5))
-    assert api.post("/api/member/push/shown/x").status_code == 204
-    assert api.post("/api/member/push/shown/one-time-key").status_code == 429
+    mine = {"key": "one-time-key", "saw_aurora": True}
+    assert api.post("/api/member/push/shown", json={"key": "x"}).status_code == 204
+    assert api.post("/api/member/push/shown", json=mine).status_code == 429
     assert (
-        api.post("/api/member/push/answer/x", json={"saw_aurora": True}).status_code
-        == 204
+        api.post("/api/member/push/answer", json=mine | {"key": "x"}).status_code == 204
     )
-    r = api.post("/api/member/push/answer/one-time-key", json={"saw_aurora": True})
-    assert r.status_code == 429
+    assert api.post("/api/member/push/answer", json=mine).status_code == 429
     assert memory_db.query(Observation).count() == 0
+
+
+def test_a_notifications_key_is_never_part_of_an_address(api, on):
+    """The server's access log keeps addresses, for as long as the key works."""
+    paths = [r.path for r in main.app.routes if "/push/" in r.path]
+    assert paths and not any("{key}" in p or "{token}" in p for p in paths)
+    assert api.post("/api/member/push/shown/one-time-key").status_code in (404, 405)
+    # A key that is too long is refused without being sent back.
+    r = api.post("/api/member/push/shown", json={"key": "k" * 101})
+    assert r.status_code == 422 and "kkkk" not in r.text
 
 
 @pytest.mark.parametrize(
@@ -4362,18 +4457,24 @@ const tap = (action, key) => run("notificationclick", { action, notification: { 
     assert "actions" not in test
     # A push it cannot read is shown all the same: an iPhone counts silent ones.
     assert (empty["title"], empty["body"]) == ("OpenNight", "")
-    assert seen["pushed"]["fetched"] == [["POST", "/api/member/push/shown/k%2F1", None]]
+    # The key goes in the body: an address would keep it in the server's log.
+    assert seen["pushed"]["fetched"] == [
+        ["POST", "/api/member/push/shown", '{"key":"k/1"}']
+    ]
     # A tap on the notification opens the page with the three answers.
     assert seen["opened"] == ["/account#alert=k%2F1", "/account"]
     # A button answers without the page, and says what became of the answer.
-    answer = "/api/member/push/answer/k%2F1"
+    answer = "/api/member/push/answer"
     assert seen["fetched"] == [
-        ["POST", answer, '{"saw_aurora":true}'],
-        ["POST", answer, '{"saw_aurora":false}'],
-        ["POST", answer, '{"saw_aurora":false}'],
+        ["POST", answer, '{"key":"k/1","saw_aurora":true}'],
+        ["POST", answer, '{"key":"k/1","saw_aurora":false}'],
+        ["POST", answer, '{"key":"k/1","saw_aurora":false}'],
     ]
     saved, _, lost = seen["shown"]
-    assert saved["body"] == "Thank you. Your answer is saved."
+    # The server answers the same for an alert too old to count: no more is claimed.
+    assert saved["body"] == (
+        "Thank you. Your answer counts if the alert came in the last 24 hours."
+    )
     assert saved["data"] == {"key": None}
     # One that did not get through keeps the key: a tap opens the page to answer.
     assert "did not get through" in lost["body"] and lost["data"] == {"key": "k/1"}
@@ -4388,6 +4489,7 @@ const calls = [], created = [];
 document.createElement = () => { const e = new El(); created.push(e); return e; };
 let sub = null, registered = false, permission = "denied", devices = [];
 const made = {
+  endpoint: "https://fcm.googleapis.com/x",
   toJSON: () => ({ endpoint: "https://fcm.googleapis.com/x", keys: { p256dh: "p", auth: "a" } }),
   unsubscribe: async () => { calls.push("unsubscribe"); sub = null; return true; },
 };
@@ -4410,6 +4512,7 @@ globalThis.fetch = async (path, opts) => {
   if (path === "/api/member/me") body = { address: "me@example.com", subscriptions: [], alerted_sites: [], push_key: "BPub" };
   else if (path === "/api/member/observations") body = [];
   else if (path === "/api/member/push/test") body = { detail: "Sent to 1 device." };
+  else if (path === "/api/member/push/this") body = { devices, this: devices.length ? 7 : null };
   else if (opts.method === "POST") { devices = [{ id: 7, label: "Chrome on Android", gone: false }]; body = { devices, this: 7 }; }
   else if (opts.method === "DELETE") { devices = []; body = { devices, this: null }; }
   return { status: 200, ok: true, headers: { get: () => null }, json: async () => body };
@@ -4430,6 +4533,16 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
   created.filter(e => e.textContent === "Remove").pop().fire("click");
   await tick();
   out.removed = look();
+  // On again, and the page is opened again: it asks which device this is.
+  await press("push-on");
+  const again = () => { for (const id in els) delete els[id]; new Function(ACCOUNT_JS)(); return tick().then(look); };
+  out.visit = await again();
+  // Removed from another browser meanwhile: the next visit adds nothing.
+  devices = [];
+  out.visit_after_removal = await again();
+  await press("push-on");
+  out.signed_out = await press("sign-out");
+  out.still_subscribed = sub !== null;
   // The same page in a tab on an iPhone: no service worker there.
   for (const id in els) delete els[id];
   browser("Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X)");
@@ -4469,6 +4582,24 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
     removed = seen["removed"]
     assert removed["calls"] == ["unsubscribe", "DELETE /api/member/push/7"]
     assert (removed["on"], removed["test"]) == (True, False)
+    # A visit asks, by the address in the body, and the tap alone adds.
+    lookup = 'POST /api/member/push/this {"endpoint":"https://fcm.googleapis.com/x"}'
+    visit = seen["visit"]
+    assert lookup in visit["calls"]
+    assert not any(c.startswith("POST /api/member/push {") for c in visit["calls"])
+    assert (visit["on"], visit["test"]) == (False, True)
+    gone = seen["visit_after_removal"]
+    assert lookup in gone["calls"]
+    assert not any(c.startswith("POST /api/member/push {") for c in gone["calls"])
+    # Not on for this member any more: the button is back.
+    assert (gone["on"], gone["test"]) == (True, False)
+    # "Sign out" ends this browser's notifications, here and on the server.
+    out = seen["signed_out"]
+    assert out["calls"] == ["unsubscribe", "DELETE /api/member/push/7"]
+    assert (
+        out["message"] == "Signed out on this browser. It gets no more notifications."
+    )
+    assert seen["still_subscribed"] is False
     iphone = seen["iphone"]
     assert (iphone["section"], iphone["on"]) == (True, False)
     assert "Add to Home Screen" in iphone["note"]
@@ -4517,10 +4648,10 @@ const open = async (hash, button) => {
     )
     # The two others have their words in the page itself.
     assert opened["buttons"] == ["Saw it", "confirm-no", "confirm-skip"]
-    post = "POST /api/member/push/answer/k1 "
-    assert done["calls"] == [post + '{"saw_aurora":true}', "bar /account"]
+    post = 'POST /api/member/push/answer {"key":"k1","saw_aurora":'
+    assert done["calls"] == [post + "true}", "bar /account"]
     assert done["message"].startswith("Thank you.")
-    assert seen["no"][1]["calls"] == [post + '{"saw_aurora":false}', "bar /account"]
+    assert seen["no"][1]["calls"] == [post + "false}", "bar /account"]
     # "Didn't look" is not a "no": nothing goes to the server.
     skipped = seen["skip"][1]
     assert skipped["calls"] == ["bar /account"]

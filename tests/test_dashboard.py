@@ -1819,6 +1819,12 @@ class TestAdminAuth:
         assert rows[53.0]["delivery_error"].startswith("notification: ")
         # The push row counts the devices a push service still knows.
         assert {c["channel"]: c["devices"] for c in r.json()["channels"]}["push"] == 1
+        # Without its keys it is off, and the page does not call that
+        # collect-only: nothing is logged in a notification's place.
+        push = next(c for c in r.json()["channels"] if c["channel"] == "push")
+        assert push["sending"] is False
+        script = web.get("/static/admin.js").text
+        assert 'r.channel === "push" ? pill("off", "off")' in script
 
     def test_calibration_says_what_a_fit_would_change(self, web, seeded, monkeypatch):
         def report(saw, n, cloud, linked=True):
@@ -2005,8 +2011,8 @@ class TestLegacyLocked:
             # The two routes a notification's one-time key opens: its phone
             # says it was shown, and its member answers that one alert, as a
             # "Y" or "N" by text does.  Both answer the same for any key.
-            "/api/member/push/shown/{key}",
-            "/api/member/push/answer/{key}",
+            "/api/member/push/shown",
+            "/api/member/push/answer",
             # admin.page: the page holds no data.  It asks for the password
             # itself, unless the admin's member sign-in is a way in.
             "/admin",

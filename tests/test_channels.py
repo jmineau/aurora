@@ -137,6 +137,17 @@ class TestDeliver:
         assert channels.Delivery(ok=True).status == "collected"
         assert channels.Delivery(ok=False, error="boom").status == "failed"
 
+    def test_a_failure_that_is_not_the_alerts_is_logged_and_not_posted(
+        self, monkeypatch, caplog
+    ):
+        """The notification beside a mail that went (cycle._send_alert)."""
+        monkeypatch.setitem(channels._REGISTRY, "boom", _Boom())
+        lines = []
+        monkeypatch.setattr(channels, "notify_failure", lines.append)
+        delivery = channels.deliver("boom", "+15551234567", "s", "b", notice=False)
+        assert (delivery.ok, lines) == (False, [])
+        assert "Garmin returned HTTP 500" in caplog.text
+
     def test_failure_without_ntfy_posts_nothing(self, monkeypatch):
         monkeypatch.setitem(channels._REGISTRY, "inreach", _Boom())
         monkeypatch.setattr(channels, "settings", Settings(_env_file=None))

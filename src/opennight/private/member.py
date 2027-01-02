@@ -18,10 +18,11 @@ The member page: a subscriber signs in with a mailed code and changes their own 
     POST  /api/member/email/undo           the old address takes the change back
     POST  /api/member/unsubscribe/{token}  the link in an alert email: turn that member's alerts off
     POST  /api/member/push                 show my alerts on this phone or browser; also GET
+    POST  /api/member/push/this            my devices, and which of them this browser is
     DELETE /api/member/push/{id}           stop showing them on one device
     POST  /api/member/push/test            send my devices a test notification
-    POST  /api/member/push/shown/{key}     a phone says it showed a notification
-    POST  /api/member/push/answer/{key}    saw it or not, from a notification
+    POST  /api/member/push/shown           a phone says it showed a notification (its key in the body)
+    POST  /api/member/push/answer          saw it or not, from a notification (its key in the body)
 
 **Off by default.**  With ``PUBLIC_BASE_URL`` unset every route here answers 404.
 
@@ -82,7 +83,7 @@ from starlette.requests import ClientDisconnect
 
 from opennight import channels, lattice, messages, observations, photos
 from opennight.channels.email import normalize_address
-from opennight.channels.push import is_push_service
+from opennight.channels.push import are_device_keys, is_push_service
 from opennight.config import settings
 from opennight.db import (
     AlertLog,
@@ -520,15 +521,25 @@ class DeviceOut(BaseModel):
 class DevicesOut(BaseModel):
     devices: list[DeviceOut]
     this: int | None = None
-    """The device the request registered."""
+    """The device of the browser that asked, when it is on the list."""
+
+
+class EndpointIn(BaseModel):
+    endpoint: str = Field(min_length=1, max_length=2000)
+
+
+# As long as db.new_token() makes them, with room to spare.  In the body, never
+# in the address: the server's access log keeps addresses.
+PushKey = Annotated[str, Field(min_length=1, max_length=100)]
+
+
+class PushShownIn(BaseModel):
+    key: PushKey
 
 
 class PushAnswerIn(BaseModel):
+    key: PushKey
     saw_aurora: bool
-
-
-# As long as db.new_token() makes them, with room to spare.
-PushKey = Annotated[str, PathParam(min_length=1, max_length=100)]
 
 
 def _subscription_out(db: Session, sub: Subscription) -> SubscriptionOut:
@@ -1002,6 +1013,9 @@ def undo_email(
         raise HTTPException(status_code=404, detail=_DEAD_LINK)
     left, back = member.address, member.undo_address
     token = _move(db, member, back, _NO_UNDO)
+    # Whoever made the change may have turned notifications on for a phone of
+    # their own.  The member turns them on again on theirs.
+    db.query(PushDevice).filter(PushDevice.recipient_id == member.id).delete()
     db.commit()
     if settings.email_enabled:
         background.add_task(
@@ -1072,13 +1086,13 @@ def _notified_alert(db: Session, key: str) -> AlertLog | None:
 
 
 @unguarded.post(
-    "/api/member/push/shown/{key}",
+    "/api/member/push/shown",
     status_code=204,
     tags=["member"],
     summary="A phone says it showed the notification with this key.",
     dependencies=[Depends(_no_store)],
 )
-def push_shown(key: PushKey, db: Session = Depends(get_db)):
+def push_shown(req: PushShownIn, db: Session = Depends(get_db)):
     """
     Mark the alert's notification as shown, for the admin page.
 
@@ -1089,7 +1103,7 @@ def push_shown(key: PushKey, db: Session = Depends(get_db)):
     wait = _shown_budget.take()
     if wait is not None:
         raise too_many(wait, "notifications")
-    alert = db.query(AlertLog).filter(AlertLog.push_key == key).first()
+    alert = db.query(AlertLog).filter(AlertLog.push_key == req.key).first()
     # A key nobody has costs one indexed read and writes nothing.
     if alert is not None and alert.push_shown_at is None:
         alert.push_shown_at = utcnow()
@@ -1097,13 +1111,13 @@ def push_shown(key: PushKey, db: Session = Depends(get_db)):
 
 
 @unguarded.post(
-    "/api/member/push/answer/{key}",
+    "/api/member/push/answer",
     status_code=204,
     tags=["member"],
     summary="Saw the aurora or not, answered from the notification with this key.",
     dependencies=[Depends(_no_store)],
 )
-def push_answer(key: PushKey, req: PushAnswerIn, db: Session = Depends(get_db)):
+def push_answer(req: PushAnswerIn, db: Session = Depends(get_db)):
     """
     Store the answer as a "Y" or "N" to that alert is stored.
 
@@ -1114,7 +1128,7 @@ def push_answer(key: PushKey, req: PushAnswerIn, db: Session = Depends(get_db)):
     wait = _answer_budget.take()
     if wait is not None:
         raise too_many(wait, "answers")
-    alert = _notified_alert(db, key)
+    alert = _notified_alert(db, req.key)
     if alert is not None and alert.subscription is not None:
         observations.record_observation(
             db,
@@ -1844,8 +1858,9 @@ def add_device(
     """
     Keep the address the browser's push service gave the page.
 
-    The page sends it again at each visit, so the same address is one device,
-    whoever was signed in on that browser before.
+    Sent only after a tap on "Turn on notifications": a device that was
+    removed comes back no other way.  The same address is one device, whoever
+    was signed in on that browser before.
     """
     _push_notifier()
     if not is_push_service(req.endpoint):
@@ -1854,6 +1869,12 @@ def add_device(
             status_code=422,
             detail="This browser's notification service is not one this server "
             "sends to. Chrome, Edge, Firefox and Safari work.",
+        )
+    if not are_device_keys(req.keys.p256dh, req.keys.auth):
+        raise HTTPException(
+            status_code=422,
+            detail="This browser sent keys this server cannot send with. "
+            "Turn notifications off for this site in the browser, then on again here.",
         )
     device = db.query(PushDevice).filter(PushDevice.endpoint == req.endpoint).first()
     if device is None:
@@ -1877,6 +1898,33 @@ def add_device(
             status_code=409, detail="This device was just added. Reload the page."
         ) from None
     return _devices_out(db, member, device.id)
+
+
+@router.post(
+    "/push/this",
+    response_model=DevicesOut,
+    summary="My devices, and which of them this browser is.",
+)
+def this_device(
+    req: EndpointIn,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Return the list, with ``this`` set when the browser's address is on it.
+
+    What the page asks at each visit of a browser that has notifications on.
+    It writes nothing: a device that was removed from another browser stays
+    removed.  The address comes in the body, which no log keeps.
+    """
+    device = (
+        db.query(PushDevice.id)
+        .filter(
+            PushDevice.endpoint == req.endpoint, PushDevice.recipient_id == member.id
+        )
+        .first()
+    )
+    return _devices_out(db, member, device.id if device else None)
 
 
 @router.delete(

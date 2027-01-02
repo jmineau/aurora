@@ -65,6 +65,9 @@ Screen first and open it from there; in a browser tab the page says so. The
 devices that have notifications are listed, each with "Remove", and "Send me
 a test" shows one on all of them. A place's "Notify my phone" box, ticked at
 first, decides whether its alerts go to your devices or come by email only.
+"Sign out" ends the notifications of the browser you sign out of. If you undo
+a change of your address, they end on all your devices: turn them on again on
+each.
 
 "Add a place" takes a town, a street address the map knows, coordinates like
 `41.92,-112.71` or a [plus code](dashboard.md#things-to-know), and

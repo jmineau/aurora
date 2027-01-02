@@ -23,13 +23,15 @@ import argparse
 import base64
 import json
 import logging
+import re
 from collections.abc import Callable
 from typing import ClassVar
-from urllib.parse import urlsplit
 
+import requests
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from pywebpush import webpush
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from opennight.channels.base import NotifierError
@@ -53,21 +55,50 @@ _PUSH_HOSTS = (
 )
 
 
+# The only form taken: https, a host of plain letters, no user name, no port
+# but 443, and a path without a backslash, a space or a control character.
+# Two programs can read an odd address differently (the HTTP client took
+# "https://192.168.8.1\.push.apple.com/" to 192.168.8.1), so an odd one is
+# refused before anyone looks at its host.
+_ENDPOINT = re.compile(r"https://([a-z0-9.-]+)(?::443)?(?:/[!-\[\]-~]*)?")
+
+
 def is_push_service(endpoint: str) -> bool:
-    """Whether *endpoint* is an https address at one of the browsers' push services."""
+    """Whether *endpoint* is a plain https address at one of the browsers' push services."""
+    plain = _ENDPOINT.fullmatch(endpoint)
+    if plain is None:
+        return False
+    host = plain[1]
+    return any(
+        host == h or (h.startswith(".") and host.endswith(h)) for h in _PUSH_HOSTS
+    )
+
+
+def are_device_keys(p256dh: str, auth: str) -> bool:
+    """
+    Whether the two are what a browser gives with its address.
+
+    A point on the P-256 curve in 65 bytes and 16 bytes, each as base64url.
+    Anything else would be stored, fail at every alert and never be "gone".
+    """
     try:
-        url = urlsplit(endpoint)
-        host = url.hostname or ""
-        default_port = url.port in (None, 443)
+        point, secret = _unb64(p256dh), _unb64(auth)
+        ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point)
     except ValueError:
         return False
-    return (
-        url.scheme == "https"
-        and default_port
-        and any(
-            host == h or (h.startswith(".") and host.endswith(h)) for h in _PUSH_HOSTS
-        )
-    )
+    return len(point) == 65 and len(secret) == 16
+
+
+def _session() -> requests.Session:
+    """
+    Return an HTTP session that follows no redirect.
+
+    A push service has no reason to send one, and following it would POST the
+    message to whatever address the answer names.
+    """
+    session = requests.Session()
+    session.max_redirects = 0
+    return session
 
 
 def _reason(exc: Exception) -> str:
@@ -87,10 +118,12 @@ class PushNotifier:
         self,
         post: Callable[..., object] = webpush,
         session_factory: Callable[[], Session] = SessionLocal,
+        http: Callable[[], requests.Session] = _session,
     ) -> None:
         # Tests inject a fake *post* and an in-memory session.
         self.post = post
         self._session_factory = session_factory
+        self._http = http
 
     @staticmethod
     def normalize(recipient: str) -> str:
@@ -126,10 +159,12 @@ class PushNotifier:
 
         Returns how many push services took it, and raises ``NotifierError``
         when none did.  A device whose service answers 404 or 410 is marked
-        gone and not tried again.
+        gone and not tried again, and so is one whose address is not a push
+        service's: the check at registration is not trusted for a row that was
+        stored before it, or by hand.
         """
         failed = []
-        with self._session_factory() as db:
+        with self._session_factory() as db, self._http() as http:
             devices = (
                 db.query(PushDevice)
                 .join(Recipient, PushDevice.recipient_id == Recipient.id)
@@ -143,6 +178,10 @@ class PushNotifier:
             )
             took = 0
             for device in devices:
+                if not is_push_service(device.endpoint):
+                    device.gone_at = utcnow()
+                    failed.append(f"{device.label or 'device'}: not a push service")
+                    continue
                 try:
                     self.post(
                         subscription_info={
@@ -157,6 +196,7 @@ class PushNotifier:
                         # So that a sleeping phone shows it now.
                         headers={"Urgency": "high"},
                         timeout=_TIMEOUT_S,
+                        requests_session=http,
                     )
                 except Exception as exc:
                     if getattr(exc, "status_code", None) in (404, 410):
@@ -166,7 +206,13 @@ class PushNotifier:
                     device.last_sent_at = utcnow()
                     took += 1
             # Nothing was written until here: no write lock during the sends.
-            db.commit()
+            try:
+                db.commit()
+            except SQLAlchemyError:
+                # What the push services did stands: a phone may show the
+                # notification already, and its key must reach the alert.
+                db.rollback()
+                log.exception("Could not note which devices took a notification.")
         if failed:
             log.warning("Notification not taken for %s.", "; ".join(failed))
         if not took:
@@ -176,6 +222,14 @@ class PushNotifier:
                 else "The member has no device to notify."
             )
         return took
+
+
+def _unb64(text: str) -> bytes:
+    """Decode base64url, with or without its padding; ValueError for anything else."""
+    text = text.rstrip("=")
+    return base64.b64decode(
+        text + "=" * (-len(text) % 4), altchars=b"-_", validate=True
+    )
 
 
 def _b64(raw: bytes) -> str:

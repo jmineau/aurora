@@ -114,7 +114,7 @@ def normalize_recipient(channel: str, recipient: str) -> str:
 
 
 def enabled_channels() -> dict[str, bool]:
-    """{channel: really sends?} for /health.  False means collect-only."""
+    """{channel: really sends?} for /health.  False means collect-only; for "push", off."""
     return {ch: get_notifier(ch).enabled for ch in CHANNELS}
 
 
@@ -140,13 +140,21 @@ class Delivery:
 
 
 def deliver(
-    channel: str, recipient: str, subject: str, body: str, stop_url: str | None = None
+    channel: str,
+    recipient: str,
+    subject: str,
+    body: str,
+    stop_url: str | None = None,
+    *,
+    notice: bool = True,
 ) -> Delivery:
     """
     Send through *channel*'s notifier.  Never raises; failures are reported.
 
     ``ok`` is True for a real send and for a collect-only log (message_id None).
     A POST to *stop_url* stops these alerts; the channel may offer it.
+    *notice* off keeps a failure in the log and away from ``NTFY_URL``: for a
+    send that is not the alert itself (the notification beside a mail that went).
     """
     notifier = get_notifier(channel)
     try:
@@ -165,9 +173,11 @@ def deliver(
             reason,
             "".join(traceback.format_exception(exc)).replace(recipient, who),
         )
-        notify_failure(
-            f"{NAME}: {channel} alert to {who} failed: {reason}. Check the server log."
-        )
+        if notice:
+            notify_failure(
+                f"{NAME}: {channel} alert to {who} failed: {reason}. "
+                "Check the server log."
+            )
         return Delivery(ok=False, error=reason)
 
 

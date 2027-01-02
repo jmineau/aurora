@@ -628,7 +628,8 @@ def member_place(cycle, monkeypatch):
     An email member's place over its threshold, with the real ``_send_alert``.
 
     ``deliveries`` maps a channel to what its send answers; ``sent`` lists
-    (channel, recipient, subject, body) in the order they went.
+    (channel, recipient, subject, body) in the order they went, and
+    ``noticed`` the channels whose failure the host would be told of.
     """
     from opennight import cycle as cycle_module
     from opennight.db import PushDevice
@@ -651,26 +652,31 @@ def member_place(cycle, monkeypatch):
         sub=sub,
         device=device,
         sent=[],
+        noticed=[],
         deliveries={
             "push": channels.Delivery(ok=True, message_id="one-time-key"),
             "email": channels.Delivery(ok=True, message_id="<mail-id>"),
         },
     )
 
-    def _deliver(channel, recipient, subject, body, stop_url):
+    def _deliver(channel, recipient, subject, body, stop_url=None, *, notice=True):
         cycle.db.rollback()  # saved before the send
         state.sent.append((channel, recipient, subject, body))
+        if notice and not state.deliveries[channel].ok:
+            state.noticed.append(channel)
         return state.deliveries[channel]
 
     monkeypatch.setattr(channels, "deliver", _deliver)
     return state
 
 
-async def test_a_member_with_a_phone_gets_the_notification_and_then_the_email(
+async def test_a_member_with_a_phone_gets_the_email_and_then_the_notification(
     cycle, member_place
 ):
     await cycle.run()
-    push, mail = member_place.sent
+    # The notification last: its key is stored right after it, so a phone that
+    # shows or answers it never gets there while the mail is still on its way.
+    mail, push = member_place.sent
     assert push == (
         "push",
         "ada@example.com",
@@ -695,7 +701,7 @@ async def test_a_member_with_a_phone_gets_the_notification_and_then_the_email(
 
 
 @pytest.mark.parametrize(
-    ("push", "mail", "alerted", "status", "error", "key"),
+    ("push", "mail", "alerted", "status", "error", "key", "noticed"),
     [
         # The phone got it and the mail host was down.
         (
@@ -705,8 +711,10 @@ async def test_a_member_with_a_phone_gets_the_notification_and_then_the_email(
             "sent",
             "email: SMTP down",
             "k",
+            ["email"],
         ),
-        # The phone's address is dead: the email is the fallback.
+        # The phone's address is dead, and the email went: the alert went, so
+        # the host is told of no failure.
         (
             channels.Delivery(ok=False, error="HTTP 410"),
             channels.Delivery(ok=True, message_id="<id>"),
@@ -714,6 +722,7 @@ async def test_a_member_with_a_phone_gets_the_notification_and_then_the_email(
             "sent",
             "notification: HTTP 410",
             None,
+            [],
         ),
         (
             channels.Delivery(ok=False, error="HTTP 410"),
@@ -722,32 +731,27 @@ async def test_a_member_with_a_phone_gets_the_notification_and_then_the_email(
             "failed",
             "notification: HTTP 410; email: failed",
             None,
+            ["email", "push"],
         ),
-        # No keys on this server, and no mail host: both only logged.
+        # No mail host on this server: the mail is only logged.
         (
+            channels.Delivery(ok=True, message_id="k"),
             channels.Delivery(ok=True),
-            channels.Delivery(ok=True),
-            True,
-            "collected",
-            None,
-            None,
-        ),
-        (
-            channels.Delivery(ok=True),
-            channels.Delivery(ok=True, message_id="<id>"),
             True,
             "sent",
             None,
-            None,
+            "k",
+            [],
         ),
     ],
 )
 async def test_the_alert_is_sent_if_either_went_and_the_record_names_the_one_that_did_not(
-    cycle, member_place, push, mail, alerted, status, error, key
+    cycle, member_place, push, mail, alerted, status, error, key, noticed
 ):
     member_place.deliveries.update(push=push, email=mail)
     await cycle.run()
-    assert [s[0] for s in member_place.sent] == ["push", "email"]
+    assert [s[0] for s in member_place.sent] == ["email", "push"]
+    assert member_place.noticed == noticed
     (row,) = cycle.db.query(AlertLog).all()
     assert (row.alerted, row.delivery_status, row.delivery_error, row.push_key) == (
         alerted,

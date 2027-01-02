@@ -503,8 +503,8 @@ async def _send_alert(
     about the site instead: its name, coordinates, drive time and chance, then
     the home chance.  *seen_km*: someone saw the aurora that far away.
     *stop_url*: from ``_stop_url``, for the channels that can offer it.
-    *notify*: from ``_notifies``; the alert then goes to the member's phones
-    first and as the email after, and counts as sent if either went.
+    *notify*: from ``_notifies``; the alert then goes out as the email and
+    to the member's phones after it, and counts as sent if either went.
     """
     if pick is None:
         body = messages.format_alert(
@@ -525,18 +525,28 @@ async def _send_alert(
             pick.road or (site.lat, site.lon),
         )
 
-    def send(channel: str, subject: str, text: str):
-        # Sends are blocking HTTP calls; keep them off the event loop.
-        return asyncio.to_thread(
-            channels.deliver, channel, sub.recipient, subject, text, stop_url
-        )
-
-    if not notify:
-        return await send(sub.channel, messages.ALERT_SUBJECT, body)
-    push = await send(
-        channels.PushNotifier.channel, *messages.format_notification(body)
+    # Sends are blocking HTTP calls; keep them off the event loop.
+    mail = await asyncio.to_thread(
+        channels.deliver,
+        sub.channel,
+        sub.recipient,
+        messages.ALERT_SUBJECT,
+        body,
+        stop_url,
     )
-    mail = await send(sub.channel, messages.ALERT_SUBJECT, body)
+    if not notify:
+        return mail
+    # The notification goes last.  Its key is stored with the snapshot, right
+    # after this returns: a phone that shows it, or answers it, must not get
+    # there while the mail is still on its way.  With the mail gone the alert
+    # went, so a phone that did not take it is no failure to tell the host of.
+    push = await asyncio.to_thread(
+        channels.deliver,
+        channels.PushNotifier.channel,
+        sub.recipient,
+        *messages.format_notification(body),
+        notice=not mail.ok,
+    )
     errors = [
         f"{name}: {tried.error or 'failed'}"
         for name, tried in (("notification", push), ("email", mail))

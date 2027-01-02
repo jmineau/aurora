@@ -138,7 +138,9 @@ async def lifespan(app: FastAPI):
             "no text can be sent from it."
         )
     for channel, enabled in channels.enabled_channels().items():
-        if not enabled:
+        # Not for notifications from the site: without their keys nothing is
+        # logged in their place, the alert goes as the email alone.
+        if not enabled and channel != channels.PushNotifier.channel:
             log.warning(
                 "Channel %r not configured – collect-only: alerts are logged, not sent.",
                 channel,

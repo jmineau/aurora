@@ -66,6 +66,36 @@ def _device(db, member, endpoint, label="Chrome on Android"):
     return device
 
 
+def _with_real_keys(monkeypatch) -> dict[str, str]:
+    """Give the server the key pair that ``opennight push-keys`` prints."""
+    import contextlib
+    import io
+
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        push.main([])
+    lines = dict(line.split("=", 1) for line in out.getvalue().split())
+    monkeypatch.setattr(settings, "vapid_private_key", lines["VAPID_PRIVATE_KEY"])
+    monkeypatch.setattr(settings, "vapid_public_key", lines["VAPID_PUBLIC_KEY"])
+    monkeypatch.setattr(settings, "vapid_subject", "mailto:host@example.net")
+    return lines
+
+
+def _device_with_real_keys(db, member, endpoint):
+    """A device with keys as a phone's browser would make them."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    phone = ec.generate_private_key(ec.SECP256R1()).public_key()
+    device = _device(db, member, endpoint)
+    device.p256dh = push._b64(
+        phone.public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
+    )
+    device.auth = push._b64(b"0123456789abcdef")
+    db.commit()
+    return device
+
+
 def test_an_alert_goes_to_every_device_of_the_member_with_a_key_to_answer_it(
     notifier, member, memory_db
 ):
@@ -182,34 +212,122 @@ def test_it_is_not_a_kind_of_subscription(memory_db):
         ("https://fcm.googleapis.com@192.168.8.2/x", False),
         ("https://[::1/x", False),
         ("", False),
+        ("https://fcm.googleapis.com:443/fcm/send/abc", True),
+        ("https://fcm.googleapis.com", True),
+        # Read one way by a careful parser and another by the HTTP client, which
+        # took these two to 192.168.8.1 and to 127.0.0.1.
+        ("https://192.168.8.1\\.push.apple.com/x", False),
+        ("https://127.0.0.1\\@fcm.googleapis.com/x", False),
+        ("https://fcm.googleapis.com/x\\y", False),  # a backslash anywhere
+        ("https://user@fcm.googleapis.com/x", False),
+        ("https://user:pw@fcm.googleapis.com/x", False),
+        ("https://fcm.googleapis.com:/x", False),
+        ("https://fcm.googleapis.com:80/x", False),
+        ("https://fcm.googleapis.com /x", False),
+        ("https://fcm.googleapis.com/x y", False),
+        (" https://fcm.googleapis.com/x", False),
+        ("https://fcm.googleapis.com/x\n", False),
+        ("https://fcm.googleapis.com/x\t", False),
+        ("https://fcm.googleapis.com/\x00", False),
+        ("https://fcm.googleapis.com/x\x7f", False),
+        ("https://fcm.googleapis.com/é", False),
+        ("https://fcm.googleapis.com?x", False),  # no path before the query
+        ("https://fcm.googleapis.com#x", False),
+        ("https://FCM.googleapis.com/x", False),  # a browser gives it in small letters
+        ("HTTPS://fcm.googleapis.com/x", False),
+        ("https://fcm.googleapis.com%2e192.168.8.1/x", False),
+        ("https://fcm_googleapis.com/x", False),
+        ("https://[fe80::1].push.apple.com/x", False),
+        ("https:///fcm.googleapis.com/x", False),
+        ("https:fcm.googleapis.com/x", False),
     ],
 )
 def test_only_a_browsers_push_service_is_an_address_to_send_to(endpoint, allowed):
     assert push.is_push_service(endpoint) is allowed
 
 
+def test_an_address_is_checked_again_when_it_is_sent_to(notifier, member, memory_db):
+    """A row from before the check, or put there by hand, is not trusted."""
+    _device(memory_db, member, "https://192.168.8.1\\.push.apple.com/x", "By hand")
+    _device(memory_db, member, FCM)
+    assert notifier.push(ADDR, {"title": "t"}) == 1
+    assert [c["subscription_info"]["endpoint"] for c in notifier.sent] == [FCM]
+    memory_db.expire_all()
+    gone = {d.label: d.gone_at for d in memory_db.query(PushDevice)}
+    assert gone["By hand"] is not None and gone["Chrome on Android"] is None
+
+
+def test_a_redirect_from_a_push_service_is_not_followed(
+    member, memory_db, monkeypatch, tmp_path
+):
+    """The real library and the real HTTP client, on a connection that is a stand-in."""
+    import requests
+    from requests.adapters import BaseAdapter
+
+    asked = []
+
+    class Redirecting(BaseAdapter):
+        def send(self, request, **_):
+            asked.append(request.url)
+            answer = requests.Response()
+            answer.status_code = 307
+            answer.headers["Location"] = "http://192.168.8.1:8123/api/x"
+            answer.url, answer.request = request.url, request
+            return answer
+
+        def close(self):
+            pass
+
+    def http():
+        session = push._session()
+        session.adapters.clear()
+        session.mount("https://", Redirecting())
+        session.mount("http://", Redirecting())
+        return session
+
+    monkeypatch.chdir(tmp_path)
+    _with_real_keys(monkeypatch)
+    _device_with_real_keys(memory_db, member, FCM)
+    notifier = push.PushNotifier(
+        session_factory=sessionmaker(bind=memory_db.get_bind()), http=http
+    )
+    with pytest.raises(channels.NotifierError, match="TooManyRedirects|HTTP 307"):
+        notifier.push(ADDR, {"title": "t"})
+    # One request, to the push service: nothing went where the answer pointed.
+    assert asked == [FCM]
+    # A failed send, and the device is tried again at the next alert.
+    memory_db.expire_all()
+    assert memory_db.query(PushDevice).one().gone_at is None
+
+
+def test_a_send_that_was_taken_counts_when_noting_it_fails(
+    notifier, member, memory_db, monkeypatch
+):
+    """The phone may show it already: its key must still reach the alert."""
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.orm import Session as OrmSession
+
+    _device(memory_db, member, FCM)
+
+    def locked(self):
+        raise OperationalError(
+            "UPDATE push_devices", {}, Exception("database is locked")
+        )
+
+    monkeypatch.setattr(OrmSession, "commit", locked)
+    assert notifier.push(ADDR, {"title": "t"}) == 1
+
+
 def test_the_key_pair_the_command_prints_signs_and_encrypts_a_push(
-    capsys, notifier, member, memory_db, monkeypatch, tmp_path
+    notifier, member, memory_db, monkeypatch, tmp_path
 ):
     """The real library, stopped before it sends (``curl=True``)."""
     monkeypatch.chdir(tmp_path)  # where it leaves the encrypted body
-    from cryptography.hazmat.primitives.asymmetric import ec
-    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-
-    push.main([])
-    lines = dict(line.split("=", 1) for line in capsys.readouterr().out.split())
+    lines = _with_real_keys(monkeypatch)
     assert list(lines) == ["VAPID_PRIVATE_KEY", "VAPID_PUBLIC_KEY"]
     # The public half as a browser takes it: 65 bytes, base64url without padding.
     assert len(lines["VAPID_PUBLIC_KEY"]) == 87 and "=" not in lines["VAPID_PUBLIC_KEY"]
-    monkeypatch.setattr(settings, "vapid_private_key", lines["VAPID_PRIVATE_KEY"])
-    # A phone's own keys, as its browser would make them.
-    phone = ec.generate_private_key(ec.SECP256R1()).public_key()
-    device = _device(memory_db, member, FCM)
-    device.p256dh = push._b64(
-        phone.public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
-    )
-    device.auth = push._b64(b"0123456789abcdef")
-    memory_db.commit()
+    _device_with_real_keys(memory_db, member, FCM)
     commands = []
     notifier.post = lambda **call: commands.append(webpush(curl=True, **call))
 
@@ -236,3 +354,21 @@ def test_the_three_key_settings_go_together():
         _env_file=None,
     )
     assert on.push_enabled and not Settings(_env_file=None).push_enabled
+
+
+def test_a_server_without_the_keys_does_not_call_notifications_collect_only(
+    api, caplog
+):
+    """Nothing is logged in their place: the alert goes as the email alone."""
+    # ``api``: without it the start would open the real database and run a check.
+    from fastapi.testclient import TestClient
+
+    import opennight.main as main
+
+    caplog.clear()
+    with TestClient(main.app):
+        pass
+    assert "Channel 'email' not configured – collect-only" in caplog.text
+    assert "'push'" not in caplog.text
+    # /health says what really sends, and this does not.
+    assert api.get("/health").json()["channels"]["push"] is False
