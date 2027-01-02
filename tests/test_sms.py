@@ -130,3 +130,10 @@ def test_a_twilio_that_never_answers_is_a_failed_send(monkeypatch):
     monkeypatch.setattr(sms, "_client", None)
     assert channels.deliver("sms", "+15551234567", "s", "b").ok is False
     assert timeouts == [20]
+
+
+def test_a_settings_error_does_not_show_the_settings(no_twilio_env):
+    """It stops the server, so it lands in the server's log."""
+    with pytest.raises(ValidationError) as wrong:
+        Settings(_env_file=None, twilio_account_sid="ACtest")
+    assert "TWILIO_" in str(wrong.value) and "ACtest" not in str(wrong.value)

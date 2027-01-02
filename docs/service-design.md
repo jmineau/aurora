@@ -197,7 +197,8 @@ How it works, and why:
   message. `GET /account` returns a page with no data, and every change is a
   POST or PATCH with the token in a header. The one exception is the stop
   link's POST, which has its token in the path, as a mail program's own button
-  sends it; that token is then in an access log, and can only turn alerts off.
+  sends it; this server's log leaves that token out, a proxy's may keep it, and
+  it can only turn alerts off.
   The confirm and undo links of an
   email change and the stop link of an alert show a page with a button for the
   same reason, and so will the sign-up link when it is built.

@@ -261,7 +261,7 @@ class TestLinkPending:
         memory_db.commit()
 
         (line,) = asyncio.run(link_pending(memory_db, None))
-        assert line.startswith("linked: 2026-07-04 06:00 UTC @ 41.681,-112.708")
+        assert line.startswith("linked: no. 1, 2026-07-04 06:00 UTC")
         snapshot = memory_db.get(AlertLog, away.alert_log_id)
         assert snapshot.backfilled and snapshot.subscription_id is None
         assert (snapshot.checked_at, snapshot.kp_index) == (JULY3, 7.3)
@@ -368,11 +368,37 @@ class TestLinkPending:
 
         for _ in range(2):  # neither is given up on, nor linked
             waiting, sun = asyncio.run(link_pending(memory_db, None))
-            assert waiting.startswith("still waiting: 2026-07-04 06:00 UTC")
+            assert waiting.startswith("still waiting: no. 1, 2026-07-04 06:00 UTC")
             assert "Kp archive" in waiting
-            assert sun.startswith("left out (the sun was up): 2026-07-04 19:00 UTC")
+            assert sun.startswith(
+                "left out (the sun was up): no. 2, 2026-07-04 19:00 UTC"
+            )
         assert memory_db.query(AlertLog).count() == 0
         assert memory_db.query(Observation.alert_log_id).distinct().all() == [(None,)]
+
+    def test_an_archive_that_refuses_is_named_without_the_place(
+        self, memory_db, monkeypatch
+    ):
+        import asyncio
+
+        import httpx
+
+        import opennight.backfill as bf
+
+        async def refused(client, lat, lon, when):
+            url = f"https://archive.example.com/v1?latitude={lat}"
+            request = httpx.Request("GET", url)
+            httpx.Response(429, request=request).raise_for_status()
+
+        _stub_fetches(monkeypatch, None)
+        monkeypatch.setattr(bf, "fetch_weather_archive", refused)
+        memory_db.add(
+            Observation(observed_at=JULY3, saw_aurora=False, lat=41.7, lon=-112.7)
+        )
+        memory_db.commit()
+        assert asyncio.run(link_pending(memory_db, None)) == [
+            "still waiting: no. 1, 2026-07-04 06:00 UTC: HTTPStatusError: HTTP 429"
+        ]
 
     def test_the_daily_job_links_a_capped_number_and_never_raises(
         self, memory_db, monkeypatch, caplog
@@ -401,9 +427,9 @@ class TestLinkPending:
         # The two oldest; the third waits for tomorrow's run.
         # Only this module's lines: another one may warn once per process.
         mine = [r for r in caplog.records if r.name == "opennight.backfill"]
-        assert [r.getMessage()[:43] for r in mine] == [
-            "Waiting report linked: 2026-07-04 04:00 UTC",
-            "Waiting report linked: 2026-07-04 05:00 UTC",
+        assert [r.getMessage() for r in mine] == [
+            "Waiting report linked: no. 1, 2026-07-04 04:00 UTC",
+            "Waiting report linked: no. 2, 2026-07-04 05:00 UTC",
         ]
         waiting = memory_db.query(Observation).filter_by(alert_log_id=None).one()
         assert waiting.observed_at == JULY3

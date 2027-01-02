@@ -282,9 +282,9 @@ async def link_pending(
         obs = db.get(Observation, obs_id)
         if obs is None:
             continue  # its member deleted it during an earlier look-up
-        where = f"{obs.observed_at:%Y-%m-%d %H:%M} UTC @ {obs.lat:.3f},{obs.lon:.3f}"
+        which = f"no. {obs_id}, {obs.observed_at:%Y-%m-%d %H:%M} UTC"
         if _darkness(obs.lat, obs.lon, obs.observed_at) == 0:
-            lines.append(f"left out (the sun was up): {where}")
+            lines.append(f"left out (the sun was up): {which}")
             continue
         try:
             asked = (obs.lat, obs.lon, obs.observed_at)
@@ -308,9 +308,15 @@ async def link_pending(
             db.commit()
         except Exception as exc:  # keep going; most often the archive lags
             db.rollback()
-            lines.append(f"still waiting: {where}: {type(exc).__name__}: {exc}")
+            # An HTTP error's own text holds the URL, with the coordinates.
+            why = (
+                f"HTTP {exc.response.status_code}"
+                if isinstance(exc, httpx.HTTPStatusError)
+                else exc
+            )
+            lines.append(f"still waiting: {which}: {type(exc).__name__}: {why}")
             continue
-        lines.append(f"linked: {where}")
+        lines.append(f"linked: {which}")
     return lines
 
 

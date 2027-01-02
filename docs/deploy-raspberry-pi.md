@@ -83,7 +83,8 @@ journalctl -u opennight -f          # watch it start and run check cycles
 ```
 
 You should see "OpenNight started" and, each cycle, one log line per
-active subscription with its score.
+active subscription with its number and score. The log
+[leaves out places and addresses](self-hosting.md#7-look-after-it).
 
 ## 5. Access it over Tailscale
 

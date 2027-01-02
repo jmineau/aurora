@@ -213,7 +213,7 @@ Content-Type: application/json
 What the service worker of the [notifications](channels.md#notifications-from-the-site)
 sends, and the page a tap on one opens. Neither needs a sign-in token: the key
 came in the notification of one alert. It goes in the body, never in the
-address, which a server's log keeps. `shown` marks that alert's notification
+address, which a server's or a proxy's log keeps. `shown` marks that alert's notification
 as shown. `answer` stores whether the member saw the aurora, as a Y
 or N reply to that alert does, while a reply would still count (24 hours);
 the member's newer answer replaces the older. Both answer `204` whether or
