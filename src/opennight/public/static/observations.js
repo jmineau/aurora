@@ -63,6 +63,7 @@
       list.appendChild(el("dt", "", label));
       list.appendChild(el("dd", "", text));
     }
+    if (o.nickname) line("Place", o.nickname);
     line("Where", o.place);
     if (o.lat !== null) line("Coordinates", o.lat.toFixed(2) + ", " + o.lon.toFixed(2));
     line("What you saw", saw(o));
@@ -292,7 +293,7 @@
       open.type = "button";
       open.addEventListener("click", function () { detail(o); });
       tr.appendChild(el("td")).appendChild(open);
-      tr.appendChild(el("td", "", o.place));
+      tr.appendChild(el("td", "", o.nickname || o.place));
       tr.appendChild(el("td", "", saw(o)));
       tr.appendChild(el("td", "", !o.sky ? "waiting" : o.sky.score === null ? "" : score(o.sky.score)));
       tr.appendChild(el("td", "wrap", o.note || ""));
@@ -310,7 +311,7 @@
       return o.lat !== null && o.lat.toFixed(3) + "," + o.lon.toFixed(3) === key;
     });
     $("one-place").hidden = !key;
-    $("at").textContent = rows.length ? rows[0].place : "";
+    $("at").textContent = rows.length ? rows[0].nickname || rows[0].place : "";
     table(rows, key ? "No reports at that place." : "No reports yet.");
   }
   // "Show all" and the back button change only the part after #.

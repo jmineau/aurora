@@ -13,8 +13,8 @@ people actually saw, so that a score of 40 means a 40 % chance.
   A subscriber can also report a night, with or without an alert, on the
   [member page](alerts.md#changing-your-alerts). At one of their places it is
   linked to the conditions logged for the place nearest the time they looked,
-  and refused if nothing was logged within 3 hours. At a site an alert sent
-  them to it counts for that alert, like a reply. Anywhere else it is
+  within 3 hours, for a night of the last 7 days. At a site an alert sent
+  them to it counts for that alert, like a reply. Otherwise it is
   stored without conditions until the server's daily look-up in the
   archives reconstructs them. In each case it is refused if the sun was up.
   A subscriber has one label per logged snapshot: answer again to correct it,
