@@ -132,6 +132,9 @@
     return box;
   }
 
+  // The member page's own words for a member's channels; the others keep their key.
+  function channelName(c) { return { email: "Email", push: "App" }[c] || c; }
+
   function render(d) {
     // Pairing and a test take the admin's sign-in, not the password.
     var signedIn = !!memberToken();
@@ -150,16 +153,15 @@
     health.appendChild(card("Twilio signature", h.twilio_signature_validated ? pill("validated", "good") : pill("not checked", "warn")));
 
     table($("channels"), [
-      { label: "Channel", get: function (r) { return r.channel; } },
+      { label: "Channel", get: function (r) { return channelName(r.channel); } },
       { label: "Status", get: function (r) { return r.sending ? pill("sending", "good") : r.channel === "push" ? pill("off", "off") : pill("collect-only", "warn"); } },
-      // A place with Email and App counts in both rows; "push" also says how many phones it reaches.
+      // A place with Email and App counts in both rows; App also says how many phones it reaches.
       { label: "Active subscriptions", cls: "num", get: function (r) { return r.active_subscriptions + (r.devices === null ? "" : " (" + r.devices + (r.devices === 1 ? " device)" : " devices)")); } }
     ], d.channels, "No channels.");
 
     table($("subscriptions"), [
       { label: "#", cls: "num", get: function (r) { return String(r.id); } },
-      // The member page's own words for a member's channels.
-      { label: "Channels", get: function (r) { return r.uses.map(function (c) { return { email: "Email", push: "App" }[c] || c; }).join(", "); } },
+      { label: "Channels", get: function (r) { return r.uses.map(channelName).join(", "); } },
       { label: "Recipient", get: function (r) { return r.recipient; } },
       { label: "Location", get: function (r) { return r.address; } },
       { label: "Threshold", cls: "num", get: function (r) { return num(r.threshold); } },

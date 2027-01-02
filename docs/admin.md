@@ -42,7 +42,7 @@ that is "Email", "App" (notifications) or both, as on their own page: a place
 with its email off still shows "Email" while its member has no device to
 notify, because its alerts then go by email. The channel table counts the
 active places that use each channel, so a place with both counts twice, and
-its `push` row also counts the devices that get notifications.
+its "App" row also counts the devices that get notifications.
 
 ## Calibration
 

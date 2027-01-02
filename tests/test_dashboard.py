@@ -1866,17 +1866,18 @@ class TestAdminAuth:
         from opennight.db import PushDevice, recipient_for, utcnow
 
         monkeypatch.setattr(settings, "vapid_private_key", "private" if keys else "")
-        for name, gone in (("live", None), ("gone", utcnow())):
+        for name in ("live", "gone", "none"):
             who = recipient_for(seeded, "email", f"{name}@example.com")
-            seeded.add(
-                PushDevice(
-                    recipient_id=who.id,
-                    endpoint=f"https://{name}",
-                    p256dh="p",
-                    auth="a",
-                    gone_at=gone,
+            if name != "none":
+                seeded.add(
+                    PushDevice(
+                        recipient_id=who.id,
+                        endpoint=f"https://{name}",
+                        p256dh="p",
+                        auth="a",
+                        gone_at=utcnow() if name == "gone" else None,
+                    )
                 )
-            )
             for email, notify, active in (
                 (True, True, True),
                 (False, True, True),
@@ -1920,7 +1921,8 @@ class TestAdminAuth:
             "live False True False": app if keys else mail,
             # Email off means nothing without a device that can be notified.
             **{
-                f"gone {rest}": mail
+                f"{name} {rest}": mail
+                for name in ("gone", "none")
                 for rest in (
                     "True True True",
                     "False True True",
@@ -1938,7 +1940,7 @@ class TestAdminAuth:
         assert {c["channel"]: c["active_subscriptions"] for c in d["channels"]} == {
             "sms": 1,
             "inreach": 1,
-            "email": 10 if keys else 11,
+            "email": 15 if keys else 16,
             "push": 3 if keys else 0,
         }
 
