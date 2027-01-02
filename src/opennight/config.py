@@ -70,7 +70,8 @@ class Settings(BaseSettings):
 
     # ── Failure notices (optional) ────────────────────────────────────────────
     # ntfy topic URL (e.g. https://ntfy.sh/<secret-topic>).  When an alert fails
-    # to send, a one-line notice is POSTed here.
+    # to send, a one-line notice is POSTed here; also when three checks in a row
+    # could score nothing, and when one can again.
     ntfy_url: str = ""
 
     # ── Scheduling ────────────────────────────────────────────────────────────

@@ -56,7 +56,8 @@ def test_only_a_real_number_sends(no_twilio_env, number, sends):
     assert s.sms_enabled is sends
 
 
-def test_startup_says_that_the_number_is_not_one(monkeypatch, caplog):
+def test_startup_says_that_the_number_is_not_one(api, monkeypatch, caplog):
+    # ``api``: without it the start would open the real database and run a check.
     from fastapi.testclient import TestClient
 
     import opennight.main as main
@@ -70,6 +71,24 @@ def test_startup_says_that_the_number_is_not_one(monkeypatch, caplog):
 
     assert _start("+1XXXXXXXXXX")
     assert not _start("+12125551234")
+
+
+def test_the_sender_goes_to_twilio_without_its_spaces(monkeypatch):
+    # What counts as a number and what is sent must be the same string.
+    from types import SimpleNamespace
+
+    sent = {}
+
+    def _create(**kw):
+        sent.update(kw)
+        return SimpleNamespace(sid="SM1")
+
+    client = SimpleNamespace(messages=SimpleNamespace(create=_create))
+    monkeypatch.setattr(sms, "_get_client", lambda: client)
+    monkeypatch.setattr(sms.settings, "twilio_account_sid", "ACtest")
+    monkeypatch.setattr(sms.settings, "twilio_from_number", "+1 212-555-1234")
+    assert sms.send_sms("+15550001111", "hi") == "SM1"
+    assert sent["from_"] == "+12125551234"
 
 
 def test_signatures_are_checked_unless_switched_off(no_twilio_env, monkeypatch):

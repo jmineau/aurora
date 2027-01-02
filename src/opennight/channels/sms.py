@@ -73,7 +73,8 @@ def send_sms(to: str, message: str) -> str | None:
     client = _get_client()
     msg = client.messages.create(
         body=message,
-        from_=settings.twilio_from_number,
+        # As sms_enabled read it: the setting may have spaces or hyphens.
+        from_=TwilioSmsNotifier.normalize(settings.twilio_from_number),
         to=to,
     )
     return msg.sid
