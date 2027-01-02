@@ -483,8 +483,8 @@
         }
         lastDay = day;
       }
-      // By the clock: NOAA calls all of the current UTC day "estimated", its hours to come too.
-      var predicted = t0 > new Date(o.now);
+      // By the clock too: NOAA calls the current UTC day "estimated", its hours to come as well.
+      var predicted = s.kind === "predicted" || t0 > new Date(o.now);
       var h = Math.max(T0 + ph - y(s.kp), 1);
       var bar = svg("rect", { x: x + 1, y: T0 + ph - h, width: Math.max(bw - 2, 1), height: h, rx: 1,
         "class": "bar" + (predicted ? " predicted" : "") });

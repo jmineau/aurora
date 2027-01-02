@@ -2745,7 +2745,7 @@ def test_the_map_page_tells_the_time_at_the_place_and_draws_centred_rasters_ther
 
 def test_the_rest_of_noaas_day_is_a_forecast_on_the_kp_chart_and_in_the_storm_line():
     """
-    NOAA calls all of the current UTC day "estimated".
+    NOAA calls the current UTC day "estimated", its hours to come too.
 
     In the evening in the US that is the night to come: it was drawn as measured,
     and left out of the storm's strongest hours.
@@ -2770,10 +2770,14 @@ def test_the_rest_of_noaas_day_is_a_forecast_on_the_kp_chart_and_in_the_storm_li
         "drawKp({ now: '2027-01-02T01:00Z', steps });"
         "showStorm({ level: 2, start: '2027-01-01T00:00Z', end: '2027-01-04T00:00Z' }, steps);"
         "console.log(JSON.stringify([$('kp-chart').kids[0].kids.filter(k => k.tag === 'rect'"
-        " && /^bar/.test(k.a.class)).map(k => k.a.class), $('storm').textContent]));"
+        " && /^bar/.test(k.a.class)).map(k => k.a.class), $('storm').textContent,"
+        # A copy of the file from before 00 UTC: the block that has begun is still a forecast.
+        " (drawKp({ now: '2027-01-03T00:10Z', steps }), $('kp-chart').kids[0].kids"
+        ".filter(k => k.tag === 'rect' && /^bar/.test(k.a.class)).pop().a.class)]));"
     )
     assert seen[0] == ["bar", "bar", "bar predicted", "bar predicted"]
     assert seen[1].endswith(": Kp 6.")
+    assert seen[2] == "bar predicted"
 
 
 def test_the_kp_pop_up_marks_the_row_that_kp_now_is_in():
