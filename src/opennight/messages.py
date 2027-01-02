@@ -47,6 +47,10 @@ TEST_MESSAGE = (
 PUSH_PROMPT = "Saw it? Answer yes or no."
 # The member's own test of a phone: nothing to answer.
 PUSH_TEST_MESSAGE = "Test. Aurora alerts for your places show up like this."
+EMAIL_TEST_MESSAGE = (
+    "Test. Aurora alerts for your places come to this address, from this sender. "
+    "No reply needed."
+)
 EMAIL_CONFIRM_SUBJECT = f"Confirm your new address for {NAME}"
 EMAIL_CHANGED_SUBJECT = f"Your {NAME} alerts moved to a new address"
 EMAIL_UNDONE_SUBJECT = f"Your {NAME} alerts moved back to the old address"

@@ -78,7 +78,8 @@ notification on your phone or computer.
   "App" are your devices, each with "Remove", "Turn on for this device" for
   one more, "Send me a test", which shows one on all of them, and "How to add
   the app". Under "Email" is your address; "Change address", above it in
-  the same card, changes it.
+  the same card, changes it. "Send me a test" there mails you one, up to five
+  a day, and says when the mail server did not take it.
 
 "Sign out", in the same card, ends the notifications of the browser you sign
 out of. If you undo a change of your address, they end on all your devices:

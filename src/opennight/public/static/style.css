@@ -394,8 +394,9 @@ td.wrap { white-space: normal; min-width: 180px; }
 /* What the buttons answer stays in view; until then it takes no room. */
 .side > .notice { min-height: 0; }
 .notice:not(:empty) { position: sticky; top: 0; z-index: 1; padding: 4px 0 10px; background: var(--surface); }
-/* The cards on the left, with room at the sides for their shadows. */
-.side { position: fixed; left: 0; top: 68px; z-index: 900; width: 444px; max-height: calc(100vh - 68px); overflow-y: auto; padding: 0 12px 12px; }
+/* The cards on the left, with room at the sides for their shadows.  They scroll
+   without a bar, which would stand beside them on the map. */
+.side { scrollbar-width: none; position: fixed; left: 0; top: 68px; z-index: 900; width: 444px; max-height: calc(100vh - 68px); overflow-y: auto; padding: 0 12px 12px; }
 #account > .card, .side > .notice:not(:empty) { padding: 14px 16px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
 #account > .card + .card { margin-top: 12px; }
 .side > .notice:not(:empty) { margin-bottom: 12px; }

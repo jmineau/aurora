@@ -649,11 +649,15 @@
         fail(e);
       }).then(function () { button.disabled = false; });
   });
-  $("push-test").addEventListener("click", function () {
-    var button = $("push-test");
-    button.disabled = true;
-    api("POST", "/api/member/push/test").then(function (d) { say(d.detail); })
-      .catch(fail).then(function () { button.disabled = false; });
+  // "Send me a test", one in each channel.
+  [["email-test", "/api/member/email/test"], ["push-test", "/api/member/push/test"]].forEach(function (t) {
+    var button = $(t[0]);
+    button.addEventListener("click", function () {
+      button.disabled = true;
+      say("Sending…");  // a mail server can take seconds
+      api("POST", t[1]).then(function (d) { say(d.detail); })
+        .catch(fail).then(function () { button.disabled = false; });
+    });
   });
 
   $("code-form").addEventListener("submit", function (ev) {
