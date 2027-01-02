@@ -69,7 +69,7 @@ first, decides whether its alerts go to your devices or come by email only.
 a change of your address, they end on all your devices: turn them on again on
 each.
 
-"Add a place" takes a town, a street address the map knows, coordinates like
+"Add a place" takes a town, a street address, coordinates like
 `41.92,-112.71` or a [plus code](dashboard.md#things-to-know), and
 [suggests places as you type](dashboard.md#things-to-know). Its alerts
 start at the default threshold. A page holds five places. "Remove" takes a

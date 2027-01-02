@@ -120,6 +120,7 @@
     $("edit-saw").focus();
   });
   $("edit-cancel").addEventListener("click", function () { editing(false); $("edit-open").focus(); });
+  $("edit-where").addEventListener("place", function () { $("edit-problem").textContent = ""; });
   $("edit").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var o = shown, button = ev.target.querySelector('button[type="submit"]');
@@ -151,8 +152,11 @@
       $("edit-problem").textContent = "Saved.";
       $("edit-open").focus();
     }).catch(function (e) {
-      if (shown === o) $("edit-problem").textContent = e.message;
-      else $("message").textContent = (saved ? "" : "Your correction was not saved. ") + e.message;
+      var still = function () { return shown === o && !$("edit").hidden; };
+      return (e.noPlace && still() ? $("edit-where").offer(where, e.message, still) : Promise.resolve(e.message)).then(function (text) {
+        if (shown === o) $("edit-problem").textContent = text;
+        else $("message").textContent = (saved ? "" : "Your correction was not saved. ") + text;
+      });
     }).then(function () { button.disabled = false; });
   });
 
@@ -185,7 +189,9 @@
     }).then(function (r) {
       if (r.ok) return r;
       return r.json().catch(function () { return {}; }).then(function (j) {
-        throw new Error(typeof j.detail === "string" ? j.detail : "That did not work (HTTP " + r.status + ").");
+        var e = new Error(typeof j.detail === "string" ? j.detail : "That did not work (HTTP " + r.status + ").");
+        e.noPlace = r.headers.get("X-Place") === "not-found";
+        throw e;
       });
     });
   }

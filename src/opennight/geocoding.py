@@ -2,7 +2,8 @@
 Geocoding helper with on-disk pickle cache.
 
 ``suggest`` finds places for a name that is still being typed.  It asks Photon,
-because Nominatim's usage policy forbids that use.
+because Nominatim's usage policy forbids that use.  ``us_addresses`` finds US
+street addresses at the US Census Bureau, for a person to pick from.
 
 Accepts plain addresses, "lat,lon" strings and plus codes.
 ``reverse_place`` names a coordinate (for reach alerts; cached by the caller).
@@ -226,6 +227,44 @@ async def suggest(text: str) -> list[tuple[str, float, float]]:
         if first and county and county != first:
             label = ", ".join(p for p in (name, county, *region) if p)
         found.setdefault(label, (lat, lon))
+    return [(label, *at) for label, at in found.items()][:5]
+
+
+# The US Census Bureau's address search: free, no key, and it has house numbers on
+# US roads that OpenStreetMap has without any.
+_CENSUS_URL = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress"
+# Rural numbers can begin with a letter, as in N5000 or W204N11912.
+_HOUSE_NUMBER = re.compile(r"[NSEW]?\d[\w-]*\s+\S", re.IGNORECASE)
+
+
+async def us_addresses(text: str) -> list[tuple[str, float, float]]:
+    """
+    Up to 5 US street addresses like *text*: (label, lat, lon).  Raises httpx.HTTPError.
+
+    The search guesses (for a street in London, Ontario it gives one in London,
+    Kentucky), so a person has to pick: never take the first.  A spot is
+    estimated from the range of house numbers along its stretch of road.
+    """
+    if not _HOUSE_NUMBER.match(text):
+        return []
+    async with httpx.AsyncClient(timeout=5) as client:
+        r = await client.get(
+            _CENSUS_URL,
+            params={
+                "address": text,
+                "benchmark": "Public_AR_Current",
+                "format": "json",
+            },
+        )
+        r.raise_for_status()
+    found: dict[str, tuple[float, float]] = {}
+    for match in r.json()["result"]["addressMatches"]:
+        # It answers in capitals: "N5000 CO RD M, WEST SALEM, WI, 54669".
+        label = re.sub(
+            "[A-Z]{3,}", lambda m: m[0].capitalize(), match["matchedAddress"]
+        )
+        at = match["coordinates"]
+        found.setdefault(label, (float(at["y"]), float(at["x"])))
     return [(label, *at) for label, at in found.items()][:5]
 
 

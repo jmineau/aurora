@@ -342,6 +342,10 @@
       show(r.lat, r.lon, q);
     }).catch(function (err) {
       if (mine !== choice) return;
+      if (err.status === 404) {
+        var still = function () { return mine === choice; };
+        return $("q").offer(q, err.message, still).then(function (text) { if (still()) searchMsg(text); });
+      }
       searchMsg(err.status === 429 ? "Too many place searches right now. You can still enter lat, lon." : err.message);
     });
   });

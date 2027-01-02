@@ -1,7 +1,11 @@
 /* Suggests places while someone types in an input marked data-places.  A pick
    fills the input, is its `picked` ({ lat, lon, label }) until the text is
    changed, and fires a "place" event on it with the same.
-   Without an answer from the server the input works as before. */
+   Without an answer from the server the input works as before.
+   Where a page's own search for *q* finds nothing, `input.offer(q, text, still)`
+   lists the US addresses like it, and resolves to the line to show.  That is
+   *text* itself when there are none, or when the person has moved on: changed
+   the input, gone to another field, or done what makes *still* answer false. */
 (function () {
   "use strict";
   var WAIT_MS = 300;   // the server's place service is a free one: ask when the typing pauses
@@ -13,15 +17,16 @@
     list.id = input.id + "-places";
     list.hidden = true;
     list.setAttribute("role", "listbox");
-    list.setAttribute("aria-label", "Places");
     input.parentNode.appendChild(list);
     input.setAttribute("role", "combobox");
     input.setAttribute("aria-autocomplete", "list");
     input.setAttribute("aria-controls", list.id);
     input.setAttribute("aria-expanded", "false");
 
-    function show(found) {
+    function show(found, title) {
       places = found;
+      list.classList.toggle("offer", !!title);   // shows the label as a heading
+      list.setAttribute("aria-label", title || "Places");
       list.textContent = "";
       places.forEach(function (p, i) {
         var li = document.createElement("li");
@@ -34,7 +39,8 @@
       list.hidden = !places.length;
       input.setAttribute("aria-expanded", String(!list.hidden));
       mark(-1);
-      if (!list.hidden) list.scrollIntoView({ block: "nearest" });
+      // After the page's own message, which can push the list down.
+      requestAnimationFrame(function () { list.scrollIntoView({ block: "nearest" }); });
     }
     function mark(i) {
       at = i;
@@ -70,6 +76,20 @@
         }).then(function (d) { if (mine === asked) show(d.places); }).catch(function () {});
       }, WAIT_MS);
     });
+    input.offer = function (q, text, still) {
+      if (input.value.trim() !== q) return Promise.resolve(text);
+      var mine = ++asked;
+      return fetch("/api/public/places?address=true&q=" + encodeURIComponent(q)).then(function (r) {
+        return r.ok ? r.json() : { places: [] };
+      }).then(function (d) {
+        var at = document.activeElement;
+        var elsewhere = at && at !== input && at.matches("input, select, textarea");
+        if (mine !== asked || !d.places.length || elsewhere || (still && !still())) return text;
+        input.focus();   // leaving the input closes the list
+        show(d.places, "Did you mean:");
+        return "That address is not on the map. Pick one like it from the list.";
+      }).catch(function () { return text; });
+    };
     input.addEventListener("keydown", function (e) {
       if (list.hidden) return;
       var n = places.length;

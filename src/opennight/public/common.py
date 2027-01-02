@@ -108,6 +108,8 @@ def locate(place: str) -> tuple[float, float]:
         detail="That place was not found: the map this search uses does not "
         "know every street. Try coordinates like 41.92,-112.71, a plus code "
         "from Google Maps like W7CR+22 Snowville, Utah, or a town nearby.",
+        # Tells a page this 422 from the others: it then offers US addresses.
+        headers={"X-Place": "not-found"},
     )
     if not place.strip():
         raise not_found
