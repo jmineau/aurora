@@ -119,7 +119,7 @@
     form.setAttribute("aria-label", sub.address);  // tells one place's "Save" from the next
     head.appendChild(el("h3", "", sub.address));
     var now = head.appendChild(el("span", "now"));
-    // At 0 every check in the dark is an alert: only the host's sign-in may, for a drill.
+    // At 0 a place alerts as often as the cooldown allows: only the host's sign-in may, for a drill.
     var threshold = slider("Alert at", sub.threshold, 100, 1, "", 1, host ? 0 : 1);
     var drive = slider("Drive up to", sub.max_drive_minutes, 240, 15, "hours", 60);
     var seen = slider("Seen within", sub.sighting_km, 500, 50, "km", 1);

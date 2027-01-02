@@ -402,6 +402,10 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   not exist. Observations have no `recipient_id`: a member's own are the rows
   under their address (`Observation.recipient`). The sign-in token goes in a header, never in a path, a query or a cookie,
   and a GET never changes anything: mail scanners open links.
+- **Only the host sets a threshold below `member.MIN_THRESHOLD`**: at 0 a
+  place alerts as often as the cooldown allows, by day too. The check is in
+  `member.update_subscription`; a new route that takes a threshold from
+  anyone but the host needs it too.
 - **A member's photo** is two files in `PHOTO_DIR` (the picture and a small
   one) named by `Observation.photo`, a random name and never the row's id.
   Every upload goes through `photos.clean`, which draws it again without the

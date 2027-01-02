@@ -467,8 +467,8 @@ class MemberOut(BaseModel):
     """True for the member ADMIN_EMAIL names: the page then links to /admin."""
 
 
-# At 0 every check in the dark is an alert, and a fraction of 1 on most nights.
-# Lower is left to the host's own sign-in, for a drill.
+# At 0 a place alerts as often as the cooldown allows, by day too: a score of 0
+# meets it.  Lower than this is left to the host's own sign-in, for a drill.
 MIN_THRESHOLD = 1.0
 
 

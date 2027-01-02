@@ -473,7 +473,7 @@ def test_only_the_host_can_set_a_threshold_below_one(
     who, sub = people[ME]
     url = f"/api/member/subscriptions/{sub.id}"
     for low in (0, 0.99):
-        # At 0 every check in the dark is an alert.
+        # At 0 a place alerts as often as the cooldown allows.
         r = api.patch(
             url, headers=bearer(who), json={"threshold": low, "active": False}
         )
