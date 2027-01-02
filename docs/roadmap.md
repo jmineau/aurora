@@ -150,7 +150,11 @@ The page and its model: [Meteor showers](meteors.md).
 - [ ] The conversation's newest inReach message is the one processed last, not
   the one sent last. A mail held up by a Garmin outage can take that place, and
   the next alert then replies to an older message.
-- [ ] Email replies have not been exercised against a real mailbox.
+- [ ] Email replies have not been exercised against a real mailbox. A reply whose
+  sender the mail provider did not confirm is dropped, and its writer is not
+  told; that includes everyone whose domain has no DMARC record. The provider's
+  header was only seen in Fastmail's form, and nothing checks that the provider
+  writes one.
 - [ ] **Notifications from the site were tried on one Android phone only**,
   with Chrome: a test and an alert arrived, and the phone said it showed the
   alert. Its two buttons were not pressed, and whether the dot on the app's
@@ -449,3 +453,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - Opening the site clears its notifications, and the thanks for an answer goes by itself (#189).
 - The lowest threshold a member can set is 1; only the host's own sign-in can set less (#190).
 - Each place on the member page has a button for each channel, Email and App, one pop-up sets a device up, and changes are saved as they are made (#192).
+- An email reply counts only when the mail provider confirmed its sender (#191).
