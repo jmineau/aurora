@@ -1,15 +1,18 @@
 """One visitor's long calculation leaves the event loop free to answer the others."""
 
 import asyncio
+import datetime as dt
 import threading
 import time
 
 import httpx
 import numpy as np
+import pytest
 
 from opennight.factors import light_pollution
 from opennight.public import api as public_api
 from opennight.public.common import Budget
+from tests.test_comets import A3, kept  # noqa: F401
 from tests.test_dashboard import near, web  # noqa: F401
 
 
@@ -62,9 +65,17 @@ async def test_nearby_lets_other_requests_in(near, monkeypatch):  # noqa: F811
     assert await longest_stop(near.app, "/api/public/nearby") < 0.15
 
 
-async def test_one_meteor_report_at_a_time(near, monkeypatch):  # noqa: F811
-    report = public_api.meteors_module.report
-    running = threading.Semaphore(1)
+@pytest.fixture(params=["meteors", "comets"])
+def page(request, near, kept, monkeypatch):  # noqa: F811
+    """A page that works out a long report for a place, and the module that does it."""
+    kept(A3, at=dt.datetime.now(dt.UTC))
+    monkeypatch.setattr(public_api, f"_{request.param}_lock", asyncio.Lock())
+    return request.param, getattr(public_api, f"{request.param}_module")
+
+
+async def test_one_report_at_a_time(near, page, monkeypatch):  # noqa: F811
+    name, module = page
+    report, running = module.report, threading.Semaphore(1)
 
     def alone(*args):
         assert running.acquire(blocking=False), "two reports at once"
@@ -74,28 +85,27 @@ async def test_one_meteor_report_at_a_time(near, monkeypatch):  # noqa: F811
         finally:
             running.release()
 
-    monkeypatch.setattr(public_api.meteors_module, "report", alone)
-    monkeypatch.setattr(public_api, "_meteors_lock", asyncio.Lock())
+    monkeypatch.setattr(module, "report", alone)
     transport = httpx.ASGITransport(app=near.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
         answers = await asyncio.gather(
-            *(c.get(f"/api/public/meteors?lat=4{i}&lon=-111") for i in range(3))
+            *(c.get(f"/api/public/{name}?lat=4{i}&lon=-111") for i in range(3))
         )
     assert [r.status_code for r in answers] == [200] * 3
 
 
-async def test_requests_for_one_new_place_share_a_report(near, monkeypatch):  # noqa: F811
-    report, made = public_api.meteors_module.report, []
+async def test_requests_for_one_new_place_share_a_report(near, page, monkeypatch):  # noqa: F811
+    name, module = page
+    report, made = module.report, []
 
     def counted(*args):
         made.append(args)
         return report(*args)
 
-    monkeypatch.setattr(public_api.meteors_module, "report", counted)
-    monkeypatch.setattr(public_api, "_meteors_lock", asyncio.Lock())
+    monkeypatch.setattr(module, "report", counted)
     transport = httpx.ASGITransport(app=near.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
         answers = await asyncio.gather(
-            *(c.get("/api/public/meteors?lat=41&lon=-111") for _ in range(3))
+            *(c.get(f"/api/public/{name}?lat=41&lon=-111") for _ in range(3))
         )
     assert [r.status_code for r in answers] == [200] * 3 and len(made) == 1

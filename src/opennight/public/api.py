@@ -896,6 +896,7 @@ _comets_cache: PointCache[CometsOut] = PointCache(_TONIGHT_TTL_S, _POINT_CACHE_M
 _comets_clear_cache: PointCache[CometsOut] = PointCache(
     _NO_FORECAST_TTL_S, _POINT_CACHE_MAX
 )
+_comets_lock = asyncio.Lock()  # one report at a time, as for the meteors
 
 
 @api.get(
@@ -937,15 +938,21 @@ async def comets(
 
     bortle = light_pollution.fetch_light_pollution(*key).bortle
     zone = site_timezone(*key)
-    reports = await asyncio.to_thread(
-        comets_module.report,
-        await asyncio.to_thread(comets_module.pick, now),
-        *key,
-        now,
-        bortle,
-        zone,
-        cloud,
-    )
+    async with _comets_lock:
+        # Another request may have just made it: nothing awaits between the report and the cache.
+        hit = _comets_cache.get(key) or _comets_clear_cache.get(key)
+        if hit is not None:
+            _cache(response, 600 if hit.cloud_forecast else _NO_FORECAST_TTL_S)
+            return hit
+        reports = await asyncio.to_thread(
+            comets_module.report,
+            await asyncio.to_thread(comets_module.pick, now),
+            *key,
+            now,
+            bortle,
+            zone,
+            cloud,
+        )
     out = CometsOut(
         lat=key[0],
         lon=key[1],

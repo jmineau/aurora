@@ -454,3 +454,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The lowest threshold a member can set is 1; only the host's own sign-in can set less (#190).
 - Each place on the member page has a button for each channel, Email and App, one pop-up sets a device up, and changes are saved as they are made (#192).
 - An email reply counts only when the mail provider confirmed its sender (#191).
+- New places on the comets page are worked out one at a time, so the server keeps answering others (#194).
