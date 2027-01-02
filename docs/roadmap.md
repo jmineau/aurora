@@ -412,4 +412,5 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The admin page pairs a waiting inReach with a place and sends it a test message, with the admin's sign-in (#160).
 - A "?" beside Kp and the solar wind explains them, the aurora's power is shown for both hemispheres, and its chart keeps the hours before 00 UTC (#162).
 - The Kp chart has a title, and the hours to come of NOAA's current day count as a forecast on it and in the storm watch line (#164).
+- Pillow 13 and Starlette 1.11, ahead of the full lock upgrade; the body limit leaves GET requests alone (#180).
 - Each alert keeps what became of its send (sent, collect-only or failed, with the reason) and the admin page lists it; `NTFY_URL` hears of three checks in a row that scored no place; a placeholder for `TWILIO_FROM_NUMBER` no longer counts as configured (#181).

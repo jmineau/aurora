@@ -223,7 +223,8 @@ async def test_the_body_limit_counts_the_pieces_and_leaves_a_photo_alone():
         async def receive():
             return next(pieces)
 
-        await BodyLimit(read_all)({"type": "http", "path": path}, receive, None)
+        scope = {"type": "http", "method": "POST", "path": path}
+        await BodyLimit(read_all)(scope, receive, None)
 
     # The upload reads its own body, with its own limit.
     await send_100_kb("/api/member/observations/1/photo")
@@ -232,6 +233,27 @@ async def test_the_body_limit_counts_the_pieces_and_leaves_a_photo_alone():
         with pytest.raises(HTTPException) as refused:
             await send_100_kb(path)
         assert refused.value.status_code == 413
+
+
+async def test_a_large_body_does_not_cut_off_a_page():
+    """A file answer reads the request on while it is sent (Starlette 1.11)."""
+    import asyncio
+
+    from opennight.main import app
+
+    page = b""
+    pieces = iter([{"type": "http.request", "body": b"a" * 70_000, "more_body": False}])
+
+    async def receive():
+        return next(pieces, None) or await asyncio.Event().wait()
+
+    async def send(message):
+        nonlocal page
+        page += message.get("body", b"")
+
+    scope = {"type": "http", "method": "GET", "path": "/", "headers": []}
+    await app(scope | {"query_string": b"", "root_path": ""}, receive, send)
+    assert page.endswith(b"</html>\n")
 
 
 def test_a_rejected_body_is_not_sent_back(api):

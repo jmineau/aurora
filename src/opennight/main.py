@@ -180,13 +180,19 @@ _PHOTO_PATH = re.compile(r"/api/member/observations/\d+/photo")
 
 
 class BodyLimit:
-    """Answer 413 once a request's body passes ``_BODY_BYTES``, however it is sent."""
+    """Answer 413 once a body that is read passes ``_BODY_BYTES``, however it is sent."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or _PHOTO_PATH.fullmatch(scope["path"]):
+        # No GET here takes a body, and a file answer reads on to see the client
+        # leave: a 413 raised from there would cut the file off.
+        if (
+            scope["type"] != "http"
+            or scope["method"] in ("GET", "HEAD")
+            or _PHOTO_PATH.fullmatch(scope["path"])
+        ):
             await self.app(scope, receive, send)
             return
         seen = 0
