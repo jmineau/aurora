@@ -557,9 +557,14 @@ def _notifies(db: Session, sub: Subscription) -> bool:
     Whether an alert for *sub* also goes to its member's phones.
 
     An email place with "Notify my phone" on (``Subscription.notify``), whose
-    member has a device that its push service still knows.
+    member has a device that its push service still knows, on a server that
+    has the keys to send with.
     """
     if sub.channel != channels.EmailNotifier.channel or sub.notify is False:
+        return False
+    if not settings.push_enabled:
+        # Devices from before the keys were taken out: a notification that is
+        # only logged must not make a mail that failed count as sent.
         return False
     return (
         db.query(PushDevice.id)

@@ -634,6 +634,7 @@ def member_place(cycle, monkeypatch):
     from opennight.db import PushDevice
 
     monkeypatch.setattr(cycle_module, "_send_alert", cycle.send_alert)
+    monkeypatch.setattr(cycle_module.settings, "vapid_private_key", "a-private-key")
     who = recipient_for(cycle.db, "email", "ada@example.com")
     sub = cycle.add(
         40.0, 80.0, channel="email", recipient=who.address, recipient_id=who.id
@@ -758,11 +759,18 @@ async def test_the_alert_is_sent_if_either_went_and_the_record_names_the_one_tha
     assert member_place.sub.last_alerted_at is not None
 
 
-@pytest.mark.parametrize("why", ["switch off", "device gone", "no device", "a text"])
+@pytest.mark.parametrize(
+    "why", ["switch off", "device gone", "no device", "no keys", "a text"]
+)
 async def test_only_the_email_goes_where_no_phone_is_to_be_notified(
-    cycle, member_place, why
+    cycle, member_place, why, monkeypatch
 ):
-    if why == "switch off":
+    if why == "no keys":
+        # The host took the keys out after this member turned notifications on.
+        from opennight import cycle as cycle_module
+
+        monkeypatch.setattr(cycle_module.settings, "vapid_private_key", "")
+    elif why == "switch off":
         member_place.sub.notify = False
     elif why == "device gone":
         member_place.device.gone_at = utcnow()

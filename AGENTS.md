@@ -261,7 +261,8 @@ else.
 - **`push` is the one channel no subscription names.** A member stays an
   email `Recipient`, and the phones and browsers they turned notifications on
   for are `PushDevice` rows. For a place of such a member with
-  `Subscription.notify` on, `cycle._send_alert` delivers `push` and then
+  `Subscription.notify` on, and only on a server with the keys
+  (`cycle._notifies`), `cycle._send_alert` delivers `push` and then
   `email`, and the alert is sent if either went: `delivery_status` is the
   better of the two and `delivery_error` names the one that failed. Cooldown,
   cap and `alerted` are as for any alert. `AlertLog.push_key` is the one-time
