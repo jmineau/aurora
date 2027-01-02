@@ -199,6 +199,9 @@ _ALERT_NIGHT = dt.timedelta(hours=12)
 _MAX_DEVICES = 10
 # Shared by all members: a test is one request to a push service per device.
 _push_test_budget = Budget(per_minute=10, per_day=200)
+# A test mail goes out through the account that sends the alerts, which has its
+# own limits: a member gets a few a day.
+_email_test_budget = Budget(per_minute=5, per_day=50, per_visitor=5)
 # The two routes a notification's key opens, for every phone together.
 _shown_budget = Budget(per_minute=120, per_day=5000, per_visitor=500)
 _answer_budget = Budget(per_minute=30, per_day=1000, per_visitor=100)
@@ -213,7 +216,12 @@ def reset() -> None:
     _link_budget._calls.clear()
     _no_alerts_budget._calls.clear()
     _place_budget._calls.clear()
-    for budget in (_push_test_budget, _shown_budget, _answer_budget):
+    for budget in (
+        _push_test_budget,
+        _email_test_budget,
+        _shown_budget,
+        _answer_budget,
+    ):
         budget._calls.clear()
 
 
@@ -2104,6 +2112,44 @@ def send_test(
     return MailedOut(
         detail=f"Sent to {took} device{'' if took == 1 else 's'}. "
         "It should show within a minute."
+    )
+
+
+@router.post(
+    "/email/test",
+    response_model=MailedOut,
+    summary="Mail a test to my address.",
+)
+def send_email_test(
+    member: Recipient = Depends(require_member), db: Session = Depends(get_db)
+):
+    """Not an alert, as ``send_test``: it says at once whether the mail server took it."""
+    if member.channel != "email" or not settings.email_enabled:
+        raise HTTPException(status_code=409, detail="This server sends you no email.")
+    wait = _email_test_budget.take(who=str(member.id))
+    if wait is not None:
+        raise too_many(wait, "test emails")
+    address = member.address
+    db.rollback()  # the read ends here: a mail server can take seconds
+    try:
+        channels.get_notifier("email").send(
+            address, messages.TEST_SUBJECT, messages.EMAIL_TEST_MESSAGE
+        )
+    except Exception as exc:
+        masked = channels.mask_recipient(address)
+        log.error(
+            "A test email to %s was not sent: %s",
+            masked,
+            str(exc).replace(address, masked),
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="The mail server did not take the test, so alerts by email may "
+            "not reach you either. Tell the person who runs this server.",
+        ) from exc
+    return MailedOut(
+        detail=f"Sent to {address}. If it is not there in a few minutes, look in "
+        "the spam folder."
     )
 
 

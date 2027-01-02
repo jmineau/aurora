@@ -156,6 +156,7 @@ def test_the_route_list_is_what_this_file_expects():
         ("POST", "/api/member/code"),
         ("POST", "/api/member/email"),
         ("POST", "/api/member/email/confirm"),
+        ("POST", "/api/member/email/test"),
         ("POST", "/api/member/email/undo"),
         ("POST", "/api/member/observations"),
         ("POST", "/api/member/pause"),
@@ -4767,6 +4768,57 @@ def test_a_test_that_no_device_took_says_so_without_the_address(
     assert ME not in caplog.text
 
 
+def test_a_test_email_goes_to_my_own_address_and_is_not_an_alert(
+    api, on, smtp, people, memory_db
+):
+    who = people[ME][0]
+    r = api.post("/api/member/email/test", headers=bearer(who))
+    assert r.status_code == 200
+    assert r.json()["detail"].startswith(f"Sent to {ME}.")
+    (mail,) = sent()
+    assert (mail["To"], mail["Subject"]) == (ME, "OpenNight test")
+    assert mail.get_content().strip() == messages.EMAIL_TEST_MESSAGE
+    assert memory_db.query(AlertLog).count() == 0
+    assert people[ME][1].last_alerted_at is None
+
+
+def test_a_test_email_the_mail_server_refuses_is_said(
+    api, on, smtp, people, monkeypatch, caplog
+):
+    def refuse(self, msg):
+        raise email_channel.smtplib.SMTPRecipientsRefused({ME: (550, b"no")})
+
+    monkeypatch.setattr(FakeSMTP, "send_message", refuse)
+    r = api.post("/api/member/email/test", headers=bearer(people[ME][0]))
+    assert r.status_code == 502
+    assert r.json()["detail"].startswith("The mail server did not take the test")
+    assert "was not sent" in caplog.text and ME not in caplog.text
+
+
+def test_without_a_mail_server_there_is_no_test_email(api, on, people):
+    r = api.post("/api/member/email/test", headers=bearer(people[ME][0]))
+    assert r.status_code == 409
+
+
+def test_a_member_with_a_phone_number_gets_no_test_email(api, on, smtp, people):
+    r = api.post("/api/member/email/test", headers=bearer(people[PHONE][0]))
+    assert r.status_code == 409
+    assert sent() == []
+
+
+def test_a_member_gets_a_few_test_emails_a_day(api, on, smtp, people, monkeypatch):
+    monkeypatch.setattr(
+        member, "_email_test_budget", Budget(per_minute=9, per_day=9, per_visitor=1)
+    )
+    mine, other = bearer(people[ME][0]), bearer(people[OTHER][0])
+    assert api.post("/api/member/email/test", headers=mine).status_code == 200
+    r = api.post("/api/member/email/test", headers=mine)
+    assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+    # One member's tests do not use up another's.
+    assert api.post("/api/member/email/test", headers=other).status_code == 200
+    assert [m["To"] for m in sent()] == [ME, OTHER]
+
+
 def test_tests_are_limited_for_the_whole_server(api, on, people, pushes, monkeypatch):
     who = people[ME][0]
     add_device(api, who)
@@ -4997,7 +5049,7 @@ def test_the_address_is_changed_under_account_not_under_email():
     # One address is the account's and where the mail goes: it is changed where
     # the sign-in is, and the channel says where that is.
     assert 'id="change-email"' in account and 'id="sign-out"' in account
-    assert "<button" not in email
+    assert 'id="change-email"' not in email
     assert 'Set by your account. To change it, press "Change address", above.' in email
     assert page.count('id="change-email"') == 1
 

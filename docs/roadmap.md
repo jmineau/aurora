@@ -460,3 +460,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The private JSON API is off until the host sets a password, and the Docker image holds nothing of a host's `data/` (#197).
 - "Change address" is with the account on My sky, and the Email channel says where it is (#196).
 - My sky is three cards: places, observations with "Report a night", and the account with its channels (#198).
+- "Send me a test" under Email on My sky mails one and says when the mail server did not take it (#200).

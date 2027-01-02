@@ -319,7 +319,9 @@ else.
   starts no cooldown and logs no snapshot. It has its own `Budget`, because
   each one costs the device's owner a message. A member's own test of their
   devices (`member.send_test`, `PushNotifier.push`) is the same kind: no
-  key in it, so the phone shows no buttons and reports nothing.
+  key in it, so the phone shows no buttons and reports nothing. So is the
+  member's test of their email (`member.send_email_test`), with a few a day
+  each, since it uses the mail account that sends the alerts.
 - `deliver()` never raises. It logs an error and posts a notice to `NTFY_URL`,
   and the log line, the notice and the `Delivery` it returns all have the
   recipient masked. What became of the send goes on the snapshot the alert was
