@@ -58,7 +58,7 @@ async def test_nearby_lets_other_requests_in(near, monkeypatch):  # noqa: F811
     grid = np.full((1800, 3600), 4.0, dtype=np.float32)
     monkeypatch.setattr(light_pollution, "_grid", grid)
     monkeypatch.setattr(public_api, "_nearby_budget", Budget(99, 99))
-    # About 0.05 as it is; 0.23 or more with the pauses or the threads taken out.
+    # About 0.05 as it is; 0.23 or more with a pause or both threads taken out.
     assert await longest_stop(near.app, "/api/public/nearby") < 0.15
 
 
