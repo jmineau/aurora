@@ -494,7 +494,9 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   gives up Python's lock for a moment (`np.interp`, or `Path.exists()`, as the raster
   loaders do while their file is missing). Such a call every few milliseconds keeps
   the event loop from ever getting the lock. Put an `await asyncio.sleep(0)` in the
-  loop instead, as `nearby.sites_near` does.
+  loop instead, as `nearby.sites_near` does. Run one such calculation at a time
+  (`api._report_lock`, for meteors and comets): each more thread makes the others wait
+  longer.
 - Every page runs under `public.common.CONTENT_SECURITY_POLICY`: no inline script,
   style or event handler, and a new external host must be added to the policy.
 - **The service worker is `/static/sw.js`**, served with
