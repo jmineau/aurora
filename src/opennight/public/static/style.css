@@ -465,7 +465,6 @@ td.wrap { white-space: normal; min-width: 180px; }
 @media (pointer: coarse) { .pills .pill { min-height: 40px; border-radius: 20px; } }
 #channels { margin-top: 10px; }
 .channel { border-top: 1px solid var(--border); font-size: 13px; }
-.channel > .linklike { min-height: 34px; justify-self: start; }
 .channel .actions { margin: 4px 0 6px; gap: 4px 16px; }
 .slide { display: grid; grid-template-columns: 6em minmax(0, 1fr) 4.2em 2.8em; align-items: center; gap: 10px; font-size: 13px; color: var(--text-2); }
 #place-form { margin-top: 10px; }
