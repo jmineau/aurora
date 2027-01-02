@@ -13,6 +13,7 @@ import re
 from email.message import EmailMessage
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi import BackgroundTasks, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
@@ -22,13 +23,14 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
 import opennight.main as main
-from opennight import lattice, messages, observations, photos
+from opennight import channels, lattice, messages, observations, photos
 from opennight.channels import email as email_channel
-from opennight.channels import inbox
+from opennight.channels import inbox, inreach
 from opennight.config import Settings, settings
 from opennight.db import (
     AlertLog,
     Base,
+    InReachConversation,
     Observation,
     ReachSite,
     Recipient,
@@ -40,6 +42,8 @@ from opennight.private import admin, json_api, member
 from opennight.public import common
 from opennight.public.common import Budget
 
+from .garmin_fake import BASE as GARMIN
+from .garmin_fake import CONV, TOKEN1, FakeGarmin
 from .test_dashboard import _run_node
 from .test_email import FakeSMTP
 
@@ -3557,6 +3561,230 @@ def test_the_admin_page_has_the_form_and_sends_only_the_sign_in(api, admin_is_me
     assert '$("add").hidden = !token;' in script and '$("add").hidden = true;' in script
     assert '"X-Member-Token": memberToken() || ""' in script
     assert "innerHTML" not in script
+
+
+# ── Pairing and testing an inReach on the admin page ──────────────────────────
+
+SPOT = "50.2,-95.4"  # "lat,lon" needs no search
+
+
+@pytest.fixture
+def device(monkeypatch, memory_db):
+    """
+    A fake Garmin, inReach switched on, and one conversation that waits to be paired.
+
+    The notifier shares the test's session and closes it after a send, so a test
+    reads a member's sign-in before the first one.
+    """
+    garmin = FakeGarmin()
+    monkeypatch.setattr(
+        inreach,
+        "settings",
+        Settings(
+            _env_file=None,
+            inreach_reply_address="aurora@example.com",
+            inreach_base_url=GARMIN,
+        ),
+    )
+    notifier = inreach.InReachNotifier(
+        transport=garmin.transport(), session_factory=lambda: memory_db
+    )
+    monkeypatch.setitem(channels._REGISTRY, "inreach", notifier)
+    key = notifier.register_recipient(memory_db, TOKEN1)
+    row = memory_db.query(InReachConversation).filter_by(conversation_key=key).one()
+    admin._test_budget._calls.clear()
+    return SimpleNamespace(garmin=garmin, id=row.id, key=key, masked="..." + key[-4:])
+
+
+def pair(api, headers, device_id, place=SPOT, **kw):
+    return api.post(
+        f"/api/admin/inreach/{device_id}/subscribe",
+        json={"place": place},
+        headers=headers,
+        **kw,
+    )
+
+
+def send_test(api, headers, device_id, **kw):
+    return api.post(
+        f"/api/admin/inreach/{device_id}/test",
+        headers=headers,
+        **kw,
+    )
+
+
+def test_the_admin_pairs_a_waiting_inreach(api, admin_is_me, people, device, memory_db):
+    me = member_token(people[ME][0])
+    before = api.get("/api/admin/overview", headers=me).json()
+    assert [p["id"] for p in before["pairings"]] == [device.id]
+
+    r = pair(api, me, device.id)
+    assert r.status_code == 201 and r.headers["cache-control"] == "no-store"
+    out = r.json()
+    assert (out["channel"], out["recipient"]) == ("inreach", device.masked)
+    assert (out["lat"], out["lon"], out["active"]) == (50.2, -95.4, True)
+    assert out["conversation_id"] == device.id
+    # The conversation is a capability: it is never sent in full.
+    assert device.key not in r.text
+    sub = memory_db.get(Subscription, out["id"])
+    owner = memory_db.query(Recipient).filter_by(channel="inreach").one()
+    assert (sub.recipient, sub.recipient_id) == (device.key, owner.id)
+    assert (sub.address, sub.threshold) == (SPOT, 30.0)
+
+    after = api.get("/api/admin/overview", headers=me).json()
+    assert after["pairings"] == [] and device.key not in json.dumps(after)
+    rows = {s["id"]: s["conversation_id"] for s in after["subscriptions"]}
+    # Only the inReach row names a conversation, by its row id.
+    assert rows.pop(sub.id) == device.id and set(rows.values()) == {None}
+    # Pairing sends nothing to the device.
+    assert device.garmin.posts == []
+
+
+def test_an_inreach_is_not_paired_twice_or_without_a_place(
+    api, admin_is_me, people, device, memory_db
+):
+    me = member_token(people[ME][0])
+    assert pair(api, me, device.id + 1).status_code == 404
+    off_the_globe = pair(api, me, device.id, place="95,200")
+    assert off_the_globe.status_code == 422
+    # The sentence the member page gives: it says what else can be typed.
+    assert "coordinates" in off_the_globe.json()["detail"]
+    assert pair(api, me, device.id, place="").status_code == 422
+    assert memory_db.query(Subscription).filter_by(channel="inreach").count() == 0
+
+    # The place is stored as typed, without the spaces around it.
+    assert pair(api, me, device.id, place=f"  {SPOT} ").status_code == 201
+    assert (
+        memory_db.query(Subscription).filter_by(channel="inreach").one().address == SPOT
+    )
+    again = pair(api, me, device.id)
+    assert again.status_code == 409 and "already" in again.json()["detail"]
+    (sub,) = memory_db.query(Subscription).filter_by(channel="inreach").all()
+
+    # Once its alerts were stopped it can be paired again, unless the account is closed.
+    sub.active = False
+    owner = memory_db.query(Recipient).filter_by(channel="inreach").one()
+    owner.barred_at = utcnow()
+    memory_db.commit()
+    closed = pair(api, me, device.id)
+    assert closed.status_code == 409 and "closed" in closed.json()["detail"]
+    owner.barred_at = None
+    memory_db.commit()
+    assert pair(api, me, device.id).status_code == 201
+    assert memory_db.query(Subscription).filter_by(channel="inreach").count() == 2
+
+
+def test_a_place_search_that_is_down_pairs_nothing_and_says_so(
+    api, admin_is_me, people, device, memory_db, monkeypatch
+):
+    """Nominatim's failures are not ValueError: they must not come out as a bare 500."""
+    me, asked = member_token(people[ME][0]), []
+
+    def down(place):
+        asked.append(place)
+        raise OSError("the place search did not answer")
+
+    monkeypatch.setattr(common, "geocode", down)
+    # Only spaces: refused before the search is asked.
+    assert pair(api, me, device.id, place="   ").status_code == 422 and asked == []
+    r = pair(api, me, device.id, place="Snowville, Utah")
+    assert r.status_code == 502 and "Coordinates" in r.json()["detail"]
+    assert asked == ["Snowville, Utah"]
+    assert memory_db.query(Subscription).filter_by(channel="inreach").count() == 0
+
+
+@pytest.mark.parametrize("act", [pair, send_test])
+def test_only_the_admins_sign_in_pairs_or_tests_an_inreach(
+    api, admin_is_me, people, device, memory_db, monkeypatch, act
+):
+    """Not the password: a browser sends that with a request another site starts."""
+    monkeypatch.setattr(settings, "admin_password", ADMIN_PW)
+    with_password = act(api, {}, device.id, auth=("admin", ADMIN_PW))
+    assert with_password.status_code == 403
+    assert "sign-in" in with_password.json()["detail"]
+    assert act(api, {}, device.id).status_code == 401
+    assert act(api, member_token(people[OTHER][0]), device.id).status_code == 401
+    assert memory_db.query(Subscription).filter_by(channel="inreach").count() == 0
+    assert device.garmin.posts == []
+
+
+def test_the_admin_sends_one_test_message(api, admin_is_me, people, device, memory_db):
+    me = member_token(people[ME][0])
+    sub_id = pair(api, me, device.id).json()["id"]
+    r = send_test(api, me, device.id)
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert r.json() == {"conversation_masked": device.masked}
+    # One satellite message, with the test's own text.
+    (post,) = device.garmin.posts
+    assert json.loads(post.content)["ReplyMessage"] == messages.TEST_MESSAGE
+    # Not an alert: no cooldown starts and no snapshot is logged.
+    assert memory_db.get(Subscription, sub_id).last_alerted_at is None
+    assert memory_db.query(AlertLog).count() == 0
+
+
+def test_a_waiting_inreach_can_be_tested_before_it_is_paired(
+    api, admin_is_me, people, device, memory_db
+):
+    assert send_test(api, member_token(people[ME][0]), device.id).status_code == 200
+    assert len(device.garmin.posts) == 1
+    assert memory_db.query(Subscription).filter_by(channel="inreach").count() == 0
+
+
+def test_no_test_is_sent_when_inreach_is_off(
+    api, admin_is_me, people, device, monkeypatch
+):
+    monkeypatch.setattr(
+        inreach, "settings", Settings(_env_file=None, inreach_base_url=GARMIN)
+    )
+    r = send_test(api, member_token(people[ME][0]), device.id)
+    assert r.status_code == 503 and "INREACH_REPLY_ADDRESS" in r.json()["detail"]
+    # Nothing is pretended, and none of the day's tests is used up.
+    assert device.garmin.posts == [] and not admin._test_budget._calls
+
+
+def test_no_test_goes_to_an_unknown_or_closed_inreach(
+    api, admin_is_me, people, device, memory_db
+):
+    me = member_token(people[ME][0])
+    assert send_test(api, me, device.id + 1).status_code == 404
+    pair(api, me, device.id)
+    memory_db.query(Recipient).filter_by(channel="inreach").one().barred_at = utcnow()
+    memory_db.commit()
+    closed = send_test(api, me, device.id)
+    assert closed.status_code == 409 and "closed" in closed.json()["detail"]
+    assert device.garmin.posts == []
+
+
+def test_test_messages_are_limited(api, admin_is_me, people, device):
+    """Each one costs the device's owner a message."""
+    me = member_token(people[ME][0])
+    assert [send_test(api, me, device.id).status_code for _ in range(2)] == [200, 200]
+    third = send_test(api, me, device.id)
+    assert third.status_code == 429 and int(third.headers["retry-after"]) > 0
+    assert len(device.garmin.posts) == 2
+
+
+@pytest.mark.parametrize(
+    "answers, posts",
+    [
+        # Refused twice: the one retry the channel allows, then it gives up.
+        ([httpx.Response(500, text="no"), httpx.Response(500, text="no")], 2),
+        # A timeout may have been delivered, and billed: never sent again.
+        ([httpx.ReadTimeout("slow")], 1),
+        # An error that names the conversation: the answer must not.
+        ([httpx.ConnectError(f"no route for {CONV['ConversationId']}")] * 2, 2),
+    ],
+)
+def test_a_test_that_garmin_does_not_confirm_says_so(
+    api, admin_is_me, people, device, answers, posts
+):
+    device.garmin.post_responses = list(answers)
+    r = send_test(api, member_token(people[ME][0]), device.id)
+    assert r.status_code == 502
+    detail = r.json()["detail"]
+    assert device.masked in detail and "may still arrive" in detail
+    assert device.key not in r.text
+    assert len(device.garmin.posts) == posts
 
 
 # ── Adding and removing places ────────────────────────────────────────────────

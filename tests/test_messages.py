@@ -143,3 +143,13 @@ def test_to_compact_text():
 )
 def test_a_letter_without_an_accent_to_drop_keeps_its_place_in_the_name(place, written):
     assert f"alert, {written}:" in messages.format_alert(place, D, "America/Denver")
+
+
+def test_the_admins_test_message_is_one_plain_message_with_nothing_to_answer():
+    text = messages.TEST_MESSAGE
+    assert len(text) <= messages.MAX_CHARS and text.isascii()
+    assert not {c for c in text if c not in messages.GSM7_BASIC}
+    # What the inReach notifier puts on the wire is the text as written.
+    assert messages.to_compact_text(text) == text
+    # A "Y" to it would be taken for an answer to some earlier alert.
+    assert messages.REPLY_PROMPT not in text and "Reply" not in text

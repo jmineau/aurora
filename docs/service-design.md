@@ -103,8 +103,9 @@ Its limits, and what covers them:
   password lets anyone lock the admin out. If the admin page is ever exposed
   publicly, rate-limit it at the edge instead.
 - **Browsers send Basic credentials on cross-site requests.** That is harmless
-  for the routes that only read. The one route that changes something,
-  `POST /api/admin/people`, does not take the password at all: it needs the
+  for the routes that only read. The routes that change or send something
+  (`POST /api/admin/people`, and `POST /api/admin/inreach/<id>/subscribe` and
+  `/test`) do not take the password at all: each needs the
   admin's member sign-in in `X-Member-Token`
   (`admin.require_admin_member`), a header no other site can make a browser
   send. A new admin route that changes state does the same. One that must
@@ -305,7 +306,7 @@ Why email only:
 - **Each SMS costs money** and each inReach message costs the device owner
   money. An open form that can cause paid sends to a number someone typed is an
   invitation to abuse. SMS and inReach subscriptions stay admin-created
-  (phase 2 gives the admin a form for it). If the owner wants public SMS later,
+  (the admin page pairs an inReach; SMS has no form yet). If the owner wants public SMS later,
   the safe shape is: verify the number with a code, cap sends per day across
   the whole instance, and probably ask for the admin's approval per number.
 - inReach pairing involves a capability token and a device the owner trusts;
@@ -455,8 +456,9 @@ Proposed, in the order needed:
    are only deactivated (which is right for SMS STOP/START, and should stay
    for admin-created SMS).
 5. **Admin audit log** (phase 2): `id, at, action, detail`, written by every
-   state-changing admin action. Not built: adding a person writes one line to
-   the server log, with the address masked.
+   state-changing admin action. Not built: adding a person, pairing an inReach
+   and sending it a test each write one line to the server log, with the
+   address or the conversation masked.
 
 Tokens are not hashed; [Member sign-in](#member-sign-in) has the reason.
 

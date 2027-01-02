@@ -33,6 +33,12 @@ REPLY_PROMPT = "Saw it? Reply Y or N"
 ALERT_SUBJECT = "Aurora alert"
 SIGN_IN_SUBJECT = f"Your {NAME} sign-in code"
 INVITE_SUBJECT = f"You are invited to {NAME} aurora alerts"
+# The admin's test to an inReach: one satellite message, and nothing to answer.
+TEST_SUBJECT = f"{NAME} test"
+TEST_MESSAGE = (
+    f"{NAME} test message. Aurora alerts for this device arrive like this one. "
+    "No reply needed."
+)
 EMAIL_CONFIRM_SUBJECT = f"Confirm your new address for {NAME}"
 EMAIL_CHANGED_SUBJECT = f"Your {NAME} alerts moved to a new address"
 EMAIL_UNDONE_SUBJECT = f"Your {NAME} alerts moved back to the old address"
