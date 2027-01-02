@@ -5145,7 +5145,7 @@ globalThis.fetch = async (path, opts) => {
 };
 const look = () => ({ calls: calls.splice(0), dialog: !!$("app-dialog").open, on: !$("push-on").hidden,
   add: !$("app-here").hidden, channel: !$("app-channel").hidden, status: $("app-status").textContent, test: !$("push-test").hidden,
-  names: $("channel-names").textContent, note: $("app-note").textContent, steps: !$("app-steps").hidden,
+  note: $("app-note").textContent, steps: !$("app-steps").hidden,
   problem: $("app-problem").textContent, message: $("message").textContent });
 const press = async id => { $(id).fire("click"); await tick(); return look(); };
 (async () => {
@@ -5190,7 +5190,7 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
         "GET /api/member/observations",
         "GET /api/member/push",
     ]
-    assert (opened["add"], opened["channel"], opened["names"]) == (True, True, "email")
+    assert (opened["add"], opened["channel"]) == (True, True)
     # With no device the section is there too, and says so.
     assert opened["status"] == "Not set up"
     popup = seen["popup"]
@@ -5211,7 +5211,7 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
         "GET /api/member/me",
     ]
     assert (on_["dialog"], on_["add"], on_["channel"]) == (False, False, True)
-    assert (on_["test"], on_["names"]) == (True, "email and app")
+    assert on_["test"] is True
     assert "App is on for this device" in on_["message"]
     assert seen["tested"]["calls"] == ["POST /api/member/push/test"]
     assert seen["tested"]["message"] == "Sent to 1 device."
@@ -5219,7 +5219,7 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
     # Removing this browser's own gives its address back first.
     removed = seen["removed"]
     assert removed["calls"] == ["unsubscribe", "DELETE /api/member/push/7"]
-    assert (removed["add"], removed["test"], removed["names"]) == (True, False, "email")
+    assert (removed["add"], removed["test"]) == (True, False)
     assert "Your alerts come by email." in removed["message"]
     # A visit asks, by the address in the body, and the tap alone adds.
     lookup = 'POST /api/member/push/this {"endpoint":"https://fcm.googleapis.com/x"}'

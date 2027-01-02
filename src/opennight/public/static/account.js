@@ -529,7 +529,6 @@
   function channels() {
     draws.forEach(function (draw) { draw(); });
     used();
-    $("channel-names").textContent = live ? "email and app" : "email";
     if (!live) $("app-used").textContent = "Shows alerts on a phone or computer, also when OpenNight is closed.";
   }
   // The key as pushManager.subscribe takes it: bytes, from base64url.
