@@ -66,8 +66,8 @@
   </section>
 
   <section class="float" id="dock" aria-label="Conditions and map key">
-    <div class="stat" title="Planetary Kp index, NOAA SWPC estimate">
-      <span class="stat-label">Kp now</span>
+    <div class="stat">
+      <span class="stat-label">Kp now <button type="button" class="info" id="kp-about-open" aria-label="What is Kp?">?</button></span>
       <span class="stat-value" id="kp">–</span>
       <span class="stat-note" id="kp-level"></span>
       <button type="button" class="linklike" id="kp-days-open">Next 27 days</button>
@@ -78,8 +78,8 @@
       <span class="stat-value" id="edge">–</span>
       <span class="stat-note" id="updated">Loading…</span>
     </div>
-    <div class="stat" title="North-south part of the solar wind's magnetic field (Bz), nT, NOAA SWPC. South feeds the aurora.">
-      <span class="stat-label">Solar wind</span>
+    <div class="stat">
+      <span class="stat-label">Solar wind <button type="button" class="info" id="wind-about-open" aria-label="What is the solar wind?">?</button></span>
       <span class="stat-value" id="bz">–</span>
       <span class="stat-note" id="bz-note"></span>
       <button type="button" class="linklike" id="wind-open">Last 6 hours</button>
@@ -148,6 +148,27 @@
   <form method="dialog"><button class="btn">Close</button></form>
 </dialog>
 
+<dialog id="kp-about" aria-labelledby="kp-about-title">
+  <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
+  <h2 id="kp-about-title">What is Kp?</h2>
+  <p>Kp says how much the sun is disturbing Earth's magnetic field, from 0 (calm) to 9 (extreme storm). The higher it is, the
+  brighter the aurora and the farther it spreads from the poles.</p>
+  <p>Where it can be seen, on a dark and clear night:</p>
+  <dl class="kp-scale" id="kp-scale">
+    <dt>0–2</dt><dd>Iceland, Tromsø, Fairbanks</dd>
+    <dt>3–4</dt><dd>Anchorage, Edmonton, Trondheim</dd>
+    <dt>5</dt><dd>Stockholm, Helsinki, northern Michigan</dd>
+    <dt>6</dt><dd>Scotland, northern Idaho, Tasmania</dd>
+    <dt>7</dt><dd>Denmark, Chicago, Christchurch</dd>
+    <dt>8</dt><dd>London, northern California, Melbourne</dd>
+    <dt>9</dt><dd>Northern Italy, Florida, Sydney</dd>
+  </dl>
+  <p>That is about as far as it reaches, often low on the horizon: a guide, not a promise.</p>
+  <p>Kp is one number for the whole planet, worked out every 3 hours. It knows nothing about your clouds, the moon or
+  city lights. The visibility score counts those too, so go by the score.</p>
+  <form method="dialog"><button class="btn">Close</button></form>
+</dialog>
+
 <dialog id="kp-days" aria-labelledby="kp-days-title">
   <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
   <h2 id="kp-days-title">Kp, the next 27 days</h2>
@@ -161,9 +182,10 @@
 <dialog id="wind" aria-labelledby="wind-title">
   <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
   <h2 id="wind-title">Solar wind, last 6 hours</h2>
+  <p>The sun blows a stream of charged particles past Earth, and that powers the aurora. The stream carries a magnetic field.
+  When the field points south (Bz below zero), it opens Earth's own field and lets the energy in.</p>
   <p id="wind-now" aria-live="polite">Loading…</p>
   <div id="wind-charts" class="wind" hidden></div>
-  <p class="legend-note" id="wind-key" hidden><span class="swatch oval"></span> Field pointing south, which feeds the aurora</p>
   <p class="fine"><span id="wind-travel"></span> The score already uses it, through NOAA's aurora model.</p>
   <form method="dialog"><button class="btn">Close</button></form>
 </dialog>

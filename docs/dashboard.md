@@ -20,7 +20,12 @@ The map fills the window, with cards on it.
   score uses other forecasts, so they can differ: NOAA's GFS for the map's cells,
   Open-Meteo for a checked point and for alerts.
 - In the bottom bar, current **Kp** and how far toward the equator the oval
-  reaches.
+  reaches. The "?" beside Kp says what it is and names places that can see aurora
+  at each value. From Kp 5 they are about as far from the magnetic poles as the examples
+  of [NOAA's storm scale](https://www.swpc.noaa.gov/noaa-scales-explanation), which are
+  all in the United States; below it they follow
+  [NOAA's rule for the edge of the oval](https://www.swpc.noaa.gov/content/tips-viewing-aurora).
+  Distance here is magnetic latitude (AACGM, 2026).
 - At the top, **links to the other pages**: [meteor showers](meteors.md), the [sky chart](sky-chart.md), [comets](comets.md) while one is bright, the gallery where the host keeps
   photos, "My sky" (the [member page](alerts.md#changing-your-alerts)) where
   the host has turned it on and only at the address the host gave as
@@ -55,12 +60,14 @@ The map fills the window, with cards on it.
   "Next 27 days": NOAA's outlook of the highest Kp of each day. It rests on the
   sun's 27-day rotation and cannot foresee eruptions, so it is for picking trip
   dates. Nothing else on the site uses it.
-- **Solar wind**: the north-south field (Bz) now, and "Last 6 hours": charts of the
-  field, the speed, the density and NOAA's estimate of the aurora's power. A field
-  that points south feeds the aurora. The score does not use these numbers
+- **Solar wind**: the north-south field (Bz) now and whether it helps the aurora, and
+  "Last 6 hours" (or the "?"): charts of the
+  field, the speed, the density and NOAA's estimate of the aurora's power in the north and the south, each with a
+  line on how to read it. A field that points south feeds the aurora. The score does not use these numbers
   directly: NOAA's OVATION model, which it does use, already runs on them. The
-  words beside them ("fast", "slightly south") are rules of thumb. The power
-  chart starts again at 00 UTC, as NOAA's file does.
+  words beside them ("fast", "slightly south", "helps a little") are rules of thumb. NOAA's
+  file of the power starts again at 00 UTC; the server keeps the hours before, but not
+  through a restart.
 - A line at the top while **NOAA has a geomagnetic storm watch** out, with its highest level,
   when it ends and the strongest hours of the Kp forecast, in your own time.
 - "How to read this": a picture of the line of sight, what the score needs, and

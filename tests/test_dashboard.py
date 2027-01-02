@@ -1390,8 +1390,8 @@ class TestPage:
         assert js.count("loadPhotos();") == 1 and "loadPhotos();   // on its own" in js
         assert 'if (e.originalEvent.key === "Enter") open();' in js
         # Every pop-up closes from an X at the top and by a click outside it.
-        assert r.text.count('<button class="x" aria-label="Close">') == 4
-        assert js.count('.addEventListener("click", closeOutside);') == 4
+        assert r.text.count('<button class="x" aria-label="Close">') == 5
+        assert js.count('.addEventListener("click", closeOutside);') == 5
         for path in (
             "/static/dashboard.js",
             "/static/style.css",
@@ -2743,6 +2743,28 @@ def test_the_map_page_tells_the_time_at_the_place_and_draws_centred_rasters_ther
     assert 'name === "bortle" ? LP_BOUNDS : [[-75, -180.05], [75, 179.95]]' in js
 
 
+def test_the_kp_pop_up_marks_the_row_that_kp_now_is_in():
+    page = (common.STATIC_DIR / "index.html").read_text()
+    scale = page[page.index('id="kp-scale"') : page.index("</dl>")]
+    rows = re.findall("<dt>(.+?)</dt>", scale)
+    js = (common.STATIC_DIR / "dashboard.js").read_text()
+    show = js[
+        js.index("  function showConditions(") : js.index("  function showUpdated(")
+    ]
+    seen = _run_node(
+        f"var rows = {json.dumps(rows)}.map(t => ({{ textContent: t, on: false,"
+        " classList: { toggle(c, on) { this.row.on = on; } },"
+        " setAttribute() {}, removeAttribute() {} }));"
+        "rows.forEach(r => { r.classList.row = r; });"
+        "var $ = () => ({ querySelectorAll: () => rows });" + show + "function at(kp) {"
+        " showConditions({ kp: { value: kp, level: '' }, ovation: { north_edge_lat: null },"
+        "  calibration: {} });"
+        " return rows.filter(r => r.on).map(r => r.textContent); }"
+        "console.log(JSON.stringify([0, 2.67, 3, 4.67, 5, 8.67, 9].map(at)));"
+    )
+    assert seen == [["0–2"], ["0–2"], ["3–4"], ["3–4"], ["5"], ["8"], ["9"]]
+
+
 def test_the_solar_wind_scale_grows_to_fit_and_a_bad_value_cannot_hang_it():
     js = (common.STATIC_DIR / "dashboard.js").read_text()
     chart = js[js.index("  function windChart(") : js.index('  $("wind-open")')]
@@ -2768,6 +2790,32 @@ def test_the_solar_wind_scale_grows_to_fit_and_a_bad_value_cannot_hang_it():
         [["0", "800", "1600"], "MhMh"],  # a gap in the data is a gap in the line
         [["0", "400", "800"], "Mh"],
     ]
+
+
+def test_the_aurora_power_chart_has_a_line_for_each_hemisphere():
+    js = (common.STATIC_DIR / "dashboard.js").read_text()
+    chart = js[js.index("  function windChart(") : js.index('  $("wind-open")')]
+    signed = js[js.index("  function signed(") : js.index("  function clearWind(")]
+    seen = _run_node(
+        "function node(tag, a) { return { tag, a, style: {}, kids: [], clientWidth: 400,"
+        " appendChild(k) { this.kids.push(k); }, setAttribute() {}, addEventListener() {} }; }"
+        "var svg = node, el = (tag) => node(tag, {}), state = {};"
+        + signed
+        + chart
+        + "function draw(rows) {"
+        " state.wind = rows.map(([power, south], i) =>"
+        "  ({ time: new Date(3e5 * i).toISOString(), power, power_south: south }));"
+        " var box = node();"
+        " windChart(box, { key: 'power', also: 'power_south', name: '', unit: 'GW', lo: 0, hi: 60,"
+        "  digits: 0 }, state.wind, false);"
+        " var kids = box.kids[0].kids;"
+        " return [kids.filter(k => k.tag === 'text')[2].textContent,"
+        "  ...['power', 'power_south'].map(c => (kids.find(k => k.a.class === 'line ' + c)"
+        "   .a.d.match(/[ML]/g) || []).join(''))]; }"
+        "console.log(JSON.stringify([draw([[36, 30], [37, 31]]), draw([[36, 70], [37, null]])]));"
+    )
+    # The scale fits the larger of the two; a missing value leaves only its own line short.
+    assert seen == [["60", "ML", "ML"], ["120", "ML", "M"]]
 
 
 def test_the_meteor_page_asks_again_when_seen_an_hour_later():
@@ -2899,7 +2947,7 @@ class TestSolarWindEndpoints:
         now = dt.datetime(2026, 12, 31, 6, tzinfo=dt.UTC)
 
         async def wind(client):
-            return [solar_wind.WindStep(now, -4.2, 512.0, None, 19.0)]
+            return [solar_wind.WindStep(now, -4.2, 512.0, None, 19.0, 17.0)]
 
         async def watch(client):
             return None
@@ -2914,6 +2962,7 @@ class TestSolarWindEndpoints:
                     "speed": 512.0,
                     "density": None,
                     "power": 19.0,
+                    "power_south": 17.0,
                 }
             ]
         }

@@ -8,7 +8,8 @@ The wind is measured about 1.5 million km toward the sun, so it reaches the Eart
 half an hour to over an hour later.  NOAA marks the rows of the spacecraft it uses as
 ``active``; the others in the file are its backups.  Speed and density can be
 missing while the field is not (the particle instruments suffer most in a storm).
-The power file starts anew at 00 UTC, so after that its history is short.
+The power file starts anew at 00 UTC, so the hours before are kept from the last
+copy, which ``refresh_job`` renews just before midnight.
 
 Data sources:
   https://services.swpc.noaa.gov/json/rtsw/rtsw_mag_1m.json
@@ -24,7 +25,7 @@ import logging
 import re
 import statistics
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import httpx
 
@@ -57,6 +58,7 @@ class WindStep:
     speed: float | None  # km/s
     density: float | None  # protons per cm3
     power: float | None  # OVATION's northern hemispheric power, GW
+    power_south: float | None  # and the southern
 
 
 @dataclass(frozen=True)
@@ -99,9 +101,10 @@ def _parse_wind(mag: bytes, wind: bytes, power: str) -> list[WindStep]:
     # "2026-12-31_06:10    2026-12-31_06:57      16      15": observed, valid, north, south
     for line in power.splitlines():
         if line[:1].isdigit():
-            observed, _, north, _ = line.split()
-            if north[0].isdigit():  # "n/a" is missing data
-                add(observed.replace("_", "T"), "power", float(north))
+            observed, _, north, south = line.split()
+            for name, gw in (("power", north), ("power_south", south)):
+                if gw[0].isdigit():  # "n/a" is missing data
+                    add(observed.replace("_", "T"), name, float(gw))
 
     newest = max((t for t, v in values.items() if "bz" in v), default=None)
     if newest is None:
@@ -118,10 +121,42 @@ def _parse_wind(mag: bytes, wind: bytes, power: str) -> list[WindStep]:
             speed=mean(t, "speed"),
             density=mean(t, "density"),
             power=mean(t, "power"),
+            power_south=mean(t, "power_south"),
         )
         for t in sorted(values)
         if newest - _HISTORY <= t <= newest
     ]
+
+
+def _keep_power(steps: list[WindStep], held: list[WindStep]) -> list[WindStep]:
+    """Give a step without the aurora's power the one of the copy held before."""
+    before = {s.time: s for s in held}
+    return [
+        replace(
+            s,
+            power=old.power if s.power is None else s.power,
+            power_south=old.power_south if s.power_south is None else s.power_south,
+        )
+        if (old := before.get(s.time))
+        else s
+        for s in steps
+    ]
+
+
+async def refresh_job() -> None:
+    """
+    Read the solar wind before NOAA's power file starts anew (the server's job, 23:53 and 23:58 UTC).
+
+    shortcut: the copy is in memory; a restart after 00 UTC shows the power since 00 UTC only.
+    """
+    global _cache
+    if _cache is not None:
+        _cache = (_cache[0], dt.datetime.now(dt.UTC))
+    try:
+        async with httpx.AsyncClient() as client:
+            await fetch_solar_wind(client)
+    except Exception as exc:
+        log.warning("The solar wind was not read before midnight UTC: %r", exc)
 
 
 async def fetch_solar_wind(client: httpx.AsyncClient) -> list[WindStep]:
@@ -144,6 +179,8 @@ async def fetch_solar_wind(client: httpx.AsyncClient) -> list[WindStep]:
                 steps = await asyncio.to_thread(
                     _parse_wind, mag.content, wind.content, power.text
                 )
+                if _cache is not None:
+                    steps = _keep_power(steps, _cache[0])
                 _cache = (steps, now + dt.timedelta(seconds=_CACHE_TTL_SECONDS))
             except (
                 httpx.HTTPError,

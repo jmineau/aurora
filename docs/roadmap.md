@@ -408,3 +408,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The aurora page shows the solar wind of the last 6 hours and NOAA's geomagnetic storm watch; neither is in the score (#157).
 - The map has one Aurora layer, the oval as a glow with a switch that adds where it is in view from (in cells of 0.25°), and new colours: the score from dark purple to yellow, darkness from light to dark, and green only for the aurora (#159).
 - The admin page pairs a waiting inReach with a place and sends it a test message, with the admin's sign-in (#160).
+- A "?" beside Kp and the solar wind explains them, the aurora's power is shown for both hemispheres, and its chart keeps the hours before 00 UTC (#162).
