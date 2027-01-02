@@ -40,6 +40,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from opennight import channels, messages
@@ -247,6 +248,13 @@ class AdminAlertOut(BaseModel):
     checked_at: dt.datetime | None
     subscription_id: int | None
     address: str | None
+    channel: str | None
+    recipient: str | None
+    """The email address or phone number; masked for inReach."""
+    delivery_status: str | None
+    """One of "sent", "collected" (collect-only) or "failed"; None on a row older than the column."""
+    delivery_error: str | None
+    """Why a send failed, with the recipient masked."""
     visibility_score: float | None
     kp_index: float | None
     ovation_prob: float | None
@@ -262,7 +270,7 @@ class AdminOverviewOut(BaseModel):
     subscriptions: list[AdminSubscriptionOut]
     pairings: list[AdminPairingOut]
     recent_alerts: list[AdminAlertOut]
-    """Snapshots that alerted (or would have, collect-only), newest first."""
+    """Snapshots an alert was tried for, sent or failed, newest first."""
 
 
 class LabelOut(BaseModel):
@@ -321,11 +329,10 @@ def _subscription_out(
     s: Subscription, conversation_id: int | None
 ) -> AdminSubscriptionOut:
     """One row of the overview; *conversation_id* is its inReach conversation's, if any."""
-    inreach = s.channel == channels.InReachNotifier.channel
     return AdminSubscriptionOut(
         id=s.id,
         channel=s.channel,
-        recipient=channels.mask_recipient(s.recipient) if inreach else s.recipient,
+        recipient=_shown_recipient(s),
         address=s.address,
         lat=s.lat,
         lon=s.lon,
@@ -335,6 +342,12 @@ def _subscription_out(
         last_alerted_at=s.last_alerted_at,
         conversation_id=conversation_id,
     )
+
+
+def _shown_recipient(s: Subscription) -> str:
+    """Who a subscription's alerts go to, as this page shows it: inReach masked."""
+    inreach = s.channel == channels.InReachNotifier.channel
+    return channels.mask_recipient(s.recipient) if inreach else s.recipient
 
 
 def _mask_sender(sender: str | None) -> str | None:
@@ -485,13 +498,22 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
                 checked_at=r.checked_at,
                 subscription_id=r.subscription_id,
                 address=r.subscription.address if r.subscription is not None else None,
+                channel=r.subscription.channel if r.subscription is not None else None,
+                recipient=_shown_recipient(r.subscription)
+                if r.subscription is not None
+                else None,
+                delivery_status=r.delivery_status,
+                delivery_error=r.delivery_error,
                 visibility_score=r.visibility_score,
                 kp_index=r.kp_index,
                 ovation_prob=r.ovation_prob,
                 cloud_cover=r.cloud_cover,
-                alerted=True,
+                alerted=bool(r.alerted),
             )
-            for r in live.filter(AlertLog.alerted.is_(True))
+            # A failed send has no alerted snapshot, only its state.
+            for r in live.filter(
+                or_(AlertLog.alerted.is_(True), AlertLog.delivery_status.is_not(None))
+            )
             .order_by(AlertLog.checked_at.desc())
             .limit(50)
         ],

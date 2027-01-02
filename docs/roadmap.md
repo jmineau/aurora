@@ -166,8 +166,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   `/api/public/*`.
 - [ ] **Phase 2: admin actions** (deactivate subscriptions, reload calibration;
   adding a person, pairing an inReach and a test message to it are done)
-  with the admin's member sign-in and an audit log; `AlertLog` gets `delivery_status`/`delivery_error` so the admin
-  page can show failed sends (today a failed send shows only in the server log).
+  with the admin's member sign-in and an audit log. The admin page shows
+  what became of each alert, failed sends with their reason.
 - [~] **Member page.** An email subscriber signs in by a mailed code, changes
   or pauses their own places, moves their alerts to another address and
   reports what they saw ([how it works](service-design.md#member-sign-in)).
@@ -320,11 +320,13 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   gets a notice; the cooldown stops repeat attempts. Test with a real device
   before each trip.
 - **While NOAA is down or one of its feeds has stopped updating, no alert goes
-  out, no snapshot is logged, and only the server's log says so.** A check
-  needs both OVATION and Kp. Since #82 a feed that downloads but is older than
-  its limit (OVATION's grid 60 min past the time it is for, Kp's newest value
-  30 min old) counts too. Not built: a notice when a whole cycle could score
-  no place.
+  out and no snapshot is logged.** A check needs both OVATION and Kp. Since
+  #82 a feed that downloads but is older than its limit (OVATION's grid 60 min
+  past the time it is for, Kp's newest value 30 min old) counts too. After
+  three checks in a row that scored no place, `NTFY_URL` gets one notice;
+  without it only the server's log says so. The count does not survive a
+  restart, and a server where some places score and others do not is not
+  noticed.
 
 ---
 
@@ -410,3 +412,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The admin page pairs a waiting inReach with a place and sends it a test message, with the admin's sign-in (#160).
 - A "?" beside Kp and the solar wind explains them, the aurora's power is shown for both hemispheres, and its chart keeps the hours before 00 UTC (#162).
 - The Kp chart has a title, and the hours to come of NOAA's current day count as a forecast on it and in the storm watch line (#164).
+- Each alert keeps what became of its send (sent, collect-only or failed, with the reason) and the admin page lists it; `NTFY_URL` hears of three checks in a row that scored no place; a placeholder for `TWILIO_FROM_NUMBER` no longer counts as configured (#181).

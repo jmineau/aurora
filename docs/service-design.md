@@ -446,10 +446,11 @@ Proposed, in the order needed:
 2. **Pending state**: `Subscription.status` (`pending | active | paused`)
    replacing the `active` boolean, plus `confirm_token` and
    `confirm_expires_at` on `Recipient`. Pending rows are deleted on expiry.
-3. **Delivery outcome on `AlertLog`** (phase 2): `delivery_status`
-   (`sent | collect_only | failed`), `delivery_error`, `channel`. Today a
-   failed send is logged as `alerted=False` and shows only in the server log,
-   so the admin page cannot show failures yet.
+3. **Delivery outcome on `AlertLog`**: done. `delivery_status`
+   (`sent | collected | failed`) and `delivery_error` are on the snapshot
+   the alert was about, and the admin page lists them. A failed send is still
+   `alerted=False`, so no reply links to it. The channel is the
+   subscription's.
 4. **Deletion**: unsubscribing a public recipient deletes the `Recipient` row
    and nulls `Observation.recipient` / `phone` on their reports, keeping the
    anonymous `(lat, lon, time, saw_aurora)` label for calibration. Today rows

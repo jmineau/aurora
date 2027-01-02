@@ -75,6 +75,7 @@ def cycle(memory_db, monkeypatch):
         yield memory_db
 
     state.send_alert = cycle_module._send_alert  # the real one
+    monkeypatch.setattr(cycle_module, "_unscored", 0)
     monkeypatch.setattr(cycle_module.checker, "check", _check)
     monkeypatch.setattr(cycle_module, "_send_alert", _send)
     monkeypatch.setattr(cycle_module, "get_db", _db)
@@ -121,6 +122,77 @@ async def test_single_subscription_alerts_as_before(cycle):
     await cycle.run()
     assert cycle.sent == [sub.id]
     assert sub.last_alerted_at is not None
+
+
+@pytest.mark.parametrize(
+    ("delivery", "alerted", "status", "error"),
+    [
+        (channels.Delivery(ok=True, message_id="id"), True, "sent", None),
+        # Collect-only: nothing left the server, and the snapshot still counts.
+        (channels.Delivery(ok=True), True, "collected", None),
+        (channels.Delivery(ok=False, error="x" * 500), False, "failed", "x" * 200),
+        (channels.Delivery(ok=False), False, "failed", None),
+    ],
+)
+async def test_a_snapshot_says_what_became_of_its_send(
+    cycle, monkeypatch, delivery, alerted, status, error
+):
+    from opennight import cycle as cycle_module
+
+    async def _send(*args, **kw):
+        return delivery
+
+    monkeypatch.setattr(cycle_module, "_send_alert", _send)
+    cycle.add(40.0, 55.0)
+    cycle.add(41.0, 5.0, recipient="+15550000002")  # under its threshold: no attempt
+    await cycle.run()
+    tried, quiet = cycle.db.query(AlertLog).order_by(AlertLog.id).all()
+    assert (tried.alerted, tried.delivery_status, tried.delivery_error) == (
+        alerted,
+        status,
+        error,
+    )
+    assert (quiet.alerted, quiet.delivery_status, quiet.delivery_error) == (
+        False,
+        None,
+        None,
+    )
+
+
+async def test_the_host_is_told_once_when_the_checks_stop_scoring(cycle, monkeypatch):
+    from opennight import cycle as cycle_module
+
+    lines = []
+    monkeypatch.setattr(channels, "notify_failure", lines.append)
+    sub = cycle.add(40.0, 55.0)
+
+    async def _down(*args, **kw):
+        raise RuntimeError("NOAA is down")
+
+    check = cycle_module.checker.check
+    monkeypatch.setattr(cycle_module.checker, "check", _down)
+    await cycle.run()
+    await cycle.run()
+    assert lines == []  # two checks are not an outage yet
+    await cycle.run()
+    await cycle.run()
+    (line,) = lines
+    assert "3 checks" in line and "\n" not in line
+    # Nothing about a subscriber is in a notice that may go to a public topic.
+    assert PHONE not in line and sub.address not in line
+
+    monkeypatch.setattr(cycle_module.checker, "check", check)
+    await cycle.run()
+    await cycle.run()
+    assert len(lines) == 2 and "score again" in lines[1]
+
+
+async def test_a_server_with_no_places_is_not_an_outage(cycle, monkeypatch):
+    lines = []
+    monkeypatch.setattr(channels, "notify_failure", lines.append)
+    for _ in range(4):
+        await cycle.run()
+    assert lines == []
 
 
 async def test_stored_bortle_follows_the_raster(cycle):

@@ -111,8 +111,8 @@ class TestDeliver:
             (TOKEN, f"No inReach conversation {TOKEN!r}; pair the device first."),
         ],
     )
-    def test_the_notice_masks_a_recipient_named_in_the_error(
-        self, monkeypatch, recipient, error
+    def test_a_failure_masks_a_recipient_named_in_the_error(
+        self, monkeypatch, caplog, recipient, error
     ):
         def _refused(*args):
             raise channels.NotifierError(error)
@@ -120,10 +120,21 @@ class TestDeliver:
         monkeypatch.setattr(channels.get_notifier("email"), "send", _refused)
         lines = []
         monkeypatch.setattr(channels, "notify_failure", lines.append)
-        assert channels.deliver("email", recipient, "s", "b").error == error
+        who = channels.mask_recipient(recipient)
+        # What the alert log keeps of the failure.
+        delivery = channels.deliver("email", recipient, "s", "b")
+        assert delivery.error == error.replace(recipient, who)
         (line,) = lines
         assert recipient not in line
-        assert line.count(channels.mask_recipient(recipient)) == 2
+        assert line.count(who) == 2
+        # The server log has the traceback, and no more of the recipient.
+        assert "Traceback" in caplog.text and "NotifierError" in caplog.text
+        assert recipient not in caplog.text and who in caplog.text
+
+    def test_a_delivery_says_what_became_of_it(self):
+        assert channels.Delivery(ok=True, message_id="SM9").status == "sent"
+        assert channels.Delivery(ok=True).status == "collected"
+        assert channels.Delivery(ok=False, error="boom").status == "failed"
 
     def test_failure_without_ntfy_posts_nothing(self, monkeypatch):
         monkeypatch.setitem(channels._REGISTRY, "inreach", _Boom())

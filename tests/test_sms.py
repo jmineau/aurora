@@ -37,6 +37,41 @@ def test_full_twilio_enables_sms(no_twilio_env):
     assert s.sms_enabled is True
 
 
+@pytest.mark.parametrize(
+    ("number", "sends"),
+    [
+        ("+1XXXXXXXXXX", False),  # the placeholder of an example, left in .env
+        ("your number", False),
+        ("+1 212-555-1234", True),
+    ],
+)
+def test_only_a_real_number_sends(no_twilio_env, number, sends):
+    # Not a validation error: a server with the placeholder in .env must start.
+    s = Settings(
+        _env_file=None,
+        twilio_account_sid="ACtest",
+        twilio_auth_token="token",
+        twilio_from_number=number,
+    )
+    assert s.sms_enabled is sends
+
+
+def test_startup_says_that_the_number_is_not_one(monkeypatch, caplog):
+    from fastapi.testclient import TestClient
+
+    import opennight.main as main
+
+    def _start(number):
+        caplog.clear()
+        monkeypatch.setattr(main.settings, "twilio_from_number", number)
+        with TestClient(main.app):
+            pass
+        return "TWILIO_FROM_NUMBER is not a phone number" in caplog.text
+
+    assert _start("+1XXXXXXXXXX")
+    assert not _start("+12125551234")
+
+
 def test_signatures_are_checked_unless_switched_off(no_twilio_env, monkeypatch):
     monkeypatch.delenv("TWILIO_VALIDATE_SIGNATURE")
     s = Settings(_env_file=None)

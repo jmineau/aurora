@@ -21,7 +21,8 @@ up from there.  Only email uses ``subject`` and ``stop_url``.
 
 Failures: ``deliver()`` never raises.  It logs at ERROR and, if ``NTFY_URL`` is
 set, POSTs a one-line notice there, so a broken channel is noticed without a
-retry loop.
+retry loop.  The log line, the notice and the ``Delivery`` it returns name the
+recipient masked.
 
 ``inbox.py`` is the other direction: the mailbox that reads the replies.
 """
@@ -29,6 +30,7 @@ retry loop.
 from __future__ import annotations
 
 import logging
+import traceback
 from dataclasses import dataclass
 
 import httpx
@@ -114,9 +116,18 @@ def enabled_channels() -> dict[str, bool]:
 
 @dataclass(frozen=True)
 class Delivery:
+    """What became of one send.  *error* has the recipient masked."""
+
     ok: bool
     message_id: str | None = None
     error: str | None = None
+
+    @property
+    def status(self) -> str:
+        """``AlertLog.delivery_status``: "sent", "collected" (collect-only) or "failed"."""
+        if not self.ok:
+            return "failed"
+        return "sent" if self.message_id else "collected"
 
 
 def deliver(
@@ -135,15 +146,20 @@ def deliver(
         )
     except Exception as exc:
         who = mask_recipient(recipient)
-        log.error(
-            "Alert via %s to %s failed: %s", channel, recipient, exc, exc_info=True
-        )
-        # The provider's own text often names the recipient too.
+        # The provider's own text often names the recipient too, and the
+        # traceback repeats that text.
         reason = str(exc).replace(recipient, who)
+        log.error(
+            "Alert via %s to %s failed: %s\n%s",
+            channel,
+            who,
+            reason,
+            "".join(traceback.format_exception(exc)).replace(recipient, who),
+        )
         notify_failure(
             f"{NAME}: {channel} alert to {who} failed: {reason}. Check the server log."
         )
-        return Delivery(ok=False, error=str(exc))
+        return Delivery(ok=False, error=reason)
 
 
 def notify_failure(line: str) -> None:

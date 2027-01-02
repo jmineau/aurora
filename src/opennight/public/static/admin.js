@@ -53,9 +53,22 @@
     target.appendChild(t);
   }
 
+  // What became of a send: a pill, and beside a failed one the reason.
+  function sendState(r) {
+    var kinds = { sent: "good", collected: "off", failed: "warn" };
+    if (!r.delivery_status) return "–";
+    var box = el("span");
+    box.appendChild(pill(r.delivery_status === "collected" ? "collect-only" : r.delivery_status,
+      kinds[r.delivery_status] || "off"));
+    if (r.delivery_error) box.appendChild(document.createTextNode(" " + r.delivery_error));
+    return box;
+  }
+
   var alertColumns = [
     { label: "Checked", get: function (r) { return when(r.checked_at); } },
     { label: "Location", get: function (r) { return r.address || "–"; } },
+    { label: "To", get: function (r) { return r.recipient ? r.channel + " " + r.recipient : "–"; } },
+    { label: "Send", cls: "wrap", get: sendState },
     { label: "Score", cls: "num", get: function (r) { return num(r.visibility_score, 1); } },
     { label: "Kp", cls: "num", get: function (r) { return num(r.kp_index, 1); } },
     { label: "Aurora %", cls: "num", get: function (r) { return num(r.ovation_prob); } },

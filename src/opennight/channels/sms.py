@@ -15,7 +15,7 @@ from twilio.http.http_client import TwilioHttpClient
 from twilio.request_validator import RequestValidator
 from twilio.rest import Client
 
-from opennight.config import settings
+from opennight.config import E164, settings
 
 log = logging.getLogger(__name__)
 
@@ -96,9 +96,6 @@ def validate_twilio_signature(url: str, params: dict, signature: str) -> bool:
     return validator.validate(url, params, signature or "")
 
 
-_E164 = re.compile(r"\+[1-9]\d{6,14}")
-
-
 class TwilioSmsNotifier:
     """Twilio SMS: the everyday channel.  Wraps ``send_sms``."""
 
@@ -107,7 +104,7 @@ class TwilioSmsNotifier:
     @staticmethod
     def normalize(recipient: str) -> str:
         cleaned = re.sub(r"[\s\-]", "", recipient or "")
-        if not _E164.fullmatch(cleaned):
+        if not E164.fullmatch(cleaned):
             raise ValueError(
                 "Phone must be in E.164 format (e.g. +12125551234 or +447911123456)."
             )

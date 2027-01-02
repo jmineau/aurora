@@ -279,6 +279,13 @@ class AlertLog(Base):
     # score alone would not have sent it.  The fit leaves these rows out.
     seen_km: Mapped[float | None] = mapped_column(Float)
 
+    # What became of the alert this check tried to send (channels.Delivery.status):
+    # "sent", "collected" (collect-only) or "failed", with the reason, the
+    # recipient masked.  NULL: no alert was tried, or the row is older than this.
+    # On the snapshot the alert was about; a failed one has only the home snapshot.
+    delivery_status: Mapped[str | None] = mapped_column(String)
+    delivery_error: Mapped[str | None] = mapped_column(String)
+
     subscription: Mapped["Subscription | None"] = relationship(back_populates="alerts")
     observations: Mapped[list["Observation"]] = relationship(back_populates="alert_log")
     site: Mapped["ReachSite | None"] = relationship()
@@ -494,7 +501,8 @@ def _migrate_new_columns(bind: Engine) -> None:
     recipients.photo_terms_at and recipients.barred_at.  A place a member took
     off their page: subscriptions.removed_at.  Alerts from sightings nearby:
     subscriptions.sighting_km and alert_log.seen_km.  The link that stops the
-    alert emails: recipients.unsubscribe_token.
+    alert emails: recipients.unsubscribe_token.  What became of a send:
+    alert_log.delivery_status and alert_log.delivery_error.
     """
     added = []
     for table, column, ddl in (
@@ -516,6 +524,8 @@ def _migrate_new_columns(bind: Engine) -> None:
         ("subscriptions", "sighting_km", "INTEGER"),
         ("alert_log", "seen_km", "FLOAT"),
         ("recipients", "unsubscribe_token", "VARCHAR"),
+        ("alert_log", "delivery_status", "VARCHAR"),
+        ("alert_log", "delivery_error", "VARCHAR"),
     ):
         cols = _columns(bind, table)
         if cols is None or column in cols:

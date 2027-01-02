@@ -21,6 +21,13 @@ status, subscriptions with their
 email address or phone number, pending inReach pairings and recent alerts. With the password alone
 it is read-only.
 
+"Recent alerts" lists every alert the server tried to send, newest first, with
+who it was for and what became of it: sent, collect-only (the channel is not
+configured, so it was only logged), or failed, with the reason the provider
+gave. A failed one did not reach anyone, and its place still waits out the
+[cooldown](alerts.md#how-often-you-hear-from-it). An alert from before this column
+existed shows no state.
+
 ## Calibration
 
 The section shows how far the labels have come and what they say about the

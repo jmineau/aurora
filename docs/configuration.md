@@ -22,7 +22,7 @@ Restart the server after changing `.env`.
 |---|---|---|
 | `TWILIO_ACCOUNT_SID` | _(blank)_ | From the Twilio Console. Set all three Twilio variables or none |
 | `TWILIO_AUTH_TOKEN` | _(blank)_ | From the Twilio Console |
-| `TWILIO_FROM_NUMBER` | _(blank)_ | Your Twilio number in E.164 format, e.g. `+12125551234` |
+| `TWILIO_FROM_NUMBER` | _(blank)_ | Your Twilio number in E.164 format, e.g. `+12125551234`. With anything else here (a placeholder such as `+1XXXXXXXXXX`) SMS stays collect-only, and the server says so when it starts |
 | `TWILIO_VALIDATE_SIGNATURE` | `true` | Refuse `/sms/inbound` requests that Twilio did not sign (all of them when Twilio is not configured). `false` is for local testing only |
 | `SMTP_HOST` | _(blank)_ | Outgoing mail server for email alerts. Set host, user and password together, or none |
 | `SMTP_PORT` | `587` | STARTTLS port; `465` uses implicit TLS. The server's certificate is checked either way |
@@ -39,7 +39,7 @@ Restart the server after changing `.env`.
 | `INREACH_REPLY_ADDRESS` | _(blank)_ | The aurora mailbox that inReach devices message. Blank = inReach alerts are logged, not sent |
 | `INREACH_BASE_URL` | `https://explore.garmin.com` | Host of Garmin's reply page (point it at a test server in development) |
 | `INREACH_TIMEOUT_SECONDS` | `20` | HTTP timeout for Garmin page reads and sends |
-| `NTFY_URL` | _(blank)_ | An [ntfy](https://ntfy.sh) topic URL; each failed alert posts a one-line notice there |
+| `NTFY_URL` | _(blank)_ | An [ntfy](https://ntfy.sh) topic URL; each failed alert posts a one-line notice there, and so does a run of three checks that could score no place |
 
 ## Alerting
 

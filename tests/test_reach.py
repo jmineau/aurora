@@ -824,6 +824,8 @@ class TestCycle:
         )
         assert site_row.alerted is True and site_row.subscription_id == sub.id
         assert site_row.site.name == "Preston ID" and site_row.site.lat > HOME[0]
+        # What became of the send is on the snapshot the alert was about.
+        assert (home_row.delivery_status, site_row.delivery_status) == (None, "sent")
         assert site_row.visibility_score == pytest.approx(42.0, abs=0.5)
         assert site_row.visibility_score > home_row.visibility_score
         assert sub.last_alerted_at is not None
@@ -874,6 +876,7 @@ class TestCycle:
         await cycle.run()
         (row,) = cycle.db.query(AlertLog).all()
         assert row.alerted is False and row.site_id is None
+        assert row.delivery_status == "failed"  # the home snapshot is all there is
         assert sub.last_alerted_at is not None
 
     async def test_reply_labels_the_site(self, cycle):
