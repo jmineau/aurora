@@ -261,9 +261,13 @@ else.
 - **`push` is the one channel no subscription names.** A member stays an
   email `Recipient`, and the phones and browsers they turned notifications on
   for are `PushDevice` rows. For a place of such a member with
-  `Subscription.notify` on, and only on a server with the keys
+  `Subscription.notify` ("App") on, and only on a server with the keys
   (`cycle._notifies`), `cycle._send_alert` delivers `email` and then
-  `push`, and the alert is sent if either went: `delivery_status` is the
+  `push`, and the alert is sent if either went. With `Subscription.email` off
+  it delivers `push` alone, then `email` only when no device took it. So
+  `email` off means nothing while there is no live device: the page shows it
+  that way too (`uses` in `account.js`), and the first device turns it back on
+  (`member.add_device`). `delivery_status` is the
   better of the two and `delivery_error` names the one that failed. Cooldown,
   cap and `alerted` are as for any alert. `AlertLog.push_key` is the one-time
   key the notification carried, set when a push service took it, and
@@ -281,7 +285,7 @@ else.
   HTTP client reads an odd address differently from a parser. It runs at
   registration and again at every send, and the send follows no redirect
   (`push._session`). Never log or return an address or its keys.
-- **Only a tap on "Turn on notifications" adds a device** (`POST
+- **Only a tap on "Turn on for this device" adds a device** (`POST
   /api/member/push`). A visit asks which device the browser is (`POST
   /api/member/push/this`), which writes nothing, so a device removed from
   another browser stays removed. "Sign out" removes the browser's own, and
@@ -411,6 +415,10 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   not exist. Observations have no `recipient_id`: a member's own are the rows
   under their address (`Observation.recipient`). The sign-in token goes in a header, never in a path, a query or a cookie,
   and a GET never changes anything: mail scanners open links.
+- **Only the host sets a threshold below `member.MIN_THRESHOLD`**: at 0 a
+  place alerts as often as the cooldown allows, by day too. The check is in
+  `member.update_subscription`; a new route that takes a threshold from
+  anyone but the host needs it too.
 - **A member's photo** is two files in `PHOTO_DIR` (the picture and a small
   one) named by `Observation.photo`, a random name and never the row's id.
   Every upload goes through `photos.clean`, which draws it again without the

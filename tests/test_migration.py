@@ -398,10 +398,10 @@ def test_notifications_get_their_columns_and_the_device_table(tmp_path):
     ] == ["push_key"]
     with engine.connect() as conn:
         # A place that was there notifies a phone once its member has one.
-        assert conn.execute(text("SELECT id, notify FROM subscriptions")).all() == [
-            (3, 1),
-            (4, 1),
-        ]
+        # And its alerts still go by email.
+        assert conn.execute(
+            text("SELECT id, notify, email FROM subscriptions")
+        ).all() == [(3, 1, 1), (4, 1, 1)]
         assert conn.execute(
             text("SELECT id, push_key, push_shown_at FROM alert_log")
         ).all() == [(10, None, None)]
@@ -416,7 +416,7 @@ def test_notifications_get_their_columns_and_the_device_table(tmp_path):
     db.add(Subscription(channel="email", recipient="a@b.co", address="x", lat=1, lon=2))
     db.commit()
     assert db.query(PushDevice).one().gone_at is None
-    assert all(s.notify for s in db.query(Subscription))
+    assert all(s.notify and s.email for s in db.query(Subscription))
     db.close()
 
 

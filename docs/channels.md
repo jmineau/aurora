@@ -58,7 +58,8 @@ reachable from the internet.
 Free, and on the phone's lock screen. A member of the
 [member page](alerts.md#changing-your-alerts) turns them on there, on each
 phone or browser, and an alert for one of their places then goes out as the
-email and shows on those devices right after it. It is not a kind of
+email and shows on those devices right after it, or on the devices alone for a
+place with its email off. It is not a kind of
 subscription: `/subscribe` refuses `"channel": "push"`.
 
 They need the member page (`PUBLIC_BASE_URL`, over `https://`) and a key pair
@@ -91,6 +92,11 @@ How it works:
   notification opens the page with those two and "Didn't look", which stores
   nothing. An answer counts like a Y or N reply, for 24 hours after the alert,
   and needs no sign-in: the notification carries a one-time key for it.
+- A phone keeps a notification, and the dot on the app's icon, until it is
+  tapped or swiped away. So opening the site clears its notifications, and
+  the thanks for an answer goes by itself after a few seconds. An alert
+  cleared that way is still answered by a report on the member page, or by a
+  reply to its email where the host [reads replies](#email).
 - A phone that is off gets the alert if it comes back within two hours. A
   device whose push service says it is gone (the app was removed, its data
   cleared) is not tried again, and the page lists it as stopped.
@@ -101,9 +107,12 @@ How it works:
   undo of an [email change](service-design.md#member-sign-in) ends them on
   every device of the member, since whoever made the change may have added a
   phone of their own; the member turns them on again on theirs. A device that
-  was removed comes back only with "Turn on notifications" on that device.
-- Each place has a "Notify my phone" switch on the member page, on by
-  default. Off, that place's alerts come by email only.
+  was removed comes back only with "Turn on for this device" on that device.
+- Each place has an "App" and an "Email" button on the member page, and one of
+  the two stays on. With Email off the alert goes to the devices alone, and by
+  email only when no device took it or none is left. A push service that took
+  an alert does not say whether the phone was off, so such an alert can be
+  missed: with Email on, the mail is still there.
 
 What to know about phones:
 
