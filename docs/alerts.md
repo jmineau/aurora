@@ -77,7 +77,7 @@ notification on your phone or computer.
 - "My channels" lists what you have set up, and which places use it. Under
   "App" are your devices, each with "Remove", "Turn on for this device" for
   one more, "Send me a test", which shows one on all of them, and "How to add
-  the app". Under "Email" you can change your address.
+  the app". Under "Email" is your address, which you change under "Account".
 
 "Sign out", under "Account", ends the notifications of the browser you sign
 out of. If you undo a change of your address, they end on all your devices:
@@ -182,7 +182,9 @@ year, or all time. "Gallery" at the top opens the gallery (`/gallery`): all of
 them, newest first, up to 500. "Show on map" under a photo opens the map at its
 patch, which is only as exact as the blurred place.
 
-To get your alerts at another address, press "Change address" under "My channels", "Email", and enter it. A
+Your alerts and your sign-in use the same address. To change it, open
+"Account" at the bottom of the page, press "Change address" and enter the
+new one. A
 link is mailed to the new address and works for 24 hours; open it and press
 the button on the page. Until then your alerts keep going to the old address.
 Afterwards sign-in codes go to the new address, browsers that were signed in
