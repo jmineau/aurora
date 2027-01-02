@@ -431,7 +431,44 @@
     $("report-other").parentNode.hidden = !on;
     $("report-other").required = on;
   }
-  $("report-place").addEventListener("change", elsewhere);
+  $("report-place").addEventListener("change", function () { elsewhere(); here(""); });
+
+  // "Use my location" fills in where the device is now: one of my places when it
+  // is there, or its coordinates under "Somewhere else".  The list and the box
+  // show what was filled in, since a night is often reported from another place.
+  var asked = 0;  // an answer that comes after another choice, or a closed form, is dropped
+  function here(text) { asked++; $("report-here-note").textContent = text; }
+  function metres(a, b) {
+    var degree = 111195;
+    return Math.hypot((a.lat - b.lat) * degree, (a.lon - b.lon) * degree * Math.cos(a.lat * Math.PI / 180));
+  }
+  $("report-here-box").hidden = !navigator.geolocation;
+  $("report-here").addEventListener("click", function () {
+    here("Asking your device for its location…");
+    var mine = asked;
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      if (mine !== asked) return;
+      var off = pos.coords.accuracy, far = off < 1000 ? Math.max(10, Math.round(off / 10) * 10) + " m" : Math.round(off / 1000) + " km";
+      // A computer without GPS may know no more than its town: the sky glow and the
+      // clouds there can be others.
+      if (off > 5000) { here("Your device knows its location only to about " + far + ". Choose or type the place instead."); return; }
+      // Three decimals, about 100 m: one spot on the map for every report from there.
+      var at = { lat: Number(pos.coords.latitude.toFixed(3)), lon: Number(pos.coords.longitude.toFixed(3)) };
+      // What the server logged for a place holds this near to it as well.
+      var near = off > 500 ? [] : places.filter(function (s) { return metres(at, s) <= 500; })
+        .sort(function (a, b) { return metres(at, a) - metres(at, b); });
+      $("report-place").value = near.length ? "s" + near[0].id : "other";
+      elsewhere();
+      if (!near.length) {
+        $("report-other").value = at.lat + ", " + at.lon;
+        $("report-other").picked = at;
+      }
+      here((near.length ? "You are at " + nameOf(near[0]) + "." : "Your location, to about " + far + ".") + " If you looked from somewhere else, change it.");
+    }, function (e) {
+      if (mine !== asked) return;
+      here((e.code === 1 ? "Your location was not shared." : "Your device did not find its location.") + " Choose or type the place instead.");
+    }, { enableHighAccuracy: true, maximumAge: 60000, timeout: 15000 });
+  });
 
   function render(me) {
     show(true);
@@ -688,6 +725,7 @@
     problem("");
     $("report-form").reset();
     elsewhere();
+    here("");
     named();
   });
   // While a report is sent the form stays: its answer closes it or shows in it.
@@ -697,6 +735,7 @@
   $("report-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
     problem("");
+    here("");
     var saw = $("report-saw").value;  // "y" or "n", then the strength
     var sky = $("report-clouds").value;
     // Sent as typed, without an offset: the server reads it as local time at the place.

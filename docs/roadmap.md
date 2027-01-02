@@ -455,3 +455,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - Each place on the member page has a button for each channel, Email and App, one pop-up sets a device up, and changes are saved as they are made (#192).
 - An email reply counts only when the mail provider confirmed its sender (#191).
 - A place can have a nickname, a spot on the member's map can be named as a place without alerts, and a report can be made at a place with its alerts off (#193).
+- The report form can fill in where the device is now (#NNN).

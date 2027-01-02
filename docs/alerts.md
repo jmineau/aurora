@@ -97,7 +97,7 @@ Beside "My places", "Report a night" opens a form for a night you
 looked, whether or not an alert came. Choose where you stood: one of your places (its alerts may be off), a site a
 ["worth the drive"](#worth-the-drive) alert sent you to in the last 7 days (the newest five are listed), or
 "Somewhere else" and type the place (a town, coordinates like
-`41.92,-112.71`, or a [plus code](dashboard.md#things-to-know) from Google Maps). Then give the time you looked (local time at that place),
+`41.92,-112.71`, or a [plus code](dashboard.md#things-to-know) from Google Maps). "Use my location" fills in where your device is now: one of your places when you are within about 500 m of it, else the coordinates, to about 100 m. Use it only while you are still where you looked from. A computer may know its location too roughly (more than 5 km off), and then the page asks you to type the place. Then give the time you looked (local time at that place),
 what you saw, and whether the sky where you looked was clear, partly cloudy or cloudy
 ("Not sure" stores no answer). The night can be any since 1940, except at a site an
 alert sent you to. Nights you saw nothing
