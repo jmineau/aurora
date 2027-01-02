@@ -410,3 +410,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The admin page pairs a waiting inReach with a place and sends it a test message, with the admin's sign-in (#160).
 - A "?" beside Kp and the solar wind explains them, the aurora's power is shown for both hemispheres, and its chart keeps the hours before 00 UTC (#162).
 - The Kp chart has a title, and the hours to come of NOAA's current day count as a forecast on it and in the storm watch line (#164).
+- A search that does not find a street address lists the US addresses like it, from the US Census Bureau, to pick from (#163).

@@ -3870,7 +3870,12 @@ def test_a_place_that_is_not_found_is_not_added(
         return json_api.geocode(text)  # "lat,lon": no network
 
     monkeypatch.setattr(common, "geocode", geocode)
-    assert add_place(api, people[ME][0], place).status_code == status
+    r = add_place(api, people[ME][0], place)
+    assert r.status_code == status
+    # It tells the page to offer US addresses.
+    assert r.headers.get("X-Place") == (
+        "not-found" if place and status == 422 else None
+    )
     assert memory_db.query(Subscription).count() == len(people)
 
 

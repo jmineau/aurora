@@ -114,7 +114,7 @@ src/opennight/
   config.py          Settings, from the environment and .env
   db.py              SQLAlchemy models and the SQLite migrations
   observations.py    record Observations and link them to a snapshot; parse Y/N
-  geocoding.py       Nominatim, with an on-disk cache; plus codes; Photon for suggestions while typing
+  geocoding.py       Nominatim, with an on-disk cache; plus codes; Photon for suggestions while typing; US addresses from the Census Bureau to pick from
   messages.py        the alert texts (pure)
   channels/          how alerts go out and replies come in
     __init__.py      channel registry, deliver(), mask_recipient()
@@ -477,6 +477,9 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   be set to its clearest value in that screen, or good sites are dropped.
 - **A name that is still being typed goes to Photon** (`geocoding.suggest`),
   never to Nominatim, whose usage policy forbids autocomplete.
+- **The US Census address search guesses** (a street in Kentucky for one in
+  London, Ontario), so its answers (`geocoding.us_addresses`) are only ever
+  offered to a person to pick from. `geocode` never uses them.
 - **Every Nominatim request goes through `geocoding._nominatim`**, which spaces
   them a second apart, as its usage policy asks.
 - Per-site elevation and horizon are fetched once and stored on `Subscription`

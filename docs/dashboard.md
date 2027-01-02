@@ -122,7 +122,12 @@ The map fills the window, with cards on it.
   [Nominatim](https://nominatim.org/), a search on OpenStreetMap data. It finds
   towns, parks and many street addresses, but nothing unless every word
   matches, so an address on a road that map lacks, or spells another way, is
-  not found. For an exact spot use coordinates like `41.92,-112.71`, or the
+  not found. When a text that begins with a house number is not found, the
+  page sends it to the
+  [US Census Bureau's address search](https://geocoding.geo.census.gov/) and
+  lists the US addresses like it, to pick from. Such a spot is estimated from
+  the range of house numbers along its stretch of road, so it can be some
+  hundred metres off. For an exact spot use coordinates like `41.92,-112.71`, or the
   [plus code](https://maps.google.com/pluscodes/) that Google Maps shows for any
   spot: a full one like `85H9W7CR+22`, or a short one with its town as Maps
   writes it, `W7CR+22 Snowville, Utah`. A plus code is read as the middle of

@@ -1332,6 +1332,29 @@ class TestPlaces:
         monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", answer)
         return asked
 
+    @pytest.fixture
+    def census(self, web, monkeypatch):
+        """The Census Bureau's answer to any address, and what was asked."""
+        asked = []
+
+        def address(text, lat, lon):
+            return {"matchedAddress": text, "coordinates": {"x": lon, "y": lat}}
+
+        async def answer(self, request):
+            asked.append(request.url)
+            if "broken" in str(request.url):
+                return httpx.Response(200, json={"errors": ["sorry"]})
+            found = [
+                address("100 MAIN ST, SPRINGFIELD, MA, 01151", 42.16, -72.51),
+                address("100 MAIN ST, SPRINGFIELD, MA, 01105", 42.09, -72.58),
+                # The other side of the road.
+                address("100 MAIN ST, SPRINGFIELD, MA, 01105", 42.09, -72.581),
+            ]
+            return httpx.Response(200, json={"result": {"addressMatches": found}})
+
+        monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", answer)
+        return asked
+
     def test_names_each_town_once_and_keeps_the_answer(self, web, photon):
         """Two towns of one name in a state are told apart by the county."""
         r = web.get("/api/public/places", params={"q": " Snowv  "})
@@ -1354,6 +1377,43 @@ class TestPlaces:
         monkeypatch.setattr(public_api._places_budget, "per_minute", 1)
         assert web.get("/api/public/places", params={"q": "sno"}).status_code == 200
         assert web.get("/api/public/places", params={"q": "snow"}).status_code == 429
+
+    def test_us_addresses_are_listed_to_pick_from(self, web, census):
+        ask = {"q": " 100 Main St,  Springfield, MA", "address": True}
+        r = web.get("/api/public/places", params=ask)
+        assert [tuple(p.values()) for p in r.json()["places"]] == [
+            ("100 Main ST, Springfield, MA, 01151", 42.16, -72.51),
+            ("100 Main ST, Springfield, MA, 01105", 42.09, -72.58),
+        ]
+        web.get("/api/public/places", params=ask)
+        assert [url.params["address"] for url in census] == [
+            "100 main st, springfield, ma"
+        ]
+        assert census[0].host == "geocoding.geo.census.gov"
+
+    def test_the_suggestions_kept_for_a_text_are_not_its_addresses(self, web, census):
+        """A page asks for suggestions while the address is typed, so those come first."""
+        public_api._places_cache["100 main st", False] = public_api.PlacesOut(places=[])
+        r = web.get("/api/public/places", params={"q": "100 Main St", "address": True})
+        assert len(r.json()["places"]) == 2
+
+    @pytest.mark.parametrize("q", ["n5000 county road m", "W204N11912 Goldendale Rd"])
+    def test_a_rural_house_number_is_one(self, web, census, q):
+        web.get("/api/public/places", params={"q": q, "address": True})
+        assert len(census) == 1
+
+    @pytest.mark.parametrize(
+        "q", ["Butte, MT", "54669", "W7CR+22 Snowville, Utah", "85H9W7CR+22"]
+    )
+    def test_a_text_without_a_house_number_is_not_sent(self, web, census, q):
+        r = web.get("/api/public/places", params={"q": q, "address": True})
+        assert r.json() == {"places": []} and census == []
+
+    def test_a_failing_address_search_is_502_and_not_kept(self, web, census):
+        for _ in range(2):
+            r = web.get("/api/public/places", params={"q": "1 broken", "address": True})
+            assert r.status_code == 502
+        assert len(census) == 2
 
     def test_a_page_with_a_place_field_has_the_script(self, web):
         """The script reads its fields as it loads, so it comes after them."""

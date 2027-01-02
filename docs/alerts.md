@@ -56,7 +56,7 @@ clear the [drive limit](#worth-the-drive) in hours of driving, choose how near a
 alerts off or on. Each number has a slider and a box to type in.
 "Pause all alerts" at the bottom turns every place off.
 
-"Add a place" takes a town, a street address the map knows, coordinates like
+"Add a place" takes a town, a street address, coordinates like
 `41.92,-112.71` or a [plus code](dashboard.md#things-to-know), and
 [suggests places as you type](dashboard.md#things-to-know). Its alerts
 start at the default threshold. A page holds five places. "Remove" takes a
