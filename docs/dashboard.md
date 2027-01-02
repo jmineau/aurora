@@ -65,8 +65,9 @@ The map fills the window, with cards on it.
   field, the speed, the density and NOAA's estimate of the aurora's power in the north and the south, each with a
   line on how to read it. A field that points south feeds the aurora. The score does not use these numbers
   directly: NOAA's OVATION model, which it does use, already runs on them. The
-  words beside them ("fast", "slightly south", "helps a little") are rules of thumb. The power
-  chart starts again at 00 UTC, as NOAA's file does.
+  words beside them ("fast", "slightly south", "helps a little") are rules of thumb. NOAA's
+  file of the power starts again at 00 UTC; the server keeps the hours before, but not
+  through a restart.
 - A line at the top while **NOAA has a geomagnetic storm watch** out, with its highest level,
   when it ends and the strongest hours of the Kp forecast, in your own time.
 - "How to read this": a picture of the line of sight, what the score needs, and

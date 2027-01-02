@@ -706,6 +706,35 @@ class TestSolarWind:
             with pytest.raises(RuntimeError, match="solar wind ends"):
                 await solar_wind.fetch_solar_wind(client)
 
+    async def test_the_power_from_before_midnight_utc_is_kept(self, monkeypatch):
+        """NOAA's file starts anew at 00 UTC: the chart went blank every evening in the US."""
+        monkeypatch.setattr(solar_wind, "_cache", None)
+        now = dt.datetime.now(dt.UTC)
+        new = now.replace(minute=now.minute - now.minute % 5, second=0, microsecond=0)
+        old = new - dt.timedelta(minutes=5)
+        rows = [_wind_row(t.strftime("%Y-%m-%dT%H:%M:00")) for t in (old, new)]
+        line = "{0:%Y-%m-%d_%H:%M}    {0:%Y-%m-%d_%H:%M}      {1}      {2}\n".format
+        files = [line(old, 36, 31), line(new, 40, 35)]  # before and after midnight
+
+        def answer(request):
+            if request.url.path.endswith(".txt"):
+                return httpx.Response(200, text=files.pop(0))
+            return httpx.Response(200, json=rows)
+
+        real = httpx.AsyncClient
+        monkeypatch.setattr(
+            solar_wind.httpx,
+            "AsyncClient",
+            lambda: real(transport=httpx.MockTransport(answer)),
+        )
+        await solar_wind.refresh_job()
+        await solar_wind.refresh_job()  # asks again though its copy is fresh
+        assert files == []
+        steps = solar_wind._cache[0]
+        assert [(s.power, s.power_south) for s in steps] == [(36.0, 31.0), (40.0, 35.0)]
+        await solar_wind.refresh_job()  # no answer: a warning, and the copy stays
+        assert solar_wind._cache[0] == steps
+
     async def test_a_failed_refresh_keeps_the_last_wind(self, monkeypatch):
         now = dt.datetime.now(dt.UTC)
         held = [solar_wind.WindStep(now, -4.0, 500.0, 3.0, 19.0, 17.0)]

@@ -13,7 +13,8 @@ The APScheduler background job fires every CHECK_INTERVAL_MINUTES and runs the
 check cycle (``cycle.py``).  With IMAP configured a second job polls the aurora
 mailbox (``inbox.py``).  Once a day another gives reports made away from any
 subscription their conditions (``backfill.pending_job``), and another reads the
-comets' orbits from JPL (``public/comets.py``).
+comets' orbits from JPL (``public/comets.py``).  A last one reads the solar wind just
+before 00 UTC, when NOAA empties its file of the aurora's power (``factors/solar_wind.py``).
 """
 
 import argparse
@@ -34,6 +35,7 @@ from opennight import backfill, channels, cycle, photos
 from opennight.channels import inbox
 from opennight.config import settings
 from opennight.db import init_db
+from opennight.factors import solar_wind
 from opennight.geocoding import init_cache
 from opennight.private import admin, json_api, member
 from opennight.public import api, comets, grid
@@ -94,6 +96,19 @@ async def lifespan(app: FastAPI):
         misfire_grace_time=None,
         coalesce=True,
         next_run_time=dt.datetime.now(dt.UTC),
+    )
+    # Before NOAA's file of the aurora's power starts anew at 00 UTC.
+    scheduler.add_job(
+        solar_wind.refresh_job,
+        "cron",
+        hour=23,
+        minute=58,
+        timezone="UTC",
+        id="solar_wind",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=None,
     )
     if settings.imap_enabled:
         scheduler.add_job(
