@@ -2743,6 +2743,39 @@ def test_the_map_page_tells_the_time_at_the_place_and_draws_centred_rasters_ther
     assert 'name === "bortle" ? LP_BOUNDS : [[-75, -180.05], [75, 179.95]]' in js
 
 
+def test_the_rest_of_noaas_day_is_a_forecast_on_the_kp_chart_and_in_the_storm_line():
+    """
+    NOAA calls all of the current UTC day "estimated".
+
+    In the evening in the US that is the night to come: it was drawn as measured,
+    and left out of the storm's strongest hours.
+    """
+    js = (common.STATIC_DIR / "dashboard.js").read_text()
+    chart = js[js.index("  function drawKp(") : js.index('  $("kp-about-open")')]
+    storm = js[js.index("  var STORMS") : js.index("  function getJSON(")]
+    seen = _run_node(
+        "function node(tag, a) { return { tag, a, style: {}, kids: [], clientWidth: 400, text: '',"
+        " appendChild(k) { this.kids.push(k); }, addEventListener() {},"
+        " set textContent(t) { this.text = t; this.kids = []; },"
+        " get textContent() { return this.text + this.kids.map(k => k.textContent).join(''); } }; }"
+        "var els = {}, $ = id => els[id] || (els[id] = node()), svg = node,"
+        " el = (tag, cls, text) => { var n = node(tag, {}); n.text = text || ''; return n; },"
+        " document = { createTextNode: t => ({ textContent: t }) };"
+        "Date.now = () => Date.parse('2027-01-02T01:00Z');"
+        + chart
+        + storm
+        + "var steps = [['2027-01-01T21:00Z', 7, 'observed'], ['2027-01-02T00:00Z', 4, 'estimated'],"
+        " ['2027-01-02T03:00Z', 6, 'estimated'], ['2027-01-03T00:00Z', 5, 'predicted']]"
+        " .map(([time, kp, kind]) => ({ time, kp, kind }));"
+        "drawKp({ now: '2027-01-02T01:00Z', steps });"
+        "showStorm({ level: 2, start: '2027-01-01T00:00Z', end: '2027-01-04T00:00Z' }, steps);"
+        "console.log(JSON.stringify([$('kp-chart').kids[0].kids.filter(k => k.tag === 'rect'"
+        " && /^bar/.test(k.a.class)).map(k => k.a.class), $('storm').textContent]));"
+    )
+    assert seen[0] == ["bar", "bar", "bar predicted", "bar predicted"]
+    assert seen[1].endswith(": Kp 6.")
+
+
 def test_the_kp_pop_up_marks_the_row_that_kp_now_is_in():
     page = (common.STATIC_DIR / "index.html").read_text()
     scale = page[page.index('id="kp-scale"') : page.index("</dl>")]

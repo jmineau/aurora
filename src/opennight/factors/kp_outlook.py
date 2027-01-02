@@ -47,7 +47,8 @@ _cache: tuple[list["KpStep"], dt.datetime] | None = None  # (steps, fetched_at)
 class KpStep:
     time: dt.datetime  # start of the 3-hour interval, UTC
     kp: float
-    kind: str  # "observed", "estimated" or "predicted"
+    # "observed", "estimated" (all of the current UTC day, its hours to come too) or "predicted"
+    kind: str
 
 
 def _parse_outlook(data: list) -> list[KpStep]:

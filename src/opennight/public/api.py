@@ -267,7 +267,7 @@ class KpStepOut(BaseModel):
     """Start of the 3-hour interval (UTC)."""
     kp: float
     kind: str
-    """"observed", "estimated" or "predicted"."""
+    """"observed", "estimated" (the current UTC day, its hours to come too) or "predicted"."""
 
 
 class KpOutlookOut(BaseModel):

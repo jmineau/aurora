@@ -449,11 +449,14 @@
     var steps = o.steps;
     if (!steps.length) { box.appendChild(el("p", "hint", "No Kp data.")); return; }
     // Drawn at the width it has, so its text keeps its size.
-    var W = Math.max(box.clientWidth, 150), H = 96, L0 = 18, R0 = 4, T0 = 12, B0 = 18;
+    var W = Math.max(box.clientWidth, 150), H = 114, L0 = 18, R0 = 4, T0 = 30, B0 = 18;
     var pw = W - L0 - R0, ph = H - T0 - B0, bw = pw / steps.length;
     var y = function (kp) { return T0 + ph - Math.min(kp, 9) / 9 * ph; };
     var root = svg("svg", { viewBox: "0 0 " + W + " " + H, role: "img",
       "aria-label": "Bar chart of 3-hourly planetary Kp: the last three days observed and NOAA's forecast" });
+    var title = svg("text", { x: 0, y: 11, "class": "title" });
+    title.textContent = "Kp: last 3 days and forecast";
+    root.appendChild(title);
     [0, 3, 6, 9].forEach(function (k) {
       root.appendChild(svg("line", { x1: L0, x2: W - R0, y1: y(k), y2: y(k), "class": "grid" }));
       var t = svg("text", { x: L0 - 4, y: y(k) + 3, "text-anchor": "end" });
@@ -480,14 +483,15 @@
         }
         lastDay = day;
       }
-      var predicted = s.kind === "predicted";
+      // By the clock: NOAA calls all of the current UTC day "estimated", its hours to come too.
+      var predicted = t0 > new Date(o.now);
       var h = Math.max(T0 + ph - y(s.kp), 1);
       var bar = svg("rect", { x: x + 1, y: T0 + ph - h, width: Math.max(bw - 2, 1), height: h, rx: 1,
         "class": "bar" + (predicted ? " predicted" : "") });
       // Hit target is the full column, wider and taller than the bar.
       var hit = svg("rect", { x: x, y: T0, width: bw, height: ph, "class": "hit" });
       var show = function () {
-        tip.textContent = "Kp " + s.kp.toFixed(1) + " · " + s.kind + " · " +
+        tip.textContent = "Kp " + s.kp.toFixed(1) + " · " + (predicted ? "forecast" : s.kind) + " · " +
           t0.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
         tip.style.left = ((x + bw / 2) / W * 100) + "%";
         tip.style.top = ((T0 + ph - h) / H * 100) + "%";
@@ -749,7 +753,7 @@
     text.appendChild(document.createTextNode((from > now ? " from " + when(from) : "") + " until " + when(to) + "."));
     var best = (steps || []).filter(function (s) {
       var t = new Date(s.time);
-      return s.kind === "predicted" && s.kp >= 4.5 && t.getTime() + 3 * 3600 * 1000 > now && t >= from && t < to;
+      return s.kind !== "observed" && s.kp >= 4.5 && t.getTime() + 3 * 3600 * 1000 > now && t >= from && t < to;
     }).reduce(function (a, b) { return a && a.kp >= b.kp ? a : b; }, null);
     if (best) {
       text.appendChild(document.createTextNode(" Strongest in the 3 hours from " + when(new Date(best.time)) +
