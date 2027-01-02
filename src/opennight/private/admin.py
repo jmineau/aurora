@@ -49,6 +49,7 @@ from opennight.db import (
     AlertLog,
     InReachConversation,
     Observation,
+    PushDevice,
     Recipient,
     Subscription,
     get_db,
@@ -209,6 +210,8 @@ class ChannelOut(BaseModel):
     sending: bool
     """False = collect-only: alerts are logged, not sent."""
     active_subscriptions: int
+    devices: int | None = None
+    """For push, which no subscription names: the phones and browsers it reaches."""
 
 
 class CountsOut(BaseModel):
@@ -254,7 +257,11 @@ class AdminAlertOut(BaseModel):
     delivery_status: str | None
     """One of "sent", "collected" (collect-only) or "failed"; None on a row older than the column."""
     delivery_error: str | None
-    """Why a send failed, with the recipient masked."""
+    """Why a send failed, with the recipient masked.  For an alert that went as a
+    notification and as a mail it names the one that did not go."""
+    push: str | None
+    """The notification that went with it: "shown" once the phone said so, "sent"
+    when only its push service took it, None when none went."""
     visibility_score: float | None
     kp_index: float | None
     ovation_prob: float | None
@@ -468,6 +475,11 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
                 active_subscriptions=sum(
                     1 for s in subs if s.active and s.channel == ch
                 ),
+                devices=db.query(PushDevice)
+                .filter(PushDevice.gone_at.is_(None))
+                .count()
+                if ch == channels.PushNotifier.channel
+                else None,
             )
             for ch, on in enabled.items()
         ],
@@ -504,6 +516,11 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
                 else None,
                 delivery_status=r.delivery_status,
                 delivery_error=r.delivery_error,
+                push="shown"
+                if r.push_shown_at is not None
+                else "sent"
+                if r.push_key is not None
+                else None,
                 visibility_score=r.visibility_score,
                 kp_index=r.kp_index,
                 ovation_prob=r.ovation_prob,

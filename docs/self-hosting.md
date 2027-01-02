@@ -181,7 +181,8 @@ ingress:
   than 86,400 requests a day to get in touch first
   ([usage policy](https://eccc-msc.github.io/open-data/en/usage-policy/)).
 - **SMS costs money** per text and needs Twilio's A2P 10DLC registration in the
-  US. Email is free. inReach messages count against the device owner's plan.
+  US. Email and notifications from the site are free. inReach messages count
+  against the device owner's plan.
 - **The score is uncalibrated** until you collect at least ten sightings and ten
   reports of nothing seen, run
   `docker compose run --rm opennight opennight calibrate` and restart the server. See

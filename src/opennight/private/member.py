@@ -17,6 +17,11 @@ The member page: a subscriber signs in with a mailed code and changes their own 
     POST  /api/member/email/confirm        the new address agrees: change it
     POST  /api/member/email/undo           the old address takes the change back
     POST  /api/member/unsubscribe/{token}  the link in an alert email: turn that member's alerts off
+    POST  /api/member/push                 show my alerts on this phone or browser; also GET
+    DELETE /api/member/push/{id}           stop showing them on one device
+    POST  /api/member/push/test            send my devices a test notification
+    POST  /api/member/push/shown/{key}     a phone says it showed a notification
+    POST  /api/member/push/answer/{key}    saw it or not, from a notification
 
 **Off by default.**  With ``PUBLIC_BASE_URL`` unset every route here answers 404.
 
@@ -32,8 +37,10 @@ address).  ``unguarded`` needs none: the page itself, which
 holds no data, the code request, which holds none either (it says when no
 alerts go to an address, a few times a day), the
 sign-in, which needs the code, the confirmation and the undo of an email
-change, which need the token mailed to the new and to the old address, and the
-link in an alert email, whose token can only stop the alerts.
+change, which need the token mailed to the new and to the old address, the
+link in an alert email, whose token can only stop the alerts, and the two
+routes a notification's one-time key opens: its phone says it was shown, and
+its member says whether they saw the aurora, as a "Y" or "N" by text does.
 """
 
 from __future__ import annotations
@@ -45,7 +52,7 @@ import logging
 import secrets
 import time
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 from zoneinfo import ZoneInfo
 
 from fastapi import (
@@ -75,10 +82,12 @@ from starlette.requests import ClientDisconnect
 
 from opennight import channels, lattice, messages, observations, photos
 from opennight.channels.email import normalize_address
+from opennight.channels.push import is_push_service
 from opennight.config import settings
 from opennight.db import (
     AlertLog,
     Observation,
+    PushDevice,
     ReachSite,
     Recipient,
     Subscription,
@@ -176,6 +185,13 @@ _MAX_PLACES = 5
 _LAST_SITES = 5
 # How long after its alert a report at the alert's site may be: that night.
 _ALERT_NIGHT = dt.timedelta(hours=12)
+# Phones and browsers one member's notifications go to.
+_MAX_DEVICES = 10
+# Shared by all members: a test is one request to a push service per device.
+_push_test_budget = Budget(per_minute=10, per_day=200)
+# The two routes a notification's key opens, for every phone together.
+_shown_budget = Budget(per_minute=120, per_day=5000)
+_answer_budget = Budget(per_minute=30, per_day=1000)
 
 
 def reset() -> None:
@@ -186,6 +202,8 @@ def reset() -> None:
     _link_budget._calls.clear()
     _no_alerts_budget._calls.clear()
     _place_budget._calls.clear()
+    for budget in (_push_test_budget, _shown_budget, _answer_budget):
+        budget._calls.clear()
 
 
 # ── Who is asking ─────────────────────────────────────────────────────────────
@@ -309,6 +327,8 @@ class SubscriptionOut(BaseModel):
     max_drive_minutes: int | None
     sighting_km: int | None
     active: bool
+    notify: bool
+    """"Notify my phone": its alerts also go to my devices, when I have one."""
     score: float | None
     """The last check's score there; None when that was over an hour ago."""
 
@@ -431,6 +451,8 @@ class MemberOut(BaseModel):
     """Where the member's "worth the drive" alerts of the last 7 days sent them, newest first."""
     photos: bool
     """Whether this server keeps photos: the report form then takes one."""
+    push_key: str | None = None
+    """The key a browser needs to turn notifications on; None when this server sends none."""
     is_admin: bool = False
     """True for the member ADMIN_EMAIL names: the page then links to /admin."""
 
@@ -446,6 +468,8 @@ class SubscriptionPatch(BaseModel):
     sighting_km: int | None = Field(default=None, ge=0, le=500)
     """Also alert when someone sees the aurora this near; null or 0 turns it off."""
     active: bool = True
+    notify: bool = True
+    """Also show this place's alerts on my devices."""
 
     @field_validator("max_drive_minutes", "sighting_km")
     @classmethod
@@ -470,6 +494,43 @@ class TokenOut(BaseModel):
     token: str
 
 
+class PushKeysIn(BaseModel):
+    p256dh: str = Field(min_length=1, max_length=200)
+    auth: str = Field(min_length=1, max_length=100)
+
+
+class DeviceIn(BaseModel):
+    """What the browser's push service gave the page: a ``PushSubscription`` as JSON."""
+
+    endpoint: str = Field(min_length=1, max_length=2000)
+    keys: PushKeysIn
+
+
+class DeviceOut(BaseModel):
+    id: int
+    label: str
+    """Such as "Chrome on Android", from the browser that registered it."""
+    created_at: dt.datetime
+    last_sent_at: dt.datetime | None
+    """UTC, with its offset: when a push service last took a notification for it."""
+    gone: bool
+    """Its push service no longer knows it: notifications must be turned on again there."""
+
+
+class DevicesOut(BaseModel):
+    devices: list[DeviceOut]
+    this: int | None = None
+    """The device the request registered."""
+
+
+class PushAnswerIn(BaseModel):
+    saw_aurora: bool
+
+
+# As long as db.new_token() makes them, with room to spare.
+PushKey = Annotated[str, PathParam(min_length=1, max_length=100)]
+
+
 def _subscription_out(db: Session, sub: Subscription) -> SubscriptionOut:
     last = (
         db.query(AlertLog)
@@ -491,6 +552,7 @@ def _subscription_out(db: Session, sub: Subscription) -> SubscriptionOut:
         max_drive_minutes=sub.max_drive_minutes,
         sighting_km=sub.sighting_km,
         active=bool(sub.active),
+        notify=sub.notify is not False,
     )
 
 
@@ -516,6 +578,7 @@ def _member_out(db: Session, member: Recipient) -> MemberOut:
             for alert, site in _site_alerts(db, member).limit(_LAST_SITES)
         ],
         photos=bool(settings.photo_dir),
+        push_key=settings.vapid_public_key or None,
         is_admin=admin.is_admin_member(member),
     )
 
@@ -985,6 +1048,82 @@ def unsubscribe(token: str, db: Session = Depends(get_db)):
         _turn_off(db, Recipient.id == who)
         # The only record of why this member's alerts stopped.
         log.info("Recipient %s stopped their alerts with the link in an email.", who)
+
+
+def _notified_alert(db: Session, key: str) -> AlertLog | None:
+    """
+    Return the alert whose notification carried *key*, while an answer still counts.
+
+    As long as a "Y" or "N" to the alert would (observations._REPLY_WINDOW),
+    and not for a closed account.
+    """
+    return (
+        db.query(AlertLog)
+        .join(Subscription, AlertLog.subscription_id == Subscription.id)
+        .join(Recipient, Subscription.recipient_id == Recipient.id)
+        .filter(
+            AlertLog.push_key == key,
+            AlertLog.alerted.is_(True),
+            AlertLog.checked_at >= utcnow() - observations._REPLY_WINDOW,
+            Recipient.barred_at.is_(None),
+        )
+        .first()
+    )
+
+
+@unguarded.post(
+    "/api/member/push/shown/{key}",
+    status_code=204,
+    tags=["member"],
+    summary="A phone says it showed the notification with this key.",
+    dependencies=[Depends(_no_store)],
+)
+def push_shown(key: PushKey, db: Session = Depends(get_db)):
+    """
+    Mark the alert's notification as shown, for the admin page.
+
+    Open, because the page's service worker sends it and cannot read the
+    sign-in.  The key came in the notification itself and marks only that
+    one; the answer is the same for a key nobody has.
+    """
+    wait = _shown_budget.take()
+    if wait is not None:
+        raise too_many(wait, "notifications")
+    alert = db.query(AlertLog).filter(AlertLog.push_key == key).first()
+    # A key nobody has costs one indexed read and writes nothing.
+    if alert is not None and alert.push_shown_at is None:
+        alert.push_shown_at = utcnow()
+        db.commit()
+
+
+@unguarded.post(
+    "/api/member/push/answer/{key}",
+    status_code=204,
+    tags=["member"],
+    summary="Saw the aurora or not, answered from the notification with this key.",
+    dependencies=[Depends(_no_store)],
+)
+def push_answer(key: PushKey, req: PushAnswerIn, db: Session = Depends(get_db)):
+    """
+    Store the answer as a "Y" or "N" to that alert is stored.
+
+    Open, as a reply by text is: the key came in the notification, answers
+    that one alert and nothing else, and stops working when a reply would.
+    The answer is the same for a key nobody has and for one too old.
+    """
+    wait = _answer_budget.take()
+    if wait is not None:
+        raise too_many(wait, "answers")
+    alert = _notified_alert(db, key)
+    if alert is not None and alert.subscription is not None:
+        observations.record_observation(
+            db,
+            saw_aurora=req.saw_aurora,
+            recipient=alert.subscription.recipient,
+            source="push_reply",
+            link="reply",
+            alert=alert,
+        )
 
 
 # ── Signed in ─────────────────────────────────────────────────────────────────
@@ -1614,6 +1753,191 @@ def report_observation(
             "what you saw.",
         ) from None
     response.headers["Location"] = f"/api/member/observations/{obs.id}"
+
+
+# ── Notifications from the site ───────────────────────────────────────────────
+
+
+def _device_label(user_agent: str) -> str:
+    """'Chrome on Android' from a User-Agent: enough to tell a member's devices apart."""
+    # In this order: Edge also says Chrome, and every one of them says Safari.
+    browser = next(
+        (
+            name
+            for mark, name in (
+                ("Edg", "Edge"),
+                ("Firefox", "Firefox"),
+                ("FxiOS", "Firefox"),
+                ("Chrome", "Chrome"),
+                ("CriOS", "Chrome"),
+                ("Safari", "Safari"),
+            )
+            if mark in user_agent
+        ),
+        "Browser",
+    )
+    system = next(
+        (
+            name
+            for mark, name in (
+                ("Android", "Android"),
+                ("iPhone", "iPhone"),
+                ("iPad", "iPad"),
+                ("Windows", "Windows"),
+                ("Mac OS X", "Mac"),
+                ("Linux", "Linux"),
+            )
+            if mark in user_agent
+        ),
+        None,
+    )
+    return f"{browser} on {system}" if system else browser
+
+
+def _devices_out(db: Session, member: Recipient, this: int | None = None) -> DevicesOut:
+    mine = db.query(PushDevice).filter(PushDevice.recipient_id == member.id)
+    return DevicesOut(
+        devices=[
+            DeviceOut(
+                id=d.id,
+                label=d.label,
+                created_at=d.created_at.replace(tzinfo=dt.UTC),
+                last_sent_at=d.last_sent_at and d.last_sent_at.replace(tzinfo=dt.UTC),
+                gone=d.gone_at is not None,
+            )
+            for d in mine.order_by(PushDevice.id)
+        ],
+        this=this,
+    )
+
+
+def _push_notifier() -> channels.PushNotifier:
+    """Return the notifier, or refuse when this server has no keys to sign with."""
+    notifier = channels.get_notifier(channels.PushNotifier.channel)
+    if not notifier.enabled:
+        raise HTTPException(
+            status_code=409, detail="This server does not send notifications."
+        )
+    return cast(channels.PushNotifier, notifier)
+
+
+@router.get(
+    "/push",
+    response_model=DevicesOut,
+    summary="The phones and browsers my notifications go to.",
+)
+def devices(member: Recipient = Depends(require_member), db: Session = Depends(get_db)):
+    return _devices_out(db, member)
+
+
+@router.post(
+    "/push",
+    response_model=DevicesOut,
+    summary="Show my alerts on this phone or browser.",
+)
+def add_device(
+    req: DeviceIn,
+    request: Request,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Keep the address the browser's push service gave the page.
+
+    The page sends it again at each visit, so the same address is one device,
+    whoever was signed in on that browser before.
+    """
+    _push_notifier()
+    if not is_push_service(req.endpoint):
+        # This server will POST to it: only a browser's push service will do.
+        raise HTTPException(
+            status_code=422,
+            detail="This browser's notification service is not one this server "
+            "sends to. Chrome, Edge, Firefox and Safari work.",
+        )
+    device = db.query(PushDevice).filter(PushDevice.endpoint == req.endpoint).first()
+    if device is None:
+        mine = db.query(PushDevice).filter(PushDevice.recipient_id == member.id)
+        if mine.count() >= _MAX_DEVICES:
+            raise HTTPException(
+                status_code=409,
+                detail=f"A page holds {_MAX_DEVICES} devices. Remove one to add another.",
+            )
+        device = PushDevice(endpoint=req.endpoint)
+        db.add(device)
+    device.recipient_id, device.gone_at = member.id, None
+    device.p256dh, device.auth = req.keys.p256dh, req.keys.auth
+    device.label = _device_label(request.headers.get("user-agent", ""))
+    try:
+        db.commit()
+    except IntegrityError:
+        # Two tabs of one browser registered the same address at once.
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail="This device was just added. Reload the page."
+        ) from None
+    return _devices_out(db, member, device.id)
+
+
+@router.delete(
+    "/push/{device_id}",
+    response_model=DevicesOut,
+    summary="Stop showing my alerts on one device.",
+)
+def remove_device(
+    device_id: RowId,
+    member: Recipient = Depends(require_member),
+    db: Session = Depends(get_db),
+):
+    # The same for an id that does not exist and someone else's.
+    removed = (
+        db.query(PushDevice)
+        .filter(PushDevice.id == device_id, PushDevice.recipient_id == member.id)
+        .delete()
+    )
+    if not removed:
+        raise HTTPException(status_code=404, detail="No such device.")
+    db.commit()
+    return _devices_out(db, member)
+
+
+@router.post(
+    "/push/test",
+    response_model=MailedOut,
+    summary="Send a test notification to my devices.",
+)
+def send_test(
+    member: Recipient = Depends(require_member), db: Session = Depends(get_db)
+):
+    """Not an alert: it starts no cooldown, logs no snapshot and asks nothing."""
+    notifier = _push_notifier()
+    wait = _push_test_budget.take()
+    if wait is not None:
+        raise too_many(wait, "test notifications")
+    address = member.address
+    # Nothing was written, and the read ends here: the send takes its own session.
+    db.rollback()
+    try:
+        # Not an alert, so it does not go through deliver(), like the member mails.
+        took = notifier.push(
+            address,
+            {"title": messages.TEST_SUBJECT, "body": messages.PUSH_TEST_MESSAGE},
+        )
+    except Exception as exc:
+        log.warning(
+            "A test notification for %s was not sent: %s",
+            channels.mask_recipient(address),
+            str(exc).replace(address, channels.mask_recipient(address)),
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="No device took the test. Turn notifications on again on the "
+            "phone, then try once more.",
+        ) from exc
+    return MailedOut(
+        detail=f"Sent to {took} device{'' if took == 1 else 's'}. "
+        "It should show within a minute."
+    )
 
 
 @router.post(

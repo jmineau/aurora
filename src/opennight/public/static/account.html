@@ -47,7 +47,12 @@
   <section id="confirm" hidden>
     <h2 id="confirm-title"></h2>
     <p id="confirm-text"></p>
-    <button type="button" class="btn main" id="confirm-yes"></button>
+    <div class="actions">
+      <button type="button" class="btn main" id="confirm-yes"></button>
+      <!-- Only for the answer to an alert's notification (#alert=). -->
+      <button type="button" class="btn" id="confirm-no" hidden>Looked, didn't see it</button>
+      <button type="button" class="btn" id="confirm-skip" hidden>Didn't look</button>
+    </div>
   </section>
   <section id="account" hidden>
     <div class="page-head">
@@ -59,6 +64,17 @@
       <input id="place-name" type="text" data-places required maxlength="200" autocomplete="off" aria-label="Add a place: a town, coordinates or a plus code" placeholder="Add a town or 41.92,-112.71">
       <button type="submit" class="btn">Add</button>
     </form>
+    <!-- Shown when this server sends notifications (its key is in /api/member/me). -->
+    <div class="push" id="push" hidden>
+      <h2>Notifications</h2>
+      <p class="fine">An alert for a place with "Notify my phone" ticked shows on each device below. It still comes by email too.</p>
+      <p class="fine" id="push-note"></p>
+      <div class="actions">
+        <button type="button" class="btn main" id="push-on" hidden>Turn on notifications</button>
+        <button type="button" class="btn" id="push-test" hidden>Send me a test</button>
+      </div>
+      <ul class="devices" id="push-devices"></ul>
+    </div>
     <div class="who">
       <p class="fine" id="signed" hidden>Signed in as <b id="who"></b></p>
       <button type="button" class="linklike" id="pause">Pause all alerts</button>

@@ -22,7 +22,8 @@ Describe how things are now. History belongs in git, and each fact in one place.
 
 A server for the night sky that anyone can host: an aurora map with alerts, meteor
 showers and a sky chart. The aurora is its core: it alerts subscribers when the
-chance of *seeing* it at their location is good, by SMS, email or Garmin inReach.
+chance of *seeing* it at their location is good, by SMS, email, Garmin inReach
+or a notification from the site.
 Other tools surface raw Kp or the OVATION probability; this one combines OVATION
 with what decides whether a person on the ground can see it: clouds, aerosol,
 moon, light pollution, terrain and elevation.
@@ -94,7 +95,7 @@ factor. The formulas are in [scoring-model.md](docs/scoring-model.md).
 
 ```
 src/opennight/
-  cli.py             the opennight command: serve, calibrate, import, photos; each imports its own module
+  cli.py             the opennight command: serve, calibrate, import, photos, push-keys; each imports its own module
   main.py            FastAPI app: the routers, the background jobs, /health
   cycle.py           the check cycle: score every subscription, who is alerted, send, log
   checker.py         AuroraChecker: check() fetches the factors, assemble() scores fetched ones (no I/O)
@@ -122,6 +123,7 @@ src/opennight/
     sms.py           SMS notifier, Twilio wrapper, webhook signature check, STOP/START
     email.py         SMTP notifier
     inreach.py       Garmin inReach notifier
+    push.py          notifications from the site (web push) to a member's devices; the key pair (opennight push-keys)
     inbox.py         IMAP poller: inReach pairing, email and inReach replies
   public/            what strangers may see; nothing in here imports the database or private/
     api.py           /api/public/*, the dashboard page and the gallery
@@ -134,7 +136,8 @@ src/opennight/
     cameras.py       links to other people's live sky cameras near a point where it is night (pure)
     limiting_magnitude.py  the faintest star at the zenith, from sky glow, moonlight and twilight: for meteors.py, sky.py and comets.py (pure)
     common.py        what every page shares: security policy, static folder, Budget
-    static/          every page: plain HTML, JS and CSS, no build step; nav.js is the header's links and what else every page shares
+    static/          every page: plain HTML, JS and CSS, no build step; nav.js is the header's links and what else every page shares;
+                     sw.js is the service worker that shows notifications
   private/           the pages and the API that read or write subscribers' data: behind a sign-in, the admin password or a signed webhook
     json_api.py      the private JSON API, /docs, and the Twilio webhook
     admin.py         /admin: the overview, the calibration so far, inviting a person, and pairing and testing an inReach; the admin password or the admin's member sign-in
@@ -255,10 +258,33 @@ in its own module implementing `base.Notifier`, added to `_REGISTRY` in
 way to accept its replies. No Twilio, Garmin or phone-number assumption anywhere
 else.
 
+- **`push` is the one channel no subscription names.** A member stays an
+  email `Recipient`, and the phones and browsers they turned notifications on
+  for are `PushDevice` rows. For a place of such a member with
+  `Subscription.notify` on, `cycle._send_alert` delivers `push` and then
+  `email`, and the alert is sent if either went: `delivery_status` is the
+  better of the two and `delivery_error` names the one that failed. Cooldown,
+  cap and `alerted` are as for any alert. `AlertLog.push_key` is the one-time
+  key the notification carried, set when a push service took it, and
+  `push_shown_at` when the phone said it showed it. `/subscribe` refuses the
+  channel.
+- **A device's address is a URL this server POSTs to**, so only the push
+  services of the browsers are kept (`push.is_push_service`): anything else
+  could name a machine on the host's own network. Never log or return an
+  address or its keys.
+- **Never send to a push service from tests.** The library has its own HTTP
+  client, which `conftest.py` replaces with one that fails; a test gives
+  `PushNotifier` its own `post`.
+
 - A channel without credentials is **collect-only**: it logs what it would have
   sent, and snapshots are still logged.
 - Every channel gets the same text from `messages.py`: at most 160 characters,
   the characters common to ASCII and GSM-7, always ending with the Y/N prompt.
+  The one exception is a notification (`messages.format_notification`): the
+  same line without its first words, which the phone shows as the title, and
+  ending "Saw it? Answer yes or no.", because nobody can reply to one. Its
+  answers are the two buttons of `static/sw.js` and the three of the page a
+  tap opens; "Didn't look" stores nothing, so it never becomes a label.
   With the member page on, an email adds a line under it with the link that stops the emails,
   and the `List-Unsubscribe` headers. It makes both from the `stop_url` that
   `cycle._stop_url` passes through `deliver`; other channels ignore it.
@@ -271,7 +297,9 @@ else.
   (`admin.send_inreach_test`, `messages.TEST_MESSAGE`): it calls the inReach
   notifier itself, only when inReach is configured, has no Y/N prompt, and
   starts no cooldown and logs no snapshot. It has its own `Budget`, because
-  each one costs the device's owner a message.
+  each one costs the device's owner a message. A member's own test of their
+  devices (`member.send_test`, `PushNotifier.push`) is the same kind: no
+  key in it, so the phone shows no buttons and reports nothing.
 - `deliver()` never raises. It logs an error and posts a notice to `NTFY_URL`,
   and the log line, the notice and the `Delivery` it returns all have the
   recipient masked. What became of the send goes on the snapshot the alert was
@@ -336,10 +364,15 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   (`_no_alerts_budget`), `POST /api/member/signin`, which checks the mailed
   code itself,
   `POST /api/member/email/confirm` and `/undo`, which check the token mailed
-  to the new or the old address themselves, and
+  to the new or the old address themselves,
   `POST /api/member/unsubscribe/{token}`, whose token
   (`Recipient.unsubscribe_token`, in every alert email) can only turn that
-  recipient's alerts off; it answers the same for a token nobody has. A test lists the only unguarded
+  recipient's alerts off; it answers the same for a token nobody has, and
+  `POST /api/member/push/shown/{key}` and `/answer/{key}`, whose key
+  (`AlertLog.push_key`, in one alert's notification) can only mark that alert
+  as shown and answer it as a Y/N reply does, for as long as a reply counts;
+  both answer the same for a key nobody has and take from a `Budget`. The
+  service worker sends them, and it cannot read the sign-in. A test lists the only unguarded
   routes by name: a new one on `member.unguarded` is added there on purpose.
   `json_api.unguarded` is for the Twilio webhook alone, which checks its signature.
 - **The member routes** (`member.py`) are 404 unless `PUBLIC_BASE_URL` is set.
@@ -365,8 +398,9 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   member may go into that file.
 - **A closed account** (`Recipient.barred_at`, set by `opennight photos bar`) gets
   nothing: the check cycle skips its subscriptions, `require_member` refuses
-  its token, `request_code` mails it no code and the mailbox poller reads no
-  reply from its address. A new way to get alerts or a token must check it too.
+  its token, `request_code` mails it no code, the mailbox poller reads no
+  reply from its address and a notification's key answers nothing. A new way
+  to get alerts or a token must check it too.
 - **A place a member removed stays as a row** (`Subscription.removed_at`,
   with `active` off), so its snapshots and reports keep their place and its
   id is never given to another place. Whatever lists a person's places or
@@ -421,6 +455,10 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   request needs a cache, a `Budget` or both.
 - Every page runs under `public.common.CONTENT_SECURITY_POLICY`: no inline script,
   style or event handler, and a new external host must be added to the policy.
+- **The service worker is `/static/sw.js`**, served with
+  `Service-Worker-Allowed: /` so that it covers the pages at `/` without a
+  route, or a tunnel path, of its own. It must never handle `fetch`: it only
+  shows pushes and takes their answers, so a page loads as it does without it.
 - Build the DOM with `textContent`, never `innerHTML`: inReach messages and place
   names are untrusted.
 - **The sky chart has one formula in two places**: `sky.altaz` and

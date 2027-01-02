@@ -16,6 +16,7 @@ from opennight import cli
         ("import", "opennight.backfill.main", ["--pending"]),
         ("photos", "opennight.photos.main", ["bar", "a@example.com"]),
         ("photos", "opennight.photos.main", ["--help"]),
+        ("push-keys", "opennight.channels.push.main", []),
     ],
 )
 def test_a_command_gets_the_arguments_after_it(monkeypatch, command, target, args):

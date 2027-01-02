@@ -1,5 +1,5 @@
 """
-The ``opennight`` command: ``serve``, ``calibrate``, ``import`` and ``photos``.
+The ``opennight`` command: ``serve``, ``calibrate``, ``import``, ``photos`` and ``push-keys``.
 
 Each job has its own module and parser.  Only the one asked for is imported, so
 ``opennight --help`` is quick and the other commands never load the server.
@@ -24,6 +24,10 @@ COMMANDS = {
     "photos": (
         "opennight.photos:main",
         "list the public photos, take one down, or bar or allow an address",
+    ),
+    "push-keys": (
+        "opennight.channels.push:main",
+        "print a new key pair for notifications from the site",
     ),
 }
 

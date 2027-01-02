@@ -37,7 +37,8 @@ who get email alerts manage them, and a gallery of the photos they share.
 Alerts are for the aurora; there are none for meteor showers yet. There is no
 public sign-up yet either: the host adds each person. Alerts go out by
 **email** (SMTP), by **SMS** (Twilio) or to a **Garmin inReach** satellite
-messenger, for trips out of cell range. With a drive limit set, an alert can
+messenger, for trips out of cell range. Someone who gets the email can also
+turn on notifications from the site on their phone. With a drive limit set, an alert can
 name a clearer place within that drive when home is cloudy. Every alert is one
 short line that fits a single SMS or inReach message:
 
@@ -106,7 +107,7 @@ uv run opennight serve
 
 To run it as a service, see the
 [Raspberry Pi guide](https://docs.opennight.app/deploy-raspberry-pi.html).
-Each channel (email, SMS, inReach) switches on when its lines in `.env` are
+Each channel (email, SMS, inReach, notifications) switches on when its lines in `.env` are
 filled in: see [Channels](https://docs.opennight.app/channels.html) and
 [Configuration](https://docs.opennight.app/configuration.html).
 

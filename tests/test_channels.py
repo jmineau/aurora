@@ -19,7 +19,7 @@ TOKEN = "Zx9_kQ2-ab7LmN4pR8sT1uV"  # synthetic reply-link token
 
 class TestRegistry:
     def test_channels(self):
-        assert channels.CHANNELS == ("sms", "inreach", "email")
+        assert channels.CHANNELS == ("sms", "inreach", "email", "push")
         assert channels.DEFAULT_CHANNEL == "sms"
 
     def test_get_notifier_dispatches_by_channel(self):
@@ -37,6 +37,7 @@ class TestRegistry:
             "sms": True,
             "inreach": False,
             "email": False,
+            "push": False,
         }
 
     def test_sms_send_wraps_send_sms(self, monkeypatch):
@@ -257,7 +258,7 @@ async def test_failed_send_still_logs_snapshot_and_starts_cooldown(
 
     attempts = []
 
-    async def _fail(s, d, pick=None, seen_km=None, stop_url=None):
+    async def _fail(s, d, pick=None, seen_km=None, stop_url=None, notify=False):
         attempts.append(s.recipient)
         return channels.Delivery(ok=False, error="boom")
 

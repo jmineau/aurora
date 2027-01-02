@@ -17,7 +17,11 @@ owns these things about its channel:
 Adding a channel means writing one class with those members in its own module
 (``sms.py``, ``inreach.py``, ``email.py``) and adding it to ``_REGISTRY``;
 the call site, the ``Subscription`` model, ``/subscribe`` and ``/health`` pick it
-up from there.  Only email uses ``subject`` and ``stop_url``.
+up from there.  Only email uses ``stop_url``; email and ``push`` use ``subject``.
+
+``push.py`` (notifications from the site) is the one channel no subscription
+names: its devices belong to an email member, and the check loop sends an
+alert for that member's place to them first and then as the email.
 
 Failures: ``deliver()`` never raises.  It logs at ERROR and, if ``NTFY_URL`` is
 set, POSTs a one-line notice there, so a broken channel is noticed without a
@@ -38,6 +42,7 @@ import httpx
 from opennight.channels.base import Notifier, NotifierError
 from opennight.channels.email import EmailNotifier
 from opennight.channels.inreach import InReachNotifier, extract_token, normalize_token
+from opennight.channels.push import PushNotifier
 from opennight.channels.sms import TwilioSmsNotifier
 from opennight.config import settings
 from opennight.messages import NAME
@@ -50,6 +55,7 @@ __all__ = [
     "InReachNotifier",
     "Notifier",
     "NotifierError",
+    "PushNotifier",
     "TwilioSmsNotifier",
     "deliver",
     "enabled_channels",
@@ -86,7 +92,8 @@ def mask_recipient(recipient: str) -> str:
 # ── Registry ──────────────────────────────────────────────────────────────────
 
 _REGISTRY: dict[str, Notifier] = {
-    n.channel: n for n in (TwilioSmsNotifier(), InReachNotifier(), EmailNotifier())
+    n.channel: n
+    for n in (TwilioSmsNotifier(), InReachNotifier(), EmailNotifier(), PushNotifier())
 }
 CHANNELS: tuple[str, ...] = tuple(_REGISTRY)
 DEFAULT_CHANNEL = TwilioSmsNotifier.channel
@@ -121,6 +128,8 @@ class Delivery:
     ok: bool
     message_id: str | None = None
     error: str | None = None
+    push_key: str | None = None
+    """The one-time key of the notification that went with an email alert (cycle.py)."""
 
     @property
     def status(self) -> str:

@@ -29,6 +29,14 @@ still have gone out, so look before sending anything by hand. Its place still
 waits out the [cooldown](alerts.md#how-often-you-hear-from-it). An alert from before this column
 existed shows no state.
 
+An alert for a member with
+[notifications](channels.md#notifications-from-the-site) on goes to their
+phones and as an email. It is "sent" when either went, and the reason beside
+it names the one that did not ("notification: …" or "email: …"). "notification
+sent" means a push service took it; "notification shown" means the phone said
+it showed it. The channel table's `push` row counts the devices that get
+notifications.
+
 ## Calibration
 
 The section shows how far the labels have come and what they say about the
@@ -158,7 +166,9 @@ password.
 that was mailed, `POST /api/member/email/confirm` and `/undo` need the token
 mailed to the new or the old address of an email change,
 `/api/member/unsubscribe/<token>` needs the token from an alert email and can
-only turn alerts off, and everything else
+only turn alerts off, `/api/member/push/shown/<key>` and
+`/api/member/push/answer/<key>` need the one-time key a notification carried
+and can only mark that alert as shown and answer it, and everything else
 needs a subscriber's own sign-in token and shows only that subscriber's places
 ([how it works](service-design.md#member-sign-in)).
 

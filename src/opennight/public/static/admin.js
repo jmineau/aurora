@@ -60,6 +60,11 @@
     var box = el("span");
     box.appendChild(pill(r.delivery_status === "collected" ? "collect-only" : r.delivery_status,
       kinds[r.delivery_status] || "off"));
+    // The notification that went with a mail: "shown" is the phone's own word for it.
+    if (r.push) {
+      box.appendChild(document.createTextNode(" "));
+      box.appendChild(pill("notification " + r.push, r.push === "shown" ? "good" : "off"));
+    }
     if (r.delivery_error) box.appendChild(document.createTextNode(" " + r.delivery_error));
     return box;
   }
@@ -147,7 +152,8 @@
     table($("channels"), [
       { label: "Channel", get: function (r) { return r.channel; } },
       { label: "Status", get: function (r) { return r.sending ? pill("sending", "good") : pill("collect-only", "warn"); } },
-      { label: "Active subscriptions", cls: "num", get: function (r) { return String(r.active_subscriptions); } }
+      // No subscription names "push": its row counts the phones it reaches.
+      { label: "Active subscriptions", cls: "num", get: function (r) { return r.devices === null ? String(r.active_subscriptions) : r.devices + (r.devices === 1 ? " device" : " devices"); } }
     ], d.channels, "No channels.");
 
     table($("subscriptions"), [

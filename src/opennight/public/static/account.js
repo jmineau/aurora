@@ -5,6 +5,8 @@
    /account#undo=<token> the one mailed to the old address afterwards: each
    shows a button, and only the button changes the address.  /account#stop=<token>
    is in every alert email, and its button turns the alerts to that address off.
+   /account#alert=<key> is what a tap on an alert's notification opens (sw.js): three
+   buttons, of which "Saw it" and "Looked, didn't see it" answer that alert.
    Everything is inserted with textContent (place names and notes are untrusted text). */
 (function () {
   "use strict";
@@ -122,6 +124,10 @@
     var active = el("input");
     active.type = "checkbox";
     active.checked = sub.active;
+    // Only where this server sends notifications; it says nothing of whether a device has them.
+    var notify = el("input");
+    notify.type = "checkbox";
+    notify.checked = sub.notify;
     // `s` is the place as the server has it, not what is being changed.
     function brief(s) {
       now.textContent = !s.active ? "alerts off" :
@@ -131,6 +137,7 @@
     form.appendChild(threshold.row);
     form.appendChild(drive.row);
     form.appendChild(seen.row);
+    if (pushKey) form.appendChild(field("Notify my phone", notify)).className = "check";
     var foot = form.appendChild(el("div", "actions"));
     foot.appendChild(field("Alerts on", active)).className = "check";
     var save = el("button", "btn", "Save");
@@ -156,7 +163,8 @@
         threshold: threshold.value(),
         max_drive_minutes: drive.value(),
         sighting_km: seen.value() && Math.round(seen.value()),
-        active: active.checked
+        active: active.checked,
+        notify: pushKey ? notify.checked : undefined
       }).then(function (s) { brief(s); if (save.className === "btn") seen.set(s.sighting_km || 0); say("Saved " + sub.address + "."); })
         .catch(function (e) { save.className = "btn main"; fail(e); });
     });
@@ -239,6 +247,7 @@
   function forget() {
     spots = [];
     places = [];
+    thisDevice = null;
     if (map) { dots.clearLayers(); rings.clearLayers(); map.closePopup(); }
     $("places-map").hidden = $("dot-key").hidden = true;
   }
@@ -331,6 +340,7 @@
     show(true);
     $("who").textContent = me.address;
     $("admin-link").hidden = !me.is_admin;
+    pushKey = me.push_key || null;  // before the places: each has a switch for it
     var list = $("places");
     list.textContent = "";
     if (!me.subscriptions.length) list.appendChild(el("p", "empty", "You have no places yet. Add one to get alerts for it."));
@@ -341,6 +351,86 @@
     elsewhere();
     $("report-photo-row").hidden = !me.photos;
   }
+
+  // Notifications on this phone or browser, which sw.js shows.  `pushKey` is the
+  // server's public key; without one the server sends none and the section stays hidden.
+  var pushKey = null;
+  var thisDevice = null;  // this browser's row in the list, once the server has said which
+  var able = false;       // whether this browser can show notifications at all
+  // The key as pushManager.subscribe takes it: bytes, from base64url.
+  function bytes(b64) {
+    var raw = atob(b64.replace(/-/g, "+").replace(/_/g, "/")), out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  // What this browser has from its push service, if notifications are on here.
+  function subscribed() {
+    return navigator.serviceWorker.getRegistration().then(function (reg) {
+      return reg ? reg.pushManager.getSubscription() : null;
+    });
+  }
+  function devices(d) {
+    if (d.this) thisDevice = d.this;
+    var here = d.devices.some(function (dev) { return dev.id === thisDevice && !dev.gone; });
+    $("push-on").hidden = here || !able;
+    $("push-test").hidden = !d.devices.some(function (dev) { return !dev.gone; });
+    var list = $("push-devices");
+    list.textContent = "";
+    d.devices.forEach(function (dev) {
+      var row = list.appendChild(el("li"));
+      row.appendChild(el("span", "", (dev.label || "A device") + (dev.id === thisDevice ? " (this one)" : "") +
+        (dev.gone ? ": stopped. Remove it, then turn notifications on again there." : "")));
+      var remove = row.appendChild(el("button", "linklike", "Remove"));
+      remove.type = "button";
+      remove.addEventListener("click", function () {
+        remove.disabled = true;
+        // This browser's own: give the address back too, or the next visit would add it again.
+        (dev.id === thisDevice ? subscribed().then(function (sub) { return sub && sub.unsubscribe(); }) : Promise.resolve())
+          .then(function () { return api("DELETE", "/api/member/push/" + dev.id); })
+          .then(function (left) {
+            if (dev.id === thisDevice) thisDevice = null;
+            devices(left);
+            say("Removed " + (dev.label || "the device") + ". It gets no more notifications.");
+          }).catch(function (e) { remove.disabled = false; fail(e); });
+      });
+    });
+  }
+  function notifications() {
+    $("push").hidden = !pushKey;
+    if (!pushKey) return;
+    var asked = token;
+    able = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+    // An iPhone has notifications only for the app on the Home Screen, not for a tab
+    // (an iPad says it is a Mac, with a touch screen).
+    $("push-note").textContent = able ? ""
+      : /iPhone|iPad/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent) ? "On an iPhone or iPad, first add OpenNight to the Home Screen (the Share button, then \"Add to Home Screen\") and open it from there. This page can then turn notifications on."
+      : "This browser cannot show notifications.";
+    // On here already: tell the server again, as the browser may have a new address.
+    (able ? subscribed() : Promise.resolve(null)).then(function (sub) {
+      return sub ? api("POST", "/api/member/push", sub.toJSON()) : api("GET", "/api/member/push");
+    }).then(function (d) { if (token === asked) devices(d); }).catch(fail);
+  }
+  $("push-on").addEventListener("click", function () {
+    var button = $("push-on");
+    button.disabled = true;
+    // Asked straight from the tap: an iPhone lets a page ask at no other time.
+    Promise.resolve(Notification.requestPermission()).then(function (answer) {
+      if (answer !== "granted") throw new Error("Notifications are blocked for this site. Allow them in the browser's settings for it, then try again.");
+      return navigator.serviceWorker.register("/static/sw.js", { scope: "/" });
+    }).then(function () { return navigator.serviceWorker.ready; })
+      .then(function (reg) { return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(pushKey) }); })
+      .then(function (sub) { return api("POST", "/api/member/push", sub.toJSON()); })
+      .then(function (d) {
+        devices(d);
+        say("Notifications are on for this device. \"Send me a test\" shows one.");
+      }).catch(fail).then(function () { button.disabled = false; });
+  });
+  $("push-test").addEventListener("click", function () {
+    var button = $("push-test");
+    button.disabled = true;
+    api("POST", "/api/member/push/test").then(function (d) { say(d.detail); })
+      .catch(fail).then(function () { button.disabled = false; });
+  });
 
   $("code-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
@@ -500,6 +590,7 @@
     return api("GET", "/api/member/me").then(function (me) {
       render(me);
       plot();
+      notifications();
     }).catch(function (e) {
       // Not a 401 (the server or the network failed): keep the token for a reload.
       say(token ? "Could not load your alerts. Reload the page to try again." : e.message);
@@ -523,21 +614,31 @@
       done: "Done. Your alerts come to this address again, and so do sign-in codes. Other browsers are signed out."
     },
     "stop=": {
+      inPath: true,  // its token, as mail programs send it
       path: "/api/member/unsubscribe/",
       button: "Stop these emails",
       title: "Stop these emails",
       text: "Press the button to turn off all aurora alerts to the address this link was mailed to. Nothing changes until you do.",
       done: "Done. Alerts to that address are off. If another one comes, use the link in that one. To turn them on again, sign in, open a place and tick \"Alerts on\"."
+    },
+    // A tap on an alert's notification.  The key answers that alert, without a sign-in.
+    "alert=": {
+      inPath: true,
+      path: "/api/member/push/answer/",
+      button: "Saw it",
+      title: "Did you see the aurora?",
+      text: "This is about the alert you were just sent. A \"no\" from someone who looked helps as much as a \"yes\": both teach the alerts when the sky really shows it.",
+      done: "Thank you. Your answer is saved if the alert came in the last 24 hours. For an older night, use \"Report a night\"."
     }
   };
   var link = null;       // the LINKS entry for the link that was opened
   var linkToken = null;
-  var yes = $("confirm-yes");
-  yes.addEventListener("click", function () {
+  var yes = $("confirm-yes"), no = $("confirm-no"), skip = $("confirm-skip");
+  // `body` is the answer to an alert; the other links send nothing but their token.
+  function press(body) {
     var done = link.done;
-    yes.disabled = true;
-    // The stop link has its token in the path, as mail programs send it.
-    (link === LINKS["stop="] ? api("POST", link.path + encodeURIComponent(linkToken))
+    yes.disabled = no.disabled = skip.disabled = true;
+    (link.inPath ? api("POST", link.path + encodeURIComponent(linkToken), body)
       : api("POST", link.path, { token: linkToken })).then(function (d) {
       // The answer to the other two is this member's new sign-in token: every older one has stopped.
       if (d.token) keep(d.token);
@@ -552,7 +653,15 @@
         load();
       }
       say(e.message);
-    }).then(function () { yes.disabled = false; });
+    }).then(function () { yes.disabled = no.disabled = skip.disabled = false; });
+  }
+  yes.addEventListener("click", function () { press(link === LINKS["alert="] ? { saw_aurora: true } : undefined); });
+  no.addEventListener("click", function () { press({ saw_aurora: false }); });
+  // Not a "no": someone who did not look says nothing about the sky, so nothing is sent.
+  skip.addEventListener("click", function () {
+    history.replaceState(null, "", location.pathname);
+    load();
+    say("OK. Nothing was logged.");
   });
 
   function start() {
@@ -575,6 +684,7 @@
     $("confirm-title").textContent = link.title;
     $("confirm-text").textContent = link.text;
     yes.textContent = link.button;
+    no.hidden = skip.hidden = link !== LINKS["alert="];
     $("confirm").hidden = false;
   }
   // A link pasted into a tab that already shows this page only changes the hash.

@@ -25,6 +25,9 @@ Tables:
                  covers it, with its static factors cached like a
                  Subscription's.  A reach alert's snapshot is an AlertLog row
                  with ``site_id`` set.
+  PushDevice   – a phone or browser that shows a member's notifications: the
+                 address and keys its push service gave the page
+                 (channels/push.py).  A member can have several.
   InReachConversation – one Garmin conversation (device ↔ aurora mailbox):
                  the stable ids scraped from Garmin's reply page plus the
                  newest per-message token/guid.  inReach subscriptions point
@@ -221,6 +224,11 @@ class Subscription(Base):
     # given to another place.  Whatever lists places or switches them on leaves
     # these out.
     removed_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    # "Notify my phone": an alert for this place also goes to the member's
+    # devices (PushDevice), when they have one.  On unless switched off.
+    notify: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="1", nullable=True
+    )
 
     alerts: Mapped[list["AlertLog"]] = relationship(back_populates="subscription")
     observations: Mapped[list["Observation"]] = relationship(
@@ -285,6 +293,11 @@ class AlertLog(Base):
     # On the snapshot the alert was about; a failed one has only the home snapshot.
     delivery_status: Mapped[str | None] = mapped_column(String)
     delivery_error: Mapped[str | None] = mapped_column(String)
+    # The notification of this alert (channels/push.py): the one-time key it
+    # carried, set when a push service took it, and when the phone said it
+    # had shown it.  The key answers the alert without a sign-in (member.py).
+    push_key: Mapped[str | None] = mapped_column(String, index=True)
+    push_shown_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 
     subscription: Mapped["Subscription | None"] = relationship(back_populates="alerts")
     observations: Mapped[list["Observation"]] = relationship(back_populates="alert_log")
@@ -346,6 +359,7 @@ class Observation(Base):
     # asked.  To check the cloud data against, not an input of the fit.
     clouds: Mapped[str | None] = mapped_column(String)
     # How the newest answer arrived: "sms_reply", "email_reply", "inreach_reply",
+    # "push_reply" (a notification's button or the page it opens),
     # "member_page", "report_api", "backfill" or "manual".
     source: Mapped[str] = mapped_column(String, default="report_api")
     note: Mapped[str | None] = mapped_column(String)
@@ -378,6 +392,33 @@ class Observation(Base):
         back_populates="observations"
     )
     alert_log: Mapped["AlertLog | None"] = relationship(back_populates="observations")
+
+
+class PushDevice(Base):
+    """
+    A phone or browser that shows a member's notifications (channels/push.py).
+
+    What the browser's push service gave the page when the member turned
+    notifications on: an address (``endpoint``) and the two keys a message to
+    it is encrypted with.  A member can have several.  ``gone_at`` is when the
+    push service said the address no longer exists (the app was removed, its
+    data cleared): it is not tried again.
+    """
+
+    __tablename__ = "push_devices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    recipient_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("recipients.id"), index=True
+    )
+    endpoint: Mapped[str] = mapped_column(String, unique=True)
+    p256dh: Mapped[str] = mapped_column(String)
+    auth: Mapped[str] = mapped_column(String)
+    # "Chrome on Android": from the browser's User-Agent, to tell them apart.
+    label: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    last_sent_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    gone_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 
 
 class InReachConversation(Base):
@@ -502,7 +543,9 @@ def _migrate_new_columns(bind: Engine) -> None:
     off their page: subscriptions.removed_at.  Alerts from sightings nearby:
     subscriptions.sighting_km and alert_log.seen_km.  The link that stops the
     alert emails: recipients.unsubscribe_token.  What became of a send:
-    alert_log.delivery_status and alert_log.delivery_error.
+    alert_log.delivery_status and alert_log.delivery_error.  Notifications
+    from the site: subscriptions.notify (on for existing rows),
+    alert_log.push_key and alert_log.push_shown_at.
     """
     added = []
     for table, column, ddl in (
@@ -526,6 +569,10 @@ def _migrate_new_columns(bind: Engine) -> None:
         ("recipients", "unsubscribe_token", "VARCHAR"),
         ("alert_log", "delivery_status", "VARCHAR"),
         ("alert_log", "delivery_error", "VARCHAR"),
+        # Not NULL for the places that are there: the switch starts on.
+        ("subscriptions", "notify", "BOOLEAN DEFAULT 1"),
+        ("alert_log", "push_key", "VARCHAR"),
+        ("alert_log", "push_shown_at", "DATETIME"),
     ):
         cols = _columns(bind, table)
         if cols is None or column in cols:
@@ -538,13 +585,20 @@ def _migrate_new_columns(bind: Engine) -> None:
 
 
 def _migrate_alert_log_index(bind: Engine) -> None:
-    """Add the (subscription_id, checked_at) index; create_all skips existing tables."""
+    """
+    Add the (subscription_id, checked_at) index and the one on push_key.
+
+    create_all skips existing tables.  After the new columns: push_key is one.
+    """
     if _columns(bind, "alert_log") is None:
         return
     with bind.begin() as conn:
         conn.exec_driver_sql(
             "CREATE INDEX IF NOT EXISTS ix_alert_log_subscription_checked "
             "ON alert_log (subscription_id, checked_at)"
+        )
+        conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_alert_log_push_key ON alert_log (push_key)"
         )
 
 

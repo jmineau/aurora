@@ -117,7 +117,7 @@ GET /health
 ```
 
 The scheduler, calibration status, and which channels really send, e.g.
-`"channels": {"sms": true, "inreach": false, "email": false}` (false =
+`"channels": {"sms": true, "inreach": false, "email": false, "push": false}` (false =
 collect-only), plus `mailbox_enabled` and `ntfy_enabled`. With
 `ADMIN_PASSWORD` set, callers without credentials get only `{"status": "ok"}`.
 
@@ -195,6 +195,23 @@ requests a minute for the whole server. `GET` on the same address changes
 nothing: it redirects to `/account#stop=<token>`, the page with the button. The
 token works until the member's address changes.
 
+```text
+POST /api/member/push/shown/<the key a notification carried>
+POST /api/member/push/answer/<the key a notification carried>
+Content-Type: application/json
+
+{"saw_aurora": true}
+```
+
+What the service worker of the [notifications](channels.md#notifications-from-the-site)
+sends, and the page a tap on one opens. Neither needs a sign-in token: the key
+came in the notification of one alert. `shown` marks that alert's notification
+as shown (no body). `answer` stores whether the member saw the aurora, as a Y
+or N reply to that alert does, while a reply would still count (24 hours);
+the member's newer answer replaces the older. Both answer `204` whether or
+not the key belongs to an alert, and `429` past a limit for the whole server
+(120 a minute for `shown`, 30 a minute for `answer`).
+
 The rest need the sign-in token as `Authorization: Bearer <token>`,
 and answer 401 without a valid one. That token is never accepted in the path or
 the query. An `{id}` in a path is a whole number from 1 to 2^63 − 1; anything
@@ -202,7 +219,7 @@ else answers 422.
 
 | Endpoint | Does |
 |---|---|
-| `GET /api/member/me` | The member's channel, address, subscriptions (`id`, `address`, `lat`, `lon`, `threshold`, `max_drive_minutes`, `sighting_km`, `active`, and `score`: the last check's, or null when that was over an hour ago), `alerted_sites` (the sites their [worth the drive](alerts.md#worth-the-drive) alerts of the last 7 days sent them to, newest first, at most 5: `id`, `place`, `sent_at` in UTC, `timezone`), and `photos`: whether the server keeps photos |
+| `GET /api/member/me` | The member's channel, address, subscriptions (`id`, `address`, `lat`, `lon`, `threshold`, `max_drive_minutes`, `sighting_km`, `active`, `notify`, and `score`: the last check's, or null when that was over an hour ago), `alerted_sites` (the sites their [worth the drive](alerts.md#worth-the-drive) alerts of the last 7 days sent them to, newest first, at most 5: `id`, `place`, `sent_at` in UTC, `timezone`), `photos`: whether the server keeps photos, and `push_key`: the server's public key for notifications, or null when it sends none |
 | `GET /api/member/observations` | The member's reports and replies that the fit can use, newest first, at most 1000, not paged. Each has `observed_at` in UTC, `timezone` of the place, `place`, `saw_aurora`, `intensity`, `clouds`, `note`, `linked`, false while a report away from their subscriptions waits for its conditions, `elsewhere`, true for a report from a typed place, `lat` and `lon` of where they stood, and `sky`: the linked snapshot's `score`, `cloud_cover` (toward the aurora, not overhead), `kp_index`, `moon_illumination` (0 while the moon is down) and `reconstructed`, or null while not linked, its `id`, `photo`: whether it has a photo, or null when the server keeps none, and `public`: whether that photo is shared |
 | `PUT /api/member/observations/{id}` | Corrects a report: replaces its `saw_aurora` (required), `intensity`, `clouds` and `note`, as in `POST /api/member/observations` below; one left out is emptied. A report whose `elsewhere` is true (from a typed place) also takes `observed_at` and `location`, with `spot`, by the rules of a new report; one left out stays, and with another place or clock hour (UTC) the report waits for its conditions again. The photo stays. 204. 404 for a report that is not theirs, 409 when the member has another report for that place and hour, 422 for a value that makes no sense, a time a new report could not have, or a time or place for any other report, 429 and 502 as below. 401 when the member's address or sign-in changed while the place was looked up |
 | `DELETE /api/member/observations/{id}` | Deletes a report and its photo. 204. 404 for a report that is not theirs. 503 when its photo cannot be deleted: the report then stays |
@@ -211,11 +228,15 @@ else answers 422.
 | `DELETE /api/member/observations/{id}/photo` | Removes it. 204. 503 when the folder is away or a file cannot be written or deleted: the report then keeps its photo, shared if it was, and the member can try again |
 | `PUT /api/member/observations/{id}/photo/public` | Body `{"agree": true}` (to the photo rules): shows the photo to everyone. 204. 422 without the agreement, 404 without a photo or for a report with no place, 503 when the folder is away or the list cannot be written |
 | `DELETE /api/member/observations/{id}/photo/public` | Stops showing it. 204. 503 when the list cannot be written: the photo is then still shown |
-| `PATCH /api/member/subscriptions/{id}` | Changes `threshold` (0–100), `max_drive_minutes` (up to 240; `0` or `null` turns [worth the drive](alerts.md#worth-the-drive) off), `sighting_km` (50–500; `0` or `null` turns [alerts from sightings nearby](alerts.md#when-someone-nearby-sees-it) off) and `active`. Only the fields sent change. 404 for a subscription that is not the member's |
+| `PATCH /api/member/subscriptions/{id}` | Changes `threshold` (0–100), `max_drive_minutes` (up to 240; `0` or `null` turns [worth the drive](alerts.md#worth-the-drive) off), `sighting_km` (50–500; `0` or `null` turns [alerts from sightings nearby](alerts.md#when-someone-nearby-sees-it) off) , `active` and `notify` (whether the place's alerts also go to the member's devices). Only the fields sent change. 404 for a subscription that is not the member's |
 | `POST /api/member/subscriptions` | Body `{"place": …}` (a name, `"lat,lon"` or a [plus code](dashboard.md#things-to-know)), and optionally `spot`, `{"lat": …, "lon": …}`, where that name is, so that it is not looked up: adds a place with the default threshold and returns the member as `GET /api/member/me` does. 201. 422 for a place that is not found, 502 when the place search is down, 429 past the place-search limit, 409 for a place already on the page and for a sixth place. 401 when the member's address or sign-in changed while the place was looked up. A place that was removed comes back as the same subscription, with its settings, when the lookup gives the same coordinates |
 | `DELETE /api/member/subscriptions/{id}` | Takes the place off the member's page and stops its alerts; returns the member. The row is kept, so its snapshots and the member's reports there stay. 404 for a subscription that is not the member's, or that is removed already |
 | `POST /api/member/pause` | Turns all of the member's subscriptions off |
 | `POST /api/member/observations` | Body `{"observed_at": …, "saw_aurora": …}` with the place as exactly one of `subscription_id` (one of the member's own), `alert_id` (the `id` of one of the member's worth-the-drive alerts of the last 7 days, as `alerted_sites` lists them) or `location` (a place name, `"lat,lon"` or a [plus code](dashboard.md#things-to-know) anywhere else), and optionally `spot` (`{"lat": …, "lon": …}`, where `location` is, so that it is not looked up), `intensity` (0 to 3, as for [`POST /report`](#report-a-sighting)), `clouds` (the sky they saw: `clear`, `partly` or `cloudy`) and `note` (up to 500 characters). With `subscription_id` it links what the member saw to the nearest snapshot logged for that subscription, within 3 hours, where the member has one observation per snapshot: a newer report replaces it, and so does a Y/N reply to that snapshot's alert that disagrees with it. With `alert_id` it links to that alert's snapshot of the site, as a Y/N reply to the alert does, and replaces the member's earlier answer to it; `observed_at` must be in the 12 hours after the alert. With `location` it stores the observation with its coordinates and no snapshot, until the server's [daily look-up in the archives](calibration.md#running-it) reconstructs one; a newer report for the same coordinates in the same clock hour (UTC) replaces it. `observed_at` without a UTC offset is the local time at the place; it must be in the last 7 days, or with `location` at or after 1940-01-01 UTC, where the weather archive starts. Answers `201` with no body and the stored report's path, `/api/member/observations/{id}`, in the `Location` header: its photo goes to that path plus `/photo`. 404 for a subscription or an alert that is not the member's; 422 for a time in the future, too old or outside the 12 hours after the alert, when the sun was up at the place, or for a `location` that is not found; 409 when no snapshot of the subscription is within 3 hours, or when the report it would replace has a photo (that one is corrected with `PUT` instead); 429 when the server-wide allowance of place searches is used up (coordinates and a full plus code are not searched for and still work); 502 when the place search does not answer; 401 when the member's address or sign-in changed while the place was looked up. Nothing is stored on a refusal |
+| `GET /api/member/push` | The phones and browsers the member's notifications go to: `devices`, each with `id`, `label` (such as "Chrome on Android"), `created_at`, `last_sent_at` and `gone`, true once its push service said the address no longer exists |
+| `POST /api/member/push` | Body: what the browser's `PushSubscription` gives as JSON, `{"endpoint": …, "keys": {"p256dh": …, "auth": …}}`. Keeps it as one of the member's devices and returns the list with `this`, the device's `id`. The same `endpoint` again is the same device, which then belongs to the member who sent it last. 409 when the server sends no notifications (no `VAPID_` settings) and for an eleventh device, 422 for an `endpoint` that is not at the push service of Chrome, Safari, Firefox or Edge |
+| `DELETE /api/member/push/{id}` | Removes a device; returns the list. 404 for one that is not the member's |
+| `POST /api/member/push/test` | Sends a test notification to the member's devices and says to how many it went. Not an alert: no snapshot, no cooldown, nothing to answer. 502 when no device took it, 409 when the server sends no notifications, 429 past 10 a minute or 200 a day for the whole server |
 | `POST /api/member/token` | Replaces the token and returns the new one. Every other browser is signed out, a sign-in code that was waiting ends, and an email change that was waiting is cancelled; the undo of a confirmed one is not |
 | `POST /api/member/email` | Body `{"email": …}`. Mails a confirm link to that address, at most once an hour per member and address while the link sent before still works, and answers `202` whether or not the address already gets alerts here. The member's address does not change until `POST /api/member/email/confirm`. 429 for an eleventh try within a day, to any address. 422 for something that is not a plain address or is the member's own; 409 for a member who is not an email recipient, and for 7 days after a change, while the old address can still undo it |
 

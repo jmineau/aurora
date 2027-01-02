@@ -28,6 +28,9 @@ for _var in (
     "SMTP_FROM",
     "ADMIN_PASSWORD",
     "PUBLIC_BASE_URL",
+    "VAPID_PRIVATE_KEY",
+    "VAPID_PUBLIC_KEY",
+    "VAPID_SUBJECT",
 ):
     os.environ[_var] = ""
 # Webhook tests post unsigned forms; test_only_twilio_signed_requests_are_accepted turns it on.
@@ -52,7 +55,7 @@ def _offline_open_meteo(monkeypatch, tmp_path):
     """
     import httpx
 
-    from opennight import geocoding, openmeteo, roads
+    from opennight import channels, geocoding, openmeteo, roads
     from opennight.factors import kp, kp_outlook, ovation, solar_wind
     from opennight.public import grid
 
@@ -60,6 +63,13 @@ def _offline_open_meteo(monkeypatch, tmp_path):
         raise httpx.ConnectError("network is disabled in tests", request=request)
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", _refuse)
+
+    # The push library has its own HTTP client: a test that turns notifications
+    # on gives the notifier its own fake.
+    def _no_push(**_):
+        raise AssertionError("A test tried to reach a push service.")
+
+    monkeypatch.setattr(channels.get_notifier("push"), "post", _no_push)
     monkeypatch.setattr(openmeteo, "COST_PER_MINUTE", 10**9)
     monkeypatch.setattr(roads, "_PAUSE_S", 0.0)
     # The map a server keeps for its next start is each test's own.

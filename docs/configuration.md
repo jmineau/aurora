@@ -39,6 +39,9 @@ Restart the server after changing `.env`.
 | `INREACH_REPLY_ADDRESS` | _(blank)_ | The aurora mailbox that inReach devices message. Blank = inReach alerts are logged, not sent |
 | `INREACH_BASE_URL` | `https://explore.garmin.com` | Host of Garmin's reply page (point it at a test server in development) |
 | `INREACH_TIMEOUT_SECONDS` | `20` | HTTP timeout for Garmin page reads and sends |
+| `VAPID_PRIVATE_KEY` | _(blank)_ | The private half of this server's key pair for [notifications from the site](channels.md#notifications-from-the-site); `opennight push-keys` prints a new pair. Set the three `VAPID_` variables together, or none: without them the member page offers no notifications |
+| `VAPID_PUBLIC_KEY` | _(blank)_ | The public half, which a member's browser gets when it turns notifications on |
+| `VAPID_SUBJECT` | _(blank)_ | How a push service reaches the host about them: `mailto:you@example.net`, or an `https://` address |
 | `NTFY_URL` | _(blank)_ | An [ntfy](https://ntfy.sh) topic URL; each failed alert posts a one-line notice there, and so does a run of three checks that could score no place |
 
 ## Alerting

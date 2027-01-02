@@ -433,6 +433,14 @@ td.wrap { white-space: normal; min-width: 180px; }
 .now { flex: none; margin-left: auto; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .slide { display: grid; grid-template-columns: 5em minmax(0, 1fr) 4.2em 2.8em; align-items: center; gap: 10px; font-size: 13px; color: var(--text-2); }
 #place-form { margin-top: 10px; }
+/* Notifications: the button for this device, and the devices that have them. */
+.push { margin-top: 18px; }
+.push h2 { margin: 0; font-size: 15px; }
+.push .actions { margin-top: 10px; }
+.push .fine:empty, .push .actions:not(:has(.btn:not([hidden]))) { display: none; }
+.devices { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13px; }
+.devices li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; }
+#confirm .actions { margin-top: 0; }
 /* The report form: fields side by side; they wrap on a phone. */
 form.place { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20px; }
 .place h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }

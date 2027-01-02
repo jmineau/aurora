@@ -66,7 +66,7 @@ def cycle(memory_db, monkeypatch):
         result.score.f_dark, result.bundle.cloud_cover = state.sky.get(lat, (1.0, 0.0))
         return result
 
-    async def _send(sub, d, pick=None, seen_km=None, stop_url=None):
+    async def _send(sub, d, pick=None, seen_km=None, stop_url=None, notify=False):
         state.sent.append(sub.id)
         state.seen.append(seen_km)
         return channels.Delivery(ok=True, message_id="id")
@@ -536,7 +536,9 @@ async def test_an_ordinary_alert_does_not_mention_a_sighting(cycle):
     assert cycle.seen == [None]
 
 
-@pytest.mark.parametrize("source", ["sms_reply", "email_reply", "inreach_reply"])
+@pytest.mark.parametrize(
+    "source", ["sms_reply", "email_reply", "inreach_reply", "push_reply"]
+)
 @pytest.mark.parametrize(("alert_minutes_ago", "told"), [(40, True), (600, False)])
 async def test_a_reply_counts_only_for_a_fresh_alert(
     cycle, source, alert_minutes_ago, told
@@ -615,3 +617,163 @@ async def test_only_an_email_alert_gets_the_link_that_stops_it(cycle, monkeypatc
     # An SMS gets none, and both texts still end with the question.
     assert sent["sms"][1] is None
     assert all(body.endswith("Reply Y or N") for body, _ in sent.values())
+
+
+# ── Notifications from the site: the phones first, then the email ────────────
+
+
+@pytest.fixture()
+def member_place(cycle, monkeypatch):
+    """
+    An email member's place over its threshold, with the real ``_send_alert``.
+
+    ``deliveries`` maps a channel to what its send answers; ``sent`` lists
+    (channel, recipient, subject, body) in the order they went.
+    """
+    from opennight import cycle as cycle_module
+    from opennight.db import PushDevice
+
+    monkeypatch.setattr(cycle_module, "_send_alert", cycle.send_alert)
+    who = recipient_for(cycle.db, "email", "ada@example.com")
+    sub = cycle.add(
+        40.0, 80.0, channel="email", recipient=who.address, recipient_id=who.id
+    )
+    device = PushDevice(
+        recipient_id=who.id,
+        endpoint="https://fcm.googleapis.com/x",
+        p256dh="p",
+        auth="a",
+    )
+    cycle.db.add(device)
+    cycle.db.commit()
+    state = NS(
+        sub=sub,
+        device=device,
+        sent=[],
+        deliveries={
+            "push": channels.Delivery(ok=True, message_id="one-time-key"),
+            "email": channels.Delivery(ok=True, message_id="<mail-id>"),
+        },
+    )
+
+    def _deliver(channel, recipient, subject, body, stop_url):
+        cycle.db.rollback()  # saved before the send
+        state.sent.append((channel, recipient, subject, body))
+        return state.deliveries[channel]
+
+    monkeypatch.setattr(channels, "deliver", _deliver)
+    return state
+
+
+async def test_a_member_with_a_phone_gets_the_notification_and_then_the_email(
+    cycle, member_place
+):
+    await cycle.run()
+    push, mail = member_place.sent
+    assert push == (
+        "push",
+        "ada@example.com",
+        "Aurora alert",
+        "site 40.0: score 80/100. Saw it? Answer yes or no.",
+    )
+    assert mail[:3] == ("email", "ada@example.com", "Aurora alert")
+    assert mail[3] == (
+        "OpenNight aurora alert, site 40.0: score 80/100. Saw it? Reply Y or N"
+    )
+    (row,) = cycle.db.query(AlertLog).all()
+    assert (row.alerted, row.delivery_status, row.delivery_error) == (
+        True,
+        "sent",
+        None,
+    )
+    # The key the notification carried answers this snapshot.
+    assert (row.push_key, row.push_shown_at) == ("one-time-key", None)
+    # One alert, one cooldown: the next check sends neither again.
+    await cycle.run()
+    assert len(member_place.sent) == 2
+
+
+@pytest.mark.parametrize(
+    ("push", "mail", "alerted", "status", "error", "key"),
+    [
+        # The phone got it and the mail host was down.
+        (
+            channels.Delivery(ok=True, message_id="k"),
+            channels.Delivery(ok=False, error="SMTP down"),
+            True,
+            "sent",
+            "email: SMTP down",
+            "k",
+        ),
+        # The phone's address is dead: the email is the fallback.
+        (
+            channels.Delivery(ok=False, error="HTTP 410"),
+            channels.Delivery(ok=True, message_id="<id>"),
+            True,
+            "sent",
+            "notification: HTTP 410",
+            None,
+        ),
+        (
+            channels.Delivery(ok=False, error="HTTP 410"),
+            channels.Delivery(ok=False),
+            False,
+            "failed",
+            "notification: HTTP 410; email: failed",
+            None,
+        ),
+        # No keys on this server, and no mail host: both only logged.
+        (
+            channels.Delivery(ok=True),
+            channels.Delivery(ok=True),
+            True,
+            "collected",
+            None,
+            None,
+        ),
+        (
+            channels.Delivery(ok=True),
+            channels.Delivery(ok=True, message_id="<id>"),
+            True,
+            "sent",
+            None,
+            None,
+        ),
+    ],
+)
+async def test_the_alert_is_sent_if_either_went_and_the_record_names_the_one_that_did_not(
+    cycle, member_place, push, mail, alerted, status, error, key
+):
+    member_place.deliveries.update(push=push, email=mail)
+    await cycle.run()
+    assert [s[0] for s in member_place.sent] == ["push", "email"]
+    (row,) = cycle.db.query(AlertLog).all()
+    assert (row.alerted, row.delivery_status, row.delivery_error, row.push_key) == (
+        alerted,
+        status,
+        error,
+        key,
+    )
+    # The cooldown starts on every attempt, as for any channel.
+    assert member_place.sub.last_alerted_at is not None
+
+
+@pytest.mark.parametrize("why", ["switch off", "device gone", "no device", "a text"])
+async def test_only_the_email_goes_where_no_phone_is_to_be_notified(
+    cycle, member_place, why
+):
+    if why == "switch off":
+        member_place.sub.notify = False
+    elif why == "device gone":
+        member_place.device.gone_at = utcnow()
+    elif why == "no device":
+        cycle.db.delete(member_place.device)
+    else:
+        # A phone number has no member page to turn notifications on from.
+        member_place.sub.channel, member_place.sub.recipient = "sms", PHONE
+        member_place.deliveries["sms"] = channels.Delivery(ok=True, message_id="SM1")
+    cycle.db.commit()
+    await cycle.run()
+    (only,) = member_place.sent
+    assert only[0] == ("sms" if why == "a text" else "email")
+    assert cycle.db.query(AlertLog).one().push_key is None
