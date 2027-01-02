@@ -20,7 +20,11 @@
     if (text !== undefined && text !== null) n.textContent = text;
     return n;
   }
-  function say(text) { $("message").textContent = text; }
+  // On a phone the line is below the map and "Report a night": the answer comes into view.
+  function say(text) {
+    $("message").textContent = text;
+    if (text) $("message").scrollIntoView({ block: "nearest" });
+  }
   function fail(e) { say(e.message); }
 
   var token = null;
@@ -32,7 +36,6 @@
   function show(signedIn) {
     codeStep(false);
     $("confirm").hidden = true;
-    $("signed").hidden = !signedIn;
     $("signin").hidden = signedIn;
     $("account").hidden = $("seen").hidden = !signedIn;
     if (!signedIn) $("admin-link").hidden = true;
@@ -193,9 +196,9 @@
       }).catch(function (e) { remove.disabled = false; fail(e); });
     });
     function draw() {
-      var on = uses(sub), by = [on.email && "Email", on.notify && "App"].filter(Boolean).join(", ");
+      var on = uses(sub), by = [on.email && "email", on.notify && "app"].filter(Boolean).join(" and ");
       line.textContent = !sub.active ? "Off" : (sub.score === null ? "Alert at " : "Now " + Math.round(sub.score) + ", alert at ") +
-        Math.round(sub.threshold * 100) / 100 + " by " + by;
+        Math.round(sub.threshold * 100) / 100 + ", sent by " + by;
       var option = document.querySelector('#report-place option[value="s' + sub.id + '"]');
       title.textContent = nameOf(sub);
       if (option) option.textContent = nameOf(sub);
@@ -345,6 +348,8 @@
     thisDevice = null;
     $("push-devices").textContent = "";
     $("app-channel").hidden = true;
+    $("place-form").reset();
+    adding(false);
     if (map) { dots.clearLayers(); rings.clearLayers(); map.closePopup(); }
     $("places-map").hidden = $("dot-key").hidden = true;
   }
@@ -446,7 +451,7 @@
   }
   ["input", "place"].forEach(function (typed) { $("report-other").addEventListener(typed, function () { here(""); }); });
   // Browsers give a page on plain http no location.
-  $("report-here-box").hidden = !navigator.geolocation || !window.isSecureContext;
+  $("report-here").hidden = !navigator.geolocation || !window.isSecureContext;
   $("report-here").addEventListener("click", function () {
     here("Asking your device for its location…");
     var mine = asked;
@@ -480,6 +485,12 @@
     }, { enableHighAccuracy: true, timeout: 15000 });
   });
 
+  // The box to add a place opens under "+ Add a place".
+  function adding(on) {
+    $("place-form").hidden = !on;
+    $("place-add").setAttribute("aria-expanded", on);
+  }
+
   function render(me) {
     show(true);
     $("who").textContent = $("email-address").textContent = me.address;
@@ -493,6 +504,7 @@
     draws = [];
     places = me.subscriptions;
     if (!places.length) list.appendChild(el("p", "empty", "You have no places yet. Add one to get alerts for it."));
+    if (!places.length) adding(true);
     places.forEach(function (s) {
       list.appendChild(place(s, me.is_admin)).firstChild.open = places.length === 1 || open.indexOf(s.id) >= 0;
     });
@@ -517,7 +529,6 @@
   function channels() {
     draws.forEach(function (draw) { draw(); });
     used();
-    $("channel-names").textContent = live ? "Email, App" : "Email";
     if (!live) $("app-used").textContent = "Shows alerts on a phone or computer, also when OpenNight is closed.";
   }
   // The key as pushManager.subscribe takes it: bytes, from base64url.
@@ -574,7 +585,7 @@
   }
 
   // The pop-up that adds App: for a place, from its "+ App", for all of them, from
-  // "My channels", or for one more device.  With `help` it only tells how to
+  // "Account and channels", or for one more device.  With `help` it only tells how to
   // install the site as an app, on each kind of device.
   var addTo = null;      // the place it was opened from
   var installer = null;  // what Chrome and Edge offer a page that can be installed
@@ -630,7 +641,7 @@
           render(me);
           devices(d);
           $("app-dialog").close();
-          say("App is on for this device" + (others ? ", for " + nameOf(sub) + " only. Your other places use email: open one to add App there too." : ". \"Send me a test\", under \"My channels\", shows one."));
+          say("App is on for this device" + (others ? ", for " + nameOf(sub) + " only. Your other places use email: open one to add App there too." : ". \"Send me a test\", under \"Account and channels\", \"App\", shows one."));
         });
       }).catch(function (e) {
         if (token && $("app-dialog").open) { $("app-problem").textContent = e.message; return; }
@@ -678,12 +689,18 @@
     say("Looking up the place…");
     api("POST", "/api/member/subscriptions", { place: name, spot: $("place-name").picked }).then(function (me) {
       ev.target.reset();
+      adding(false);
+      $("place-add").focus();
       render(me);
       say("Added " + name + ". Its alerts are on. You can give it a nickname under \"More\".");
     }).catch(function (e) {
       if (!e.noPlace) { fail(e); return; }
       return $("place-name").offer(name, e.message).then(say);
     }).then(function () { button.disabled = false; });
+  });
+  $("place-add").addEventListener("click", function () {
+    adding($("place-form").hidden);
+    if (!$("place-form").hidden) $("place-name").focus();
   });
   $("place-name").addEventListener("place", function () { say("Press \"Add\" to get alerts there."); });
   $("pause").addEventListener("click", function () {

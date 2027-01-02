@@ -58,7 +58,7 @@ how near a [sighting](#when-someone-nearby-sees-it) must be for an alert, and
 "Remove place". Each number has a slider and a box to type in. A change is
 saved as soon as you make it. The lowest threshold is 1: at 0 a place alerts
 as often as the cooldown allows, by day too. Only the host's own sign-in
-([`ADMIN_EMAIL`](configuration.md)) can set less, to try an alert out. "Pause all alerts" at the bottom turns every
+([`ADMIN_EMAIL`](configuration.md)) can set less, to try an alert out. "Pause all alerts" under your places turns every
 place off.
 
 There are two channels, "Email" and, if the host has set up
@@ -68,22 +68,23 @@ notification on your phone or computer.
 - "+ App" on a place opens a pop-up. "Turn on for this device" there asks the
   phone or browser you are on to allow notifications. On an iPhone or iPad,
   add OpenNight to the Home Screen first and open it from there; the pop-up
-  has the steps. App is then on for that place. Added from "My channels"
+  has the steps. App is then on for that place. Added from "Account and channels"
   instead, it is on for all your places.
 - From then on each place has both buttons, and you choose which it uses. One
   of the two stays on: to get no alerts for a place, switch the place off.
 - With Email off, an alert is still mailed when none of your devices could
   take it, or when you removed them all.
-- "My channels" lists what you have set up, and which places use it. Under
+- "Account and channels" lists what you have set up, and which places use it. Under
   "App" are your devices, each with "Remove", "Turn on for this device" for
   one more, "Send me a test", which shows one on all of them, and "How to add
-  the app". Under "Email" is your address, which you change under "Account".
+  the app". Under "Email" is your address; "Change address", above it in
+  the same card, changes it.
 
-"Sign out", under "Account", ends the notifications of the browser you sign
+"Sign out", in the same card, ends the notifications of the browser you sign
 out of. If you undo a change of your address, they end on all your devices:
 add App again on each.
 
-"Add a place" takes a town, a street address, coordinates like
+"+ Add a place", beside "My places", opens a box that takes a town, a street address, coordinates like
 `41.92,-112.71` or a [plus code](dashboard.md#things-to-know), and
 [suggests places as you type](dashboard.md#things-to-know). Its alerts
 start at the default threshold. A nickname ("Home", "The cabin"), set under "More", stands
@@ -93,11 +94,11 @@ place off the page and stops its alerts. The server keeps the sky it logged
 there and your reports from it, and adding the same place again, typed the
 same way, brings it back with its settings.
 
-Beside "My places", "Report a night" opens a form for a night you
+Beside "My observations", "Report a night" opens a form for a night you
 looked, whether or not an alert came. Choose where you stood: one of your places (its alerts may be off), a site a
 ["worth the drive"](#worth-the-drive) alert sent you to in the last 7 days (the newest five are listed), or
 "Somewhere else" and type the place (a town, coordinates like
-`41.92,-112.71`, or a [plus code](dashboard.md#things-to-know) from Google Maps). "Use my location" fills in where your device is now: one of your places when you are within about 500 m of it, else the coordinates, to about 100 m. Use it only while you are still where you looked from, and choose the alert in the list when one sent you there. When the device knows its location too roughly (worse than 5 km, or than 500 m with one of your places that near), nothing is filled in and the page asks you to choose or type the place. Then give the time you looked (local time at that place),
+`41.92,-112.71`, or a [plus code](dashboard.md#things-to-know) from Google Maps). The target beside the list ("Use my location") fills in where your device is now: one of your places when you are within about 500 m of it, else the coordinates, to about 100 m. Use it only while you are still where you looked from, and choose the alert in the list when one sent you there. When the device knows its location too roughly (worse than 5 km, or than 500 m with one of your places that near), nothing is filled in and the page asks you to choose or type the place. Then give the time you looked (local time at that place),
 what you saw, and whether the sky where you looked was clear, partly cloudy or cloudy
 ("Not sure" stores no answer). The night can be any since 1940, except at a site an
 alert sent you to. Nights you saw nothing
@@ -183,7 +184,7 @@ them, newest first, up to 500. "Show on map" under a photo opens the map at its
 patch, which is only as exact as the blurred place.
 
 Your alerts and your sign-in use the same address. To change it, open
-"Account" at the bottom of the page, press "Change address" and enter the
+"Account and channels", press "Change address" and enter the
 new one. A
 link is mailed to the new address and works for 24 hours; open it and press
 the button on the page. Until then your alerts keep going to the old address.

@@ -2421,7 +2421,7 @@ class El {
   appendChild(child) { this.children.push(child); return child; }
   get firstChild() { return this.children[0]; }
   querySelectorAll() { return []; }
-  prepend() {} focus() {} reportValidity() { return true; }
+  prepend() {} focus() {} scrollIntoView() { this.shown = true; } reportValidity() { return true; }
   setAttribute(name, value) { this.attrs[name] = value; }
   reset() { this.resets = (this.resets || 0) + 1; }
   querySelector() { return this.button = this.button || new El(); }
@@ -2513,6 +2513,68 @@ def test_the_answer_to_a_report_leaves_a_form_opened_after_it_alone():
     assert seen["refused_later"] == later | free | {"message": "Not saved."}
 
 
+def test_each_card_of_my_sky_has_its_own_job():
+    page = (common.STATIC_DIR / "account.html").read_text()
+    places = page[page.index("<h1>My places") : page.index('id="channels"')]
+    channels = page[page.index('id="channels"') : page.index('id="seen"')]
+    seen = page[page.index('id="seen"') : page.index('id="report-dialog"')]
+    for card, ids in (
+        (places, ("place-add", "place-form", "places", "pause")),
+        # One address is where the mail goes and how a member signs in.
+        (channels, ("app-channel", "change-email", "sign-out", "new-link")),
+        (seen, ("report-open", "dot-key", "no-reports")),
+    ):
+        for id_ in ids:
+            assert f'id="{id_}"' in card, id_
+            assert page.count(f'id="{id_}"') == 1, id_
+    # The table has reports the map may not show: it is not hidden with the key.
+    assert "/account/observations" in seen[seen.index('id="no-reports"') :]
+
+
+def test_the_box_to_add_a_place_opens_from_its_button():
+    seen = _run_node(
+        f"const ACCOUNT_JS = {json.dumps((common.STATIC_DIR / 'account.js').read_text())};"
+        + _ACCOUNT_PAGE
+        + """
+const home = { id: 1, address: "Logan, UT", nickname: null, lat: 41.7, lon: -111.8, active: true, threshold: 30, email: true, notify: false };
+let mine = [];
+globalThis.fetch = async (path, opts) => {
+  if (path === "/api/member/subscriptions") mine = [home];
+  const body = path === "/api/member/observations" ? []
+    : { address: "me@example.com", subscriptions: mine, alerted_sites: [], push_key: null, has_device: false };
+  return { status: 200, ok: true, headers: { get: () => null }, json: async () => body };
+};
+const open = () => !$("place-form").hidden;
+(async () => {
+  const out = {};
+  $("place-form").hidden = true;  // as in the page
+  new Function(ACCOUNT_JS)();
+  await tick();
+  out.no_places = open();
+  $("place-name").value = "Logan, UT";
+  $("place-form").fire("submit");
+  await tick();
+  out.added = open();
+  out.answer = [$("message").textContent.slice(0, 15), $("message").shown];
+  $("place-add").fire("click");
+  out.pressed = open();
+  $("place-add").fire("click");
+  out.pressed_again = open();
+  console.log(JSON.stringify(out));
+})();
+"""
+    )
+    # With no place yet there is nothing else to do here, so it is open.
+    assert seen == {
+        "no_places": True,
+        "added": False,
+        # On a phone the line can be out of view from where the button is.
+        "answer": ["Added Logan, UT", True],
+        "pressed": True,
+        "pressed_again": False,
+    }
+
+
 def test_the_report_form_fills_in_where_the_device_is():
     seen = _run_node(
         f"const ACCOUNT_JS = {json.dumps((common.STATIC_DIR / 'account.js').read_text())};"
@@ -2539,7 +2601,7 @@ const ask = answer => { $("report-here").fire("click"); answer(asks.pop()); retu
 (async () => {
   const out = {};
   await open();
-  out.opened = [asks.length, $("report-here-box").hidden];
+  out.opened = [asks.length, $("report-here").hidden];
   out.home = ask(a => a.ok(at(41.7011, -111.8004, 12)));
   $("report-place").value = "";
   out.rough_at_home = ask(a => a.ok(at(41.7, -111.8, 900)));
@@ -2585,11 +2647,11 @@ const ask = answer => { $("report-here").fire("click"); answer(asks.pop()); retu
   out.with_a_site = ask(a => a.ok(at(46.78, -92.1, 12)));
   window.isSecureContext = false;
   await open();
-  out.on_http = $("report-here-box").hidden;
+  out.on_http = $("report-here").hidden;
   window.isSecureContext = true;
   device(undefined);
   await open();
-  out.without = $("report-here-box").hidden;
+  out.without = $("report-here").hidden;
   console.log(JSON.stringify(out));
 })();
 """
@@ -4930,13 +4992,13 @@ def test_a_device_is_named_after_its_browser(agent, label):
 def test_the_address_is_changed_under_account_not_under_email():
     page = (common.STATIC_DIR / "account.html").read_text()
     email = page[page.index("<h3>Email</h3>") : page.index('id="app-channel"')]
-    account = page[page.index(">Account</summary>") :]
-    account = account[: account.index("</details>")]
+    account = page[page.index('id="account-actions"') :]
+    account = account[: account.index("</div>")]
     # One address is the account's and where the mail goes: it is changed where
     # the sign-in is, and the channel says where that is.
-    assert 'id="change-email"' in account and "Signed in as" in account
+    assert 'id="change-email"' in account and 'id="sign-out"' in account
     assert "<button" not in email
-    assert 'Set by your account. Change it under "Account", below.' in email
+    assert 'Set by your account. To change it, press "Change address", above.' in email
     assert page.count('id="change-email"') == 1
 
 
@@ -5090,7 +5152,7 @@ globalThis.fetch = async (path, opts) => {
 };
 const look = () => ({ calls: calls.splice(0), dialog: !!$("app-dialog").open, on: !$("push-on").hidden,
   add: !$("app-here").hidden, channel: !$("app-channel").hidden, status: $("app-status").textContent, test: !$("push-test").hidden,
-  names: $("channel-names").textContent, note: $("app-note").textContent, steps: !$("app-steps").hidden,
+  note: $("app-note").textContent, steps: !$("app-steps").hidden,
   problem: $("app-problem").textContent, message: $("message").textContent });
 const press = async id => { $(id).fire("click"); await tick(); return look(); };
 (async () => {
@@ -5135,7 +5197,7 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
         "GET /api/member/observations",
         "GET /api/member/push",
     ]
-    assert (opened["add"], opened["channel"], opened["names"]) == (True, True, "Email")
+    assert (opened["add"], opened["channel"]) == (True, True)
     # With no device the section is there too, and says so.
     assert opened["status"] == "Not set up"
     popup = seen["popup"]
@@ -5156,7 +5218,7 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
         "GET /api/member/me",
     ]
     assert (on_["dialog"], on_["add"], on_["channel"]) == (False, False, True)
-    assert (on_["test"], on_["names"]) == (True, "Email, App")
+    assert on_["test"] is True
     assert "App is on for this device" in on_["message"]
     assert seen["tested"]["calls"] == ["POST /api/member/push/test"]
     assert seen["tested"]["message"] == "Sent to 1 device."
@@ -5164,7 +5226,7 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
     # Removing this browser's own gives its address back first.
     removed = seen["removed"]
     assert removed["calls"] == ["unsubscribe", "DELETE /api/member/push/7"]
-    assert (removed["add"], removed["test"], removed["names"]) == (True, False, "Email")
+    assert (removed["add"], removed["test"]) == (True, False)
     assert "Your alerts come by email." in removed["message"]
     # A visit asks, by the address in the body, and the tap alone adds.
     lookup = 'POST /api/member/push/this {"endpoint":"https://fcm.googleapis.com/x"}'
@@ -5258,32 +5320,38 @@ const press = async text => { named(text).fire("click"); await tick(); return no
 """
     )
     opened = seen["opened"]
-    assert opened["line"] == "Now 4, alert at 30 by Email, App"
+    assert opened["line"] == "Now 4, alert at 30, sent by email and app"
     assert (opened["email"], opened["app"], opened["sent"]) == ("true", "true", [])
     assert seen["more"] == "More: drive up to 2 h"
     off = seen["email_off"]
     assert (off["sent"], off["line"]) == (
         [{"email": False}],
-        "Now 4, alert at 30 by App",
+        "Now 4, alert at 30, sent by app",
     )
     # The last one stays on, and nothing is sent.
     assert seen["last"]["sent"] == [] and seen["last"]["app"] == "true"
     assert "needs one channel" in seen["last"]["message"]
     assert seen["slid"]["sent"] == [{"threshold": 45}]
-    assert seen["slid"]["line"] == "Now 4, alert at 45 by App"
+    assert seen["slid"]["line"] == "Now 4, alert at 45, sent by app"
     assert seen["ahead"] == "47"
     caught_up = seen["caught_up"]
     assert caught_up["sent"] == [{"threshold": 46}, {"threshold": 47}]
     assert (caught_up["shows"], caught_up["line"]) == (
         "47",
-        "Now 4, alert at 47 by App",
+        "Now 4, alert at 47, sent by app",
     )
     # After a refusal the page shows what the server has.
     refused = seen["refused"]
     assert (refused["sent"], refused["message"]) == ([{"threshold": 60}], "No.")
-    assert (refused["line"], refused["shows"]) == ("Now 4, alert at 45 by App", "45")
+    assert (refused["line"], refused["shows"]) == (
+        "Now 4, alert at 45, sent by app",
+        "45",
+    )
     gone = seen["no_device"]
-    assert (gone["line"], gone["email"]) == ("Now 4, alert at 45 by Email", "true")
+    assert (gone["line"], gone["email"]) == (
+        "Now 4, alert at 45, sent by email",
+        "true",
+    )
     assert (gone["app_hidden"], gone["add_hidden"]) == (True, False)
     assert seen["only_email"]["sent"] == []
     assert (seen["off"]["sent"], seen["off"]["line"]) == ([{"active": False}], "Off")
