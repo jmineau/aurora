@@ -1898,6 +1898,9 @@ def test_a_reply_from_the_new_address_labels_the_same_alert(
         """A reply as the mailbox poller hands it over; returns the sender's labels."""
         msg = EmailMessage()
         msg["From"] = sender
+        msg["Authentication-Results"] = (
+            f"mx; dmarc=pass header.from={sender.partition('@')[2]}"
+        )
         msg.set_content(text)
         inbox._process_email_reply(memory_db, msg, sender)
         return memory_db.query(Observation).filter_by(recipient=sender).all()

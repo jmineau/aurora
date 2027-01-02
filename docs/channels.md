@@ -30,6 +30,14 @@ replies starting with Y or N, the mailbox poller records it as an observation
 linked to their latest alert. Mail from anyone who is not a subscriber is left
 alone.
 
+Anyone can write any address into a mail as its sender, so a reply counts only
+when your mail provider confirmed it: the provider checks each mail it takes in
+and writes the result into an `Authentication-Results` header. OpenNight asks
+for `dmarc=pass`, or for the signature (`dkim=pass`) of the sender's own domain
+when that domain has no DMARC. The header is a standard (RFC 8601), but only
+Fastmail's was tried. With a provider that writes none, no email reply counts. A
+reply that was not confirmed is marked read, and the server's log says so.
+
 With the member page on (`PUBLIC_BASE_URL`), a line under the alert has a link
 that [stops the emails](alerts.md#stopping), and the mail carries the
 `List-Unsubscribe` headers from which many mail programs make an "unsubscribe"

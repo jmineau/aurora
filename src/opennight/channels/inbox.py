@@ -28,7 +28,9 @@ Email subscribers (``channel="email"``) reply to the alert directly: after the
 Garmin pass, ``_process_email_reply`` handles unseen mail from each email
 subscriber's address (one with a place that is on, or alerted in the last 24
 hours), and a leading Y/N becomes an ``Observation`` with
-``source="email_reply"``.  Anything else from them is marked seen and logged.  Nothing is ever sent back to the device from here
+``source="email_reply"``.  Only when the mail provider confirmed the sender
+(``sender_confirmed``): anyone can write any address into ``From``.  Anything
+else from them is marked seen and logged.  Nothing is ever sent back to the device from here
 (each message costs satellite allowance).
 """
 
@@ -43,6 +45,7 @@ import email.utils
 import functools
 import imaplib
 import logging
+import re
 import ssl
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -128,6 +131,64 @@ def message_text(msg: email.message.Message) -> str:
         reader.close()
         content = "".join(reader.text)
     return content.strip()
+
+
+# A quoted string, or a comment with none inside it.
+_ASIDE = re.compile(r'"(?:\\.|[^"\\])*"|\((?:\\.|[^()\\])*\)')
+_SIGNED_BY = re.compile(r"\bheader\.[di]=(?:[^\s@]*@)?(\S+)")
+
+
+def _auth_results(field: str) -> tuple[str, list[str]]:
+    """
+    Split an Authentication-Results header (RFC 8601): (server, results).
+
+    Comments and quoted strings are left out, since a sender can choose what is
+    in them: a mailbox may be called "; dmarc=pass".
+    """
+    for _ in range(3):  # a comment may hold another
+        field = _ASIDE.sub(" ", field)
+    server, *results = field.lower().split(";")
+    return server.strip(), [" ".join(r.split()) for r in results]
+
+
+def sender_confirmed(msg: email.message.Message, address: str) -> bool:
+    """
+    Whether the mail provider confirmed that *address*'s domain sent this mail.
+
+    The provider writes what it found in an ``Authentication-Results`` header
+    above those that came with the mail, which the sender may have made up.  It
+    may write several (Fastmail does), so this reads the first of the topmost
+    server's that is about DMARC or DKIM.  DMARC must have passed for the
+    domain, or, for a domain that has no DMARC, its own DKIM signature.
+    Without such a header nothing is confirmed.
+    """
+    # The raw values: reading them decodes =?utf-8?q?...?=, which would bring
+    # back a ";" that the provider had to take as part of a name.
+    fields = [
+        _auth_results(str(value))
+        for name, value in msg.raw_items()
+        if name.lower() == "authentication-results"
+    ]
+    domain = address.rpartition("@")[2].lower()
+    for server, results in fields:
+        if server != fields[0][0]:
+            continue
+        dmarc = [r for r in results if r.startswith("dmarc=")]
+        dkim = [r for r in results if r.startswith("dkim=")]
+        if not dmarc and not dkim:
+            continue
+        if any(
+            r.startswith("dmarc=pass ") and f"header.from={domain}" in r.split()
+            for r in dmarc
+        ):
+            return True
+        return any(
+            domain == by or domain.endswith(f".{by}")
+            for r in dkim
+            if r.startswith("dkim=pass ")
+            for by in _SIGNED_BY.findall(r)
+        )
+    return False
 
 
 class _HtmlText(HTMLParser):
@@ -336,6 +397,12 @@ def _process_email_reply(
     # IMAP FROM is a substring match; require the exact sender.
     if email.utils.parseaddr(str(msg.get("From", "")))[1].lower() != address:
         return None
+    if len(msg.get_all("From", [])) > 1 or not sender_confirmed(msg, address):
+        log.warning(
+            "Email from %s ignored: the mail provider did not confirm its sender.",
+            address,
+        )
+        return InboxResult("ignored", address)
     saw = parse_reply(message_text(msg))
     if saw is None:
         log.info("Email from subscriber %s is not a Y/N reply; ignoring.", address)

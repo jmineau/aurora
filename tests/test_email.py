@@ -6,8 +6,11 @@ settings validation, and Y/N replies read from the mailbox.
 """
 
 import datetime as dt
+import email
+import email.policy
 import smtplib
 import ssl
+import time
 from email.message import EmailMessage
 from email.utils import getaddresses
 
@@ -262,13 +265,27 @@ class FakeImap:
         pass
 
 
-def reply(text: str, sender: str = ADDR, date: str | None = None) -> EmailMessage:
+# As Fastmail writes it (seen 2027-01-02); the last of its four headers.
+CONFIRMED = (
+    "mx-08.example.net; dkim2=none (no signatures found); "
+    "dkim=pass (2048-bit rsa key sha256) header.d=example.com header.i=@example.com "
+    "header.b=abc header.a=rsa-sha256 header.s=1; "
+    "dmarc=pass policy.published-domain-policy=none "
+    "(p=none,sp=quarantine,d=none,d.eval=none) policy.policy-from=p "
+    "header.from=example.com; spf=pass smtp.mailfrom=friend@example.com"
+)
+
+
+def reply(
+    text: str, sender: str = ADDR, date: str | None = None, auth: str | None = None
+) -> EmailMessage:
     msg = EmailMessage()
     msg["From"] = f"Friend <{sender}>"
     msg["To"] = "aurora@example.com"
     msg["Subject"] = "Re: Aurora alert"
     if date:
         msg["Date"] = date
+    msg["Authentication-Results"] = CONFIRMED if auth is None else auth
     msg.set_content(
         f"{text}\n\nOn Sat, Aurora wrote:\n> OpenNight aurora alert, N Utah: 72% chance."
     )
@@ -425,3 +442,114 @@ class TestEmailReplies:
         )
         assert inbox.parse_reply(inbox.message_text(msg)) is True
         assert fed == [inbox._TEXT_BYTES]
+
+
+def confirmed(*fields: str, address: str = ADDR) -> bool:
+    """Whether a mail with these Authentication-Results, the top one first, is from *address*."""
+    lines = "".join(f"Authentication-Results: {f}\r\n" for f in fields)
+    raw = f"{lines}From: {address}\r\n\r\nY".encode()
+    return inbox.sender_confirmed(
+        email.message_from_bytes(raw, policy=email.policy.default), address
+    )
+
+
+class TestSenderConfirmed:
+    """Anyone can write any address into From; the mail provider says who sent it."""
+
+    def test_an_unconfirmed_reply_is_not_counted(self, memory_db, poll, caplog):
+        _email_sub(memory_db)
+        forged = reply("Y", auth="mx; dmarc=fail header.from=example.com")
+        imap = FakeImap({b"3": forged})
+        assert [r.action for r in poll(imap)] == ["ignored"]
+        assert memory_db.query(Observation).count() == 0
+        assert imap.seen == {b"3"}  # once is enough: the header does not change
+        assert "did not confirm its sender" in caplog.text
+
+    def test_a_mail_with_two_senders_is_not_counted(self, memory_db, poll):
+        _email_sub(memory_db)
+        imap = FakeImap({b"3": reply("Y")})
+        imap.messages[b"3"] = b"From: " + ADDR.encode() + b"\n" + imap.messages[b"3"]
+        assert [r.action for r in poll(imap)] == ["ignored"]
+        assert memory_db.query(Observation).count() == 0
+
+    @pytest.mark.parametrize(
+        "fields",
+        [
+            (CONFIRMED,),
+            # Fastmail's others come first.
+            (
+                "mx-08.example.net; x-csa=none; x-me-sender=none",
+                "mx-08.example.net; bimi=skipped (DMARC Policy is not at enforcement)",
+                CONFIRMED,
+            ),
+            # Folded, in capitals, with a version and a comment in a comment.
+            (
+                "MX.example.net 1;\r\n\tDMARC=Pass (p=none (sp=none))"
+                "\r\n\theader.from=Example.com",
+            ),
+            # Microsoft's names no server.
+            (
+                "spf=pass smtp.mailfrom=x; dmarc=pass action=none header.from=example.com",
+            ),
+            # No DMARC: the domain's own signature, or its parent's, or as Gmail has it.
+            ("mx; dmarc=none header.from=example.com; dkim=pass header.d=example.com",),
+            (
+                "mx; dkim=fail header.d=x.org; dkim=pass header.i=@example.com header.s=1",
+            ),
+        ],
+    )
+    def test_confirmed(self, fields):
+        assert confirmed(*fields)
+
+    @pytest.mark.parametrize(
+        "fields",
+        [
+            (),
+            ("",),
+            ("mx; none",),
+            ("mx; spf=pass smtp.mailfrom=friend@example.com",),
+            ("mx; dmarc=fail header.from=example.com",),
+            ("mx; dmarc=none header.from=example.com",),
+            ("mx; dmarc=bestguesspass header.from=example.com",),
+            # Passed, for another domain.
+            ("mx; dmarc=pass header.from=evil.org",),
+            ("mx; dmarc=pass header.from=example.com.evil.org",),
+            ("mx; dkim=pass header.d=evil.org",),
+            ("mx; dkim=pass header.d=ample.com",),
+            ("mx; dkim=pass header.d=mail.example.com.evil.org",),
+            # Made up by the sender, so below the provider's.
+            ("mx; dmarc=fail header.from=example.com", CONFIRMED),
+            (
+                "mx; dmarc=fail header.from=example.com",
+                "mx; dmarc=pass header.from=example.com",
+            ),
+            ("mx; spf=fail", CONFIRMED),
+            # Hidden in what the sender may choose.
+            (
+                'mx; spf=pass smtp.mailfrom="; dmarc=pass header.from=example.com ;"@evil.org',
+            ),
+            (
+                r'mx; spf=pass smtp.mailfrom="\"; dmarc=pass header.from=example.com ;"@evil.org',
+            ),
+            (
+                "mx; spf=pass (; dmarc=pass header.from=example.com ;) smtp.mailfrom=evil.org",
+            ),
+            (
+                "mx; spf=pass smtp.mailfrom="
+                "=?utf-8?q?=3B_dmarc=3Dpass_header=2Efrom=3Dexample=2Ecom_=3B?=@evil.org",
+            ),
+        ],
+    )
+    def test_not_confirmed(self, fields):
+        assert not confirmed(*fields)
+
+    def test_a_huge_header_does_not_hold_up_the_poll(self):
+        start = time.perf_counter()
+        for text in (
+            "(" * 200_000,
+            '"' * 200_001,
+            "a (" * 70_000,
+            "header.d=" * 20_000,
+        ):
+            confirmed("mx; dkim=pass " + text)
+        assert time.perf_counter() - start < 2

@@ -150,7 +150,9 @@ The page and its model: [Meteor showers](meteors.md).
 - [ ] The conversation's newest inReach message is the one processed last, not
   the one sent last. A mail held up by a Garmin outage can take that place, and
   the next alert then replies to an older message.
-- [ ] Email replies have not been exercised against a real mailbox.
+- [ ] Email replies have not been exercised against a real mailbox. A reply whose
+  sender the mail provider did not confirm is dropped, and its writer is not
+  told. That provider's header was only seen in Fastmail's form.
 - [ ] **Notifications from the site have not been tried on a phone.** The
   service worker and the page's part of it ran against a stand-in for a
   browser only. Not known: whether an iPhone shows the two answer buttons (a
@@ -439,3 +441,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - One visitor gets only a part of each day's search budgets, and of a member's sign-in codes and tries (#185).
 - The event loop test measures three places, so one pause of the machine does not fail it (#186).
 - The server's log leaves out the places, addresses and tokens it used to hold (#188).
+- An email reply counts only when the mail provider confirmed its sender (#191).
