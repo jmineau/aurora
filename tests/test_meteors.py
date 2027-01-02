@@ -487,9 +487,7 @@ class TestPage:
         assert r.text.index("/static/nav.js") < r.text.index("/static/meteors.js")
         js = web.get("/static/meteors.js").text
         assert '"/api/public/meteors?lat="' in js and "innerHTML" not in js
-        assert (
-            r.text.count("/static/logo_meteors.svg") == 2
-        )  # the corner and the tab's icon
+        assert r.text.count("/static/logo_meteors.svg") == 1  # the corner
         assert web.get("/static/logo_meteors.svg").status_code == 200
         # A member's own place stays out of the address bar.
         assert (

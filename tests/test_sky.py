@@ -606,7 +606,7 @@ class TestPage:
             "Crumey",
         ):
             assert source in page
-        assert page.count("/static/logo_sky.svg") == 2  # the corner and the tab's icon
+        assert page.count("/static/logo_sky.svg") == 1  # the corner
         assert api.get("/static/logo_sky.svg").status_code == 200
         # A chart nobody can see is described in words.
         assert 'role="img"' in page and 'id="up"' in page

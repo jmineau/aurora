@@ -614,6 +614,12 @@ class TestConditions:
         assert named == {p.name for p in common.STATIC_DIR.glob("logo*.svg")}
         assert len(named) == 7
 
+    def test_every_page_has_the_main_logo_in_its_tab(self):
+        """The topic's own logo is in the corner and the menu only."""
+        for page in common.STATIC_DIR.glob("*.html"):
+            icons = re.findall(r'<link rel="icon" href="([^"]+)">', page.read_text())
+            assert icons == ["/static/logo.svg"], page.name
+
     def test_every_page_has_the_same_links(self, web, monkeypatch):
         """Each link is hidden until nav.js knows that its page is there for this visitor."""
         links = {"/": "Aurora", "/meteors": "Meteors", "/sky": "Sky chart"}
