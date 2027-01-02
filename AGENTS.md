@@ -403,7 +403,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   stay free of data, and a route that returns data goes on `admin.router`. The
   legacy JSON API takes the password only (`require_admin_if_enabled`).
 - **A request body is at most 64 kB** (`main.BodyLimit`), because FastAPI reads
-  and parses a body on the event loop before the route is asked. A route that
+  and parses a body on the event loop before the route is asked. GET is left
+  out: no GET route may take a body. A route that
   takes more reads the body itself with its own limit, as the photo upload
   does, and is excepted there by its whole path (`main._PHOTO_PATH`). The 422 answer (`main.invalid_request`)
   never sends the refused input back.
