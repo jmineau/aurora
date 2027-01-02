@@ -1365,6 +1365,7 @@ def test_one_visitor_cannot_use_up_a_members_codes(
 def test_one_visitor_cannot_use_up_the_servers_mails(
     api, on, smtp, people, monkeypatch
 ):
+    assert member._link_budget.per_visitor == 30
     monkeypatch.setattr(member, "_link_budget", common.Budget(100, 100, 1))
     other, mine = (TestClient(api.app, client=(ip, 1)) for ip in ("8.8.8.8", "1.1.1.1"))
     assert ask(other, ME).json() == ask(other, OTHER).json()
@@ -1372,6 +1373,40 @@ def test_one_visitor_cannot_use_up_the_servers_mails(
     member._code_sent.clear()
     ask(mine, OTHER)
     assert [m["To"] for m in sent()] == [ME, OTHER]
+
+
+def test_one_visitor_is_told_of_unknown_addresses_a_few_times_a_day(
+    api, on, smtp, people, monkeypatch
+):
+    monkeypatch.setattr(member._no_alerts_budget, "per_minute", 99)
+    other, mine = (TestClient(api.app, client=(ip, 1)) for ip in ("8.8.8.8", "1.1.1.1"))
+    told = [ask(other, f"s{n}@example.com").status_code for n in range(11)]
+    assert told == [404] * 10 + [202]
+    assert ask(mine, "s@example.com").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "route, budget", [("shown", "_shown_budget"), ("answer", "_answer_budget")]
+)
+def test_one_visitor_cannot_use_up_everyones_notification_answers(
+    api, on, monkeypatch, route, budget
+):
+    day = getattr(member, budget)
+    assert day.per_visitor and day.per_visitor <= day.per_day / 5
+    monkeypatch.setattr(member, budget, Budget(99, 99, 1))
+    other, mine = (TestClient(api.app, client=(ip, 1)) for ip in ("8.8.8.8", "1.1.1.1"))
+    guess = {"key": "x", "saw_aurora": True} if route == "answer" else {"key": "x"}
+    sent_by = [
+        who.post(f"/api/member/push/{route}", json=guess).status_code
+        for who in (other, other, mine)
+    ]
+    assert sent_by == [204, 429, 204]
+
+
+def test_visitors_behind_an_untrusted_proxy_are_not_counted_together(api, on, people):
+    gateway = TestClient(api.app, client=("172.17.0.1", 1))
+    for _ in range(member._TRIES_PER_VISITOR + 1):
+        assert sign_in(gateway, ME, "AAA-AAA").status_code == 403
 
 
 def test_one_visitor_can_try_a_few_codes_a_day(api, on, smtp, people, monkeypatch):

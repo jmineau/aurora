@@ -168,7 +168,7 @@ The page and its model: [Meteor showers](meteors.md).
   device of the member. A phone that reports "shown", or answers, while a
   slow push service still holds up another device of the same member is not
   counted. The limit on answers is one for the whole server (30 a minute), so
-  one client can use it up for a while.
+  one client can use up a few minutes of it, and several can use up the day.
 - [ ] An alert leaves out a place name in another script (Cyrillic, Greek)
   whole: its text is ASCII, and only Latin letters are spelled in it.
 

@@ -67,7 +67,8 @@ def visitor(request: Request) -> str | None:
     """
     Who a request counts for in a Budget: its address on the internet.
 
-    An IPv6 line has a whole /64 to itself, so that counts as one.  None for an
+    An IPv6 line has at least a /64 to itself, so that counts as one; a line with
+    more of them counts as several.  None for an
     address that is not on the internet: behind a proxy the server does not trust
     it is the proxy's, and everyone would share one visitor's part.
     """
@@ -116,7 +117,8 @@ class Budget:
             if now - first < 60.0:
                 return int(60.0 - (now - first)) + 1
         if self.per_visitor is not None and who is not None:
-            own = [t for t, caller in self._calls if caller == who]
+            # A copy, made in one step: another thread may add to it meanwhile.
+            own = [t for t, caller in list(self._calls) if caller == who]
             if len(own) >= self.per_visitor:
                 return int(86_400 - (now - own[0])) + 1
         self._calls.append((now, who))

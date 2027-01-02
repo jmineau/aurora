@@ -147,8 +147,8 @@ twenty times a day per address, ten of them for one visitor, and only when SMTP 
 token. The answer is `202` for a member's address, whether or not a
 mail went out. An address the server does not know, or whose account the host has
 closed (`opennight photos bar`), is mailed nothing and answers `404` with a
-sentence that says so; after 5 of those in a minute or 50 in a day, for the
-whole server, it answers the `202` instead.
+sentence that says so; after 5 of those in a minute or 50 in a day for the
+whole server, or 10 in a day for one visitor, it answers the `202` instead.
 A new code replaces the one before it.
 
 ```text
@@ -160,8 +160,9 @@ Content-Type: application/json
 
 Trades the code for the member's sign-in token: `{"token": …}`. The code
 works for 15 minutes, for five tries and once; capitals, spaces and the hyphen
-do not matter. A wrong or old code, too many tries and an address that asked
-for none are one `403` with the same sentence.
+do not matter. A wrong or old code, too many tries at it and an address that asked
+for none are one `403` with the same sentence. One visitor can try 20 codes a day,
+right or wrong; after that the answer is `429`, whatever the address.
 
 ```text
 POST /api/member/email/confirm
@@ -217,7 +218,8 @@ as shown. `answer` stores whether the member saw the aurora, as a Y
 or N reply to that alert does, while a reply would still count (24 hours);
 the member's newer answer replaces the older. Both answer `204` whether or
 not the key belongs to an alert, and `429` past a limit for the whole server
-(120 a minute for `shown`, 30 a minute for `answer`).
+(120 a minute and 5000 a day for `shown`, 30 and 1000 for `answer`) or for one
+visitor (500 and 100 a day).
 
 The rest need the sign-in token as `Authorization: Bearer <token>`,
 and answer 401 without a valid one. That token is never accepted in the path or
@@ -279,7 +281,7 @@ answers with the grid of the last run, as `updating`, if that is under an hour
 old. `updating` is true
 while a newer grid is being built: ask again in about 15 seconds. `stale` is true
 when live data is missing and the grid may be out of date.
-`/point`, `/tonight`, `/meteors`, `/comets`, `/nearby` and `/locate` can cost upstream calls, so they
+`/point`, `/tonight`, `/meteors`, `/comets`, `/nearby`, `/locate` and `/places` can cost upstream calls, so they
 share per-minute and per-day budgets across the whole server and answer 429
 when one runs out, with the seconds to wait in `Retry-After`. One visitor can take
 a fifth of a day's budget, and a third of the `/nearby` searches: a visitor is an

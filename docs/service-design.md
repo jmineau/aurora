@@ -328,7 +328,10 @@ Three kinds of abuse, each with its own control:
 The app's budgets are **server-wide**: what they protect is this server's
 allowance with its upstreams, and visitors are cheap to fake. Within a day's
 budget one visitor gets only a part (`Budget.per_visitor`), so that a single
-script does not use it up for everyone; several addresses together still can.
+script does not use it up for everyone; several addresses together still can, and
+an IPv6 line with more than one `/64` has several. Without `data/elevation.npy`
+one visitor's searches in new areas can also reach the hourly stop on weather
+calls (`_SEARCH_CEILING_HOUR`), which ends everyone's searches for up to an hour.
 This is in the app because Cloudflare's free rate limit rule counts over 10
 seconds and cannot hold a daily limit. A visitor is the address the request came
 from, so the proxy has to be one the server trusts (`FORWARDED_ALLOW_IPS`); an

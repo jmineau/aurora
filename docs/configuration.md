@@ -77,7 +77,8 @@ not by the server:
 | `AURORA_BIND` | `0.0.0.0` | Host address to publish on; `127.0.0.1` when a tunnel or proxy on the same machine is the only way in |
 | `AURORA_UID` / `AURORA_GID` | `1000` | The host user that owns `./data` |
 
-Behind a proxy or tunnel, also set `FORWARDED_ALLOW_IPS=*`, together with
+Behind a proxy or tunnel, also set
+`FORWARDED_ALLOW_IPS=127.0.0.1,172.16.0.0/12,192.168.0.0/16`, together with
 `AURORA_BIND=127.0.0.1`, or signed Twilio requests are refused
 ([why](self-hosting.md#5-let-people-in)). Docker only: in a source install's
 `.env` the server rejects it as an unknown setting.
