@@ -1205,7 +1205,11 @@ def update_subscription(
     sub = _own_subscription(db, member, subscription_id)
     for name, value in patch.model_dump(exclude_unset=True).items():
         setattr(sub, name, value)
-    if sub.notify is False and sub.email is False:
+    if (
+        patch.model_fields_set & {"notify", "email"}
+        and sub.notify is False
+        and sub.email is False
+    ):
         db.rollback()
         raise HTTPException(
             status_code=422,
@@ -1938,14 +1942,15 @@ def add_device(
     device.recipient_id, device.gone_at = member.id, None
     device.p256dh, device.auth = req.keys.p256dh, req.keys.auth
     device.label = _device_label(request.headers.get("user-agent", ""))
-    if first:
-        # Until now every alert went by email, whatever the two switches said.
-        db.query(Subscription).filter(
-            Subscription.recipient_id == member.id, Subscription.removed_at.is_(None)
-        ).update({Subscription.notify: not chosen, Subscription.email: True})
-    if chosen:
-        chosen.notify = True
     try:
+        if first:
+            # Until now every alert went by email, whatever the two switches said.
+            db.query(Subscription).filter(
+                Subscription.recipient_id == member.id,
+                Subscription.removed_at.is_(None),
+            ).update({Subscription.notify: not chosen, Subscription.email: True})
+        if chosen:
+            chosen.notify = True
         db.commit()
     except IntegrityError:
         # Two tabs of one browser registered the same address at once.

@@ -31,8 +31,9 @@ existed shows no state.
 
 An alert for a member with
 [notifications](channels.md#notifications-from-the-site) on goes to their
-phones and as an email. It is "sent" when either went, and the reason beside
-it names the one that did not ("notification: …" or "email: …"). "notification
+phones and as an email, or to the phones alone for a place with its email off.
+It is "sent" when either went, and the reason beside it names one that was
+tried and did not go ("notification: …" or "email: …"). "notification
 sent" means a push service took it; "notification shown" means the phone said
 it showed it. The channel table's `push` row counts the devices that get
 notifications.

@@ -453,11 +453,11 @@ td.wrap { white-space: normal; min-width: 180px; }
 .switch:checked::before { background: radial-gradient(circle at 30px 12px, var(--surface) 8.5px, transparent 9px) no-repeat var(--accent); }
 /* The channels of a place: filled is on. */
 .pills { display: flex; flex-wrap: wrap; gap: 8px; }
-.pill { min-height: 32px; padding: 2px 14px; font: inherit; font-size: 13px; color: var(--text); background: none; border: 1px solid #6b7584; border-radius: 16px; cursor: pointer; }
-.pill[aria-pressed="true"] { color: var(--surface); background: var(--accent); border-color: var(--accent); }
-.pill[aria-pressed="true"]::before { content: "\2713\00a0"; }
-.pill.add { color: var(--accent); border-style: dashed; }
-@media (pointer: coarse) { .pill { min-height: 40px; border-radius: 20px; } }
+.pills .pill { min-height: 32px; padding: 2px 14px; font: inherit; font-size: 13px; color: var(--text); background: none; border: 1px solid #6b7584; border-radius: 16px; cursor: pointer; }
+.pills .pill[aria-pressed="true"] { color: var(--surface); background: var(--accent); border-color: var(--accent); }
+.pills .pill[aria-pressed="true"]::before { content: "\2713\00a0"; }
+.pills .pill.add { color: var(--accent); border-style: dashed; }
+@media (pointer: coarse) { .pills .pill { min-height: 40px; border-radius: 20px; } }
 #channels { margin-top: 10px; }
 .channel { border-top: 1px solid var(--border); font-size: 13px; }
 .channel > .linklike, #app-add { min-height: 34px; justify-self: start; }

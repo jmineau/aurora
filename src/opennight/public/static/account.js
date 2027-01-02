@@ -114,7 +114,7 @@
 
   // Changes are saved as they are made, one after the other: an answer that overtook
   // a later one would show the place as it was.
-  var saving = Promise.resolve();
+  var saving = Promise.resolve(), waiting = 0;
   // A place is one line with its switch, and its settings open under it: one at a
   // time, by the shared name.
   function place(sub) {
@@ -125,9 +125,14 @@
     head.appendChild(el("h3", "", sub.address));
     var line = head.appendChild(el("p", "fine"));
     function save(change) {
+      say("");
+      waiting++;
       saving = saving.then(function () { return api("PATCH", "/api/member/subscriptions/" + sub.id, change); })
-        .then(function (s) { Object.assign(sub, s); say(""); }, fail)
-        .then(channels);  // after a refusal too: back to what the server has
+        // The row that is on the page now: the list may have been drawn again meanwhile.
+        .then(function (s) { places.forEach(function (p) { if (p.id === s.id) Object.assign(p, s); }); }, fail)
+        // Shown once the last one is answered, or an early answer would pull back a
+        // slider that is ahead of it.  After a refusal too: back to what the server has.
+        .then(function () { if (!--waiting) channels(); });
     }
     // Beside the line, not in it: a switch inside a <summary> is lost to a screen reader.
     var active = box.appendChild(el("input", "switch"));
@@ -281,6 +286,8 @@
     spots = [];
     places = [];
     thisDevice = null;
+    $("push-devices").textContent = "";
+    $("app-channel").hidden = true;
     if (map) { dots.clearLayers(); rings.clearLayers(); map.closePopup(); }
     $("places-map").hidden = $("dot-key").hidden = true;
   }
@@ -504,7 +511,7 @@
     $("app-install").hidden = true;
   });
   $("push-on").addEventListener("click", function () {
-    var button = $("push-on"), sub = addTo;
+    var button = $("push-on"), sub = addTo, others = sub && !live && places.length > 1;
     button.disabled = true;
     $("app-problem").textContent = "";
     // Asked straight from the tap: an iPhone lets a page ask at no other time.
@@ -520,11 +527,11 @@
           render(me);
           devices(d);
           $("app-dialog").close();
-          say("App is on for this device. \"Send me a test\", under \"My channels\", shows one.");
+          say("App is on for this device" + (others ? ", for " + sub.address + " only. Your other places use email: open one to add App there too." : ". \"Send me a test\", under \"My channels\", shows one."));
         });
       }).catch(function (e) {
-        if (token) { $("app-problem").textContent = e.message; return; }
-        $("app-dialog").close();  // signed out meanwhile (401)
+        if (token && $("app-dialog").open) { $("app-problem").textContent = e.message; return; }
+        $("app-dialog").close();  // signed out meanwhile (401), or closed already
         fail(e);
       }).then(function () { button.disabled = false; });
   });

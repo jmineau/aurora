@@ -41,7 +41,8 @@ reachable from the internet.
 Free, and on the phone's lock screen. A member of the
 [member page](alerts.md#changing-your-alerts) turns them on there, on each
 phone or browser, and an alert for one of their places then goes out as the
-email and shows on those devices right after it. It is not a kind of
+email and shows on those devices right after it, or on the devices alone for a
+place with its email off. It is not a kind of
 subscription: `/subscribe` refuses `"channel": "push"`.
 
 They need the member page (`PUBLIC_BASE_URL`, over `https://`) and a key pair
