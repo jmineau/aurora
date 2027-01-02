@@ -35,11 +35,12 @@ when your mail provider confirmed it: the provider checks each mail it takes in
 and writes the result into an `Authentication-Results` header. OpenNight asks
 for `dmarc=pass` there. So:
 
-- Use a provider that checks DMARC on every mail it takes in. With one that
-  writes no result of its own, a real reply does not count, but a forged one can:
-  then leave `IMAP_HOST` blank, or read only inReach messages with it. Only
-  Fastmail's header was tried.
-- A subscriber whose own domain has no DMARC record cannot answer by email.
+- Use a provider that writes this header on every mail it takes in, with a DMARC
+  result under the same server name as its topmost one. With a provider that
+  writes none, real replies do not count, but a forged one can: then leave
+  `IMAP_HOST` blank. Only Fastmail's header was tried.
+- A subscriber whose own domain has no DMARC record cannot answer by email. A
+  reply that was forwarded on its way may be refused too.
 - The provider confirms the domain, not the person in front of the `@`.
 
 A reply that was not confirmed is marked read, and the server's log says so. The

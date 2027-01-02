@@ -39,7 +39,6 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import email
-import email.errors
 import email.message
 import email.policy
 import email.utils
@@ -134,7 +133,36 @@ def message_text(msg: email.message.Message) -> str:
     return content.strip()
 
 
+_NOT_A_HEADER = re.compile(rb"^(?![!-9;-~]+:|[ \t])", re.M)
+_PARSED = re.compile(
+    rb"^(?:from|content-(?:type|disposition|transfer-encoding)):.*(?:\n[ \t].*)*",
+    re.I | re.M,
+)
+
+
+def _is_readable(raw: bytes) -> bool:
+    """
+    Whether Python reads this mail as the provider did, and in a short time.
+
+    Python ends the headers at a line that is none ("From : a@example.com") and
+    at a lone carriage return, where a mail server may read on and see another
+    sender.  Its parser takes seconds for one long line, and fails on many
+    brackets; no real mail comes near these limits.
+    """
+    text = raw.replace(b"\r\n", b"\n")
+    head = text.partition(b"\n\n")[0]
+    if len(head) > 200_000 or b"\r" in head or _NOT_A_HEADER.search(head):
+        return False
+    # The parts of the body have such lines too.
+    lines = _PARSED.findall(text.replace(b"\r", b"\n"))
+    return sum(map(len, lines)) <= 10_000 and all(
+        len(line) <= 1_000 and line.count(b"(") <= 50 for line in lines
+    )
+
+
+_PLAIN_QUOTES = re.compile(r'="([^";\\()]*)"')
 _DMARC = re.compile(r"(?<![\w.-])dmarc=(\w+)")
+_DMARC_RESULT = re.compile(r";\s*dmarc=")
 _DMARC_FROM = re.compile(r"(?<![\w.-])header\.from=([^\s;]+)")
 
 
@@ -145,13 +173,16 @@ def sender_confirmed(msg: email.message.Message, address: str) -> bool:
     The provider writes what it found in ``Authentication-Results`` headers
     (RFC 8601) above those that came with the mail, which the sender may have
     made up.  It may write several, so all of the topmost server's are read.
-    The sender also chooses parts of the provider's own (a mailbox may be
-    called "; dmarc=pass"), so nothing here tells a result from a quote or a
-    comment: every DMARC result in them must be a pass, and every domain it is
-    for must be *address*'s.  Made-up text can then only add a reason to refuse.
 
-    This holds for a provider that checks DMARC on every mail.  With one that
-    does not, the results could be the sender's own.
+    The sender also chooses parts of the provider's own: a mailbox may be called
+    "; dmarc=pass", a DKIM selector /dmarc=pass/.  So every DMARC result in them
+    must be a pass, and every domain it is for must be *address*'s.  And for a
+    mail the provider wrote no result for, one must stand where a result does,
+    after a semicolon, with no quotes but those around a plain value.
+
+    That is not enough with a provider that writes no result and copies a
+    semicolon from the sender without quotes, nor with one that writes no
+    ``Authentication-Results`` at all: then the topmost is the sender's own.
     """
     # The raw values: reading them would decode =?utf-8?q?...?=.
     fields = [
@@ -160,34 +191,29 @@ def sender_confirmed(msg: email.message.Message, address: str) -> bool:
         if name.lower() == "authentication-results"
     ]
     servers = [field.partition(";")[0].strip() for field in fields]
-    text = ";".join(
-        f for f, server in zip(fields, servers, strict=True) if server == servers[0]
+    text = _PLAIN_QUOTES.sub(
+        r"=\1",
+        ";".join(
+            f for f, server in zip(fields, servers, strict=True) if server == servers[0]
+        ),
     )
     domain = address.rpartition("@")[2].lower()
-    return set(_DMARC.findall(text)) == {"pass"} and {
-        by.strip('"])') for by in _DMARC_FROM.findall(text)
-    } == {domain}
+    return (
+        '"' not in text
+        and _DMARC_RESULT.search(text) is not None
+        and set(_DMARC.findall(text)) == {"pass"}
+        and {by.strip("])") for by in _DMARC_FROM.findall(text)} == {domain}
+    )
 
 
 def _only_from(msg: email.message.Message, address: str) -> bool:
     """
     Whether the mail has one ``From`` line, and it ends with *address*.
 
-    Python may read a line otherwise than the provider did: it drops
-    "From : a@example.com", and some versions take "a@example.com;.evil.org"
-    for a@example.com.
+    Some versions of Python take "a@example.com;.evil.org" for a@example.com.
     """
     lines = [str(v) for name, v in msg.raw_items() if name.lower() == "from"]
-    unread = (
-        email.errors.MisplacedEnvelopeHeaderDefect,
-        email.errors.MissingHeaderBodySeparatorDefect,
-    )
-    return (
-        len(lines) == 1
-        and lines[0].lower().rstrip("> \t\r\n").endswith(address)
-        and msg.get_unixfrom() is None  # the same, as the first line
-        and not any(isinstance(d, unread) for d in msg.defects)
-    )
+    return len(lines) == 1 and lines[0].lower().rstrip("> \t\r\n").endswith(address)
 
 
 class _HtmlText(HTMLParser):
@@ -351,8 +377,9 @@ def _process_unseen(
     """
     Run *handle* on every unseen message matching *criteria*.
 
-    A message is marked seen only after it was handled.  One that raised, or for
-    which *handle* returned None (not ours), stays unseen.
+    A message is marked seen only after it was handled, or when it is not
+    readable.  One that raised, or for which *handle* returned None (not ours),
+    stays unseen.
     """
     results: list[InboxResult] = []
     typ, data = conn.uid("SEARCH", "UNSEEN", *criteria)
@@ -363,9 +390,13 @@ def _process_unseen(
         if typ != "OK" or raw is None:
             log.warning("IMAP fetch of message %s failed; leaving it unseen.", uid)
             continue
-        msg = email.message_from_bytes(raw, policy=email.policy.default)
+        if not _is_readable(raw):
+            log.warning("Mail %s has headers that no real mail has; ignored.", uid)
+            conn.uid("STORE", uid, "+FLAGS", r"(\Seen)")
+            continue
         db = session_factory()
         try:
+            msg = email.message_from_bytes(raw, policy=email.policy.default)
             result = handle(db, msg)
         except httpx.TransportError as exc:
             # Garmin unreachable: the rest would fail too.  Retry next poll.

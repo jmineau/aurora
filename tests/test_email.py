@@ -465,17 +465,80 @@ class TestSenderConfirmed:
         assert imap.seen == {b"3"}  # once is enough: the header does not change
         assert "did not confirm its sender" in caplog.text
 
-    @pytest.mark.parametrize("line", ["From: ", "From : ", "From\t: "])
-    @pytest.mark.parametrize("first", [True, False])
-    def test_a_mail_with_two_senders_is_not_counted(self, memory_db, poll, line, first):
+    @pytest.mark.parametrize(
+        "line", ["From: a@example.com", "From : a@example.com", "From\t: a@example.com"]
+    )
+    @pytest.mark.parametrize("place", ["first", "middle", "last"])
+    def test_a_mail_with_two_senders_is_not_counted(self, memory_db, poll, line, place):
         _email_sub(memory_db)
         imap = FakeImap({b"3": reply("Y")})
-        other, mail = f"{line}a@example.com\n".encode(), imap.messages[b"3"]
-        imap.messages[b"3"] = (
-            other + mail if first else mail.replace(b"To: ", other + b"To: ", 1)
-        )
+        head, _, body = imap.messages[b"3"].partition(b"\n\n")
+        lines = head.split(b"\n")
+        at = {"first": 0, "middle": 2, "last": len(lines)}[place]
+        lines.insert(at, line.encode())
+        imap.messages[b"3"] = b"\n".join(lines) + b"\n\n" + body
         poll(imap)
         assert memory_db.query(Observation).count() == 0
+
+    @pytest.mark.parametrize(
+        "head",
+        [
+            # A lone carriage return ends the headers for Python alone.
+            "Subject: a\rFrom: x@evil.org\r\rY",
+            "no header",
+            "From: " + '"' * 20_000,
+            "From: " + "(" * 400,
+            "Content-Type: " + "(" * 900,
+            "Content-Type: text/plain; " + "a;" * 2_000,
+            "Content-Type: text/plain;\n " + "a;\n " * 2_000 + "a",
+            "X: " + "a" * 300_000,
+            # In a part of the body, and behind a lone carriage return there.
+            'Content-Type: multipart/mixed; boundary="b"\n\n--b\nContent-Type: '
+            + "(" * 900,
+            'Content-Type: multipart/mixed; boundary="b"\n\n--b\rContent-Type: '
+            + "(" * 900,
+            'Content-Type: multipart/mixed; boundary="b"\n\n'
+            + ("--b\nContent-Type: text/plain; " + "a;" * 200 + "\n\n") * 100,
+        ],
+    )
+    def test_a_hostile_mail_does_not_keep_the_next_one_from_being_read(
+        self, memory_db, poll, head
+    ):
+        _email_sub(memory_db)
+        imap = FakeImap({b"3": reply("Y"), b"4": reply("Y")})
+        imap.messages[b"3"] = head.encode() + b"\n" + imap.messages[b"3"]
+        start = time.perf_counter()
+        assert [r.action for r in poll(imap)] == ["observation"]
+        assert time.perf_counter() - start < 2
+        assert imap.seen == {b"3", b"4"}
+        assert memory_db.query(Observation).count() == 1
+
+    def test_a_mail_the_parser_fails_on_does_not_keep_the_next_one_from_being_read(
+        self, memory_db, poll, monkeypatch
+    ):
+        _email_sub(memory_db)
+        parse = email.message_from_bytes
+
+        def fails_on_the_first(raw, **kw):
+            if b"Subject: broken" in raw:
+                raise IndexError
+            return parse(raw, **kw)
+
+        monkeypatch.setattr(email, "message_from_bytes", fails_on_the_first)
+        broken = reply("Y")
+        broken.replace_header("Subject", "broken")
+        imap = FakeImap({b"3": broken, b"4": reply("Y")})
+        assert [r.action for r in poll(imap)] == ["observation"]
+        assert imap.seen == {b"4"}
+
+    def test_a_reply_with_many_attachments_is_counted(self, memory_db, poll):
+        _email_sub(memory_db)
+        mail = reply("Y")
+        for n in range(20):
+            name = f"a picture of the aurora with a long name {n}.jpg"
+            mail.add_attachment(b"x", maintype="image", subtype="jpeg", filename=name)
+        imap = FakeImap({b"3": mail})
+        assert [r.action for r in poll(imap)] == ["observation"]
 
     @pytest.mark.parametrize(
         ("sender", "counts"),
@@ -532,6 +595,13 @@ class TestSenderConfirmed:
                 "mx; arc=pass (0 oda=1 dmarc=[1,1,header.from=example.com]); "
                 'dmarc=pass header.from="example.com"',
             ),
+            # OpenDKIM quotes the signature; a value may have "=" in it.
+            (
+                'mx; dkim=pass (2048-bit key; unprotected) header.d=x.org header.b="a/b"; '
+                'spf=pass smtp.mailfrom="b=c@x.org"; dmarc=pass header.from=example.com',
+            ),
+            ("mx; x-dmarc=fail; dmarc=pass header.from=example.com",),
+            ("mx; dmarc=pass x-header.from=x.org header.from=example.com",),
             # Two programs of one server, in either order.
             ("mx; dmarc=pass header.from=example.com", "mx; dkim=pass header.d=x.org"),
             ("mx; dkim=pass header.d=x.org", "mx; dmarc=pass header.from=example.com"),
@@ -552,6 +622,24 @@ class TestSenderConfirmed:
             ("mx; dmarc=bestguesspass header.from=example.com",),
             ("mx; dmarc=pass",),
             ("mx; dkim=pass header.d=example.com; dmarc=fail header.from=example.com",),
+            # The provider wrote no DMARC result, and the sender tries to.
+            ("mx; dkim=pass header.s=/dmarc=pass/header.from=example.com",),
+            (
+                'mx; spf=pass smtp.mailfrom="; dmarc=pass header.from=example.com ;"@x.org',
+            ),
+            (
+                r'mx; spf=pass smtp.mailfrom="a=\"; dmarc=pass header.from=example.com ;"',
+            ),
+            ('mx; dkim=pass header.i="; dmarc=pass header.from=example.com ;"@x.org',),
+            ('mx; spf=pass (of "a); dmarc=pass header.from=example.com (b"@x.org)',),
+            (
+                "mx; spf=pass smtp.mailfrom==?utf-8?q?=3B_dmarc=3Dpass_header=2Efrom"
+                "=3Dexample=2Ecom_=3B?=@x.org",
+            ),
+            (
+                "spf.local; spf=pass smtp.helo=/dmarc=pass/header.from=example.com",
+                "mx; dmarc=fail header.from=example.com",
+            ),
             # Passed, for another domain.
             ("mx; dmarc=pass header.from=evil.org",),
             ("mx; dmarc=pass header.from=example.com.evil.org",),
