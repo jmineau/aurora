@@ -64,23 +64,40 @@
       <input id="place-name" type="text" data-places required maxlength="200" autocomplete="off" aria-label="Add a place: a town, coordinates or a plus code" placeholder="Add a town or 41.92,-112.71">
       <button type="submit" class="btn">Add</button>
     </form>
-    <!-- Shown when this server sends notifications (its key is in /api/member/me). -->
-    <div class="push" id="push" hidden>
-      <h2>Notifications</h2>
-      <p class="fine">An alert for a place with "Notify my phone" ticked shows on each device below. It still comes by email too.</p>
-      <p class="fine" id="push-note"></p>
-      <div class="actions">
-        <button type="button" class="btn main" id="push-on" hidden>Turn on notifications</button>
-        <button type="button" class="btn" id="push-test" hidden>Send me a test</button>
-      </div>
-      <ul class="devices" id="push-devices"></ul>
+    <div class="places">
+      <details class="place" id="channels">
+        <summary><div><h2>My channels</h2><p class="fine" id="channel-names"></p></div></summary>
+        <div class="inside">
+          <details class="channel" name="channel">
+            <summary><div><h3>Email</h3><p class="fine" id="email-address"></p></div></summary>
+            <p class="fine" id="email-used"></p>
+            <p class="fine">You also sign in with this address.</p>
+            <button type="button" class="linklike" id="change-email">Change address</button>
+          </details>
+          <!-- Shown once a phone or browser was added. -->
+          <details class="channel" name="channel" id="app-channel" hidden>
+            <summary><div><h3>App</h3><p class="fine" id="app-status"></p></div></summary>
+            <p class="fine" id="app-used"></p>
+            <ul class="devices" id="push-devices"></ul>
+            <div class="actions">
+              <button type="button" class="linklike" id="app-here" hidden>Turn on for this device</button>
+              <button type="button" class="linklike" id="push-test" hidden>Send me a test</button>
+              <button type="button" class="linklike" id="app-help">How to add the app</button>
+            </div>
+          </details>
+          <!-- Shown when this server sends notifications (its key is in /api/member/me) and no device has them. -->
+          <button type="button" class="linklike" id="app-add" hidden>+ Add app notifications</button>
+        </div>
+      </details>
     </div>
     <div class="who">
-      <p class="fine" id="signed" hidden>Signed in as <b id="who"></b></p>
       <button type="button" class="linklike" id="pause">Pause all alerts</button>
-      <button type="button" class="linklike" id="change-email">Change email</button>
-      <button type="button" class="linklike" id="sign-out">Sign out</button>
-      <button type="button" class="linklike" id="new-link">Sign out everywhere else</button>
+      <details>
+        <summary class="linklike">Account</summary>
+        <p class="fine" id="signed" hidden>Signed in as <b id="who"></b></p>
+        <button type="button" class="linklike" id="sign-out">Sign out</button>
+        <button type="button" class="linklike" id="new-link">Sign out everywhere else</button>
+      </details>
     </div>
   </section>
 </div>
@@ -162,6 +179,49 @@
     <button type="submit" class="btn main">Mail the link</button>
     <button type="button" class="btn" id="email-cancel">Cancel</button>
   </form>
+</dialog>
+<!-- The one place where the App channel is set up, and how to install the site as an app. -->
+<dialog id="app-dialog" aria-labelledby="app-title">
+  <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
+  <h2 id="app-title"></h2>
+  <p class="fine" id="app-for"></p>
+  <p id="app-note"></p>
+  <button type="button" class="btn main" id="push-on">Turn on for this device</button>
+  <div id="app-install" hidden>
+    <p>Put OpenNight on your home screen too. Alerts work without it.</p>
+    <button type="button" class="btn" id="install">Install</button>
+  </div>
+  <div id="app-steps">
+    <div class="kinds" id="app-kinds" role="group" aria-label="Your device">
+      <button type="button" data-kind="iphone">iPhone</button>
+      <button type="button" data-kind="android">Android</button>
+      <button type="button" data-kind="computer">Computer</button>
+    </div>
+    <div id="steps-iphone">
+      <ol>
+        <li>In Safari, tap Share. On newer iPhones it is behind the &bull;&bull;&bull; button.</li>
+        <li>Tap "Add to Home Screen", then "Add". Leave "Open as Web App" on if you see it.</li>
+        <li>Open OpenNight from its new icon. Under "My sky", sign in and add App.</li>
+      </ol>
+      <p class="fine">An iPhone or iPad shows alerts only from the app, not from Safari.</p>
+    </div>
+    <div id="steps-android">
+      <ol>
+        <li>In Chrome, tap the &#8942; menu.</li>
+        <li>Tap "Add to home screen", then "Install".</li>
+        <li>Open OpenNight from its new icon.</li>
+      </ol>
+      <p class="fine">Alerts work in Chrome without the app too.</p>
+    </div>
+    <div id="steps-computer">
+      <ol>
+        <li>In Chrome or Edge, click the install icon at the right end of the address bar.</li>
+        <li>Click "Install".</li>
+      </ol>
+      <p class="fine">For alerts on your phone, open this site there and sign in.</p>
+    </div>
+  </div>
+  <p class="notice" id="app-problem" role="alert"></p>
 </dialog>
 <script src="/static/nav.js"></script>
 <script src="/static/photo.js"></script>

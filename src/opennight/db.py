@@ -224,9 +224,13 @@ class Subscription(Base):
     # given to another place.  Whatever lists places or switches them on leaves
     # these out.
     removed_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
-    # "Notify my phone": an alert for this place also goes to the member's
-    # devices (PushDevice), when they have one.  On unless switched off.
+    # The channels of an email member's place, each on unless switched off:
+    # "App", the member's devices (PushDevice) when they have one, and "Email",
+    # which goes anyway when no device can be, or was, notified (cycle.py).
     notify: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="1", nullable=True
+    )
+    email: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default="1", nullable=True
     )
 
@@ -545,7 +549,8 @@ def _migrate_new_columns(bind: Engine) -> None:
     alert emails: recipients.unsubscribe_token.  What became of a send:
     alert_log.delivery_status and alert_log.delivery_error.  Notifications
     from the site: subscriptions.notify (on for existing rows),
-    alert_log.push_key and alert_log.push_shown_at.
+    alert_log.push_key and alert_log.push_shown_at.  Its counterpart for the
+    mail: subscriptions.email (on for existing rows too).
     """
     added = []
     for table, column, ddl in (
@@ -571,6 +576,7 @@ def _migrate_new_columns(bind: Engine) -> None:
         ("alert_log", "delivery_error", "VARCHAR"),
         # Not NULL for the places that are there: the switch starts on.
         ("subscriptions", "notify", "BOOLEAN DEFAULT 1"),
+        ("subscriptions", "email", "BOOLEAN DEFAULT 1"),
         ("alert_log", "push_key", "VARCHAR"),
         ("alert_log", "push_shown_at", "DATETIME"),
     ):

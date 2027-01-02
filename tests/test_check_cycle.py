@@ -791,6 +791,30 @@ async def test_only_the_email_goes_where_no_phone_is_to_be_notified(
     assert cycle.db.query(AlertLog).one().push_key is None
 
 
+@pytest.mark.parametrize("phone", ["takes it", "does not", "is gone"])
+async def test_a_place_with_email_off_mails_only_when_no_phone_took_the_alert(
+    cycle, member_place, phone
+):
+    member_place.sub.email = False
+    if phone == "does not":
+        member_place.deliveries["push"] = channels.Delivery(ok=False, error="HTTP 410")
+    elif phone == "is gone":
+        member_place.device.gone_at = utcnow()
+    cycle.db.commit()
+    await cycle.run()
+    (row,) = cycle.db.query(AlertLog).all()
+    assert (row.alerted, row.delivery_status) == (True, "sent")
+    # The notification carries its own words, whichever way it goes.
+    assert all("Reply Y or N" not in s[3] for s in member_place.sent if s[0] == "push")
+    assert ([s[0] for s in member_place.sent], row.push_key, row.delivery_error) == {
+        "takes it": (["push"], "one-time-key", None),
+        "does not": (["push", "email"], None, "notification: HTTP 410"),
+        "is gone": (["email"], None, None),
+    }[phone]
+    # The alert went, so the host is told of no failure.
+    assert member_place.noticed == []
+
+
 async def test_the_check_cycle_names_no_place(cycle, caplog):
     cycle.add(40.0, 80.0)
     cycle.add(41.0, 10.0)

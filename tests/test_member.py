@@ -241,12 +241,14 @@ def test_me_lists_only_my_own_subscriptions(api, on, people):
                 "sighting_km": None,
                 "active": True,
                 "notify": True,
+                "email": True,
                 "score": None,
             }
         ],
         "alerted_sites": [],
         "photos": False,
         "push_key": None,
+        "has_device": False,
         "is_admin": False,
     }
     assert (
@@ -419,6 +421,7 @@ def test_patch_changes_only_the_fields_that_are_sent(api, on, people, memory_db)
         "sighting_km": None,
         "active": False,
         "notify": True,
+        "email": True,
         "score": None,
     }
 
@@ -2248,7 +2251,7 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
     assert "document.cookie" not in js and "?token" not in js
     # The drive limit the slider ends at is the one the server accepts.
     assert f"sub.max_drive_minutes, {lattice.MAX_DRIVE_MINUTES}, 15," in js
-    assert "sub.sighting_km, 500, 50," in js and "sighting_km: seen.value()" in js
+    assert "sub.sighting_km, 500, 50," in js and "sighting_km: Math.round(v)" in js
 
 
 # As much of a page as account.js touches on its way to the report form, signed
@@ -2256,15 +2259,18 @@ def test_the_script_sends_the_token_in_a_header_and_can_forget_it(api):
 _ACCOUNT_PAGE = """
 const els = {}, posts = [];
 class El {
-  constructor() { this.on = {}; this.files = []; this.value = this.textContent = ""; }
+  constructor() { this.on = {}; this.attrs = {}; this.children = []; this.files = []; this.style = { setProperty() {} }; this.classList = { add() {} }; this.value = this.textContent = ""; }
   addEventListener(type, f) { (this.on[type] = this.on[type] || []).push(f); }
   fire(type) {
     const ev = { target: this, stopped: false, preventDefault() { ev.stopped = true; } };
     (this.on[type] || []).forEach(f => f(ev));
     return ev;
   }
-  appendChild(child) { return child; }
-  prepend() {} setAttribute() {} focus() {}
+  appendChild(child) { this.children.push(child); return child; }
+  get firstChild() { return this.children[0]; }
+  querySelectorAll() { return []; }
+  prepend() {} focus() {} reportValidity() { return true; }
+  setAttribute(name, value) { this.attrs[name] = value; }
   reset() { this.resets = (this.resets || 0) + 1; }
   querySelector() { return this.button = this.button || new El(); }
   get parentNode() { return this.parent = this.parent || new El(); }
@@ -2276,6 +2282,7 @@ const $ = id => els[id] = els[id] || new El();
 globalThis.window = globalThis;
 window.top = window.self = window;
 window.addEventListener = () => {};
+globalThis.closeOutside = () => {};  // nav.js
 globalThis.location = { hash: "", pathname: "/account" };
 globalThis.localStorage = { getItem: () => "token", setItem() {}, removeItem() {} };
 globalThis.document = { getElementById: $, createElement: () => new El(), readyState: "complete" };
@@ -4137,8 +4144,10 @@ P256DH = "BGXeFf7LfsPN-1cPqHq3HOHxjonVl2sHBXzbv_X_hbdgZ9hQmLaQO62CvrDJiPefHylenB
 AUTH = "MDEyMzQ1Njc4OWFiY2RlZg"
 
 
-def add_device(api, who, name="mine", agent=CHROME, endpoint=None, keys=None):
-    """What the page sends after a tap on "Turn on notifications"."""
+def add_device(
+    api, who, name="mine", agent=CHROME, endpoint=None, keys=None, place=None
+):
+    """What the page sends after a tap on "Turn on for this device"."""
     return api.post(
         "/api/member/push",
         headers=bearer(who) | {"User-Agent": agent},
@@ -4146,6 +4155,7 @@ def add_device(api, who, name="mine", agent=CHROME, endpoint=None, keys=None):
             "endpoint": endpoint or FCM + name,
             "expirationTime": None,
             "keys": keys or {"p256dh": P256DH, "auth": AUTH},
+            "subscription_id": place,
         },
     )
 
@@ -4258,7 +4268,7 @@ def test_a_visit_says_which_device_the_browser_is_and_never_adds_one(
     assert shown["gone"] is True
     memory_db.refresh(row)
     assert (row.recipient_id, row.gone_at is not None) == (other.id, True)
-    # Only the tap on "Turn on notifications" does.
+    # Only the tap on "Turn on for this device" does.
     assert add_device(api, who).json()["this"] is not None
 
 
@@ -4388,7 +4398,7 @@ def test_tests_are_limited_for_the_whole_server(api, on, people, pushes, monkeyp
     assert len(pushes) == 1
 
 
-def test_notify_my_phone_is_a_switch_of_each_place(api, on, people, memory_db):
+def test_app_is_a_switch_of_each_place(api, on, people, memory_db):
     who, sub = people[ME]
     path = f"/api/member/subscriptions/{sub.id}"
     r = api.patch(path, headers=bearer(who), json={"notify": False})
@@ -4401,6 +4411,87 @@ def test_notify_my_phone_is_a_switch_of_each_place(api, on, people, memory_db):
     assert api.patch(path, headers=bearer(who), json={"notify": True}).json()["notify"]
     memory_db.refresh(people[OTHER][1])
     assert people[OTHER][1].notify is True
+
+
+def test_email_is_a_switch_of_each_place_and_one_channel_stays_on(
+    api, on, people, memory_db
+):
+    who, sub = people[ME]
+    path = f"/api/member/subscriptions/{sub.id}"
+    r = api.patch(path, headers=bearer(who), json={"email": False})
+    assert r.status_code == 200 and r.json()["email"] is False
+    r = api.patch(path, headers=bearer(who), json={"notify": False, "threshold": 40})
+    assert r.status_code == 422 and "needs one channel" in r.json()["detail"]
+    memory_db.refresh(sub)
+    # Nothing of a refused change is kept.
+    assert (sub.email, sub.notify, sub.threshold) == (False, True, 30)
+    r = api.patch(path, headers=bearer(who), json={"notify": False, "email": True})
+    assert (r.json()["email"], r.json()["notify"]) == (True, False)
+    # Two requests at once can leave both off: the place can still be switched off.
+    sub.email = False
+    memory_db.commit()
+    r = api.patch(path, headers=bearer(who), json={"active": False})
+    assert r.status_code == 200 and r.json()["active"] is False
+
+
+def test_the_first_device_adds_app_where_it_was_added_from(
+    api, on, people, pushes, memory_db
+):
+    who, home = people[ME]
+    add_place(api, who, "61.5,-21.9")
+    cabin = memory_db.query(Subscription).filter_by(lat=61.5).one()
+
+    def channels_on():
+        me = api.get("/api/member/me", headers=bearer(who)).json()
+        return me["has_device"], {
+            s["id"]: (s["email"], s["notify"]) for s in me["subscriptions"]
+        }
+
+    # From a place: there alone.
+    assert channels_on()[0] is False
+    assert add_device(api, who, place=home.id).status_code == 200
+    assert channels_on() == (True, {home.id: (True, True), cabin.id: (True, False)})
+    # A second device changes no place but the one it is added from.
+    path = f"/api/member/subscriptions/{home.id}"
+    api.patch(path, headers=bearer(who), json={"email": False})
+    add_device(api, who, "second")
+    assert channels_on()[1] == {home.id: (False, True), cabin.id: (True, False)}
+    add_device(api, who, "third", place=cabin.id)
+    assert channels_on()[1] == {home.id: (False, True), cabin.id: (True, True)}
+    # All gone, as their push services said: everything went by email since, so the
+    # next first device brings back no "email off" from before.
+    memory_db.query(PushDevice).update({PushDevice.gone_at: utcnow()})
+    memory_db.commit()
+    assert channels_on()[0] is False
+    add_device(api, who, "new", place=cabin.id)
+    assert channels_on()[1] == {home.id: (True, False), cabin.id: (True, True)}
+    # And from the list of channels: every place.
+    memory_db.query(PushDevice).delete()
+    memory_db.commit()
+    add_device(api, who)
+    assert channels_on()[1] == {home.id: (True, True), cabin.id: (True, True)}
+    # Nobody else's place can be named, and nothing is kept then.
+    memory_db.query(PushDevice).delete()
+    memory_db.commit()
+    assert add_device(api, who, place=people[OTHER][1].id).status_code == 404
+    assert memory_db.query(PushDevice).count() == 0
+
+
+def test_a_second_tab_adding_the_same_first_device_is_told_so(
+    api, on, people, pushes, memory_db, monkeypatch
+):
+    who = people[ME][0]
+    # The other tab's row is there, but this request's look for it found none.
+    add_device(api, who)
+    query = member.Session.query
+
+    def blind(self, *what):
+        found = query(self, *what)
+        return found.filter(False) if what == (PushDevice,) else found
+
+    monkeypatch.setattr(member.Session, "query", blind)
+    r = add_device(api, who)
+    assert r.status_code == 409 and "just added" in r.json()["detail"]
 
 
 def test_a_phone_says_it_showed_the_notification(api, on, people, memory_db):
@@ -4534,11 +4625,14 @@ def test_the_service_worker_is_served_for_the_whole_site(api, on):
     assert '"fetch"' not in r.text and "innerHTML" not in r.text
     js = api.get("/static/account.js").text
     assert 'register("/static/sw.js", { scope: "/" })' in js
-    # Asked only after a tap, and the switch of a place goes with its other settings.
+    # Asked only after a tap.
     assert js.count("requestPermission") == 1
-    assert "notify: pushKey ? notify.checked : undefined" in js
     page = api.get("/static/account.html").text
-    for part in ('id="push" hidden', 'id="push-on" hidden', 'id="push-test" hidden'):
+    for part in (
+        'id="app-channel" hidden',
+        'id="app-add" hidden',
+        'id="push-test" hidden',
+    ):
         assert part in page
     assert 'id="confirm-no" hidden' in page and 'id="confirm-skip" hidden' in page
 
@@ -4657,7 +4751,7 @@ globalThis.Notification = { requestPermission: async () => { calls.push("ask"); 
 globalThis.fetch = async (path, opts) => {
   calls.push(opts.method + " " + path + (opts.body ? " " + opts.body : ""));
   let body = { devices, this: null };
-  if (path === "/api/member/me") body = { address: "me@example.com", subscriptions: [], alerted_sites: [], push_key: "BPub" };
+  if (path === "/api/member/me") body = { address: "me@example.com", subscriptions: [], alerted_sites: [], push_key: "BPub", has_device: devices.length > 0 };
   else if (path === "/api/member/observations") body = [];
   else if (path === "/api/member/push/test") body = { detail: "Sent to 1 device." };
   else if (path === "/api/member/push/this") body = { devices, this: devices.length ? 7 : null };
@@ -4665,14 +4759,17 @@ globalThis.fetch = async (path, opts) => {
   else if (opts.method === "DELETE") { devices = []; body = { devices, this: null }; }
   return { status: 200, ok: true, headers: { get: () => null }, json: async () => body };
 };
-const look = () => ({ calls: calls.splice(0), section: !$("push").hidden, on: !$("push-on").hidden,
-  test: !$("push-test").hidden, note: $("push-note").textContent, message: $("message").textContent });
+const look = () => ({ calls: calls.splice(0), dialog: !!$("app-dialog").open, on: !$("push-on").hidden,
+  add: !$("app-add").hidden, channel: !$("app-channel").hidden, test: !$("push-test").hidden,
+  names: $("channel-names").textContent, note: $("app-note").textContent, steps: !$("app-steps").hidden,
+  problem: $("app-problem").textContent, message: $("message").textContent });
 const press = async id => { $(id).fire("click"); await tick(); return look(); };
 (async () => {
   const out = {};
   new Function(ACCOUNT_JS)();
   await tick();
   out.opened = look();
+  out.popup = await press("app-add");
   out.blocked = await press("push-on");
   permission = "granted";
   out.turned_on = await press("push-on");
@@ -4682,6 +4779,7 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
   await tick();
   out.removed = look();
   // On again, and the page is opened again: it asks which device this is.
+  await press("app-add");
   await press("push-on");
   const again = () => { for (const id in els) delete els[id]; new Function(ACCOUNT_JS)(); return tick().then(look); };
   out.visit = await again();
@@ -4696,22 +4794,26 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
   browser("Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X)");
   new Function(ACCOUNT_JS)();
   await tick();
-  out.iphone = look();
+  out.iphone = await press("app-add");
   console.log(JSON.stringify(out));
 })();
 """
     )
-    # Nothing is asked of the phone when the page opens.
+    # Nothing is asked of the phone when the page opens, nor by the pop-up alone.
     opened = seen["opened"]
     assert sorted(opened["calls"]) == [
         "GET /api/member/me",
         "GET /api/member/observations",
         "GET /api/member/push",
     ]
-    assert (opened["section"], opened["on"], opened["test"]) == (True, True, False)
+    assert (opened["add"], opened["channel"], opened["names"]) == (True, False, "Email")
+    popup = seen["popup"]
+    assert (popup["calls"], popup["dialog"], popup["on"]) == ([], True, True)
+    assert popup["steps"] is False
     blocked = seen["blocked"]
-    assert blocked["calls"] == ["ask"] and "blocked" in blocked["message"]
-    assert blocked["on"] is True
+    # Said in the pop-up, which covers the page's own message line.
+    assert blocked["calls"] == ["ask"] and "blocked" in blocked["problem"]
+    assert blocked["dialog"] is True
     on_ = seen["turned_on"]
     assert on_["calls"] == [
         "ask",
@@ -4719,28 +4821,31 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
         "subscribe true 3",
         'POST /api/member/push {"endpoint":"https://fcm.googleapis.com/x",'
         '"keys":{"p256dh":"p","auth":"a"}}',
+        # Which places use App changed with it.
+        "GET /api/member/me",
     ]
-    # On here now: the button goes, and the test comes.
-    assert (on_["on"], on_["test"]) == (False, True)
-    assert "Notifications are on for this device" in on_["message"]
+    assert (on_["dialog"], on_["add"], on_["channel"]) == (False, False, True)
+    assert (on_["test"], on_["names"]) == (True, "Email, App")
+    assert "App is on for this device" in on_["message"]
     assert seen["tested"]["calls"] == ["POST /api/member/push/test"]
     assert seen["tested"]["message"] == "Sent to 1 device."
-    assert seen["rows"] == ["Chrome on Android (this one)"]
+    assert "Chrome on Android (this one)" in seen["rows"]
     # Removing this browser's own gives its address back first.
     removed = seen["removed"]
     assert removed["calls"] == ["unsubscribe", "DELETE /api/member/push/7"]
-    assert (removed["on"], removed["test"]) == (True, False)
+    assert (removed["add"], removed["test"], removed["names"]) == (True, False, "Email")
+    assert "Your alerts come by email." in removed["message"]
     # A visit asks, by the address in the body, and the tap alone adds.
     lookup = 'POST /api/member/push/this {"endpoint":"https://fcm.googleapis.com/x"}'
     visit = seen["visit"]
     assert lookup in visit["calls"]
     assert not any(c.startswith("POST /api/member/push {") for c in visit["calls"])
-    assert (visit["on"], visit["test"]) == (False, True)
+    assert (visit["add"], visit["test"]) == (False, True)
     gone = seen["visit_after_removal"]
     assert lookup in gone["calls"]
     assert not any(c.startswith("POST /api/member/push {") for c in gone["calls"])
-    # Not on for this member any more: the button is back.
-    assert (gone["on"], gone["test"]) == (True, False)
+    # Not on for this member any more: it can be added again.
+    assert (gone["add"], gone["test"]) == (True, False)
     # "Sign out" ends this browser's notifications, here and on the server.
     out = seen["signed_out"]
     assert out["calls"] == ["unsubscribe", "DELETE /api/member/push/7"]
@@ -4748,10 +4853,109 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
         out["message"] == "Signed out on this browser. It gets no more notifications."
     )
     assert seen["still_subscribed"] is False
+    # There the pop-up has the steps to install the app, and no button.
     iphone = seen["iphone"]
-    assert (iphone["section"], iphone["on"]) == (True, False)
-    assert "Add to Home Screen" in iphone["note"]
+    assert (iphone["dialog"], iphone["on"], iphone["steps"]) == (True, False, True)
+    assert "Home Screen" in iphone["note"]
     assert "POST /api/member/push" not in " ".join(iphone["calls"])
+
+
+def test_a_place_saves_each_change_at_once_and_keeps_one_channel():
+    seen = _run_node(
+        f"const ACCOUNT_JS = {json.dumps((common.STATIC_DIR / 'account.js').read_text())};"
+        + _ACCOUNT_PAGE
+        + """
+const sent = [], created = [];
+document.createElement = () => { const e = new El(); created.push(e); return e; };
+const place = { id: 3, address: "Logan, UT", lat: 41.7, lon: -111.8, score: 4, threshold: 30, max_drive_minutes: 120,
+  sighting_km: null, active: true, notify: true, email: true };
+let refuse = false, has_device = true, slow = null;
+globalThis.fetch = async (path, opts) => {
+  let body = [];
+  if (path === "/api/member/me") body = { address: "me@example.com", subscriptions: [Object.assign({}, place)], alerted_sites: [], push_key: "BPub", has_device };
+  else if (opts.method === "PATCH") {
+    sent.push(JSON.parse(opts.body));
+    const change = sent[sent.length - 1];
+    if (slow) await slow();
+    if (refuse) return { status: 422, ok: false, headers: { get: () => null }, json: async () => ({ detail: "No." }) };
+    body = Object.assign(place, change);
+  } else if (path.startsWith("/api/member/push")) body = { devices: has_device ? [{ id: 7, label: "Chrome on Android", gone: false }] : [], this: null };
+  return { status: 200, ok: true, headers: { get: () => null }, json: async () => Object.assign(Array.isArray(body) ? [] : {}, body) };
+};
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent: "x" } });
+const open = () => { for (const id in els) delete els[id]; created.length = 0; new Function(ACCOUNT_JS)(); return tick(); };
+const named = text => created.filter(e => e.textContent === text).pop();
+const line = () => created.find(e => / by |^Off$/.test(e.textContent)).textContent;
+const now = () => ({ line: line(), sent: sent.splice(0), message: $("message").textContent,
+  email: named("Email").attrs["aria-pressed"], app: named("App").attrs["aria-pressed"] });
+const press = async text => { named(text).fire("click"); await tick(); return now(); };
+(async () => {
+  const out = {};
+  await open();
+  out.opened = now();
+  out.more = created.find(e => e.textContent.startsWith("More")).textContent;
+  out.email_off = await press("Email");
+  out.last = await press("App");
+  // "Alert at": its slider is the first input with a range.
+  const range = created.find(e => e.type === "range"), row = created.find(e => e.className === "slide");
+  range.value = "45"; range.fire("input"); row.fire("change"); await tick();
+  out.slid = now();
+  // Two presses of an arrow key before the first is answered: its answer does not pull the slider back.
+  const answers = [];
+  slow = () => new Promise(done => answers.push(done));
+  for (const v of ["46", "47"]) { range.value = v; range.fire("input"); row.fire("change"); }
+  await tick();
+  answers.shift()(); await tick();
+  out.ahead = range.value;
+  answers.shift()(); slow = null; await tick();
+  out.caught_up = Object.assign(now(), { shows: range.value });
+  range.value = "45"; range.fire("input"); row.fire("change"); await tick(); now();
+  refuse = true;
+  range.value = "60"; range.fire("input"); row.fire("change"); await tick();
+  out.refused = Object.assign(now(), { shows: range.value });
+  refuse = false;
+  // The last device is gone: the server mails again, and the page says so.
+  has_device = false;
+  await open();
+  out.no_device = Object.assign(now(), { app_hidden: named("App").hidden, add_hidden: named("+ App").hidden });
+  out.only_email = await press("Email");
+  const on = created.find(e => e.className === "switch");
+  on.checked = false; on.fire("change"); await tick();
+  out.off = now();
+  console.log(JSON.stringify(out));
+})();
+"""
+    )
+    opened = seen["opened"]
+    assert opened["line"] == "Now 4, alert at 30 by Email, App"
+    assert (opened["email"], opened["app"], opened["sent"]) == ("true", "true", [])
+    assert seen["more"] == "More: drive up to 2 h"
+    off = seen["email_off"]
+    assert (off["sent"], off["line"]) == (
+        [{"email": False}],
+        "Now 4, alert at 30 by App",
+    )
+    # The last one stays on, and nothing is sent.
+    assert seen["last"]["sent"] == [] and seen["last"]["app"] == "true"
+    assert "needs one channel" in seen["last"]["message"]
+    assert seen["slid"]["sent"] == [{"threshold": 45}]
+    assert seen["slid"]["line"] == "Now 4, alert at 45 by App"
+    assert seen["ahead"] == "47"
+    caught_up = seen["caught_up"]
+    assert caught_up["sent"] == [{"threshold": 46}, {"threshold": 47}]
+    assert (caught_up["shows"], caught_up["line"]) == (
+        "47",
+        "Now 4, alert at 47 by App",
+    )
+    # After a refusal the page shows what the server has.
+    refused = seen["refused"]
+    assert (refused["sent"], refused["message"]) == ([{"threshold": 60}], "No.")
+    assert (refused["line"], refused["shows"]) == ("Now 4, alert at 45 by App", "45")
+    gone = seen["no_device"]
+    assert (gone["line"], gone["email"]) == ("Now 4, alert at 45 by Email", "true")
+    assert (gone["app_hidden"], gone["add_hidden"]) == (True, False)
+    assert seen["only_email"]["sent"] == []
+    assert (seen["off"]["sent"], seen["off"]["line"]) == ([{"active": False}], "Off")
 
 
 def test_the_page_a_notification_opens_has_three_answers_and_the_third_sends_nothing():

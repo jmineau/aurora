@@ -163,8 +163,9 @@ The page and its model: [Meteor showers](meteors.md).
   tell the two apart. The alert is then answered by a report on the member
   page or a reply to its email. The page could ask the question itself when
   it closes such a notification.
-- [ ] A member with notifications on gets every alert as an email too: no
-  switch stops the mail, and a notification that failed is not tried again.
+- [ ] A place with its email off is told only by notification, and a push
+  service that took one does not say whether the phone ever showed it: such an
+  alert is not mailed later. A notification that failed is not tried again.
 - [ ] A device that its push service refuses for another reason than "gone"
   (after a new key pair, say) is tried at every alert until the member
   removes it. "Sign out everywhere else" leaves the other devices'
@@ -197,7 +198,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   reports what they saw ([how it works](service-design.md#member-sign-in)).
   Left:
   - [ ] Signing in by a mailed code has not been tried in a browser or a mail
-    client. The "Change email" form and the confirm and undo links of an email
+    client. The "Change address" form and the confirm and undo links of an email
     change have not been opened in either. A mail client that drops the part
     after `#` would land on the sign-in form. The dashboard's "My sky" link has
     not been seen on a phone, and the "My observations" form has not been
@@ -438,7 +439,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The Kp chart has a title, and the hours to come of NOAA's current day count as a forecast on it and in the storm watch line (#164).
 - Pillow 13 and Starlette 1.11, ahead of the full lock upgrade; the body limit leaves GET requests alone (#180).
 - Each alert keeps what became of its send (sent, collect-only or failed, with the reason) and the admin page lists it; `NTFY_URL` hears of three checks in a row that scored no place; a placeholder for `TWILIO_FROM_NUMBER` no longer counts as configured (#181).
-- A member can turn on notifications from the site for each phone or browser: an alert for their place shows there with "Saw it" and "Looked, didn't see it" buttons and still goes out as the email, each place has a "Notify my phone" switch, and the admin page says whether the phone showed it. Not tried on a phone yet (#182).
+- A member can turn on notifications from the site for each phone or browser: an alert for their place shows there with "Saw it" and "Looked, didn't see it" buttons, and the admin page says whether the phone showed it. Not tried on a phone yet (#182).
 - A search that does not find a street address lists the US addresses like it, from the US Census Bureau, to pick from (#163).
 - The meteor page and "best spots" let other requests in while they calculate (#183).
 - The browser tab shows the main logo on all of the site's pages (#184).
@@ -447,3 +448,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The server's log leaves out the places, addresses and tokens it used to hold (#188).
 - Opening the site clears its notifications, and the thanks for an answer goes by itself (#189).
 - The lowest threshold a member can set is 1; only the host's own sign-in can set less (#190).
+- Each place on the member page has a button for each channel, Email and App, one pop-up sets a device up, and changes are saved as they are made (#192).

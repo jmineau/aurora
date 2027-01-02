@@ -6,7 +6,7 @@ The member page: a subscriber signs in with a mailed code and changes their own 
     POST  /api/member/code                 mail me a sign-in code
     POST  /api/member/signin               trade the code for my sign-in token
     GET   /api/member/me                   my address and subscriptions
-    PATCH /api/member/subscriptions/{id}   threshold, drive limit, on or off
+    PATCH /api/member/subscriptions/{id}   threshold, drive limit, channels, on or off
     POST  /api/member/observations         I looked, at one of my places or elsewhere: saw it or not
     GET   /api/member/observations         all my reports, for the map and the table
     PUT   /api/member/observations/{id}/photo     my photo of that night (JPEG); also GET, DELETE
@@ -76,7 +76,7 @@ from pydantic import (
 )
 from sqlalchemy import ColumnElement, or_, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
 from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.orm.query import RowReturningQuery
 from starlette.requests import ClientDisconnect
@@ -338,7 +338,9 @@ class SubscriptionOut(BaseModel):
     sighting_km: int | None
     active: bool
     notify: bool
-    """"Notify my phone": its alerts also go to my devices, when I have one."""
+    """"App": its alerts go to my devices, when I have one."""
+    email: bool
+    """"Email": its alerts go to my address.  They do anyway while no device gets them."""
     score: float | None
     """The last check's score there; None when that was over an hour ago."""
 
@@ -463,6 +465,8 @@ class MemberOut(BaseModel):
     """Whether this server keeps photos: the report form then takes one."""
     push_key: str | None = None
     """The key a browser needs to turn notifications on; None when this server sends none."""
+    has_device: bool = False
+    """Whether a phone or browser of mine gets notifications: "App" is then a channel."""
     is_admin: bool = False
     """True for the member ADMIN_EMAIL names: the page then links to /admin."""
 
@@ -484,7 +488,9 @@ class SubscriptionPatch(BaseModel):
     """Also alert when someone sees the aurora this near; null or 0 turns it off."""
     active: bool = True
     notify: bool = True
-    """Also show this place's alerts on my devices."""
+    """Show this place's alerts on my devices."""
+    email: bool = True
+    """Mail this place's alerts to me.  One of the two stays on."""
 
     @field_validator("max_drive_minutes", "sighting_km")
     @classmethod
@@ -519,6 +525,8 @@ class DeviceIn(BaseModel):
 
     endpoint: str = Field(min_length=1, max_length=2000)
     keys: PushKeysIn
+    subscription_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
+    """The place "App" was added from: it turns on there, not at every place."""
 
 
 class DeviceOut(BaseModel):
@@ -578,6 +586,7 @@ def _subscription_out(db: Session, sub: Subscription) -> SubscriptionOut:
         sighting_km=sub.sighting_km,
         active=bool(sub.active),
         notify=sub.notify is not False,
+        email=sub.email is not False,
     )
 
 
@@ -604,7 +613,14 @@ def _member_out(db: Session, member: Recipient) -> MemberOut:
         ],
         photos=bool(settings.photo_dir),
         push_key=settings.vapid_public_key or None,
+        has_device=_live_devices(db, member).first() is not None,
         is_admin=admin.is_admin_member(member),
+    )
+
+
+def _live_devices(db: Session, member: Recipient) -> Query[PushDevice]:
+    return db.query(PushDevice).filter(
+        PushDevice.recipient_id == member.id, PushDevice.gone_at.is_(None)
     )
 
 
@@ -1183,7 +1199,7 @@ def me(member: Recipient = Depends(require_member), db: Session = Depends(get_db
 @router.patch(
     "/subscriptions/{subscription_id}",
     response_model=SubscriptionOut,
-    summary="Change one of my subscriptions: threshold, drive limit, sightings nearby, on or off.",
+    summary="Change one of my subscriptions: threshold, drive limit, sightings nearby, channels, on or off.",
 )
 def update_subscription(
     subscription_id: RowId,
@@ -1200,6 +1216,16 @@ def update_subscription(
         )
     for name, value in changes.items():
         setattr(sub, name, value)
+    if (
+        patch.model_fields_set & {"notify", "email"}
+        and sub.notify is False
+        and sub.email is False
+    ):
+        db.rollback()
+        raise HTTPException(
+            status_code=422,
+            detail="A place needs one channel. To stop its alerts, switch the place off.",
+        )
     db.commit()
     return _subscription_out(db, sub)
 
@@ -1892,11 +1918,15 @@ def add_device(
     """
     Keep the address the browser's push service gave the page.
 
-    Sent only after a tap on "Turn on notifications": a device that was
+    Sent only after a tap on "Turn on for this device": a device that was
     removed comes back no other way.  The same address is one device, whoever
-    was signed in on that browser before.
+    was signed in on that browser before.  The member's first device adds
+    "App" to the place it was added from, or to all of them without one; a
+    later one leaves the other places as they are.
     """
     _push_notifier()
+    chosen = req.subscription_id and _own_subscription(db, member, req.subscription_id)
+    first = _live_devices(db, member).first() is None
     if not is_push_service(req.endpoint):
         # This server will POST to it: only a browser's push service will do.
         raise HTTPException(
@@ -1924,6 +1954,14 @@ def add_device(
     device.p256dh, device.auth = req.keys.p256dh, req.keys.auth
     device.label = _device_label(request.headers.get("user-agent", ""))
     try:
+        if first:
+            # Until now every alert went by email, whatever the two switches said.
+            db.query(Subscription).filter(
+                Subscription.recipient_id == member.id,
+                Subscription.removed_at.is_(None),
+            ).update({Subscription.notify: not chosen, Subscription.email: True})
+        if chosen:
+            chosen.notify = True
         db.commit()
     except IntegrityError:
         # Two tabs of one browser registered the same address at once.

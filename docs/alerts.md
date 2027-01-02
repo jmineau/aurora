@@ -50,33 +50,43 @@ subscribers can change their own alerts at `/account`. There is no password:
    for 15 minutes; capitals and the hyphen do not matter.
 3. That browser stays signed in, so the email does not need to be kept.
 
-The page lists your places, each on one line with its last score. Click one, or its ring on the map, to change the threshold, set or
-clear the [drive limit](#worth-the-drive) in hours of driving, choose how near a
-[sighting](#when-someone-nearby-sees-it) must be for an alert, and turn its
-alerts off or on. Each number has a slider and a box to type in. The lowest
-threshold is 1: at 0 a place alerts as often as the cooldown allows, by day
-too. Only the
-host's own sign-in ([`ADMIN_EMAIL`](configuration.md)) can set less, to try
-an alert out.
-"Pause all alerts" at the bottom turns every place off.
+The page lists your places, each on one line with its last score, its
+threshold, the channels its alerts come by and a switch that turns them off
+or on. Click one, or its ring on the map, to change the threshold and the
+channels; "More" has the [drive limit](#worth-the-drive) in hours of driving,
+how near a [sighting](#when-someone-nearby-sees-it) must be for an alert, and
+"Remove place". Each number has a slider and a box to type in. A change is
+saved as soon as you make it. The lowest threshold is 1: at 0 a place alerts
+as often as the cooldown allows, by day too. Only the host's own sign-in
+([`ADMIN_EMAIL`](configuration.md)) can set less, to try an alert out. "Pause all alerts" at the bottom turns every
+place off.
 
-If the host has set up
-[notifications](channels.md#notifications-from-the-site), the page has a
-"Notifications" part. "Turn on notifications" asks the phone or browser you
-are on to allow them, and from then on an alert for your places shows there
-as well as in your mail. On an iPhone or iPad, add OpenNight to the Home
-Screen first and open it from there; in a browser tab the page says so. The
-devices that have notifications are listed, each with "Remove", and "Send me
-a test" shows one on all of them. A place's "Notify my phone" box, ticked at
-first, decides whether its alerts go to your devices or come by email only.
-"Sign out" ends the notifications of the browser you sign out of. If you undo
-a change of your address, they end on all your devices: turn them on again on
-each.
+There are two channels, "Email" and, if the host has set up
+[notifications](channels.md#notifications-from-the-site), "App": a
+notification on your phone or computer.
+
+- "+ App" on a place opens a pop-up. "Turn on for this device" there asks the
+  phone or browser you are on to allow notifications. On an iPhone or iPad,
+  add OpenNight to the Home Screen first and open it from there; the pop-up
+  has the steps. App is then on for that place. Added from "My channels"
+  instead, it is on for all your places.
+- From then on each place has both buttons, and you choose which it uses. One
+  of the two stays on: to get no alerts for a place, switch the place off.
+- With Email off, an alert is still mailed when none of your devices could
+  take it, or when you removed them all.
+- "My channels" lists what you have set up, and which places use it. Under
+  "App" are your devices, each with "Remove", "Turn on for this device" for
+  one more, "Send me a test", which shows one on all of them, and "How to add
+  the app". Under "Email" you can change your address.
+
+"Sign out", under "Account", ends the notifications of the browser you sign
+out of. If you undo a change of your address, they end on all your devices:
+add App again on each.
 
 "Add a place" takes a town, a street address, coordinates like
 `41.92,-112.71` or a [plus code](dashboard.md#things-to-know), and
 [suggests places as you type](dashboard.md#things-to-know). Its alerts
-start at the default threshold. A page holds five places. "Remove" takes a
+start at the default threshold. A page holds five places. "Remove place" takes a
 place off the page and stops its alerts. The server keeps the sky it logged
 there and your reports from it, and adding the same place again, typed the
 same way, brings it back with its settings.
@@ -169,7 +179,7 @@ year, or all time. "Gallery" at the top opens the gallery (`/gallery`): all of
 them, newest first, up to 500. "Show on map" under a photo opens the map at its
 patch, which is only as exact as the blurred place.
 
-To get your alerts at another address, press "Change email" and enter it. A
+To get your alerts at another address, press "Change address" under "My channels", "Email", and enter it. A
 link is mailed to the new address and works for 24 hours; open it and press
 the button on the page. Until then your alerts keep going to the old address.
 Afterwards sign-in codes go to the new address, browsers that were signed in
