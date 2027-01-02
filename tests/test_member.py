@@ -4876,7 +4876,7 @@ globalThis.fetch = async (path, opts) => {
   else if (opts.method === "PATCH") {
     sent.push(JSON.parse(opts.body));
     const change = sent[sent.length - 1];
-    if (slow) await slow;
+    if (slow) await slow();
     if (refuse) return { status: 422, ok: false, headers: { get: () => null }, json: async () => ({ detail: "No." }) };
     body = Object.assign(place, change);
   } else if (path.startsWith("/api/member/push")) body = { devices: has_device ? [{ id: 7, label: "Chrome on Android", gone: false }] : [], this: null };
@@ -4900,13 +4900,14 @@ const press = async text => { named(text).fire("click"); await tick(); return no
   const range = created.find(e => e.type === "range"), row = created.find(e => e.className === "slide");
   range.value = "45"; range.fire("input"); row.fire("change"); await tick();
   out.slid = now();
-  // Two presses of an arrow key before the first is answered: the slider stays ahead.
-  let answer;
-  slow = new Promise(done => { answer = done; });
+  // Two presses of an arrow key before the first is answered: its answer does not pull the slider back.
+  const answers = [];
+  slow = () => new Promise(done => answers.push(done));
   for (const v of ["46", "47"]) { range.value = v; range.fire("input"); row.fire("change"); }
   await tick();
+  answers.shift()(); await tick();
   out.ahead = range.value;
-  answer(); slow = null; await tick();
+  answers.shift()(); slow = null; await tick();
   out.caught_up = Object.assign(now(), { shows: range.value });
   range.value = "45"; range.fire("input"); row.fire("change"); await tick(); now();
   refuse = true;
