@@ -310,7 +310,7 @@ async def best_site(
         sub.id,
         len(sites),
         len(shortlist),
-        f"{best.site.grid_key} worth {best.worth:.1f} ({best.drive_minutes:.0f} min)"
+        f"site {best.site.id} worth {best.worth:.1f} ({best.drive_minutes:.0f} min)"
         if best
         else None,
     )
@@ -330,7 +330,5 @@ def site_label(pick: ReachPick) -> str:
         try:
             site.name = geocoding.reverse_place(site.lat, site.lon) or ""
         except Exception as exc:  # the alert must go out whatever the geocoder does
-            log.warning(
-                "Reach: reverse geocoding failed for site %s: %s", site.grid_key, exc
-            )
+            log.warning("Reach: reverse geocoding failed for site %s: %s", site.id, exc)
     return site.name or f"{pick.distance_km:.0f}km {lattice.compass(pick.bearing_deg)}"

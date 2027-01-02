@@ -634,7 +634,7 @@ async def point(
     try:
         result = await request.app.state.checker.check(*key)
     except Exception as exc:
-        log.warning("Public point check failed at %s: %s", key, exc)
+        log.warning("Public point check failed: %s", exc)
         raise HTTPException(
             status_code=502, detail="Upstream data is unavailable for this point."
         ) from exc
@@ -732,7 +732,7 @@ async def tonight(
                 light_pollution.fetch_light_pollution(*key).bortle,
             )
     except Exception as exc:
-        log.warning("Public tonight outlook failed at %s: %s", key, exc)
+        log.warning("Public tonight outlook failed: %s", exc)
         raise HTTPException(
             status_code=502, detail="Upstream data is unavailable for this point."
         ) from exc
@@ -815,7 +815,7 @@ async def _cloud_at(
             hourly = (await weather.fetch_forecast(client, *key))[0]["hourly"]
         return read(hourly)
     except Exception as exc:
-        log.warning("No cloud forecast at %s: %s", key, exc)
+        log.warning("No cloud forecast: %s", exc)
         return {}
 
 
@@ -1015,7 +1015,7 @@ async def nearby(
             async with httpx.AsyncClient(verify=_TLS) as client:
                 sites = await nearby_module.sites_near(client, checker, *key)
         except Exception as exc:
-            log.warning("Public nearby search failed at %s: %s", key, exc)
+            log.warning("Public nearby search failed: %s", exc)
             raise HTTPException(
                 status_code=502, detail="Upstream data is unavailable for this area."
             ) from exc

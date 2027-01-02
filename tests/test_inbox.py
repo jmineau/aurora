@@ -248,7 +248,11 @@ class TestProcessMessage:
             and conv.last_message == "Hi from the canoe"
         )
         assert conv.sender == "inReach message from James"
-        assert OTHER_TOKEN in caplog.text and OTHER_KEY in caplog.text
+        # The admin page shows the device; its token and its words stay out of the log.
+        assert "pairing request" in caplog.text
+        assert not any(
+            s in caplog.text for s in (OTHER_TOKEN, "canoe", "message from James")
+        )
         assert memory_db.query(Observation).count() == 0
 
     def test_y_from_unpaired_conversation_is_a_pairing_not_a_label(
