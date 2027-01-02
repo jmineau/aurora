@@ -469,6 +469,11 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   request: the map's body with its grid, a sky chart per place and night. A
   public route that takes more than a few milliseconds of processor per
   request needs a cache, a `Budget` or both.
+- **A long calculation must let other requests in between** (`test_event_loop.py`
+  measures it). `asyncio.to_thread` is enough for plain Python. It is not for code
+  that makes many small numpy calls (`np.interp`, `np.clip` on one number): each
+  releases Python's lock and takes it back before the event loop gets it. Put an
+  `await asyncio.sleep(0)` in such a loop instead, as `nearby.sites_near` does.
 - Every page runs under `public.common.CONTENT_SECURITY_POLICY`: no inline script,
   style or event handler, and a new external host must be added to the policy.
 - **The service worker is `/static/sw.js`**, served with
