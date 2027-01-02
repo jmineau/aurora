@@ -941,6 +941,7 @@ class TestCycle:
 # ── API ───────────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.usefixtures("as_host")
 class TestSubscribeApi:
     def test_subscribe_with_max_drive_minutes(self, api):
         resp = api.post(

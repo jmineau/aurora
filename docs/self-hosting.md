@@ -90,9 +90,9 @@ GRID_LON_STEP=1
 
 The oval summary in the bottom bar is for the northern hemisphere only.
 
-## 4. Lock it before anyone else can reach it
+## 4. Set the admin password
 
-Set an admin password in `.env` and restart:
+Put one in `.env` and restart:
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(24))"
@@ -102,13 +102,12 @@ python3 -c "import secrets; print(secrets.token_urlsafe(24))"
 ADMIN_PASSWORD=<what that printed>
 ```
 
-This turns on the admin page at `/admin` (user name `admin`) and puts the JSON
-API that creates and lists subscriptions, and `/docs`, behind the same
-password. Without it, anyone who can reach the port can read every
-subscriber's address. The dashboard (`/`, `/sky`, `/gallery`, `/meteors`, `/comets`, `/static/`, `/api/public/`) and the
-Twilio webhook (`/sms/inbound`) stay open.
+This turns on the admin page at `/admin` (user name `admin`), the JSON API that
+creates and lists subscriptions, and `/docs`. Without a password they are off.
+The dashboard (`/`, `/sky`, `/gallery`, `/meteors`, `/comets`, `/static/`, `/api/public/`) and the
+Twilio webhook (`/sms/inbound`) are always open.
 
-Subscribe someone (with the password set):
+Subscribe someone:
 
 ```bash
 curl -u admin:PASSWORD -X POST http://localhost:8000/subscribe \
@@ -123,7 +122,7 @@ The server speaks plain HTTP on one port. The ways to reach it, compared in [Ser
 | | What you get | Notes |
 |---|---|---|
 | **Tailscale only** | Private: you and devices on your tailnet | Nothing to set up beyond Tailscale. Enough for a personal instance. |
-| **Tailscale Funnel** | A public `https://<machine>.<tailnet>.ts.net` address | Free, no custom domain, the whole port is public. See the Pi guide, step 6. |
+| **Tailscale Funnel** | A public `https://<machine>.<tailnet>.ts.net` address | Free, no custom domain. It publishes the whole port, or single paths: see the [Pi guide, step 6](deploy-raspberry-pi.md). |
 | **Cloudflare Tunnel** | Your own domain, with a path allowlist and edge caching | Recommended for a public site. The domain's DNS must be on Cloudflare. |
 | **A small VPS as reverse proxy** | Your own domain without Cloudflare | About $5 a month; the Pi dials out to it. |
 
@@ -132,8 +131,8 @@ Whichever you choose:
 - Publish only `/`, `/sky`, `/gallery`, `/meteors`, `/comets`, `/static/`, `/api/public/` and `/sms/inbound`. Reach
   `/admin` over your private network, or publish it too if it opens with your
   own sign-in ([Admin](admin.md#putting-it-on-the-internet)).
-- Set `ADMIN_PASSWORD` first (step 4). The proxy's path rules are the second
-  lock, not the only one.
+- The admin password is the first lock, and the proxy's path rules are the
+  second: use a generated password (step 4).
 - With a tunnel or proxy on the same machine, put `AURORA_BIND=127.0.0.1` in
   `.env` so the port is not also open on the local network.
 - Twilio signs its webhook requests for the public `https://` address, so the
@@ -198,6 +197,13 @@ ingress:
 docker compose logs -f                 # what it is doing
 git pull && docker compose up -d --build   # update
 ```
+
+**Updating from before 2027-01-02.** The JSON API and `/docs` used to be open
+without a password. Now they are off until you set one (step 4), and your own
+commands need `-u admin:PASSWORD`. Images built then may hold a copy of what
+was in `data/`, the database and photos with it. If you put one in a registry or
+gave it to someone, delete it there; here, `docker image prune` and
+`docker builder prune` remove what the new build replaced.
 
 **What the log keeps.** A line for each request, with the visitor's internet
 address, the time and the page, but not what they searched for. A place is named

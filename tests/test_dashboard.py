@@ -1716,6 +1716,7 @@ assert "opennight.db" not in sys.modules
 """
         subprocess.run([sys.executable, "-c", code], check=True)
 
+    @pytest.mark.usefixtures("as_host")
     def test_public_schema_has_no_subscriber_fields(self, web):
         schema = web.get("/openapi.json").json()
         names = set()
@@ -2103,7 +2104,7 @@ class TestLegacyLocked:
 
         guards = (
             admin.require_admin,
-            admin.require_admin_if_enabled,
+            admin.require_admin_password,
             member.require_member,
         )
         bare = {
@@ -2144,11 +2145,18 @@ class TestLegacyLocked:
         }
 
 
-class TestLegacyOpenWithoutPassword:
-    def test_private_instance_is_unchanged(self, web, seeded):
+class TestLegacyOffWithoutPassword:
+    @pytest.mark.parametrize("method,path", LEGACY)
+    def test_nothing_opens_it(self, web, seeded, method, path):
         assert settings.admin_password == ""
-        assert web.get(f"/subscriptions/{PHONE}").status_code == 200
-        assert web.get("/openapi.json").status_code == 200
+        for auth in (None, ("admin", ""), ("admin", ADMIN_PW)):
+            r = web.request(method, path, auth=auth)
+            assert r.status_code == 403, path
+            assert r.json() == {
+                "detail": "The private API is off until ADMIN_PASSWORD is set on the server."
+            }
+
+    def test_the_rest_works(self, web, seeded):
         assert "channels" in web.get("/health").json()
 
 

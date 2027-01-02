@@ -78,8 +78,7 @@ then loads with the sign-in that browser already holds. Anyone else who opens
   can [invite a person](#inviting-a-person) and
   [pair or test an inReach](#pairing-an-inreach).
 - The sign-in does not open the private JSON API below. That takes the
-  password, so set `ADMIN_PASSWORD` as well before the server is reachable from
-  the internet.
+  password, and is off without one.
 - A browser keeps a sign-in per address. So the "Admin" link works where
   `/account` and `/admin` are served under the same name. If you keep `/admin`
   off the public name ([below](#putting-it-on-the-internet)), the link there
@@ -134,17 +133,15 @@ password alone does not show them.
   After a timeout the message may still have arrived, and it is not sent again.
 - With `INREACH_REPLY_ADDRESS` unset nothing is sent, and the page says so.
 
-## What the password locks
+## What the password opens
 
-Setting `ADMIN_PASSWORD` also puts the private JSON API behind the same
+`ADMIN_PASSWORD` also turns on the private JSON API, behind the same
 credentials: `/subscribe`, `/unsubscribe/…`, `/subscriptions/…`, `/pairings`,
 `/check`, `/report`, `/docs` and `/openapi.json`. Use `curl -u admin:PASSWORD`
-with them. `/health` answers only `{"status": "ok"}` without credentials.
-
-**Without a password those endpoints are open to anyone who can reach the
-port**, including every subscriber's address. That is acceptable only on a
-private network such as a tailnet. Set `ADMIN_PASSWORD` before anything else
-can reach the server.
+with them. Without a password they all answer 403: they hold every
+subscriber's address, and older versions left them open to anyone who could
+reach the port. With a password set, `/health` answers only
+`{"status": "ok"}` without credentials.
 
 These are always open, password or not:
 

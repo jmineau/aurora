@@ -173,18 +173,16 @@ def require_admin_page(
     _require_credentials(credentials)
 
 
-def require_admin_if_enabled(
+def require_admin_password(
     credentials: HTTPBasicCredentials | None = Depends(basic),
 ) -> None:
-    """
-    For the legacy JSON API and the OpenAPI pages (json_api.py).
-
-    With ADMIN_PASSWORD set they need admin credentials; without it they stay
-    open, as on a private tailnet.  An instance reachable from the internet
-    must set ADMIN_PASSWORD (docs/service-design.md).
-    """
-    if settings.admin_enabled:
-        _require_credentials(credentials)
+    """For the private JSON API and the OpenAPI pages (json_api.py): off without a password."""
+    if not settings.admin_enabled:
+        raise HTTPException(
+            status_code=403,
+            detail="The private API is off until ADMIN_PASSWORD is set on the server.",
+        )
+    _require_credentials(credentials)
 
 
 router = APIRouter(dependencies=[Depends(require_admin)])

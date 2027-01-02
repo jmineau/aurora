@@ -37,7 +37,10 @@ DATABASE_URL=sqlite:////home/pi/opennight/aurora.db   # absolute path (note 4 sl
 CHECK_INTERVAL_MINUTES=15                            # OVATION updates ~every 30 min
 TWILIO_VALIDATE_SIGNATURE=true                       # the default: refuse unsigned webhook calls
 PORT=8000                                            # change if taken (Pi-hole's web UI often uses 8000)
+ADMIN_PASSWORD=<a long random one>                   # opens /admin and the JSON API; both are off without it
 ```
+
+`python3 -c "import secrets; print(secrets.token_urlsafe(24))"` prints a password.
 
 ## 3. Build the light-pollution raster
 
@@ -99,7 +102,7 @@ curl http://<pi-name>.<tailnet>.ts.net:8000/health
 Subscribe your dark-sky spot (the July 3 site):
 
 ```bash
-curl -X POST http://<pi-name>.<tailnet>.ts.net:8000/subscribe \
+curl -u admin:PASSWORD -X POST http://<pi-name>.<tailnet>.ts.net:8000/subscribe \
   -H 'Content-Type: application/json' \
   -d '{"phone":"+1XXXXXXXXXX","locations":["41.680567,-112.707793"],"threshold":30}'
 ```
@@ -112,19 +115,23 @@ threshold.
 
 Twilio's servers are on the public internet and can't reach a tailnet address, so
 the inbound-SMS webhook (`/sms/inbound`) needs a public URL. **Tailscale Funnel**
-exposes just that one service publicly over HTTPS, with TLS handled for you:
+publishes that one path over HTTPS, with TLS handled for you:
 
 ```bash
-sudo tailscale funnel 8000        # serve port 8000 on https://<pi>.<tailnet>.ts.net
+sudo tailscale funnel --bg --set-path=/sms/inbound http://127.0.0.1:8000/sms/inbound
 tailscale funnel status
 ```
+
+`tailscale funnel 8000`, which this guide used to say, publishes the whole server:
+the dashboard, and the admin page behind its password. If you ran that and want
+only the webhook public, run `sudo tailscale funnel reset` first.
 
 Then in the Twilio console, set the phone number's **A MESSAGE COMES IN** webhook
 to `https://<pi>.<tailnet>.ts.net/sms/inbound` (POST). Only
 requests signed by Twilio are accepted (`TWILIO_VALIDATE_SIGNATURE=true`).
 
 Don't want any public exposure yet? Skip this. You can still log sightings by
-POSTing to `/report` over the tailnet, or by adding rows to
+POSTing to `/report` over the tailnet (with the password), or by adding rows to
 `data/observations.csv` (see [Collecting observations](collecting-observations.md)).
 
 ## 7. Operating it
