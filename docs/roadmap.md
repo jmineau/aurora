@@ -457,7 +457,6 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - A place can have a nickname, a spot on the member's map can be named as a place without alerts, and a report can be made at a place with its alerts off (#193).
 - New places on the comets page are worked out one at a time, so the server keeps answering others (#194).
 - The report form can fill in where the device is now (#195).
-- "Change address" is under "Account" on My sky, and the Email channel says where it is (#196).
 - The private JSON API is off until the host sets a password, and the Docker image holds nothing of a host's `data/` (#197).
 - "Change address" is with the account on My sky, and the Email channel says where it is (#196).
 - My sky is three cards: places, observations with "Report a night", and the account with its channels (#198).
