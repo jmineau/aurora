@@ -272,11 +272,18 @@ else.
   notifier itself, only when inReach is configured, has no Y/N prompt, and
   starts no cooldown and logs no snapshot. It has its own `Budget`, because
   each one costs the device's owner a message.
-- `deliver()` never raises. It logs an error and posts a notice with the
-  recipient masked to `NTFY_URL`. The cooldown starts on every attempt, failed or
+- `deliver()` never raises. It logs an error and posts a notice to `NTFY_URL`,
+  and the log line, the notice and the `Delivery` it returns all have the
+  recipient masked. What became of the send goes on the snapshot the alert was
+  about (`AlertLog.delivery_status`, from `Delivery.status`; a failed one has
+  only the home snapshot), and `alerted` stays what links a reply, so a failed
+  send is never `alerted`. The cooldown starts on every attempt, failed or
   not, so a broken channel is not retried every cycle. It is committed before
   the send: with no saved cooldown nothing is sent, and an alert whose snapshot
   cannot be saved afterwards is not sent again.
+- Three checks in a row that score no place at all post one notice to
+  `NTFY_URL`, and one more when a check scores again (`cycle._watch_scoring`).
+  The count is in memory, and the notice names no subscriber: a topic may be public.
 - **In the cycle's error handlers `db.rollback()` comes before anything reads a
   row**, the log line too: after a failed write a row's attributes raise until
   the rollback, and that error would end the cycle for everyone after it.

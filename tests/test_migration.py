@@ -366,6 +366,20 @@ def test_subscriptions_gets_the_removed_column(tmp_path):
     db.close()
 
 
+def test_alert_log_gets_what_became_of_a_send(tmp_path):
+    engine = _pre_reach_db(tmp_path)
+    added = {"delivery_status", "delivery_error"}
+    assert not added & {c["name"] for c in inspect(engine).get_columns("alert_log")}
+    init_db(engine)
+    init_db(engine)  # idempotent
+    assert added <= {c["name"] for c in inspect(engine).get_columns("alert_log")}
+    with engine.connect() as conn:
+        # A row from before says nothing about its send, and keeps the rest.
+        assert conn.execute(
+            text("SELECT id, alerted, delivery_status, delivery_error FROM alert_log")
+        ).all() == [(10, 1, None, None)]
+
+
 def test_phone_era_database_also_gets_reach_columns(tmp_path):
     engine = _old_db(tmp_path)
     init_db(engine)

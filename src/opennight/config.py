@@ -19,6 +19,8 @@ DATA_DIR = Path(__file__).parent.parent.parent / "data"
 # What channels.email.normalize_address accepts, lower-cased.  That module imports
 # this one, so the pattern is repeated here; a test holds the two together.
 _EMAIL = re.compile(r"[a-z0-9._%+\-']+@[a-z0-9\-]+(?:\.[a-z0-9\-]+)+")
+# A phone number: a subscriber's (channels.sms) and the one Twilio sends from.
+E164 = re.compile(r"\+[1-9]\d{6,14}")
 
 
 class Settings(BaseSettings):
@@ -68,7 +70,8 @@ class Settings(BaseSettings):
 
     # ── Failure notices (optional) ────────────────────────────────────────────
     # ntfy topic URL (e.g. https://ntfy.sh/<secret-topic>).  When an alert fails
-    # to send, a one-line notice is POSTed here.
+    # to send, a one-line notice is POSTed here; also when three checks in a row
+    # could score nothing, and when one can again.
     ntfy_url: str = ""
 
     # ── Scheduling ────────────────────────────────────────────────────────────
@@ -178,8 +181,16 @@ class Settings(BaseSettings):
 
     @property
     def sms_enabled(self) -> bool:
-        """True when Twilio is configured; False means collect-only mode."""
-        return bool(self.twilio_account_sid)
+        """
+        True when Twilio is configured; False means collect-only mode.
+
+        The number counts only if it is one: a placeholder left in ``.env``
+        (``+1XXXXXXXXXX``) would have every text refused by Twilio while
+        ``/health`` says SMS is on.  Not a validation error, so that a server
+        with such a ``.env`` still starts; ``main.py`` warns instead.
+        """
+        number = re.sub(r"[\s\-]", "", self.twilio_from_number)
+        return bool(self.twilio_account_sid) and bool(E164.fullmatch(number))
 
     @property
     def inreach_enabled(self) -> bool:

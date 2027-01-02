@@ -1724,6 +1724,44 @@ class TestAdminAuth:
             d["health"]["scheduler_running"] is False and d["health"]["last_check_at"]
         )
 
+    def test_overview_lists_a_failed_send_with_its_reason(self, web, seeded):
+        bozeman, bwca = (
+            seeded.query(Subscription).filter_by(address=a).one()
+            for a in ("Bozeman, MT", "BWCA")
+        )
+        for sub, status, error in (
+            (bozeman, "failed", "SMTP send failed: timed out"),
+            (bwca, "collected", None),
+        ):
+            seeded.add(
+                AlertLog(
+                    subscription_id=sub.id,
+                    visibility_score=50.0,
+                    alerted=status != "failed",
+                    delivery_status=status,
+                    delivery_error=error,
+                )
+            )
+        seeded.commit()
+        r = web.get("/api/admin/overview", auth=("admin", ADMIN_PW))
+        assert INREACH_KEY not in r.text
+        rows = {a["address"]: a for a in r.json()["recent_alerts"]}
+        # The snapshot from before the column says nothing of its send.
+        assert rows["Logan, UT"]["delivery_status"] is None
+        assert rows["Logan, UT"]["recipient"] == PHONE
+        failed = rows["Bozeman, MT"]
+        assert (failed["alerted"], failed["channel"], failed["recipient"]) == (
+            False,
+            "email",
+            EMAIL,
+        )
+        assert (failed["delivery_status"], failed["delivery_error"]) == (
+            "failed",
+            "SMTP send failed: timed out",
+        )
+        assert rows["BWCA"]["delivery_status"] == "collected"
+        assert rows["BWCA"]["recipient"] == "...CRET"
+
     def test_calibration_says_what_a_fit_would_change(self, web, seeded, monkeypatch):
         def report(saw, n, cloud, linked=True):
             for _ in range(n):

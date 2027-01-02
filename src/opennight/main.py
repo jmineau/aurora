@@ -132,6 +132,11 @@ async def lifespan(app: FastAPI):
             cal.n_samples,
             cal.n_positive,
         )
+    if settings.twilio_account_sid and not settings.sms_enabled:
+        log.warning(
+            "TWILIO_FROM_NUMBER is not a phone number like +12125551234: "
+            "no text can be sent from it."
+        )
     for channel, enabled in channels.enabled_channels().items():
         if not enabled:
             log.warning(

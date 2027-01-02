@@ -50,6 +50,13 @@ _SIGHTING_SOURCES = (*_REPLIES, "member_page")
 _DARK = 0.5
 # From this much cloud on the sight line, percent, a sighting elsewhere is no use.
 _OVERCAST = 80.0
+# After this many checks in a row that scored no place at all (NOAA down, say),
+# the host is told once, and once more when a check scores again.
+_UNSCORED_CHECKS = 3
+# Kept in memory: a restart starts the count again.
+_unscored = 0
+# As much of a failed send's reason as a snapshot keeps.
+_ERROR_CHARS = 200
 
 
 @dataclass
@@ -161,6 +168,8 @@ async def check_all_subscriptions() -> None:
                     "Error processing subscription id=%d (%s)", sub.id, sub.address
                 )
 
+        await _watch_scoring(len(subs), len(scored))
+
         sightings = _recent_sightings(db, utcnow())
         for entry in scored:
             if not entry.qualifies:
@@ -186,7 +195,7 @@ async def check_all_subscriptions() -> None:
                     else "",
                 )
 
-                sent = False
+                delivery = None
                 if should_alert:
                     # Cooldown starts on every attempt, failed or not: a failure
                     # is reported (log + ntfy), never retried each cycle, since an
@@ -203,20 +212,25 @@ async def check_all_subscriptions() -> None:
                     db.refresh(sub)
                     if pick is not None:
                         db.refresh(pick.site)
-                    sent = (
-                        await _send_alert(
-                            sub, result.to_dict(), pick, entry.seen_km, stop_url
-                        )
-                    ).ok
+                    delivery = await _send_alert(
+                        sub, result.to_dict(), pick, entry.seen_km, stop_url
+                    )
+                sent = delivery is not None and delivery.ok
 
                 # The home snapshot is logged every cycle.  ``alerted`` marks the
                 # snapshot a sent alert was about (a Y/N reply links to it): the
                 # site's for a reach alert, else this one.
-                home = _snapshot(sub, result, alerted=sent and pick is None)
+                about = home = _snapshot(sub, result, alerted=sent and pick is None)
                 home.seen_km = entry.seen_km if sent else None
                 db.add(home)
                 if sent and pick is not None:
-                    db.add(_snapshot(sub, pick.result, alerted=True, pick=pick))
+                    about = _snapshot(sub, pick.result, alerted=True, pick=pick)
+                    db.add(about)
+                if delivery is not None:
+                    # What became of the attempt, on the snapshot it was about;
+                    # a failed one has only the home snapshot.
+                    about.delivery_status = delivery.status
+                    about.delivery_error = (delivery.error or "")[:_ERROR_CHARS] or None
 
                 db.commit()
 
@@ -231,6 +245,32 @@ async def check_all_subscriptions() -> None:
         db.close()
 
     log.info("Check cycle complete.")
+
+
+async def _watch_scoring(active: int, scored: int) -> None:
+    """
+    Tell the host when the checks stop scoring, and when they score again.
+
+    A check that cannot score (NOAA down, or a feed that stopped updating) sends
+    no alert and logs no snapshot, so without this only the server's log says so.
+    One notice per outage, to ``NTFY_URL``; nothing about any subscriber is in it.
+    """
+    global _unscored
+    if scored:
+        if _unscored >= _UNSCORED_CHECKS:
+            await asyncio.to_thread(
+                channels.notify_failure,
+                f"{messages.NAME}: the checks score again. Alerts can go out.",
+            )
+        _unscored = 0
+    elif active:
+        _unscored += 1
+        if _unscored == _UNSCORED_CHECKS:
+            await asyncio.to_thread(
+                channels.notify_failure,
+                f"{messages.NAME}: the last {_UNSCORED_CHECKS} checks could score "
+                "no place. No alert goes out until one does. Check the server log.",
+            )
 
 
 def _stop_url(db: Session, sub: Subscription) -> str | None:

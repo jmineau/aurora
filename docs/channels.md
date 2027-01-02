@@ -39,7 +39,9 @@ reachable from the internet.
 1. Sign up at [twilio.com](https://twilio.com) and get a phone number (a trial
    account can text verified numbers for free).
 2. Copy the Account SID, Auth Token and the number into `TWILIO_ACCOUNT_SID`,
-   `TWILIO_AUTH_TOKEN` and `TWILIO_FROM_NUMBER`. Restart the server.
+   `TWILIO_AUTH_TOKEN` and `TWILIO_FROM_NUMBER`. Restart the server. The number
+   is written like `+12125551234`; with anything else there, SMS stays
+   collect-only and the server's log says so at the start.
 3. Subscribe with `{"phone": "+12125551234", ...}` (or
    `{"channel": "sms", "recipient": "+12125551234", ...}`).
 
@@ -104,4 +106,11 @@ without notice. A failed send is logged with Garmin's response (and posted to
 
 Set `NTFY_URL` to an [ntfy](https://ntfy.sh) topic (keep the topic name secret)
 and every alert that fails to send posts a one-line notice there, with the
-recipient masked to its last four characters.
+recipient masked to its last four characters. The [admin page](admin.md) lists
+the failed alert with its reason whether `NTFY_URL` is set or not.
+
+A check that cannot score a place sends no alert: NOAA is down, or one of its
+feeds has stopped updating. After three checks in a row that scored no place
+at all, one notice goes to the same topic, and one more when a check scores
+again. The count is kept in memory, so a restart during an outage starts it
+again.
