@@ -17,6 +17,7 @@ var ANSWERS = [
   { action: "yes", title: "Saw it" },
   { action: "no", title: "Looked, didn't see it" }
 ];
+var THANKS_MS = 4000;  // how long the thanks for an answer stays
 function post(path, body) {
   return fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
@@ -58,6 +59,13 @@ self.addEventListener("notificationclick", function (ev) {
       icon: ICON,
       tag: key,
       data: { key: sent ? null : key }
+    }).then(function () {
+      // The thanks asks for nothing, so it goes by itself: a phone keeps a
+      // notification, and the dot on the app's icon, until it is tapped or swiped away.
+      if (!sent) return;
+      return new Promise(function (done) { setTimeout(done, THANKS_MS); })
+        .then(function () { return self.registration.getNotifications({ tag: key }); })
+        .then(function (all) { all.forEach(function (n) { n.close(); }); });
     });
   }));
 });
