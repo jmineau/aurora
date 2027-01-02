@@ -22,7 +22,7 @@ choices that are the owner's are in
 | Public sign-up | **Email only, double opt-in**, with an unsubscribe link in every alert. SMS and inReach stay admin-created. |
 | Abuse limits | Server-wide budgets in the app for anything that costs an upstream call or sends a message, and a part of each day's budget for one visitor. Edge rate limits against floods. |
 | Data model | A `Recipient` table holds the address and its token (built); verification and caps join it with public sign-up. Add delivery status to `AlertLog`; keep SQLite, in WAL mode. |
-| First step before going public | **Set `ADMIN_PASSWORD`**, which locks the private JSON API (`/subscribe`, `/subscriptions/…`, `/pairings`, `/check`, `/report`, `/docs`). |
+| First step before going public | **Generate an `ADMIN_PASSWORD`**, do not make one up. The private JSON API takes it, and is off without one (`/subscribe`, `/subscriptions/…`, `/pairings`, `/check`, `/report`, `/docs`). |
 
 ## What exists now
 
@@ -52,7 +52,7 @@ The split is by **who the data belongs to**:
 | sign-up, `/confirm/<token>` (not built) | a subscriber | Confirming a sign-up. | possession of the link |
 | `/sms/inbound` | Twilio | Inbound SMS webhook. | Twilio signature |
 | `/admin`, `/api/admin/*` | the host | Everything about the instance, with subscribers' email addresses and phone numbers. inReach conversations are masked. | admin password, or the member sign-in of the address in `ADMIN_EMAIL` |
-| the private API: `/subscribe`, `/unsubscribe/{recipient}`, `/subscriptions/{recipient}`, `/pairings`, `/check`, `/report`, `/health`, `/docs`, `/openapi.json` | the host | Includes recipients and inReach tokens. | admin password when `ADMIN_PASSWORD` is set, **else none**; `/health` then answers strangers only `{"status": "ok"}` |
+| the private API: `/subscribe`, `/unsubscribe/{recipient}`, `/subscriptions/{recipient}`, `/pairings`, `/check`, `/report`, `/health`, `/docs`, `/openapi.json` | the host | Includes recipients and inReach tokens. | admin password; off while none is set. `/health` is always open, and with a password set answers strangers only `{"status": "ok"}` |
 
 Rules that keep the split honest:
 
@@ -62,9 +62,9 @@ Rules that keep the split honest:
    go through a deliberately written function with its own test, never a query
    in a public module.
 2. A subscriber is identified by a random token in a link, never by their phone
-   or email in a URL. The private `GET /subscriptions/{recipient}` lets anyone who
-   knows a phone number list that person's locations; that shape must not
-   become public.
+   or email in a URL. The private `GET /subscriptions/{recipient}` lists a
+   person's locations by phone number to whoever has the admin password; that
+   shape must not become public.
 3. Every admin route hangs off one router with the auth dependency, so a new
    route cannot forget it. The member routes that need a token hang off one
    router in the same way, and every query on it filters on the member the
@@ -424,10 +424,9 @@ The app has the locks: `ADMIN_PASSWORD` for the private API, signature checks on
 the Twilio webhook, a Content-Security-Policy on every page, and SQLite in WAL
 mode. **Required before exposure**:
 
-1. Set `ADMIN_PASSWORD`.
-2. Do not set `TWILIO_VALIDATE_SIGNATURE=false`, and check that signatures are
+1. Do not set `TWILIO_VALIDATE_SIGNATURE=false`, and check that signatures are
    verified against the public `https://` URL, not the tunnel's internal one.
-3. Run the tunnel on the same machine as the server. uvicorn takes the visitor's
+2. Run the tunnel on the same machine as the server. uvicorn takes the visitor's
    address from a proxy on 127.0.0.1 only, which is its default, so the log then
    shows real client addresses. In the container it needs `FORWARDED_ALLOW_IPS`
    ([Self-hosting](self-hosting.md)).

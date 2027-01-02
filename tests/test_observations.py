@@ -383,7 +383,7 @@ class TestLinking:
 
 
 class TestReportEndpoint:
-    def test_report_creates_observation(self, db, monkeypatch):
+    def test_report_creates_observation(self, db, monkeypatch, admin_auth):
         from fastapi.testclient import TestClient
 
         import opennight.main as main
@@ -402,6 +402,7 @@ class TestReportEndpoint:
 
         try:
             with TestClient(main.app) as client:
+                client.auth = admin_auth
                 resp = client.post(
                     "/report",
                     json={
@@ -420,7 +421,7 @@ class TestReportEndpoint:
             main.app.dependency_overrides.clear()
 
     def test_a_second_report_for_a_recipient_replaces_unless_it_names_a_place(
-        self, db, monkeypatch
+        self, db, monkeypatch, admin_auth
     ):
         from fastapi.testclient import TestClient
 
@@ -438,6 +439,7 @@ class TestReportEndpoint:
 
         try:
             with TestClient(main.app) as client:
+                client.auth = admin_auth
                 for saw in (False, True):
                     r = client.post("/report", json=body | {"saw_aurora": saw})
                     assert r.status_code == 201

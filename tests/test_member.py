@@ -3645,12 +3645,18 @@ def test_a_photo_body_is_read_only_for_a_member_and_only_so_far(
 # ── Legacy POST /subscribe ────────────────────────────────────────────────────
 
 
-def test_subscribe_gets_or_creates_the_recipient(api, on, memory_db):
+def test_subscribe_gets_or_creates_the_recipient(api, on, memory_db, admin_auth):
     body = {"channel": "email", "recipient": ME, "locations": ["41.7,-111.8"]}
-    first = api.post("/subscribe", json=body)
-    second = api.post("/subscribe", json=body | {"locations": ["45.7,-111.0"]})
+    first = api.post("/subscribe", json=body, auth=admin_auth)
+    second = api.post(
+        "/subscribe", json=body | {"locations": ["45.7,-111.0"]}, auth=admin_auth
+    )
     assert first.status_code == second.status_code == 201
-    api.post("/subscribe", json={"phone": PHONE, "locations": ["41.7,-111.8"]})
+    api.post(
+        "/subscribe",
+        json={"phone": PHONE, "locations": ["41.7,-111.8"]},
+        auth=admin_auth,
+    )
 
     assert [(r.channel, r.address) for r in memory_db.query(Recipient)] == [
         ("email", ME),
@@ -3664,7 +3670,7 @@ def test_subscribe_gets_or_creates_the_recipient(api, on, memory_db):
 
 
 def test_subscribe_cannot_take_the_address_an_undo_goes_back_to(
-    api, on, smtp, people, memory_db, monkeypatch
+    api, on, smtp, people, memory_db, monkeypatch, admin_auth
 ):
     looked_up = []
 
@@ -3676,18 +3682,19 @@ def test_subscribe_cannot_take_the_address_an_undo_goes_back_to(
     who = people[ME][0]
     token = moved(api, who)
     body = {"channel": "email", "recipient": ME.upper(), "locations": ["Logan, UT"]}
-    r = api.post("/subscribe", json=body)
+    r = api.post("/subscribe", json=body, auth=admin_auth)
     assert r.status_code == 409 and "undo" in r.json()["detail"]
     assert memory_db.query(Recipient).filter_by(address=ME).count() == 0
     assert looked_up == []
     # Any other address is added as before.
     other = body | {"recipient": "third@example.com"}
-    assert api.post("/subscribe", json=other).status_code == 201
+    assert api.post("/subscribe", json=other, auth=admin_auth).status_code == 201
 
     assert undo(api, token).status_code == 200
     assert who.address == ME
 
 
+@pytest.mark.usefixtures("as_host")
 def test_subscribe_writes_nothing_when_a_place_is_not_found(
     api, memory_db, monkeypatch
 ):

@@ -90,7 +90,7 @@ docker compose run --rm opennight python data/download_bortle.py   # light-pollu
 
 Then open `http://<this machine>:8000/`. With an unedited `.env` it is
 collect-only: it serves the pages and logs conditions but sends nothing.
-The full guide, with the other two rasters, locking the API and the ways to
+The full guide, with the other two rasters, the admin password and the ways to
 expose it, is [Run your own](https://docs.opennight.app/self-hosting.html)
 ([docs/self-hosting.md](docs/self-hosting.md)).
 

@@ -39,6 +39,14 @@ TWILIO_VALIDATE_SIGNATURE=true                       # the default: refuse unsig
 PORT=8000                                            # change if taken (Pi-hole's web UI often uses 8000)
 ```
 
+Set an admin password too. The admin page and the JSON API of step 5 are off
+without one. This adds a random one to `.env` and shows it:
+
+```bash
+sed -i '/^ADMIN_PASSWORD=/d' .env
+python3 -c "import secrets; print('ADMIN_PASSWORD=' + secrets.token_urlsafe(24))" | tee -a .env
+```
+
 ## 3. Build the light-pollution raster
 
 ```bash
@@ -99,7 +107,7 @@ curl http://<pi-name>.<tailnet>.ts.net:8000/health
 Subscribe your dark-sky spot (the July 3 site):
 
 ```bash
-curl -X POST http://<pi-name>.<tailnet>.ts.net:8000/subscribe \
+curl -u admin:PASSWORD -X POST http://<pi-name>.<tailnet>.ts.net:8000/subscribe \
   -H 'Content-Type: application/json' \
   -d '{"phone":"+1XXXXXXXXXX","locations":["41.680567,-112.707793"],"threshold":30}'
 ```
@@ -112,19 +120,25 @@ threshold.
 
 Twilio's servers are on the public internet and can't reach a tailnet address, so
 the inbound-SMS webhook (`/sms/inbound`) needs a public URL. **Tailscale Funnel**
-exposes just that one service publicly over HTTPS, with TLS handled for you:
+publishes that one path over HTTPS, with TLS handled for you:
 
 ```bash
-sudo tailscale funnel 8000        # serve port 8000 on https://<pi>.<tailnet>.ts.net
+sudo tailscale funnel --bg --set-path=/sms/inbound http://127.0.0.1:8000/sms/inbound
 tailscale funnel status
 ```
+
+The status must list `/sms/inbound` and nothing else. Funnel makes everything public
+that Tailscale serves on port 443, so a `tailscale serve 8000` from earlier, or the
+`tailscale funnel 8000` this guide used to say, publishes the whole server. Turn
+those off first with `sudo tailscale funnel --https=443 off`, then run the command
+above again.
 
 Then in the Twilio console, set the phone number's **A MESSAGE COMES IN** webhook
 to `https://<pi>.<tailnet>.ts.net/sms/inbound` (POST). Only
 requests signed by Twilio are accepted (`TWILIO_VALIDATE_SIGNATURE=true`).
 
 Don't want any public exposure yet? Skip this. You can still log sightings by
-POSTing to `/report` over the tailnet, or by adding rows to
+POSTing to `/report` over the tailnet (with the password), or by adding rows to
 `data/observations.csv` (see [Collecting observations](collecting-observations.md)).
 
 ## 7. Operating it

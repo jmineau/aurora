@@ -386,8 +386,8 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   (`common.visitor`): behind a proxy the server does not trust, all visitors have it.
 - **A new route goes on `json_api.legacy`, `admin.router`, the public `api`
   router or one of the two member routers, never on `app`.** `legacy` (the
-  private JSON API and `/docs`) asks for the admin password when
-  `ADMIN_PASSWORD` is set and is open when it is not. `member.router` needs a
+  private JSON API and `/docs`) takes the admin password, and is off while
+  `ADMIN_PASSWORD` is not set. `member.router` needs a
   member's token; `member.unguarded` needs none, so a route there must hold no
   subscriber data and answer the same whoever asks. The exceptions are
   `POST /api/member/code`, which says when no alerts go to an address (a
@@ -478,7 +478,7 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   the member `ADMIN_EMAIL` names (`X-Member-Token`). The page alone is on
   `admin.page`, which is open when `ADMIN_EMAIL` is a way in: the page must
   stay free of data, and a route that returns data goes on `admin.router`. The
-  legacy JSON API takes the password only (`require_admin_if_enabled`).
+  legacy JSON API takes the password only (`require_admin_password`).
 - **A request body is at most 64 kB** (`main.BodyLimit`), because FastAPI reads
   and parses a body on the event loop before the route is asked. GET is left
   out: no GET route may take a body. A route that
