@@ -240,6 +240,8 @@ def test_it_is_not_a_kind_of_subscription(memory_db):
         ("https://[fe80::1].push.apple.com/x", False),
         ("https:///fcm.googleapis.com/x", False),
         ("https:fcm.googleapis.com/x", False),
+        ("https://.push.apple.com/x", False),  # a host that is only the ending
+        ("https://-x.push.apple.com/x", False),
     ],
 )
 def test_only_a_browsers_push_service_is_an_address_to_send_to(endpoint, allowed):

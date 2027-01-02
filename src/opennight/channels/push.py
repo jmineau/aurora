@@ -60,7 +60,7 @@ _PUSH_HOSTS = (
 # Two programs can read an odd address differently (the HTTP client took
 # "https://192.168.8.1\.push.apple.com/" to 192.168.8.1), so an odd one is
 # refused before anyone looks at its host.
-_ENDPOINT = re.compile(r"https://([a-z0-9.-]+)(?::443)?(?:/[!-\[\]-~]*)?")
+_ENDPOINT = re.compile(r"https://([a-z0-9][a-z0-9.-]*)(?::443)?(?:/[!-\[\]-~]*)?")
 
 
 def is_push_service(endpoint: str) -> bool:
