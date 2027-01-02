@@ -242,6 +242,41 @@ async def test_sms_gets_the_same_compact_body(monkeypatch):
     )
 
 
+async def test_an_alert_to_drive_names_home_by_its_nickname(monkeypatch):
+    from types import SimpleNamespace as Made
+
+    from opennight import cycle, reach
+    from opennight.db import Subscription
+
+    rec = _Recorder()
+    monkeypatch.setitem(channels._REGISTRY, "sms", rec)
+    monkeypatch.setattr(reach, "site_label", lambda pick: "Snowville")
+    d = {
+        "visibility_score": 50.0,
+        "calibrated": False,
+        "kp_index": 5.0,
+        "cloud_cover_pct": 10.0,
+        "checked_at": "2026-11-06T08:10:00+00:00",
+    }
+    pick = Made(
+        site=Made(lat=41.96, lon=-112.7),
+        result=Made(to_dict=lambda: d),
+        drive_minutes=80.0,
+        road=None,
+    )
+    sub = Subscription(
+        channel="sms",
+        recipient="+15551234567",
+        address="12 Long Road, Logan",
+        nickname="Cabin",
+        lat=41.7,
+        lon=-111.8,
+    )
+    await cycle._send_alert(sub, d, pick)
+    ((_, _, body),) = rec.sent
+    assert "Snowville" in body and ". Cabin " in body and "Long Road" not in body
+
+
 async def test_failed_send_still_logs_snapshot_and_starts_cooldown(
     memory_db, monkeypatch
 ):

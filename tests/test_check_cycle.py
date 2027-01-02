@@ -815,6 +815,19 @@ async def test_a_place_with_email_off_mails_only_when_no_phone_took_the_alert(
     assert member_place.noticed == []
 
 
+@pytest.mark.parametrize(
+    "nickname,named", [("The cabin", "The cabin"), ("🌲", "site"), (None, "site")]
+)
+async def test_an_alert_names_the_place_by_its_nickname(
+    cycle, member_place, nickname, named
+):
+    member_place.sub.address, member_place.sub.nickname = "site", nickname
+    cycle.db.commit()
+    await cycle.run()
+    texts = [s[3] for s in member_place.sent]
+    assert texts and all(named in t for t in texts)
+
+
 async def test_the_check_cycle_names_no_place(cycle, caplog):
     cycle.add(40.0, 80.0)
     cycle.add(41.0, 10.0)

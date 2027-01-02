@@ -453,7 +453,7 @@
     // A signed-in member starts at their own first place.
     navMember.then(function (me) {
       var mine = me && me.subscriptions.filter(function (s) { return s.active; })[0];
-      if (mine && !choice) selectPlace(mine.lat, mine.lon, mine.address, true);
+      if (mine && !choice) selectPlace(mine.lat, mine.lon, mine.nickname || mine.address, true);
     });
   }).catch(function (err) { $("message").textContent = "The star list did not load: " + err.message; });
 })();

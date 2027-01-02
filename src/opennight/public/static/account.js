@@ -114,6 +114,8 @@
     return row;
   }
 
+  // What a place is called on the page.
+  function nameOf(s) { return s.nickname || s.address; }
   // Changes are saved as they are made, one after the other: an answer that overtook
   // a later one would show the place as it was.
   var saving = Promise.resolve(), waiting = 0;
@@ -124,7 +126,7 @@
     var head = item.appendChild(el("summary")).appendChild(el("div")), inside = item.appendChild(el("div", "inside"));
     item.name = "place";
     item.id = "place-" + sub.id;  // for its ring on the map
-    head.appendChild(el("h3", "", sub.address));
+    var title = head.appendChild(el("h3"));
     var line = head.appendChild(el("p", "fine"));
     function save(change) {
       say("");
@@ -135,18 +137,18 @@
         // Shown once the last one is answered, or an early answer would pull back a
         // slider that is ahead of it.  After a refusal too: back to what the server has.
         .then(function () { if (!--waiting) channels(); });
+      return saving;
     }
     // Beside the line, not in it: a switch inside a <summary> is lost to a screen reader.
     var active = box.appendChild(el("input", "switch"));
     active.type = "checkbox";
     active.setAttribute("role", "switch");
-    active.setAttribute("aria-label", "Alerts for " + sub.address);
     active.addEventListener("change", function () { save({ active: active.checked }); });
+    var address = inside.appendChild(el("p", "fine"));
     // At 0 a place alerts as often as the cooldown allows: only the host's sign-in may, for a drill.
     var threshold = inside.appendChild(slider("Alert at", sub.threshold, 100, 1, "", 1, function (v) { save({ threshold: v }); }, host ? 0 : 1));
     var pills = inside.appendChild(el("div", "pills"));
     pills.setAttribute("role", "group");
-    pills.setAttribute("aria-label", "Channels for " + sub.address);
     function pill(name, press) {
       var b = pills.appendChild(el("button", "pill", name));
       b.type = "button";
@@ -165,6 +167,18 @@
     var add = pill("+ App", function () { openApp(sub); });
     add.classList.add("add");
     var more = inside.appendChild(el("details", "more")), what = more.appendChild(el("summary"));
+    var nick = el("input");
+    nick.type = "text";
+    nick.maxLength = 40;
+    nick.placeholder = "Home";
+    nick.autocomplete = "off";
+    nick.addEventListener("change", function () {
+      var typed = nick.value;
+      // Enter keeps the focus here, and a refused name must not stay as if it were saved.
+      save({ nickname: typed }).then(function () { if (nick.value === typed) nick.value = sub.nickname || ""; });
+    });
+    var named = more.appendChild(el("label", "nick", "Nickname"));
+    named.appendChild(nick);
     var drive = more.appendChild(slider("Drive up to", sub.max_drive_minutes, 240, 15, "hours", 60, function (v) { save({ max_drive_minutes: v }); }));
     var seen = more.appendChild(slider("Seen within", sub.sighting_km, 500, 50, "km", 1, function (v) { save({ sighting_km: Math.round(v) }); }));
     seen.title = "Also alert me when someone reports seeing the aurora this near";
@@ -182,6 +196,14 @@
       var on = uses(sub), by = [on.email && "Email", on.notify && "App"].filter(Boolean).join(", ");
       line.textContent = !sub.active ? "Off" : (sub.score === null ? "Alert at " : "Now " + Math.round(sub.score) + ", alert at ") +
         Math.round(sub.threshold * 100) / 100 + " by " + by;
+      var option = document.querySelector('#report-place option[value="s' + sub.id + '"]');
+      title.textContent = nameOf(sub);
+      if (option) option.textContent = nameOf(sub);
+      address.textContent = sub.address;
+      address.hidden = !sub.nickname;
+      if (document.activeElement !== nick) nick.value = sub.nickname || "";
+      active.setAttribute("aria-label", "Alerts for " + nameOf(sub));
+      pills.setAttribute("aria-label", "Channels for " + nameOf(sub));
       active.checked = sub.active;
       threshold.set(sub.threshold);
       drive.set(sub.max_drive_minutes);
@@ -207,7 +229,7 @@
   // The list of channels says which places use each.
   function used() {
     [["email", "email-used"], ["notify", "app-used"]].forEach(function (c) {
-      var names = places.filter(function (s) { return s.active && uses(s)[c[0]]; }).map(function (s) { return s.address; });
+      var names = places.filter(function (s) { return s.active && uses(s)[c[0]]; }).map(nameOf);
       $(c[1]).textContent = names.length ? "Used for " + names.join("; ") + "." : "Not used for any place now.";
     });
   }
@@ -216,26 +238,54 @@
   // I reported from.  The rows are on their own page (observations.js), and a dot's
   // pop-up links to that place's rows there.
   var map = null, dots = null, rings = null, spots = [], places = [];
+  // `box` makes the pop-up when it is opened, with the names of that moment.
   function spot(lat, lon, box, look, layer) { return L.circleMarker([lat, lon], look).bindPopup(box).addTo(layer); }
   // One spot is about 100 m; observations.js reads the same key.
   function keyOf(o) { return o.lat.toFixed(3) + "," + o.lon.toFixed(3); }
   // Nodes, not a string: Leaflet would insert a string as HTML.
-  function about(p, name) {
+  // `unnamed`: none of my places is there, so it can be made one.
+  function about(p, name, unnamed) {
     var box = el("div");
     box.appendChild(el("b", "", name));
     box.appendChild(el("div", "", p.n + (p.n === 1 ? " report, " : " reports, ") + p.seen + " with aurora"));
     box.appendChild(el("div", "", "Last: " + local(p.latest, p.zone, { dateStyle: "medium" })));
     box.appendChild(el("a", "", p.n === 1 ? "See it" : "See them")).href = "/account/observations#" + p.key;
+    if (unnamed) box.appendChild(naming(p));
     return box;
   }
+  // A place with its alerts off: a spot to report from again, under a name of my own.
+  function naming(p) {
+    var form = el("form", "naming"), input = form.appendChild(el("input")), button = form.appendChild(el("button", "btn", "Save"));
+    var problem = form.appendChild(el("p", "fine"));
+    input.type = "text";
+    input.required = true;
+    input.maxLength = 40;
+    input.placeholder = "Name this spot";
+    input.setAttribute("aria-label", "Name this spot");
+    button.type = "submit";
+    problem.setAttribute("role", "alert");
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      button.disabled = true;
+      var name = input.value.trim();
+      api("POST", "/api/member/subscriptions", { place: p.name, spot: { lat: p.lat, lon: p.lon }, nickname: name, active: false }).then(function (me) {
+        map.closePopup();
+        render(me);
+        say("Saved " + name + " to your places, with its alerts off. It is in the list when you report a night.");
+      }).catch(function (e) {
+        button.disabled = false;
+        if (token) problem.textContent = e.message; else fail(e);
+      });
+    });
+    return form;
+  }
   function ring() {
-    if (!map) return;
     rings.clearLayers();
     places.forEach(function (s) {
       // The ring lies over the dot of reports made right here: that dot shows through
       // it, and its reports are in the ring's pop-up.
       var here = spots.find(function (p) { return p.key === keyOf(s); });
-      spot(s.lat, s.lon, here ? about(here, s.address) : el("b", "", s.address), { radius: 9, weight: 4, fillOpacity: 0, className: "my-place" }, rings)
+      spot(s.lat, s.lon, function () { return here ? about(here, nameOf(s)) : el("b", "", nameOf(s)); }, { radius: 9, weight: 4, fillOpacity: 0, className: "my-place" }, rings)
         .on("click", function () {
           var item = $("place-" + s.id);
           item.open = true;  // and the other one closes, by the shared name
@@ -271,6 +321,7 @@
     return (o.intensity || 1) + 1;
   }
   function paint() {
+    if (!map) return;
     var by = COLORS[$("dot-color").value];
     var legend = $("dot-legend");
     legend.textContent = "";
@@ -279,7 +330,10 @@
     });
     dots.clearLayers();
     spots.forEach(function (p) {
-      spot(p.lat, p.lon, about(p, p.name), { radius: 8, weight: 1, fillOpacity: 0.9, className: "obs-dot r" + (by.step(p) + 1) }, dots);
+      spot(p.lat, p.lon, function () {
+        var mine = places.find(function (s) { return keyOf(s) === p.key; });
+        return about(p, mine ? nameOf(mine) : p.name, !mine);
+      }, { radius: 8, weight: 1, fillOpacity: 0.9, className: "obs-dot r" + (by.step(p) + 1) }, dots);
     });
     ring();  // over the dots, or one could take a ring's click
   }
@@ -363,7 +417,7 @@
       g.label = label;
       items.forEach(function (i) { g.appendChild(el("option", "", i[1])).value = i[0]; });
     }
-    group("My places", me.subscriptions.map(function (s) { return ["s" + s.id, s.address]; }));
+    group("My places", me.subscriptions.map(function (s) { return ["s" + s.id, nameOf(s)]; }));
     group("Where an alert sent me", me.alerted_sites.map(function (a) {
       var sent = local(a.sent_at, a.timezone, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
       return ["a" + a.id, a.place + " (alert " + sent + ")"];
@@ -396,7 +450,7 @@
       list.appendChild(place(s, me.is_admin)).firstChild.open = places.length === 1 || open.indexOf(s.id) >= 0;
     });
     channels();
-    ring();
+    paint();
     choices(me);
     elsewhere();
     $("report-photo-row").hidden = !me.photos;
@@ -417,7 +471,7 @@
     draws.forEach(function (draw) { draw(); });
     used();
     $("channel-names").textContent = live ? "Email, App" : "Email";
-    $("app-add").hidden = !pushKey || live;
+    if (!live) $("app-used").textContent = "Shows alerts on a phone or computer, also when OpenNight is closed.";
   }
   // The key as pushManager.subscribe takes it: bytes, from base64url.
   function bytes(b64) {
@@ -436,11 +490,11 @@
     var here = d.devices.some(function (dev) { return dev.id === thisDevice && !dev.gone; });
     live = d.devices.some(function (dev) { return !dev.gone; });
     channels();
-    $("app-channel").hidden = !d.devices.length;
-    $("app-here").hidden = here || !live;  // with none live, "Add app notifications" shows
+    $("app-channel").hidden = false;
+    $("app-here").hidden = here;
     $("push-test").hidden = !live;
     $("app-status").textContent = live ? d.devices.filter(function (dev) { return !dev.gone; }).map(function (dev) { return dev.label || "A device"; }).join(", ")
-      : "Stopped. Alerts come by email.";
+      : d.devices.length ? "Stopped. Alerts come by email." : "Not set up";
     var list = $("push-devices");
     list.textContent = "";
     d.devices.forEach(function (dev) {
@@ -489,7 +543,7 @@
     var can = able(), ios = apple();
     addTo = sub;
     $("app-title").textContent = help ? "Add the app" : "App notifications";
-    $("app-for").textContent = sub ? "For " + sub.address : live ? "For the places that use App" : "For all my places";
+    $("app-for").textContent = sub ? "For " + nameOf(sub) : live ? "For the places that use App" : "For all my places";
     $("app-for").hidden = help;
     $("app-note").hidden = help;
     $("app-note").textContent = can ? "Shows alerts on this device, also when OpenNight is closed."
@@ -503,7 +557,6 @@
     $("app-problem").textContent = "";
     $("app-dialog").showModal();
   }
-  $("app-add").addEventListener("click", function () { openApp(null, false); });
   $("app-here").addEventListener("click", function () { openApp(null, false); });
   $("app-help").addEventListener("click", function () { openApp(null, true); });
   $("app-kinds").addEventListener("click", function (ev) { if (ev.target.dataset.kind) steps(ev.target.dataset.kind); });
@@ -530,7 +583,7 @@
           render(me);
           devices(d);
           $("app-dialog").close();
-          say("App is on for this device" + (others ? ", for " + sub.address + " only. Your other places use email: open one to add App there too." : ". \"Send me a test\", under \"My channels\", shows one."));
+          say("App is on for this device" + (others ? ", for " + nameOf(sub) + " only. Your other places use email: open one to add App there too." : ". \"Send me a test\", under \"My channels\", shows one."));
         });
       }).catch(function (e) {
         if (token && $("app-dialog").open) { $("app-problem").textContent = e.message; return; }
@@ -579,7 +632,7 @@
     api("POST", "/api/member/subscriptions", { place: name, spot: $("place-name").picked }).then(function (me) {
       ev.target.reset();
       render(me);
-      say("Added " + name + ". Its alerts are on.");
+      say("Added " + name + ". Its alerts are on. You can give it a nickname under \"More\".");
     }).catch(function (e) {
       if (!e.noPlace) { fail(e); return; }
       return $("place-name").offer(name, e.message).then(say);

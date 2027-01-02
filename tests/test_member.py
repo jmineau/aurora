@@ -242,6 +242,7 @@ def test_me_lists_only_my_own_subscriptions(api, on, people):
                 "active": True,
                 "notify": True,
                 "email": True,
+                "nickname": None,
                 "score": None,
             }
         ],
@@ -422,6 +423,7 @@ def test_patch_changes_only_the_fields_that_are_sent(api, on, people, memory_db)
         "active": False,
         "notify": True,
         "email": True,
+        "nickname": None,
         "score": None,
     }
 
@@ -580,6 +582,7 @@ def test_a_report_labels_the_nearest_snapshot_of_that_place(
             "observed_at": "2026-01-15T07:00:00Z",
             "timezone": "America/Denver",
             "place": "Logan, UT",
+            "nickname": None,
             "saw_aurora": False,
             "intensity": 0,
             "clouds": "partly",
@@ -628,9 +631,9 @@ def test_a_place_that_is_someone_elses_is_refused_like_a_missing_one(
     "when,logged,status",
     [
         (NIGHT, NIGHT, 201),
-        # The clock is at NIGHT + 1 h: 7 days back is the limit, now is the other.
-        (NIGHT + HOUR - dt.timedelta(days=7), None, 201),
-        (NIGHT + HOUR - dt.timedelta(days=7, minutes=1), None, 422),
+        # Any night since the weather archive starts.
+        (NIGHT - dt.timedelta(days=30), None, 201),
+        (dt.datetime(1939, 12, 31, 7), None, 422),
         # A phone's clock may run up to 5 minutes ahead of the server's.
         (NIGHT + HOUR + dt.timedelta(minutes=5), None, 201),
         (NIGHT + HOUR + dt.timedelta(minutes=6), None, 422),
@@ -638,9 +641,6 @@ def test_a_place_that_is_someone_elses_is_refused_like_a_missing_one(
         (NIGHT - 12 * HOUR, None, 422),
         # Twilight, the sun about 5 degrees down: alerts go out then too.
         (NIGHT - 6.25 * HOUR, None, 201),
-        # Dark, but the place was not being checked within 3 hours of it.
-        (NIGHT - 4 * HOUR, NIGHT - dt.timedelta(minutes=59), 409),
-        (NIGHT - 4 * HOUR, NIGHT - HOUR, 201),
     ],
 )
 def test_a_report_the_fit_could_not_use_is_refused_and_not_stored(
@@ -857,6 +857,7 @@ def test_a_report_somewhere_else_waits_for_its_conditions(
             "observed_at": "2026-01-15T07:00:00Z",
             "timezone": "America/Denver",
             "place": "Snowville",
+            "nickname": None,
             "saw_aurora": True,
             "intensity": 3,
             "clouds": None,
@@ -903,8 +904,8 @@ def test_a_report_somewhere_else_waits_for_its_conditions(
 @pytest.mark.parametrize(
     "where,typed,utc,zone",
     [
-        ("45.94,-90.45", "2025-11-12T22:00", (2025, 11, 13, 4), "America/Chicago"),
-        ("45.94,-90.45", "2024-10-10T22:00", (2024, 10, 11, 3), "America/Chicago"),
+        ("46.78,-92.1", "2025-11-12T22:00", (2025, 11, 13, 4), "America/Chicago"),
+        ("46.78,-92.1", "2024-10-10T22:00", (2024, 10, 11, 3), "America/Chicago"),
         ("50.11,-89.39", "2022-07-17T01:06", (2022, 7, 17, 5, 6), "America/Toronto"),
         ("33.45,-112.07", "2024-05-10T22:00", (2024, 5, 11, 5), "America/Phoenix"),
         # The hour that comes twice, and the one that is skipped.
@@ -1012,7 +1013,7 @@ def test_a_report_takes_a_plus_code_and_says_what_to_paste_for_an_unknown_street
     "when",
     [NIGHT - 8 * 24 * HOUR, dt.datetime(2024, 10, 11, 4), dt.datetime(1940, 1, 1, 7)],
 )
-def test_an_old_night_is_taken_at_a_typed_place_only(
+def test_an_old_night_is_taken_at_a_typed_place_and_at_mine(
     api, on, night, places, people, memory_db, when
 ):
     who, home = people[ME]
@@ -1021,11 +1022,158 @@ def test_an_old_night_is_taken_at_a_typed_place_only(
     assert [(o["place"], o["linked"]) for o in my_reports(api, who)] == [
         ("Snowville", False)
     ]
-    # At a place of mine it is refused, logged or not, and the answer says what to do.
-    sky(memory_db, home, when)
-    r = report(api, who, home.id, when)
-    assert r.status_code == 422 and '"Somewhere else"' in r.json()["detail"]
-    assert memory_db.query(Observation).count() == 1
+    assert report(api, who, home.id, when).status_code == 201
+    assert ("Logan, UT", False) in [
+        (o["place"], o["linked"]) for o in my_reports(api, who)
+    ]
+
+
+@pytest.mark.parametrize("logged,linked", [(59, False), (60, True)])
+def test_a_report_from_a_place_with_its_alerts_off_waits_for_its_conditions(
+    api, on, night, people, memory_db, logged, linked
+):
+    """Nothing is logged there, so its sky is looked up as for a typed place."""
+    who, place = people[ME]
+    place.active = False
+    memory_db.commit()
+    # Within 3 hours of the report is near enough, one minute more is not.
+    when = NIGHT - 4 * HOUR
+    row = sky(memory_db, place, NIGHT - dt.timedelta(minutes=logged))
+    assert report(api, who, place.id, when).status_code == 201
+    obs = memory_db.query(Observation).one()
+    assert obs.alert_log_id == (row.id if linked else None)
+    if not linked:
+        # What backfill.link_pending looks for.
+        assert (obs.subscription_id, obs.lat, obs.lon) == (None, place.lat, place.lon)
+        assert obs.place == place.address
+
+
+def test_an_old_night_at_my_place_is_not_put_on_an_old_row_of_the_log(
+    api, on, night, people, memory_db
+):
+    """The log's old rows hold other inputs: the fit would learn from wrong ones."""
+    who, place = people[ME]
+    for days, linked in ((6, True), (30, False)):
+        when = NIGHT - dt.timedelta(days=days)
+        row = sky(memory_db, place, when)
+        assert report(api, who, place.id, when).status_code == 201
+        obs = memory_db.query(Observation).order_by(Observation.id.desc()).first()
+        assert obs.alert_log_id == (row.id if linked else None)
+
+
+@pytest.mark.parametrize("first", ["waits", "is on the log"])
+def test_a_second_report_at_my_place_replaces_the_first_wherever_that_went(
+    api, on, night, people, memory_db, monkeypatch, first
+):
+    who, place = people[ME]
+    if first == "waits":
+        # Its alerts were off; the server logs the place only after the report.
+        assert report(api, who, place.id).status_code == 201
+        sky(memory_db, place, NIGHT + dt.timedelta(minutes=12))
+    else:
+        sky(memory_db, place, NIGHT)
+        assert report(api, who, place.id).status_code == 201
+        monkeypatch.setattr(member, "utcnow", lambda: NIGHT + dt.timedelta(days=9))
+    assert report(api, who, place.id, saw_aurora=False).status_code == 201
+    assert [o["saw_aurora"] for o in my_reports(api, who)] == [False]
+
+
+def test_the_time_of_a_waiting_report_at_a_place_of_one_letter_can_be_corrected(
+    api, on, night, people, memory_db
+):
+    who, place = people[ME]
+    place.address = "Å"
+    memory_db.commit()
+    assert report(api, who, place.id).status_code == 201
+    (mine,) = my_reports(api, who)
+    r = api.put(
+        f"/api/member/observations/{mine['id']}",
+        headers=bearer(who),
+        json={"saw_aurora": True, "observed_at": "2026-01-14T22:30"},
+    )
+    assert r.status_code == 204
+    assert memory_db.query(Observation).one().place == "Å"
+
+
+def test_a_removed_place_is_neither_listed_nor_reported_from(
+    api, on, night, people, memory_db
+):
+    who, place = people[ME]
+    path = f"/api/member/subscriptions/{place.id}"
+    assert api.delete(path, headers=bearer(who)).status_code < 300
+    assert api.get("/api/member/me", headers=bearer(who)).json()["subscriptions"] == []
+    assert report(api, who, place.id).status_code == 404
+    assert memory_db.query(Observation).count() == 0
+
+
+def test_a_nickname_names_the_place_and_every_report_made_there(
+    api, on, night, people, memory_db
+):
+    who, place = people[ME]
+    path, token = f"/api/member/subscriptions/{place.id}", bearer(who)
+    # One made by typing the coordinates, before the place had a name.
+    assert elsewhere(api, who, "41.7,-111.8").status_code == 201
+    assert elsewhere(api, who, "46.8,-92.1").status_code == 201
+    r = api.patch(path, headers=token, json={"nickname": "  By the \n lake "})
+    assert r.json()["nickname"] == "By the lake" and r.json()["address"] == "Logan, UT"
+    assert {o["place"]: o["nickname"] for o in my_reports(api, who)} == {
+        "41.7,-111.8": "By the lake",
+        "46.8,-92.1": None,
+    }
+    # A neighbour in the same square does not take it over.
+    memory_db.add(
+        Subscription(
+            channel="email",
+            recipient=ME,
+            recipient_id=who.id,
+            address="Barn",
+            nickname="Barn",
+            lat=41.7002,
+            lon=-111.8,
+        )
+    )
+    memory_db.commit()
+    assert elsewhere(api, who, "41.7002,-111.8").status_code == 201
+    assert elsewhere(api, who, "41.7001,-111.8").status_code == 201
+    names = {o["place"]: o["nickname"] for o in my_reports(api, who)}
+    assert names["41.7,-111.8"] == names["41.7001,-111.8"] == "By the lake"
+    assert names["41.7002,-111.8"] == "Barn"
+    # Another change leaves it, and an empty one takes it away.
+    api.patch(path, headers=token, json={"threshold": 40})
+    memory_db.refresh(place)
+    assert place.nickname == "By the lake"
+    assert (
+        api.patch(path, headers=token, json={"nickname": "x" * 41}).status_code == 422
+    )
+    assert (
+        api.patch(path, headers=token, json={"nickname": " "}).json()["nickname"]
+        is None
+    )
+
+
+def test_a_spot_is_named_as_a_place_with_its_alerts_off(
+    api, on, night, people, memory_db
+):
+    who = people[ME][0]
+    body = {
+        "place": "46.8,-92.1",
+        "spot": {"lat": 46.8, "lon": -92.1},
+        "nickname": "Boat landing",
+        "active": False,
+    }
+    add = lambda b: api.post(  # noqa: E731
+        "/api/member/subscriptions", headers=bearer(who), json=b
+    )
+    r = add(body)
+    assert r.status_code == 201
+    spot = r.json()["subscriptions"][-1]
+    assert (spot["nickname"], spot["active"]) == ("Boat landing", False)
+    # Taken off and added again without a name, it has the one it had.
+    path = f"/api/member/subscriptions/{spot['id']}"
+    assert api.delete(path, headers=bearer(who)).status_code < 300
+    again = add({"place": body["place"]}).json()["subscriptions"][-1]
+    assert (again["id"], again["nickname"]) == (spot["id"], "Boat landing")
+    assert again["active"] is True
 
 
 def test_place_searches_come_out_of_one_allowance(
@@ -1073,7 +1221,7 @@ def test_a_report_is_not_moved_for_an_address_that_moved_during_the_search(
     api, on, night, places, people, memory_db, monkeypatch
 ):
     who = people[ME][0]
-    assert elsewhere(api, who, "45.94,-90.45").status_code == 201
+    assert elsewhere(api, who, "46.78,-92.1").status_code == 201
     obs = memory_db.query(Observation).one()
     token = bearer(who)
     _moves_during_the_search(memory_db, monkeypatch, who)
@@ -1084,7 +1232,7 @@ def test_a_report_is_not_moved_for_an_address_that_moved_during_the_search(
     )
     assert r.status_code == 401
     memory_db.refresh(obs)
-    assert (obs.lat, obs.lon, obs.place) == (45.94, -90.45, "45.94,-90.45")
+    assert (obs.lat, obs.lon, obs.place) == (46.78, -92.1, "46.78,-92.1")
 
 
 def test_my_reports_are_listed_for_me_only_and_a_get_writes_nothing(
@@ -1165,6 +1313,7 @@ def test_my_reports_are_listed_for_me_only_and_a_get_writes_nothing(
         "observed_at": "2026-01-15T07:00:00Z",
         "timezone": "America/Denver",
         "place": "Logan, UT",
+        "nickname": None,
         "saw_aurora": True,
         "intensity": None,
         "clouds": None,
@@ -2288,7 +2437,7 @@ window.addEventListener = () => {};
 globalThis.closeOutside = () => {};  // nav.js
 globalThis.location = { hash: "", pathname: "/account" };
 globalThis.localStorage = { getItem: () => "token", setItem() {}, removeItem() {} };
-globalThis.document = { getElementById: $, createElement: () => new El(), readyState: "complete" };
+globalThis.document = { getElementById: $, createElement: () => new El(), querySelector: () => null, readyState: "complete" };
 globalThis.fetch = (path, opts) => new Promise(resolve => {
   const answer = (status, body) => resolve({ status, ok: status < 300,
     json: async () => body, headers: { get: () => "/api/member/observations/7" } });
@@ -2376,10 +2525,11 @@ const layer = () => {
   return l;
 };
 globalThis.L = {
-  map: () => ({ invalidateSize() {}, fitBounds() {} }),
+  map: () => ({ invalidateSize() {}, fitBounds() {}, closePopup() {} }),
   control: { zoom: layer }, tileLayer: layer, layerGroup: layer,
   latLngBounds: () => ({ pad() {} }),
-  circleMarker: (at, look) => ({ look, bindPopup(box) { this.box = box; return this; },
+  circleMarker: (at, look) => ({ look, bindPopup(make) { this.make = make; return this; },
+    get box() { return this.made = this.made || this.make(); },
     addTo(l) { this.layer = l; drawn.push(this); return this; },
     on(type, f) { this[type] = f; return this; } }),
 };
@@ -2390,14 +2540,19 @@ El.prototype.appendChild = function (child) { (this.children = this.children || 
 const made = [];
 document.createElement = () => { const e = new El(); e.scrollIntoView = () => { e.shown = true; }; made.push(e); return e; };
 document.getElementById = id => made.find(e => e.id === id) || $(id);
-const place = (id, lat) => ({ id, lat, lon: -90.45, address: "Place " + id, threshold: 30,
+const place = (id, lat) => ({ id, lat, lon: -92.1, address: "Place " + id, threshold: 30,
   max_drive_minutes: null, sighting_km: null, active: true, score: 0 });
-const report = lat => ({ lat, lon: -90.45, place: "Report", timezone: "UTC",
+const report = lat => ({ lat, lon: -92.1, place: "Report", timezone: "UTC",
   observed_at: "2026-12-24T05:00:00Z", saw_aurora: true, intensity: 3 });
-let host = false;
-globalThis.fetch = async path => ({ status: 200, ok: true, headers: { get: () => null },
-  json: async () => path === "/api/member/me"
-    ? { subscriptions: [place(1, 45.93), place(2, 46.5)], alerted_sites: [], is_admin: host }
+let host = false, added = null;
+const mine = [place(1, 45.93), Object.assign(place(2, 46.5), { nickname: "Home" })];
+let refuse = false;
+globalThis.fetch = async (path, opts) => opts.method === "PATCH"
+  ? { status: refuse ? 422 : 200, ok: !refuse, headers: { get: () => null },
+      json: async () => refuse ? { detail: "No." } : Object.assign({}, mine[0], { nickname: JSON.parse(opts.body).nickname.trim() }) }
+  : ({ status: 200, ok: true, headers: { get: () => null },
+  json: async () => path === "/api/member/me" || (opts.method === "POST" && (added = JSON.parse(opts.body)) && mine.push(Object.assign(place(3, 45.97), added)))
+    ? { subscriptions: mine, alerted_sites: [], is_admin: host }
     : [report(45.93), report(45.97)] });
 // Of each slider and its box, in the order of a place's settings.
 const lowest = () => made.filter(e => e.type === "range" || e.type === "number").map(e => e.min);
@@ -2416,6 +2571,33 @@ const lowest = () => made.filter(e => e.type === "range" || e.type === "number")
   rings[1].click();
   out.open = [1, 2].map(id => [item(id).open, !!item(id).shown]);
   out.lowest = lowest();
+  // A dot where I have no place can be named, and is then one of my places.
+  const naming = () => drawn.map(m => (m.make().children || []).find(c => c.className === "naming"));
+  out.can_be_named = naming().map(f => !!f);
+  const form = naming()[1];
+  form.children[0].value = " Boat landing ";
+  form.fire("submit");
+  await tick();
+  out.added = added;
+  out.named = naming().filter(f => f).length;
+  out.dot = drawn[1].box.children[0].textContent;
+  // A new nickname: in the list for a report and on the ring, without a reload.
+  const option = new El();
+  document.querySelector = q => q.includes('"s1"') ? option : null;
+  const nick = made.filter(e => e.placeholder === "Home")[0];
+  nick.value = " Cabin ";
+  nick.fire("change");
+  await tick();
+  out.renamed = [option.textContent, nick.value, drawn.find(m => m.look.className === "my-place").make().children[0].textContent];
+  refuse = true;
+  nick.value = "Refused";
+  nick.fire("change");
+  await tick();
+  out.refused = nick.value;
+  refuse = false;
+  document.querySelector = () => null;
+  mine[0].nickname = null;
+  mine.pop();
   made.length = 0;
   host = true;
   new Function(ACCOUNT_JS)();
@@ -2435,7 +2617,17 @@ const lowest = () => made.filter(e => e.type === "range" || e.type === "number")
     here, elsewhere = seen["boxes"]
     assert here[1:3] == ["Place 1", "1 report, 1 with aurora"]
     assert here[-1] == "See it"
-    assert elsewhere == ["Place 2"]
+    assert elsewhere == ["Home"]
+    assert seen["can_be_named"] == [False, True, False, False]
+    assert seen["added"] == {
+        "place": "Report",
+        "spot": {"lat": 45.97, "lon": -92.1},
+        "nickname": "Boat landing",
+        "active": False,
+    }
+    assert (seen["named"], seen["dot"]) == (0, "Boat landing")
+    assert seen["renamed"] == ["Cabin"] * 3
+    assert seen["refused"] == "Cabin"
     # "Alert at" starts at 1, its slider and its box; only the host's goes to 0.
     assert seen["lowest"] == ["1", "1", "0", "0", "0", "0"] * 2
     assert seen["lowest_for_the_host"] == ["0"] * 12
@@ -3023,11 +3215,11 @@ def test_a_report_from_somewhere_else_can_be_moved(
     assert (obs.alert_log_id, obs.lat, obs.lon) == (None, *SNOWVILLE)
     obs.alert_log_id = logged.id
     memory_db.commit()
-    spot = {"lat": 45.94, "lon": -90.45}
-    move(location="Park Falls", spot=spot, observed_at="2026-01-14T22:30")
+    spot = {"lat": 46.78, "lon": -92.1}
+    move(location="Duluth", spot=spot, observed_at="2026-01-14T22:30")
     # Half past ten there, an hour ahead of Utah.
     assert obs.observed_at == NIGHT - dt.timedelta(minutes=150)
-    assert (obs.lat, obs.lon, obs.place) == (45.94, -90.45, "Park Falls")
+    assert (obs.lat, obs.lon, obs.place) == (46.78, -92.1, "Duluth")
     assert obs.alert_log_id is None
 
     # Held to the rules of a new report, and nothing is changed on a refusal.
@@ -3036,7 +3228,7 @@ def test_a_report_from_somewhere_else_can_be_moved(
         move(422, observed_at=wrong, saw_aurora=False)
     move(422, observed_at="2026-01-14")
     # One label for one place and hour.
-    elsewhere(api, who, "45.94,-90.45", NIGHT - 5 * HOUR)
+    elsewhere(api, who, "46.78,-92.1", NIGHT - 5 * HOUR)
     r = move(409, observed_at=f"{(NIGHT - 5 * HOUR).isoformat()}Z")
     assert "already have a report" in r.json()["detail"]
     assert (obs.observed_at, obs.saw_aurora) == (kept, True)
@@ -3049,7 +3241,7 @@ def test_a_report_moved_while_its_old_sky_is_linked_waits_again(
     monkeypatch.setattr(member, "utcnow", lambda: NIGHT + HOUR)
     with sessions() as db:
         obs = Observation(
-            observed_at=NIGHT, saw_aurora=True, recipient=ME, lat=45.9, lon=-90.4
+            observed_at=NIGHT, saw_aurora=True, recipient=ME, lat=46.8, lon=-92.1
         )
         db.add(obs)
         db.commit()
@@ -4633,7 +4825,6 @@ def test_the_service_worker_is_served_for_the_whole_site(api, on):
     page = api.get("/static/account.html").text
     for part in (
         'id="app-channel" hidden',
-        'id="app-add" hidden',
         'id="push-test" hidden',
     ):
         assert part in page
@@ -4763,7 +4954,7 @@ globalThis.fetch = async (path, opts) => {
   return { status: 200, ok: true, headers: { get: () => null }, json: async () => body };
 };
 const look = () => ({ calls: calls.splice(0), dialog: !!$("app-dialog").open, on: !$("push-on").hidden,
-  add: !$("app-add").hidden, channel: !$("app-channel").hidden, test: !$("push-test").hidden,
+  add: !$("app-here").hidden, channel: !$("app-channel").hidden, status: $("app-status").textContent, test: !$("push-test").hidden,
   names: $("channel-names").textContent, note: $("app-note").textContent, steps: !$("app-steps").hidden,
   problem: $("app-problem").textContent, message: $("message").textContent });
 const press = async id => { $(id).fire("click"); await tick(); return look(); };
@@ -4772,7 +4963,7 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
   new Function(ACCOUNT_JS)();
   await tick();
   out.opened = look();
-  out.popup = await press("app-add");
+  out.popup = await press("app-here");
   out.blocked = await press("push-on");
   permission = "granted";
   out.turned_on = await press("push-on");
@@ -4782,7 +4973,7 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
   await tick();
   out.removed = look();
   // On again, and the page is opened again: it asks which device this is.
-  await press("app-add");
+  await press("app-here");
   await press("push-on");
   const again = () => { for (const id in els) delete els[id]; new Function(ACCOUNT_JS)(); return tick().then(look); };
   out.visit = await again();
@@ -4797,7 +4988,7 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
   browser("Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X)");
   new Function(ACCOUNT_JS)();
   await tick();
-  out.iphone = await press("app-add");
+  out.iphone = await press("app-here");
   console.log(JSON.stringify(out));
 })();
 """
@@ -4809,7 +5000,9 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
         "GET /api/member/observations",
         "GET /api/member/push",
     ]
-    assert (opened["add"], opened["channel"], opened["names"]) == (True, False, "Email")
+    assert (opened["add"], opened["channel"], opened["names"]) == (True, True, "Email")
+    # With no device the section is there too, and says so.
+    assert opened["status"] == "Not set up"
     popup = seen["popup"]
     assert (popup["calls"], popup["dialog"], popup["on"]) == ([], True, True)
     assert popup["steps"] is False

@@ -1607,7 +1607,7 @@ class TestPage:
         assert js.count("state.fitted = true;") == 3
         # A member's own place opens by itself and stays out of the address bar.
         assert "if (!home) {\n      history.replaceState" in js
-        assert "mine.address, true)" in js
+        assert "mine.nickname || mine.address, true)" in js
         # The dock scrolls inside the phone's sheet, so the sheet's height is what covers the map.
         assert (
             'return aside() ? 0 : $("sheet").offsetHeight || $("dock").offsetHeight;'
@@ -2764,7 +2764,7 @@ def test_a_shared_photo_is_dated_where_it_was_taken():
     seen = _run_node(
         "process.env.TZ = 'America/Phoenix';"
         + (common.STATIC_DIR / "photo_view.js").read_text()
-        + "const p = { observed_at: '2026-10-31T06:31:00Z', lat: 45.9, lon: -90.4,"
+        + "const p = { observed_at: '2026-10-31T06:31:00Z', lat: 46.8, lon: -92.1,"
         " saw_aurora: true, intensity: 2, kp: null };"
         "const day = z => photoTime(Object.assign({ timezone: z }, p), { day: 'numeric' });"
         "console.log(JSON.stringify([day('America/Chicago'), day(null),"

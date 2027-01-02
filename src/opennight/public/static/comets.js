@@ -373,7 +373,7 @@
   else {
     navMember.then(function (me) {
       var mine = me && me.subscriptions.filter(function (s) { return s.active; })[0];
-      if (mine && !choice) show(mine.lat, mine.lon, mine.address, true);
+      if (mine && !choice) show(mine.lat, mine.lon, mine.nickname || mine.address, true);
     });
   }
 })();
