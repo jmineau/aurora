@@ -94,9 +94,9 @@ there and your reports from it, and adding the same place again, typed the
 same way, brings it back with its settings.
 
 Beside "My places", "Report a night" opens a form for a night you
-looked, whether or not an alert came. Choose where you stood: one of your places, a site a
+looked, whether or not an alert came. Choose where you stood: one of your places (its alerts may be off), a site a
 ["worth the drive"](#worth-the-drive) alert sent you to in the last 7 days (the newest five are listed), or
-"Somewhere else" and type the place (a place with its alerts off is in the list too; a town, coordinates like
+"Somewhere else" and type the place (a town, coordinates like
 `41.92,-112.71`, or a [plus code](dashboard.md#things-to-know) from Google Maps). Then give the time you looked (local time at that place),
 what you saw, and whether the sky where you looked was clear, partly cloudy or cloudy
 ("Not sure" stores no answer). The night can be any since 1940, except at a site an
@@ -114,8 +114,9 @@ left.
 - **At one of your places** the report is linked to what the server logged
   about the sky there nearest that time, which is what the
   [calibration](calibration.md) learns from. When the server logged nothing for
-  the place within 3 hours (it logs a place only while its alerts are on), the
-  report is saved as one from somewhere else. The server keeps one answer from you for each time it logged
+  the place within 3 hours (it logs a place only while its alerts are on), or
+  the night is more than 7 days ago, the report is saved as one from somewhere
+  else. The server keeps one answer from you for each time it logged
   the place (every `CHECK_INTERVAL_MINUTES`): a later report for about the
   same time replaces it, and so does a Y or N reply that disagrees with it,
   when the alert was about the place itself at that time.

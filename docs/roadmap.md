@@ -219,8 +219,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     deletes nothing, the photo's files included.
   - [ ] A shared photo is dated in the time zone of its blurred place, which near a
     zone line or a coast can be an hour off.
-  - [ ] A report at one of a member's places, or at an alert's site, cannot get another
-    time or place: delete it and report again, which at a place works for 7 days.
+  - [ ] A report put on what was logged, at one of a member's places or at an alert's
+    site, cannot get another time or place: delete it and report again.
   - [ ] A deleted or moved report leaves the conditions that were looked up for it
     in the database, without a place. Its number can go to the next new report, so a
     page left open from before would change that one.

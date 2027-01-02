@@ -211,12 +211,14 @@ changing it:
   refused instead when the label it would replace has a photo: the photo
   would stay on the new answer, and one sent with it would delete the first.
   Correcting a report (`member.correct_observation`)
-  changes its row in place. Only one from a typed place can get another time or
-  place, and another hour or place takes it off its snapshot, for
+  changes its row in place. Only one that is not on the log of a place
+  (`ObservationOut.elsewhere`) can get another time or place, and another hour or place takes it off its snapshot, for
   `backfill.link_pending` to find a new one.
 - A report from the member page at one of the member's places links to the
   home snapshot of that place nearest in time. With none within 3 h (its
-  alerts were off) it waits for its conditions like a report at a typed place.
+  alerts were off), or for a night more than 7 days ago, it waits for its
+  conditions like a report at a typed place: old rows of the log hold other
+  inputs, and the fit must not get them (`member._goes_on_the_log`).
   It is refused when the sun was up there (the fit has no feature for daylight).
 - A report from the member page at the site of one of the member's reach
   alerts (`alert_id`) goes on that alert's snapshot, like a Y/N reply to it:

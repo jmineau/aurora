@@ -172,8 +172,11 @@
     nick.maxLength = 40;
     nick.placeholder = "Home";
     nick.autocomplete = "off";
-    // The list for a report and the ring on the map have the name too.
-    nick.addEventListener("change", function () { save({ nickname: nick.value }).then(paint); });
+    nick.addEventListener("change", function () {
+      var typed = nick.value;
+      // Enter keeps the focus here, and a refused name must not stay as if it were saved.
+      save({ nickname: typed }).then(function () { if (nick.value === typed) nick.value = sub.nickname || ""; });
+    });
     var named = more.appendChild(el("label", "nick", "Nickname"));
     named.appendChild(nick);
     var drive = more.appendChild(slider("Drive up to", sub.max_drive_minutes, 240, 15, "hours", 60, function (v) { save({ max_drive_minutes: v }); }));
@@ -235,6 +238,7 @@
   // I reported from.  The rows are on their own page (observations.js), and a dot's
   // pop-up links to that place's rows there.
   var map = null, dots = null, rings = null, spots = [], places = [];
+  // `box` makes the pop-up when it is opened, with the names of that moment.
   function spot(lat, lon, box, look, layer) { return L.circleMarker([lat, lon], look).bindPopup(box).addTo(layer); }
   // One spot is about 100 m; observations.js reads the same key.
   function keyOf(o) { return o.lat.toFixed(3) + "," + o.lon.toFixed(3); }
@@ -281,7 +285,7 @@
       // The ring lies over the dot of reports made right here: that dot shows through
       // it, and its reports are in the ring's pop-up.
       var here = spots.find(function (p) { return p.key === keyOf(s); });
-      spot(s.lat, s.lon, here ? about(here, nameOf(s)) : el("b", "", nameOf(s)), { radius: 9, weight: 4, fillOpacity: 0, className: "my-place" }, rings)
+      spot(s.lat, s.lon, function () { return here ? about(here, nameOf(s)) : el("b", "", nameOf(s)); }, { radius: 9, weight: 4, fillOpacity: 0, className: "my-place" }, rings)
         .on("click", function () {
           var item = $("place-" + s.id);
           item.open = true;  // and the other one closes, by the shared name
@@ -326,8 +330,10 @@
     });
     dots.clearLayers();
     spots.forEach(function (p) {
-      var mine = places.find(function (s) { return keyOf(s) === p.key; });
-      spot(p.lat, p.lon, about(p, mine ? nameOf(mine) : p.name, !mine), { radius: 8, weight: 1, fillOpacity: 0.9, className: "obs-dot r" + (by.step(p) + 1) }, dots);
+      spot(p.lat, p.lon, function () {
+        var mine = places.find(function (s) { return keyOf(s) === p.key; });
+        return about(p, mine ? nameOf(mine) : p.name, !mine);
+      }, { radius: 8, weight: 1, fillOpacity: 0.9, className: "obs-dot r" + (by.step(p) + 1) }, dots);
     });
     ring();  // over the dots, or one could take a ring's click
   }

@@ -173,7 +173,8 @@ _CONFIRM_TTL = dt.timedelta(hours=24)
 # time, or whoever made the first could put the undo out of reach.
 _UNDO_TTL = dt.timedelta(days=7)
 _DEAD_LINK = "That link has been used or is too old."
-# How long the site an alert sent them to is offered for a report.
+# How long the site an alert sent them to is offered for a report, and how old a
+# night at a place of theirs may be to go on what was logged there.
 _REPORT_WINDOW = dt.timedelta(days=7)
 # A phone's clock may be a little ahead of the server's.
 _CLOCK_SLACK = dt.timedelta(minutes=5)
@@ -436,20 +437,20 @@ class ObservationOut(BaseModel):
     place: str
     """The place as the member typed it, in the report or when subscribing, or the site an alert sent them to."""
     nickname: str | None
-    """What the member calls one of their places, for every report made there."""
+    """What the member calls their place at that spot."""
     saw_aurora: bool
     intensity: int | None
     clouds: str | None
     note: str | None
     linked: bool
-    """False while a report away from a subscription waits for its conditions."""
+    """False while a report waits for its conditions."""
     lat: float | None
     lon: float | None
     """Where they stood: the report's own place, else the subscription's."""
     sky: SkyOut | None
     """None while not linked."""
     elsewhere: bool
-    """A report from a typed place: its time and place can be corrected."""
+    """Not put on what was logged at a place of theirs: its time and place can be corrected."""
     id: int
     photo: bool | None
     """Whether the report has a photo; None when this server keeps no photos."""
@@ -684,16 +685,19 @@ def _observations_out(db: Session, member: Recipient) -> list[ObservationOut]:
         .order_by(Observation.observed_at.desc(), Observation.id.desc())
         .limit(_ALL_REPORTS)
     )
-    # By the spot, about 100 m wide as on the page's map (keyOf in account.js):
-    # reports made before the place was named, or added, have its name too.
-    nicknames = {
-        _spot_key(s.lat, s.lon): s.nickname
-        for s in db.query(Subscription).filter(
-            Subscription.recipient_id == member.id,
-            Subscription.removed_at.is_(None),
-            Subscription.nickname.is_not(None),
+    # A report at a place's own coordinates has its name.  So has one in the same
+    # 0.001 degree square, a spot on the page's map (keyOf in account.js): it may
+    # have been made before the place was named, or added.
+    nicknames: dict[str | tuple[float, float], str | None] = {}
+    for s in (
+        db.query(Subscription)
+        .filter(
+            Subscription.recipient_id == member.id, Subscription.removed_at.is_(None)
         )
-    }
+        .order_by(Subscription.id)
+    ):
+        nicknames[(s.lat, s.lon)] = s.nickname
+        nicknames.setdefault(_spot_key(s.lat, s.lon), s.nickname)
     out = []
     for obs, home, logged, site in rows:
         # A report elsewhere, and an answer about a site, carry their own place.
@@ -714,7 +718,7 @@ def _observations_out(db: Session, member: Recipient) -> list[ObservationOut]:
                 or "?",
                 nickname=None
                 if lat is None or lon is None
-                else nicknames.get(_spot_key(lat, lon)),
+                else nicknames.get((lat, lon), nicknames.get(_spot_key(lat, lon))),
                 saw_aurora=obs.saw_aurora,
                 intensity=obs.intensity,
                 clouds=obs.clouds,
@@ -1436,7 +1440,7 @@ def _move_report(db: Session, member: Recipient, obs: Observation, req: EditIn) 
         db,
         member,
         ObservationIn(
-            location=req.location or obs.place or f"{obs.lat},{obs.lon}",
+            location=req.location or f"{obs.lat},{obs.lon}",
             spot=req.spot if req.location else here,
             observed_at=req.observed_at or obs.observed_at.replace(tzinfo=dt.UTC),
             saw_aurora=req.saw_aurora,
@@ -1781,6 +1785,24 @@ def _place_and_time(
     return name, lat, lon, when, sub, alert
 
 
+def _goes_on_the_log(
+    db: Session, member: Recipient, sub: Subscription, when: dt.datetime
+) -> bool:
+    """Whether a report at a member's own place labels what was logged there."""
+    snapshot = observations.nearest_snapshot(db, [sub.id], when)
+    if snapshot is None:
+        return False
+    # A second report replaces the first, wherever that one went.
+    mine = db.query(Observation).filter(Observation.recipient == member.address)
+    if mine.filter(Observation.alert_log_id == snapshot.id).first():
+        return True
+    if observations.same_hour(db, member.address, sub.lat, sub.lon, when).first():
+        return False
+    # The fit must not get the log's old rows: some hold other inputs than
+    # the score uses now (docs/roadmap.md).
+    return utcnow() - when <= _REPORT_WINDOW
+
+
 @router.post(
     "/observations",
     status_code=201,
@@ -1800,7 +1822,8 @@ def report_observation(
     nearest in time, and replaces the member's earlier one on it.  At the site
     an alert sent them to it goes on that alert's snapshot, as a Y/N reply
     would.  Anywhere else nothing was logged, nor at a place of theirs whose
-    alerts were off then: the report is stored with its coordinates and
+    alerts were off then, and a night there more than 7 days ago is not put on
+    the log either: the report is stored with its coordinates and
     ``backfill.link_pending`` reconstructs the conditions later.
     Wherever it is, a report that would replace one with a photo is refused
     (409): that one is corrected with "Edit" instead.
@@ -1812,7 +1835,7 @@ def report_observation(
     The answer has no body: ``Location`` names the stored report, for its photo.
     """
     name, lat, lon, when, sub, alert = _place_and_time(db, member, req)
-    if sub is not None and observations.nearest_snapshot(db, [sub.id], when) is None:
+    if sub is not None and not _goes_on_the_log(db, member, sub, when):
         sub = None  # as a typed place: its sky is looked up in the archives
     # An email change may have finished while the place was looked up.  It
     # replaces the token with the address, so this refuses a report under the

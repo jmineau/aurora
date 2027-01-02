@@ -904,8 +904,8 @@ def test_a_report_somewhere_else_waits_for_its_conditions(
 @pytest.mark.parametrize(
     "where,typed,utc,zone",
     [
-        ("45.94,-90.45", "2025-11-12T22:00", (2025, 11, 13, 4), "America/Chicago"),
-        ("45.94,-90.45", "2024-10-10T22:00", (2024, 10, 11, 3), "America/Chicago"),
+        ("46.78,-92.1", "2025-11-12T22:00", (2025, 11, 13, 4), "America/Chicago"),
+        ("46.78,-92.1", "2024-10-10T22:00", (2024, 10, 11, 3), "America/Chicago"),
         ("50.11,-89.39", "2022-07-17T01:06", (2022, 7, 17, 5, 6), "America/Toronto"),
         ("33.45,-112.07", "2024-05-10T22:00", (2024, 5, 11, 5), "America/Phoenix"),
         # The hour that comes twice, and the one that is skipped.
@@ -1048,6 +1048,53 @@ def test_a_report_from_a_place_with_its_alerts_off_waits_for_its_conditions(
         assert obs.place == place.address
 
 
+def test_an_old_night_at_my_place_is_not_put_on_an_old_row_of_the_log(
+    api, on, night, people, memory_db
+):
+    """The log's old rows hold other inputs: the fit would learn from wrong ones."""
+    who, place = people[ME]
+    for days, linked in ((6, True), (30, False)):
+        when = NIGHT - dt.timedelta(days=days)
+        row = sky(memory_db, place, when)
+        assert report(api, who, place.id, when).status_code == 201
+        obs = memory_db.query(Observation).order_by(Observation.id.desc()).first()
+        assert obs.alert_log_id == (row.id if linked else None)
+
+
+@pytest.mark.parametrize("first", ["waits", "is on the log"])
+def test_a_second_report_at_my_place_replaces_the_first_wherever_that_went(
+    api, on, night, people, memory_db, monkeypatch, first
+):
+    who, place = people[ME]
+    if first == "waits":
+        # Its alerts were off; the server logs the place only after the report.
+        assert report(api, who, place.id).status_code == 201
+        sky(memory_db, place, NIGHT + dt.timedelta(minutes=12))
+    else:
+        sky(memory_db, place, NIGHT)
+        assert report(api, who, place.id).status_code == 201
+        monkeypatch.setattr(member, "utcnow", lambda: NIGHT + dt.timedelta(days=9))
+    assert report(api, who, place.id, saw_aurora=False).status_code == 201
+    assert [o["saw_aurora"] for o in my_reports(api, who)] == [False]
+
+
+def test_the_time_of_a_waiting_report_at_a_place_of_one_letter_can_be_corrected(
+    api, on, night, people, memory_db
+):
+    who, place = people[ME]
+    place.address = "Å"
+    memory_db.commit()
+    assert report(api, who, place.id).status_code == 201
+    (mine,) = my_reports(api, who)
+    r = api.put(
+        f"/api/member/observations/{mine['id']}",
+        headers=bearer(who),
+        json={"saw_aurora": True, "observed_at": "2026-01-14T22:30"},
+    )
+    assert r.status_code == 204
+    assert memory_db.query(Observation).one().place == "Å"
+
+
 def test_a_removed_place_is_neither_listed_nor_reported_from(
     api, on, night, people, memory_db
 ):
@@ -1073,6 +1120,24 @@ def test_a_nickname_names_the_place_and_every_report_made_there(
         "41.7,-111.8": "By the lake",
         "46.8,-92.1": None,
     }
+    # A neighbour in the same square does not take it over.
+    memory_db.add(
+        Subscription(
+            channel="email",
+            recipient=ME,
+            recipient_id=who.id,
+            address="Barn",
+            nickname="Barn",
+            lat=41.7002,
+            lon=-111.8,
+        )
+    )
+    memory_db.commit()
+    assert elsewhere(api, who, "41.7002,-111.8").status_code == 201
+    assert elsewhere(api, who, "41.7001,-111.8").status_code == 201
+    names = {o["place"]: o["nickname"] for o in my_reports(api, who)}
+    assert names["41.7,-111.8"] == names["41.7001,-111.8"] == "By the lake"
+    assert names["41.7002,-111.8"] == "Barn"
     # Another change leaves it, and an empty one takes it away.
     api.patch(path, headers=token, json={"threshold": 40})
     memory_db.refresh(place)
@@ -1156,7 +1221,7 @@ def test_a_report_is_not_moved_for_an_address_that_moved_during_the_search(
     api, on, night, places, people, memory_db, monkeypatch
 ):
     who = people[ME][0]
-    assert elsewhere(api, who, "45.94,-90.45").status_code == 201
+    assert elsewhere(api, who, "46.78,-92.1").status_code == 201
     obs = memory_db.query(Observation).one()
     token = bearer(who)
     _moves_during_the_search(memory_db, monkeypatch, who)
@@ -1167,7 +1232,7 @@ def test_a_report_is_not_moved_for_an_address_that_moved_during_the_search(
     )
     assert r.status_code == 401
     memory_db.refresh(obs)
-    assert (obs.lat, obs.lon, obs.place) == (45.94, -90.45, "45.94,-90.45")
+    assert (obs.lat, obs.lon, obs.place) == (46.78, -92.1, "46.78,-92.1")
 
 
 def test_my_reports_are_listed_for_me_only_and_a_get_writes_nothing(
@@ -2460,7 +2525,8 @@ globalThis.L = {
   map: () => ({ invalidateSize() {}, fitBounds() {}, closePopup() {} }),
   control: { zoom: layer }, tileLayer: layer, layerGroup: layer,
   latLngBounds: () => ({ pad() {} }),
-  circleMarker: (at, look) => ({ look, bindPopup(box) { this.box = box; return this; },
+  circleMarker: (at, look) => ({ look, bindPopup(make) { this.make = make; return this; },
+    get box() { return this.made = this.made || this.make(); },
     addTo(l) { this.layer = l; drawn.push(this); return this; },
     on(type, f) { this[type] = f; return this; } }),
 };
@@ -2471,13 +2537,17 @@ El.prototype.appendChild = function (child) { (this.children = this.children || 
 const made = [];
 document.createElement = () => { const e = new El(); e.scrollIntoView = () => { e.shown = true; }; made.push(e); return e; };
 document.getElementById = id => made.find(e => e.id === id) || $(id);
-const place = (id, lat) => ({ id, lat, lon: -90.45, address: "Place " + id, threshold: 30,
+const place = (id, lat) => ({ id, lat, lon: -92.1, address: "Place " + id, threshold: 30,
   max_drive_minutes: null, sighting_km: null, active: true, score: 0 });
-const report = lat => ({ lat, lon: -90.45, place: "Report", timezone: "UTC",
+const report = lat => ({ lat, lon: -92.1, place: "Report", timezone: "UTC",
   observed_at: "2026-12-24T05:00:00Z", saw_aurora: true, intensity: 3 });
 let host = false, added = null;
 const mine = [place(1, 45.93), Object.assign(place(2, 46.5), { nickname: "Home" })];
-globalThis.fetch = async (path, opts) => ({ status: 200, ok: true, headers: { get: () => null },
+let refuse = false;
+globalThis.fetch = async (path, opts) => opts.method === "PATCH"
+  ? { status: refuse ? 422 : 200, ok: !refuse, headers: { get: () => null },
+      json: async () => refuse ? { detail: "No." } : Object.assign({}, mine[0], { nickname: JSON.parse(opts.body).nickname.trim() }) }
+  : ({ status: 200, ok: true, headers: { get: () => null },
   json: async () => path === "/api/member/me" || (opts.method === "POST" && (added = JSON.parse(opts.body)) && mine.push(Object.assign(place(3, 45.97), added)))
     ? { subscriptions: mine, alerted_sites: [], is_admin: host }
     : [report(45.93), report(45.97)] });
@@ -2499,7 +2569,7 @@ const lowest = () => made.filter(e => e.type === "range" || e.type === "number")
   out.open = [1, 2].map(id => [item(id).open, !!item(id).shown]);
   out.lowest = lowest();
   // A dot where I have no place can be named, and is then one of my places.
-  const naming = () => drawn.map(m => (m.box.children || []).find(c => c.className === "naming"));
+  const naming = () => drawn.map(m => (m.make().children || []).find(c => c.className === "naming"));
   out.can_be_named = naming().map(f => !!f);
   const form = naming()[1];
   form.children[0].value = " Boat landing ";
@@ -2508,6 +2578,22 @@ const lowest = () => made.filter(e => e.type === "range" || e.type === "number")
   out.added = added;
   out.named = naming().filter(f => f).length;
   out.dot = drawn[1].box.children[0].textContent;
+  // A new nickname: in the list for a report and on the ring, without a reload.
+  const option = new El();
+  document.querySelector = q => q.includes('"s1"') ? option : null;
+  const nick = made.filter(e => e.placeholder === "Home")[0];
+  nick.value = " Cabin ";
+  nick.fire("change");
+  await tick();
+  out.renamed = [option.textContent, nick.value, drawn.find(m => m.look.className === "my-place").make().children[0].textContent];
+  refuse = true;
+  nick.value = "Refused";
+  nick.fire("change");
+  await tick();
+  out.refused = nick.value;
+  refuse = false;
+  document.querySelector = () => null;
+  mine[0].nickname = null;
   mine.pop();
   made.length = 0;
   host = true;
@@ -2532,11 +2618,13 @@ const lowest = () => made.filter(e => e.type === "range" || e.type === "number")
     assert seen["can_be_named"] == [False, True, False, False]
     assert seen["added"] == {
         "place": "Report",
-        "spot": {"lat": 45.97, "lon": -90.45},
+        "spot": {"lat": 45.97, "lon": -92.1},
         "nickname": "Boat landing",
         "active": False,
     }
     assert (seen["named"], seen["dot"]) == (0, "Boat landing")
+    assert seen["renamed"] == ["Cabin"] * 3
+    assert seen["refused"] == "Cabin"
     # "Alert at" starts at 1, its slider and its box; only the host's goes to 0.
     assert seen["lowest"] == ["1", "1", "0", "0", "0", "0"] * 2
     assert seen["lowest_for_the_host"] == ["0"] * 12
@@ -3124,11 +3212,11 @@ def test_a_report_from_somewhere_else_can_be_moved(
     assert (obs.alert_log_id, obs.lat, obs.lon) == (None, *SNOWVILLE)
     obs.alert_log_id = logged.id
     memory_db.commit()
-    spot = {"lat": 45.94, "lon": -90.45}
-    move(location="Park Falls", spot=spot, observed_at="2026-01-14T22:30")
+    spot = {"lat": 46.78, "lon": -92.1}
+    move(location="Duluth", spot=spot, observed_at="2026-01-14T22:30")
     # Half past ten there, an hour ahead of Utah.
     assert obs.observed_at == NIGHT - dt.timedelta(minutes=150)
-    assert (obs.lat, obs.lon, obs.place) == (45.94, -90.45, "Park Falls")
+    assert (obs.lat, obs.lon, obs.place) == (46.78, -92.1, "Duluth")
     assert obs.alert_log_id is None
 
     # Held to the rules of a new report, and nothing is changed on a refusal.
@@ -3137,7 +3225,7 @@ def test_a_report_from_somewhere_else_can_be_moved(
         move(422, observed_at=wrong, saw_aurora=False)
     move(422, observed_at="2026-01-14")
     # One label for one place and hour.
-    elsewhere(api, who, "45.94,-90.45", NIGHT - 5 * HOUR)
+    elsewhere(api, who, "46.78,-92.1", NIGHT - 5 * HOUR)
     r = move(409, observed_at=f"{(NIGHT - 5 * HOUR).isoformat()}Z")
     assert "already have a report" in r.json()["detail"]
     assert (obs.observed_at, obs.saw_aurora) == (kept, True)
@@ -3150,7 +3238,7 @@ def test_a_report_moved_while_its_old_sky_is_linked_waits_again(
     monkeypatch.setattr(member, "utcnow", lambda: NIGHT + HOUR)
     with sessions() as db:
         obs = Observation(
-            observed_at=NIGHT, saw_aurora=True, recipient=ME, lat=45.9, lon=-90.4
+            observed_at=NIGHT, saw_aurora=True, recipient=ME, lat=46.8, lon=-92.1
         )
         db.add(obs)
         db.commit()
