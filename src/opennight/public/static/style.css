@@ -402,8 +402,12 @@ td.wrap { white-space: normal; min-width: 180px; }
 #seen h2 { margin: 0; font-size: 16px; }
 #seen .empty { margin: 0; padding: 0; }
 :root .member .leaflet-top { top: 64px; }
-.who { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 14px; font-size: 13px; }
-.who .fine { flex-basis: 100%; margin: 0; }
+.who { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; margin-top: 14px; font-size: 13px; }
+.who details[open] { flex-basis: 100%; }
+.who summary { display: inline-flex; align-items: center; list-style: none; }
+.who summary::-webkit-details-marker { display: none; }
+.who details > button { margin-right: 16px; }
+.who .fine { margin: 6px 0; }
 /* Signed out: one narrow card in the middle, with the page's message over it
    (under it, a phone's keyboard would cover what the page answers). */
 .side:has(> #signin:not([hidden]), > #confirm:not([hidden])) {
@@ -421,32 +425,62 @@ td.wrap { white-space: normal; min-width: 180px; }
 /* One button is the next step: "Email me a code", then "Sign in". */
 #signin:has(#signin-form:not([hidden])) #code-form .btn { background: var(--fill); color: var(--text); font-weight: 400; }
 .side:has(> #signin:not([hidden]), > #confirm:not([hidden])) > .notice { position: static; padding: 0 2px 10px; font-size: 14px; text-align: center; }
-/* A place: one line with its name and score; its sliders and buttons open under it. */
+/* A place: one line with its name, its channels and its switch; the rest opens under it. */
 .places { display: grid; gap: 6px; }
-.places .place { border-radius: 12px; background: var(--surface-2); }
-.place summary { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 14px; border-radius: 12px; cursor: pointer; list-style: none; }
-.place summary::-webkit-details-marker { display: none; }
-.place summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: -4px 2px 0; border: solid var(--text-2); border-width: 0 2px 2px 0; transform: rotate(45deg); }
-.place[open] summary::after { margin-top: 4px; transform: rotate(-135deg); }
-.places form { display: grid; gap: 6px; padding: 2px 14px 12px; }
-.places .actions { margin: 0; }
-.place .actions label { margin-right: auto; }
-.now { flex: none; margin-left: auto; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.slide { display: grid; grid-template-columns: 5em minmax(0, 1fr) 4.2em 2.8em; align-items: center; gap: 10px; font-size: 13px; color: var(--text-2); }
+.places .place { position: relative; border-radius: 12px; background: var(--surface-2); }
+.places summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; cursor: pointer; list-style: none; }
+.places summary::-webkit-details-marker { display: none; }
+.places summary .fine { margin: 0; overflow-wrap: anywhere; }
+.place > summary, .place > details > summary { min-height: 54px; padding: 6px 14px; border-radius: 12px; }
+.place > details > summary { padding-right: 68px; }  /* the switch */
+.place h2, .channel h3 { margin: 0; font-size: 15px; }
+.place > summary::after, .channel > summary::after, .more > summary::after {
+  content: ""; flex: none; width: 7px; height: 7px; margin: -4px 2px 0; border: solid var(--text-2); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.place[open] > summary::after, .channel[open] > summary::after, .more[open] > summary::after { margin-top: 4px; transform: rotate(-135deg); }
+.inside { display: grid; gap: 6px; padding: 0 14px 6px; }
+.more > summary { font-size: 13px; color: var(--text-2); }
+.more > .slide { margin-bottom: 6px; }
+.more > .linklike { display: block; min-height: 34px; margin-left: auto; }
+.switch {
+  position: absolute; top: 5px; right: 8px; width: 54px; height: 44px; margin: 0; padding: 10px 6px; border-radius: 12px;
+  appearance: none; background: none; cursor: pointer;
+}
+.switch::before {
+  content: ""; display: block; width: 42px; height: 24px; border-radius: 12px;
+  background: radial-gradient(circle at 12px 12px, var(--text) 8.5px, transparent 9px) no-repeat #414a58;
+}
+.switch:checked::before { background: radial-gradient(circle at 30px 12px, var(--surface) 8.5px, transparent 9px) no-repeat var(--accent); }
+/* The channels of a place: filled is on. */
+.pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.pill { min-height: 32px; padding: 2px 14px; font: inherit; font-size: 13px; color: var(--text); background: none; border: 1px solid #6b7584; border-radius: 16px; cursor: pointer; }
+.pill[aria-pressed="true"] { color: var(--surface); background: var(--accent); border-color: var(--accent); }
+.pill[aria-pressed="true"]::before { content: "\2713\00a0"; }
+.pill.add { color: var(--accent); border-style: dashed; }
+@media (pointer: coarse) { .pill { min-height: 40px; border-radius: 20px; } }
+#channels { margin-top: 10px; }
+.channel { border-top: 1px solid var(--border); font-size: 13px; }
+.channel > .linklike, #app-add { min-height: 34px; justify-self: start; }
+.channel .actions { margin: 4px 0 6px; gap: 4px 16px; }
+.slide { display: grid; grid-template-columns: 6em minmax(0, 1fr) 4.2em 2.8em; align-items: center; gap: 10px; font-size: 13px; color: var(--text-2); }
 #place-form { margin-top: 10px; }
-/* Notifications: the button for this device, and the devices that have them. */
-.push { margin-top: 18px; }
-.push h2 { margin: 0; font-size: 15px; }
-.push .actions { margin-top: 10px; }
-.push .fine:empty, .push .actions:not(:has(.btn:not([hidden]))) { display: none; }
 .devices { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13px; }
 .devices li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; }
 #confirm .actions { margin-top: 0; }
+/* The pop-up that adds App, with the steps for each kind of device. */
+#app-dialog { width: 400px; }
+#app-for { margin: -6px 0 10px; }
+#app-install { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 13px; color: var(--text-2); }
+#app-install p { margin: 0; }
+#app-steps ol { margin: 0 0 10px; padding-left: 22px; }
+#app-steps li { margin-bottom: 8px; padding-left: 4px; }
+.kinds { display: flex; margin: 4px 0 14px; padding: 4px; border-radius: 12px; background: var(--surface-2); }
+.kinds button { flex: 1; min-height: 40px; font: inherit; font-size: 14px; color: var(--text-2); background: none; border: 0; border-radius: 9px; cursor: pointer; }
+.kinds [aria-pressed="true"] { color: var(--text); background: var(--fill); }
 /* The report form: fields side by side; they wrap on a phone. */
 form.place { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20px; }
 .place h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
 .place label { font-size: 13px; max-width: 100%; }
-.place label.check { display: flex; align-items: center; gap: 6px; min-height: 34px; }
 .place input:not([type="checkbox"]), .place select {
   display: block; max-width: 100%; margin-top: 4px; font: inherit; color: var(--text); background: var(--surface);
   border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; min-height: 40px;

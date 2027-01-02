@@ -5,8 +5,9 @@ The scheduler (``main.py``) runs ``check_all_subscriptions`` every
 CHECK_INTERVAL_MINUTES.  An alert goes out when a subscription's score meets its
 threshold AND its cooldown has elapsed, through its channel
 (``channels.deliver``: Twilio SMS, email or Garmin inReach).  An email member
-who turned notifications on gets it on their phones first, then as the email
-(``channels/push.py``).  A recipient with
+who turned notifications on gets it as the email, then on their phones
+(``channels/push.py``), or for a place with its email off on the phones alone.
+A recipient with
 several subscriptions gets at most one alert per RECIPIENT_ALERT_GAP_HOURS, for
 the best-scoring location.  A subscription with ``max_drive_minutes`` also
 scores nearby sites and alerts on one that is worth the drive (``reach.py``).
@@ -21,7 +22,7 @@ weather, AOD).  The Bortle class is read from the local raster every check.
 import asyncio
 import datetime as dt
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -497,7 +498,9 @@ async def _send_alert(
     the home chance.  *seen_km*: someone saw the aurora that far away.
     *stop_url*: from ``_stop_url``, for the channels that can offer it.
     *notify*: from ``_notifies``; the alert then goes out as the email and
-    to the member's phones after it, and counts as sent if either went.
+    to the member's phones after it, and counts as sent if either went.  With
+    the place's email off it goes to the phones, and by email only when no
+    phone took it: an alert is never lost to a phone that is gone.
     """
     if pick is None:
         body = messages.format_alert(
@@ -518,6 +521,12 @@ async def _send_alert(
             pick.road or (site.lat, site.lon),
         )
 
+    push = None
+    if notify and sub.email is False:
+        push = await _push_alert(sub, body, notice=False)
+        if push.ok:
+            return replace(push, push_key=push.message_id)
+
     # Sends are blocking HTTP calls; keep them off the event loop.
     mail = await asyncio.to_thread(
         channels.deliver,
@@ -533,13 +542,7 @@ async def _send_alert(
     # after this returns: a phone that shows it, or answers it, must not get
     # there while the mail is still on its way.  With the mail gone the alert
     # went, so a phone that did not take it is no failure to tell the host of.
-    push = await asyncio.to_thread(
-        channels.deliver,
-        channels.PushNotifier.channel,
-        sub.recipient,
-        *messages.format_notification(body),
-        notice=not mail.ok,
-    )
+    push = push or await _push_alert(sub, body, notice=not mail.ok)
     errors = [
         f"{name}: {tried.error or 'failed'}"
         for name, tried in (("notification", push), ("email", mail))
@@ -555,11 +558,23 @@ async def _send_alert(
     )
 
 
+async def _push_alert(
+    sub: Subscription, body: str, *, notice: bool
+) -> channels.Delivery:
+    return await asyncio.to_thread(
+        channels.deliver,
+        channels.PushNotifier.channel,
+        sub.recipient,
+        *messages.format_notification(body),
+        notice=notice,
+    )
+
+
 def _notifies(db: Session, sub: Subscription) -> bool:
     """
     Whether an alert for *sub* also goes to its member's phones.
 
-    An email place with "Notify my phone" on (``Subscription.notify``), whose
+    An email place with "App" on (``Subscription.notify``), whose
     member has a device that its push service still knows, on a server that
     has the keys to send with.
     """

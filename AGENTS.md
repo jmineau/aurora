@@ -261,9 +261,13 @@ else.
 - **`push` is the one channel no subscription names.** A member stays an
   email `Recipient`, and the phones and browsers they turned notifications on
   for are `PushDevice` rows. For a place of such a member with
-  `Subscription.notify` on, and only on a server with the keys
+  `Subscription.notify` ("App") on, and only on a server with the keys
   (`cycle._notifies`), `cycle._send_alert` delivers `email` and then
-  `push`, and the alert is sent if either went: `delivery_status` is the
+  `push`, and the alert is sent if either went. With `Subscription.email` off
+  it delivers `push` alone, then `email` only when no device took it. So
+  `email` off means nothing while there is no live device: the page shows it
+  that way too (`uses` in `account.js`), and the first device turns it back on
+  (`member.add_device`). `delivery_status` is the
   better of the two and `delivery_error` names the one that failed. Cooldown,
   cap and `alerted` are as for any alert. `AlertLog.push_key` is the one-time
   key the notification carried, set when a push service took it, and
@@ -281,7 +285,7 @@ else.
   HTTP client reads an odd address differently from a parser. It runs at
   registration and again at every send, and the send follows no redirect
   (`push._session`). Never log or return an address or its keys.
-- **Only a tap on "Turn on notifications" adds a device** (`POST
+- **Only a tap on "Turn on for this device" adds a device** (`POST
   /api/member/push`). A visit asks which device the browser is (`POST
   /api/member/push/this`), which writes nothing, so a device removed from
   another browser stays removed. "Sign out" removes the browser's own, and

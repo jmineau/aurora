@@ -77,15 +77,10 @@
       });
   }
 
-  function field(label, input) {
-    var l = el("label", "", label);
-    l.appendChild(input);
-    return l;
-  }
   // A slider and a box to type the same value in.  The box counts in `unit`s of
-  // `per`.  `value()` is undefined until one of them is changed: a stored value
-  // between two steps stays, and is what shows.
-  function slider(label, value, max, step, unit, per) {
+  // `per`.  `save` gets the value once a change is made (the slider let go, the box
+  // left); a stored value between two steps stays until then, and is what shows.
+  function slider(label, value, max, step, unit, per, save) {
     var row = el("div", "slide"), i = el("input"), box = el("input"), after = el("span"), moved = false;
     function said() {
       i.style.setProperty("--at", 100 * i.value / max + "%");  // where the track's color ends
@@ -107,48 +102,66 @@
     i.addEventListener("input", function () { moved = true; show(Number(i.value)); });
     box.addEventListener("input", function () { moved = true; i.value = String(box.value * per); said(); });
     [el("span", "", label), i, box, after].forEach(function (n) { row.appendChild(n); });
-    return { row: row, box: box, set: function (v) { i.value = String(v); show(v); }, value: function () { return !moved ? undefined : per === 1 ? Number(box.value) : Math.round(box.value * per); } };
+    row.addEventListener("change", function () {
+      if (!moved || !box.reportValidity()) return;
+      moved = false;
+      save(per === 1 ? Number(box.value) : Math.round(box.value * per));
+    });
+    // What the server has; not over a change that is being made.
+    row.set = function (v) { if (!moved) { i.value = String(v || 0); show(v || 0); } };
+    return row;
   }
 
-  // A place is one line, and its settings open under it: one at a time, by the shared name.
+  // Changes are saved as they are made, one after the other: an answer that overtook
+  // a later one would show the place as it was.
+  var saving = Promise.resolve();
+  // A place is one line with its switch, and its settings open under it: one at a
+  // time, by the shared name.
   function place(sub) {
-    var item = el("details", "place"), head = item.appendChild(el("summary")), form = item.appendChild(el("form"));
+    var box = el("div", "place"), item = box.appendChild(el("details"));
+    var head = item.appendChild(el("summary")).appendChild(el("div")), inside = item.appendChild(el("div", "inside"));
     item.name = "place";
     item.id = "place-" + sub.id;  // for its ring on the map
-    form.setAttribute("aria-label", sub.address);  // tells one place's "Save" from the next
     head.appendChild(el("h3", "", sub.address));
-    var now = head.appendChild(el("span", "now"));
-    var threshold = slider("Alert at", sub.threshold, 100, 1, "", 1);
-    var drive = slider("Drive up to", sub.max_drive_minutes, 240, 15, "hours", 60);
-    var seen = slider("Seen within", sub.sighting_km, 500, 50, "km", 1);
-    seen.row.title = "Also alert me when someone reports seeing the aurora this near";
-    var active = el("input");
-    active.type = "checkbox";
-    active.checked = sub.active;
-    // Only where this server sends notifications; it says nothing of whether a device has them.
-    var notify = el("input");
-    notify.type = "checkbox";
-    notify.checked = sub.notify;
-    // `s` is the place as the server has it, not what is being changed.
-    function brief(s) {
-      now.textContent = !s.active ? "alerts off" :
-        (s.score === null ? "" : "now " + Math.round(s.score) + ", ") + "alert at " + Math.round(s.threshold * 100) / 100;
+    var line = head.appendChild(el("p", "fine"));
+    function save(change) {
+      saving = saving.then(function () { return api("PATCH", "/api/member/subscriptions/" + sub.id, change); })
+        .then(function (s) { Object.assign(sub, s); say(""); }, fail)
+        .then(channels);  // after a refusal too: back to what the server has
     }
-    brief(sub);
-    form.appendChild(threshold.row);
-    form.appendChild(drive.row);
-    form.appendChild(seen.row);
-    if (pushKey) form.appendChild(field("Notify my phone", notify)).className = "check";
-    var foot = form.appendChild(el("div", "actions"));
-    foot.appendChild(field("Alerts on", active)).className = "check";
-    var save = el("button", "btn", "Save");
-    save.type = "submit";
-    // Filled while there is something to save.
-    form.addEventListener("input", function () { save.className = "btn main"; });
-    var remove = el("button", "btn", "Remove");
+    // Beside the line, not in it: a switch inside a <summary> is lost to a screen reader.
+    var active = box.appendChild(el("input", "switch"));
+    active.type = "checkbox";
+    active.setAttribute("role", "switch");
+    active.setAttribute("aria-label", "Alerts for " + sub.address);
+    active.addEventListener("change", function () { save({ active: active.checked }); });
+    var threshold = inside.appendChild(slider("Alert at", sub.threshold, 100, 1, "", 1, function (v) { save({ threshold: v }); }));
+    var pills = inside.appendChild(el("div", "pills"));
+    pills.setAttribute("role", "group");
+    pills.setAttribute("aria-label", "Channels for " + sub.address);
+    function pill(name, press) {
+      var b = pills.appendChild(el("button", "pill", name));
+      b.type = "button";
+      b.addEventListener("click", press);
+      return b;
+    }
+    function toggle(key, other) {
+      return function () {
+        if (uses(sub)[key] && !uses(sub)[other]) { say("A place needs one channel. To stop its alerts, switch the place off."); return; }
+        var change = {};
+        change[key] = !uses(sub)[key];
+        save(change);
+      };
+    }
+    var email = pill("Email", toggle("email", "notify")), app = pill("App", toggle("notify", "email"));
+    var add = pill("+ App", function () { openApp(sub); });
+    add.classList.add("add");
+    var more = inside.appendChild(el("details", "more")), what = more.appendChild(el("summary"));
+    var drive = more.appendChild(slider("Drive up to", sub.max_drive_minutes, 240, 15, "hours", 60, function (v) { save({ max_drive_minutes: v }); }));
+    var seen = more.appendChild(slider("Seen within", sub.sighting_km, 500, 50, "km", 1, function (v) { save({ sighting_km: Math.round(v) }); }));
+    seen.title = "Also alert me when someone reports seeing the aurora this near";
+    var remove = more.appendChild(el("button", "linklike", "Remove place"));
     remove.type = "button";
-    foot.appendChild(remove);
-    foot.appendChild(save);
     remove.addEventListener("click", function () {
       // A second press would find the place gone and say so over the answer.
       remove.disabled = true;
@@ -157,19 +170,38 @@
         say("Removed " + sub.address + ". Add it again the same way to bring it back with its settings.");
       }).catch(function (e) { remove.disabled = false; fail(e); });
     });
-    form.addEventListener("submit", function (ev) {
-      ev.preventDefault();
-      save.className = "btn";  // now, so that an edit made while this is sent fills it again
-      api("PATCH", "/api/member/subscriptions/" + sub.id, {
-        threshold: threshold.value(),
-        max_drive_minutes: drive.value(),
-        sighting_km: seen.value() && Math.round(seen.value()),
-        active: active.checked,
-        notify: pushKey ? notify.checked : undefined
-      }).then(function (s) { brief(s); if (save.className === "btn") seen.set(s.sighting_km || 0); say("Saved " + sub.address + "."); })
-        .catch(function (e) { save.className = "btn main"; fail(e); });
+    function draw() {
+      var on = uses(sub), by = [on.email && "Email", on.notify && "App"].filter(Boolean).join(", ");
+      line.textContent = !sub.active ? "Off" : (sub.score === null ? "Alert at " : "Now " + Math.round(sub.score) + ", alert at ") +
+        Math.round(sub.threshold * 100) / 100 + " by " + by;
+      active.checked = sub.active;
+      threshold.set(sub.threshold);
+      drive.set(sub.max_drive_minutes);
+      seen.set(sub.sighting_km);
+      email.setAttribute("aria-pressed", String(on.email));
+      app.setAttribute("aria-pressed", String(on.notify));
+      app.hidden = !live;
+      add.hidden = !pushKey || live;
+      pills.hidden = !pushKey;  // email is then the only channel there is
+      var extra = [sub.max_drive_minutes && "drive up to " + Math.round(sub.max_drive_minutes / 60 * 100) / 100 + " h",
+        sub.sighting_km && "seen within " + sub.sighting_km + " km"].filter(Boolean).join(", ");
+      what.textContent = "More" + (extra && ": " + extra);
+    }
+    draws.push(draw);
+    return box;
+  }
+  // Where the alerts of a place go, as the check cycle decides it: to my devices
+  // when I have one, and by email when that is on or nothing else is.
+  function uses(s) {
+    var app = live && s.notify;
+    return { notify: app, email: s.email || !app };
+  }
+  // The list of channels says which places use each.
+  function used() {
+    [["email", "email-used"], ["notify", "app-used"]].forEach(function (c) {
+      var names = places.filter(function (s) { return s.active && uses(s)[c[0]]; }).map(function (s) { return s.address; });
+      $(c[1]).textContent = names.length ? "Used for " + names.join("; ") + "." : "Not used for any place now.";
     });
-    return item;
   }
 
   // The map: a ring at each of my places, which opens its settings, and one dot per place
@@ -339,25 +371,44 @@
 
   function render(me) {
     show(true);
-    $("who").textContent = me.address;
+    $("who").textContent = $("email-address").textContent = me.address;
     $("admin-link").hidden = !me.is_admin;
-    pushKey = me.push_key || null;  // before the places: each has a switch for it
+    pushKey = me.push_key || null;  // these two before the places, which show the channels
+    live = !!pushKey && me.has_device;
     var list = $("places");
+    // A place that is open stays open.
+    var open = places.filter(function (s) { return $("place-" + s.id).open; }).map(function (s) { return s.id; });
     list.textContent = "";
-    if (!me.subscriptions.length) list.appendChild(el("p", "empty", "You have no places yet. Add one to get alerts for it."));
-    me.subscriptions.forEach(function (s) { list.appendChild(place(s)).open = me.subscriptions.length === 1; });
+    draws = [];
     places = me.subscriptions;
+    if (!places.length) list.appendChild(el("p", "empty", "You have no places yet. Add one to get alerts for it."));
+    places.forEach(function (s) {
+      list.appendChild(place(s)).firstChild.open = places.length === 1 || open.indexOf(s.id) >= 0;
+    });
+    channels();
     ring();
     choices(me);
     elsewhere();
     $("report-photo-row").hidden = !me.photos;
   }
 
-  // Notifications on this phone or browser, which sw.js shows.  `pushKey` is the
-  // server's public key; without one the server sends none and the section stays hidden.
+  // App: notifications on this phone or browser, which sw.js shows.  `pushKey` is the
+  // server's public key; without one the server sends none and App is not offered.
   var pushKey = null;
+  var live = false;       // whether one of my devices gets notifications
+  var draws = [];         // one for each place: show it as it is now
   var thisDevice = null;  // this browser's row in the list, once the server has said which
-  var able = false;       // whether this browser can show notifications at all
+  // Whether this browser can show notifications.  On an iPhone or iPad only the app on
+  // the Home Screen can, not a tab (an iPad says it is a Mac, with a touch screen).
+  function able() { return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window; }
+  function apple() { return /iPhone|iPad/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent); }
+  // Every place, and the list of channels, after a change of what there is.
+  function channels() {
+    draws.forEach(function (draw) { draw(); });
+    used();
+    $("channel-names").textContent = live ? "Email, App" : "Email";
+    $("app-add").hidden = !pushKey || live;
+  }
   // The key as pushManager.subscribe takes it: bytes, from base64url.
   function bytes(b64) {
     var raw = atob(b64.replace(/-/g, "+").replace(/_/g, "/")), out = new Uint8Array(raw.length);
@@ -373,14 +424,19 @@
   function devices(d) {
     if (d.this) thisDevice = d.this;
     var here = d.devices.some(function (dev) { return dev.id === thisDevice && !dev.gone; });
-    $("push-on").hidden = here || !able;
-    $("push-test").hidden = !d.devices.some(function (dev) { return !dev.gone; });
+    live = d.devices.some(function (dev) { return !dev.gone; });
+    channels();
+    $("app-channel").hidden = !d.devices.length;
+    $("app-here").hidden = here || !live;  // with none live, "Add app notifications" shows
+    $("push-test").hidden = !live;
+    $("app-status").textContent = live ? d.devices.filter(function (dev) { return !dev.gone; }).map(function (dev) { return dev.label || "A device"; }).join(", ")
+      : "Stopped. Alerts come by email.";
     var list = $("push-devices");
     list.textContent = "";
     d.devices.forEach(function (dev) {
       var row = list.appendChild(el("li"));
       row.appendChild(el("span", "", (dev.label || "A device") + (dev.id === thisDevice ? " (this one)" : "") +
-        (dev.gone ? ": stopped. Remove it, then turn notifications on again there." : "")));
+        (dev.gone ? ": stopped. Remove it, then add App again there." : "")));
       var remove = row.appendChild(el("button", "linklike", "Remove"));
       remove.type = "button";
       remove.addEventListener("click", function () {
@@ -391,41 +447,86 @@
           .then(function (left) {
             if (dev.id === thisDevice) thisDevice = null;
             devices(left);
-            say("Removed " + (dev.label || "the device") + ". It gets no more notifications.");
+            say("Removed " + (dev.label || "the device") + ". It gets no more notifications." + (live ? "" : " Your alerts come by email."));
           }).catch(function (e) { remove.disabled = false; fail(e); });
       });
     });
   }
   function notifications() {
-    $("push").hidden = !pushKey;
-    if (!pushKey) return;
+    if (!pushKey) { $("app-channel").hidden = true; return; }
     var asked = token;
-    able = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-    // An iPhone has notifications only for the app on the Home Screen, not for a tab
-    // (an iPad says it is a Mac, with a touch screen).
-    $("push-note").textContent = able ? ""
-      : /iPhone|iPad/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent) ? "On an iPhone or iPad, first add OpenNight to the Home Screen (the Share button, then \"Add to Home Screen\") and open it from there. This page can then turn notifications on."
-      : "This browser cannot show notifications.";
     // On in this browser: ask which device of the list it is.  Only asked, never
     // added: one that was removed elsewhere comes back with a tap on the button alone.
-    (able ? subscribed() : Promise.resolve(null)).then(function (sub) {
+    (able() ? subscribed() : Promise.resolve(null)).then(function (sub) {
       return sub ? api("POST", "/api/member/push/this", { endpoint: sub.endpoint }) : api("GET", "/api/member/push");
     }).then(function (d) { if (token === asked) devices(d); }).catch(fail);
   }
+
+  // The pop-up that adds App: for a place, from its "+ App", for all of them, from
+  // "My channels", or for one more device.  With `help` it only tells how to
+  // install the site as an app, on each kind of device.
+  var addTo = null;      // the place it was opened from
+  var installer = null;  // what Chrome and Edge offer a page that can be installed
+  window.addEventListener("beforeinstallprompt", function (ev) {
+    ev.preventDefault();  // the button asks instead
+    installer = ev;
+  });
+  function steps(kind) {
+    ["iphone", "android", "computer"].forEach(function (k) { $("steps-" + k).hidden = k !== kind; });
+    $("app-kinds").querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.kind === kind)); });
+  }
+  function openApp(sub, help) {
+    var can = able(), ios = apple();
+    addTo = sub;
+    $("app-title").textContent = help ? "Add the app" : "App notifications";
+    $("app-for").textContent = sub ? "For " + sub.address : live ? "For the places that use App" : "For all my places";
+    $("app-for").hidden = help;
+    $("app-note").hidden = help;
+    $("app-note").textContent = can ? "Shows alerts on this device, also when OpenNight is closed."
+      : ios ? "On an iPhone or iPad, alerts only work from the app on your Home Screen. Add it first:"
+      : "This browser cannot show notifications. Try Chrome, Edge, Firefox or Safari, without a private window.";
+    $("push-on").hidden = help || !can;
+    $("app-install").hidden = help || !can || !installer;
+    $("app-kinds").hidden = !help;
+    $("app-steps").hidden = !help && (can || !ios);
+    steps(ios ? "iphone" : /Android/.test(navigator.userAgent) ? "android" : "computer");
+    $("app-problem").textContent = "";
+    $("app-dialog").showModal();
+  }
+  $("app-add").addEventListener("click", function () { openApp(null, false); });
+  $("app-here").addEventListener("click", function () { openApp(null, false); });
+  $("app-help").addEventListener("click", function () { openApp(null, true); });
+  $("app-kinds").addEventListener("click", function (ev) { if (ev.target.dataset.kind) steps(ev.target.dataset.kind); });
+  $("app-dialog").addEventListener("click", closeOutside);
+  $("install").addEventListener("click", function () {
+    installer.prompt();
+    installer = null;  // it asks once
+    $("app-install").hidden = true;
+  });
   $("push-on").addEventListener("click", function () {
-    var button = $("push-on");
+    var button = $("push-on"), sub = addTo;
     button.disabled = true;
+    $("app-problem").textContent = "";
     // Asked straight from the tap: an iPhone lets a page ask at no other time.
     Promise.resolve(Notification.requestPermission()).then(function (answer) {
       if (answer !== "granted") throw new Error("Notifications are blocked for this site. Allow them in the browser's settings for it, then try again.");
       return navigator.serviceWorker.register("/static/sw.js", { scope: "/" });
     }).then(function () { return navigator.serviceWorker.ready; })
       .then(function (reg) { return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(pushKey) }); })
-      .then(function (sub) { return api("POST", "/api/member/push", sub.toJSON()); })
+      .then(function (got) { return api("POST", "/api/member/push", Object.assign(got.toJSON(), { subscription_id: sub ? sub.id : undefined })); })
       .then(function (d) {
-        devices(d);
-        say("Notifications are on for this device. \"Send me a test\" shows one.");
-      }).catch(fail).then(function () { button.disabled = false; });
+        // The first device also changed which places use App.
+        return api("GET", "/api/member/me").then(function (me) {
+          render(me);
+          devices(d);
+          $("app-dialog").close();
+          say("App is on for this device. \"Send me a test\", under \"My channels\", shows one.");
+        });
+      }).catch(function (e) {
+        if (token) { $("app-problem").textContent = e.message; return; }
+        $("app-dialog").close();  // signed out meanwhile (401)
+        fail(e);
+      }).then(function () { button.disabled = false; });
   });
   $("push-test").addEventListener("click", function () {
     var button = $("push-test");
@@ -478,7 +579,7 @@
   $("pause").addEventListener("click", function () {
     api("POST", "/api/member/pause").then(function (me) {
       render(me);
-      say("All alerts are off. To turn a place back on, open it, tick \"Alerts on\" and save it.");
+      say("All alerts are off. Switch a place on to get its alerts again.");
     }).catch(fail);
   });
   $("new-link").addEventListener("click", function () {
@@ -640,7 +741,7 @@
       button: "Stop these emails",
       title: "Stop these emails",
       text: "Press the button to turn off all aurora alerts to the address this link was mailed to. Nothing changes until you do.",
-      done: "Done. Alerts to that address are off. If another one comes, use the link in that one. To turn them on again, sign in, open a place and tick \"Alerts on\"."
+      done: "Done. Alerts to that address are off. If another one comes, use the link in that one. To turn them on again, sign in and switch a place on."
     },
     // A tap on an alert's notification.  The key answers that alert, without a sign-in.
     "alert=": {
