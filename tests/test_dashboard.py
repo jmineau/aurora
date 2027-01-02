@@ -2810,6 +2810,58 @@ def test_the_menu_opens_and_closes():
     }
 
 
+def test_opening_a_page_clears_the_sites_notifications():
+    seen = _run_node(
+        "globalThis.localStorage = { getItem: () => null };"
+        "globalThis.fetch = () => Promise.resolve({ ok: false });"
+        + _HEADER
+        + """
+const closed = [];
+let waiting = ["alert", "thanks"];
+const worker = { getRegistration: async () => ({ getNotifications: async () =>
+  waiting.splice(0).map(n => ({ close() { closed.push(n); } })) }) };
+const browser = serviceWorker => Object.defineProperty(globalThis, "navigator",
+  { configurable: true, value: serviceWorker ? { serviceWorker } : {} });
+const settle = () => new Promise(r => setImmediate(r));
+document.visibilityState = "visible";
+browser(worker);
+"""
+        + (common.STATIC_DIR / "nav.js").read_text()
+        + """
+(async () => {
+  await settle();
+  const atLoad = closed.splice(0);
+  // The installed app comes back without loading a page again.
+  waiting = ["test"];
+  document.visibilityState = "hidden";
+  on.visibilitychange();
+  await settle();
+  const hidden = closed.splice(0);
+  document.visibilityState = "visible";
+  on.visibilitychange();
+  await settle();
+  const back = closed.splice(0);
+  // A browser without workers, one that has none for this site, and one
+  // that refuses: the page is the same with the notifications left.
+  browser(null);
+  on.visibilitychange();
+  browser({ getRegistration: async () => undefined });
+  on.visibilitychange();
+  browser({ getRegistration: async () => { throw new Error("refused"); } });
+  on.visibilitychange();
+  await settle();
+  console.log(JSON.stringify({ atLoad, hidden, back, after: closed }));
+})();
+"""
+    )
+    assert seen == {
+        "atLoad": ["alert", "thanks"],
+        "hidden": [],
+        "back": ["test"],
+        "after": [],
+    }
+
+
 def test_a_click_outside_a_pop_up_closes_it():
     for name in ("dashboard.js", "gallery.js", "observations.js", "photo_view.js"):
         assert "function closeOutside" not in (common.STATIC_DIR / name).read_text()

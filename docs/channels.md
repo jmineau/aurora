@@ -74,6 +74,11 @@ How it works:
   notification opens the page with those two and "Didn't look", which stores
   nothing. An answer counts like a Y or N reply, for 24 hours after the alert,
   and needs no sign-in: the notification carries a one-time key for it.
+- A phone keeps a notification, and the dot on the app's icon, until it is
+  tapped or swiped away. So opening the site clears its notifications, and
+  the thanks for an answer goes by itself after a few seconds. An alert
+  cleared that way is still answered by a report on the member page, or by a
+  reply to its email where the host [reads replies](#email).
 - A phone that is off gets the alert if it comes back within two hours. A
   device whose push service says it is gone (the app was removed, its data
   cleared) is not tried again, and the page lists it as stopped.

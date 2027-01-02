@@ -4498,11 +4498,17 @@ def test_the_worker_shows_every_push_says_so_and_takes_the_answer():
     seen = _run_node(
         f"const SW = {json.dumps((common.STATIC_DIR / 'sw.js').read_text())};"
         + """
-const shown = [], fetched = [], opened = [], on = {};
+const shown = [], fetched = [], opened = [], closed = [], waits = [], on = {};
 let online = true;
+globalThis.setTimeout = (f, ms) => { waits.push(ms); f(); };
 globalThis.self = {
   addEventListener: (type, f) => { on[type] = f; },
-  registration: { showNotification: async (title, o) => { shown.push(Object.assign({ title }, o)); } },
+  registration: {
+    showNotification: async (title, o) => { shown.push(Object.assign({ title }, o)); },
+    // What the phone still shows under a tag: the newest of it.
+    getNotifications: async ({ tag }) => shown.filter(n => n.tag === tag).slice(-1)
+      .map(n => ({ close() { closed.push(n.body); } })),
+  },
   clients: { openWindow: async url => { opened.push(url); } },
 };
 globalThis.fetch = async (path, opts) => {
@@ -4521,10 +4527,11 @@ const tap = (action, key) => run("notificationclick", { action, notification: { 
   await tap("", "k/1");
   await tap("", null);
   await tap("yes", "k/1");
+  const kept = closed.length;  // the worker stays awake until the thanks is closed
   await tap("no", "k/1");
   online = false;
   await tap("no", "k/1");
-  console.log(JSON.stringify({ pushed, shown, fetched, opened }));
+  console.log(JSON.stringify({ pushed, shown, fetched, opened, closed, waits, kept }));
 })();
 """
     )
@@ -4564,6 +4571,12 @@ const tap = (action, key) => run("notificationclick", { action, notification: { 
     assert saved["data"] == {"key": None}
     # One that did not get through keeps the key: a tap opens the page to answer.
     assert "did not get through" in lost["body"] and lost["data"] == {"key": "k/1"}
+    # The thanks goes by itself after a few seconds, or the dot on the app's icon
+    # would stay for it.  The one that did not get through waits for its tap.
+    assert seen["waits"] == [4000, 4000]
+    assert seen["closed"] == [saved["body"], saved["body"]]
+    # Within the event: a browser may stop the worker once the event is over.
+    assert seen["kept"] == 1
 
 
 def test_the_page_turns_notifications_on_only_after_a_tap_and_lists_the_devices():

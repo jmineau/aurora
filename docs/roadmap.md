@@ -151,12 +151,18 @@ The page and its model: [Meteor showers](meteors.md).
   the one sent last. A mail held up by a Garmin outage can take that place, and
   the next alert then replies to an older message.
 - [ ] Email replies have not been exercised against a real mailbox.
-- [ ] **Notifications from the site have not been tried on a phone.** The
-  service worker and the page's part of it ran against a stand-in for a
-  browser only. Not known: whether an iPhone shows the two answer buttons (a
-  tap opens the page with them either way), whether each push service takes
-  this server's signature and `VAPID_SUBJECT`, and how a phone words the
-  notification's source.
+- [ ] **Notifications from the site were tried on one Android phone only**,
+  with Chrome: a test and an alert arrived, and the phone said it showed the
+  alert. Its two buttons were not pressed, and whether the dot on the app's
+  icon goes when the site closes its notifications was not seen. Not known:
+  whether an iPhone shows the two answer buttons (a tap opens the page with
+  them either way), and whether the other push services take this server's
+  signature and `VAPID_SUBJECT`.
+- [ ] Opening the site closes an alert's notification with its two buttons,
+  and so does unlocking a phone that has the site in front: a page cannot
+  tell the two apart. The alert is then answered by a report on the member
+  page or a reply to its email. The page could ask the question itself when
+  it closes such a notification.
 - [ ] A member with notifications on gets every alert as an email too: no
   switch stops the mail, and a notification that failed is not tried again.
 - [ ] A device that its push service refuses for another reason than "gone"
@@ -439,3 +445,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - One visitor gets only a part of each day's search budgets, and of a member's sign-in codes and tries (#185).
 - The event loop test measures three places, so one pause of the machine does not fail it (#186).
 - The server's log leaves out the places, addresses and tokens it used to hold (#188).
+- Opening the site clears its notifications, and the thanks for an answer goes by itself (#189).

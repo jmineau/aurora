@@ -48,6 +48,23 @@ function closeOutside(e) {
   if (e.target === this && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) this.close();
 }
 
+/* Opening the site clears its notifications: a phone keeps one, and the dot on
+   the app's icon, until it is tapped or swiped away.  An alert's goes too; it
+   is still answered by a reply to its mail or a report on My sky.  The
+   installed app comes back without loading a page, hence the second call. */
+(function () {
+  "use strict";
+  function clear() {
+    if (document.visibilityState !== "visible" || !navigator.serviceWorker) return;
+    navigator.serviceWorker.getRegistration().then(function (reg) {
+      return reg ? reg.getNotifications() : [];
+    }).then(function (all) { all.forEach(function (n) { n.close(); }); })
+      .catch(function () {});  // the page works the same with them left
+  }
+  clear();
+  document.addEventListener("visibilitychange", clear);
+})();
+
 /* Where the links do not fit in a row they are a list under one button, which
    says the page's name (style.css shows it only there). */
 (function () {
