@@ -13,6 +13,7 @@ The member page: a subscriber signs in with a mailed code and changes their own 
     PUT   /api/member/observations/{id}/photo/public   show it to everyone; DELETE stops
     POST  /api/member/pause                turn all my subscriptions off
     POST  /api/member/token                new token; every other browser is signed out
+    DELETE /api/member/token               sign this browser out
     POST  /api/member/email                mail a confirm link to a new address
     POST  /api/member/email/confirm        the new address agrees: change it
     POST  /api/member/email/undo           the old address takes the change back
@@ -27,8 +28,9 @@ The member page: a subscriber signs in with a mailed code and changes their own 
 **Off by default.**  With ``PUBLIC_BASE_URL`` unset every route here answers 404.
 
 There are no passwords.  The page mails a short code to the address and trades
-it for the member's token.  The code works for a few minutes and a few tries;
-the token is never mailed.  The page's script keeps the token in the browser
+it for a token, one per browser.  The code works for a few minutes and a few
+tries; the token is never mailed, and ends when it is not used for 90 days
+(``db.SignIn``).  The page's script keeps the token in the browser
 and sends it as ``Authorization: Bearer``; no cookie, so another site cannot
 act as the member.  Why is in docs/service-design.md.
 
@@ -93,8 +95,12 @@ from opennight.db import (
     ReachSite,
     Recipient,
     Subscription,
+    add_sign_in,
+    end_sign_in,
+    end_sign_ins,
     get_db,
     new_token,
+    signed_in,
     utcnow,
 )
 from opennight.factors.weather import ARCHIVE_START
@@ -232,17 +238,7 @@ def require_member(
 ) -> Recipient:
     """404 when the member page is not configured, 401 without a valid token."""
     require_enabled()
-    member = (
-        db.query(Recipient)
-        .filter(
-            Recipient.manage_token == credentials.credentials,
-            # A closed account has no valid token, whatever route gave it one.
-            Recipient.barred_at.is_(None),
-        )
-        .first()
-        if credentials
-        else None
-    )
+    member = signed_in(db, credentials.credentials) if credentials else None
     if member is None:
         raise _signed_out()
     return member
@@ -275,11 +271,11 @@ _NO_CODE: dict = {
 
 def _write(db: Session, member: Recipient, values: dict) -> bool:
     """
-    Change *member*'s row, but only if its sign-in token is still the one read.
+    Change *member*'s row, but only if its ``manage_token`` is still the one read.
 
     A request reads the row and writes it in separate steps, and another
     request can finish in between.  A confirm, an undo and "Sign out everywhere else" each
-    replace the token, so a write that was decided before one of them does
+    replace it, so a write that was decided before one of them does
     nothing after it, and the caller refuses.  Call it before this request
     commits anything: a commit makes ``member`` read the row again.
     """
@@ -915,7 +911,7 @@ def request_code(
 )
 def sign_in(req: SignInRequest, request: Request, db: Session = Depends(get_db)):
     """
-    Trade a mailed code for the member's sign-in token.
+    Trade a mailed code for a sign-in token, this browser's own.
 
     One refusal for every reason (no such member, no code, an old one, too
     many tries, the wrong code), so it says nothing about who is subscribed.
@@ -961,8 +957,8 @@ def sign_in(req: SignInRequest, request: Request, db: Session = Depends(get_db))
     ):
         raise refused
     # A code works once: for the one request that still finds it, and only
-    # while the token is the one it was mailed for ("Sign out everywhere
-    # else", an email change and a closed account each replace the token).
+    # while manage_token is the one it was mailed for ("Sign out everywhere
+    # else", an email change and a closed account each replace it).
     used = (
         db.query(Recipient)
         .filter(
@@ -972,10 +968,14 @@ def sign_in(req: SignInRequest, request: Request, db: Session = Depends(get_db))
         )
         .update(_NO_CODE)
     )
-    db.commit()
     if not used:
+        db.rollback()
         raise refused
-    return TokenOut(token=tried.manage_token)
+    # In the transaction of that update: nothing can end every sign-in between
+    # the two and miss this one.
+    token = add_sign_in(db, tried.id)
+    db.commit()
+    return TokenOut(token=token)
 
 
 def _move(db: Session, member: Recipient, new: str, undo: dict) -> str:
@@ -988,10 +988,10 @@ def _move(db: Session, member: Recipient, new: str, undo: dict) -> str:
     link was overtaken by another request, and 409, with nothing changed, if
     another email recipient has the address.
     """
-    old, token = member.address, new_token()
+    who, old = member.id, member.address
     values = {
         Recipient.address: new,
-        Recipient.manage_token: token,
+        Recipient.manage_token: new_token(),
         Recipient.unsubscribe_token: None,
     }
     try:
@@ -1005,6 +1005,7 @@ def _move(db: Session, member: Recipient, new: str, undo: dict) -> str:
         ) from None
     if not moved:
         raise HTTPException(status_code=404, detail=_DEAD_LINK)
+    end_sign_ins(db, who)
     # The check cycle and the replies read these strings, not recipient_id.
     db.query(Subscription).filter(
         Subscription.channel == "email", Subscription.recipient == old
@@ -1014,7 +1015,7 @@ def _move(db: Session, member: Recipient, new: str, undo: dict) -> str:
     )
     # Let the address ask for a sign-in code at once.
     _code_sent.pop(new, None)
-    return token
+    return add_sign_in(db, who)
 
 
 @unguarded.post(
@@ -2115,17 +2116,27 @@ def send_test(
 def replace_token(
     member: Recipient = Depends(require_member), db: Session = Depends(get_db)
 ):
-    token = new_token()
-    # Whoever had the old token may have asked for an email change or a
-    # sign-in code with it.  The undo of a confirmed change stays: it belongs
-    # to the old mailbox.
-    values = {Recipient.manage_token: token} | _NO_PENDING | _NO_CODE
+    who = member.id
+    # Whoever was signed in may have asked for an email change or a sign-in
+    # code.  The undo of a confirmed change stays: it belongs to the old mailbox.
+    values = {Recipient.manage_token: new_token()} | _NO_PENDING | _NO_CODE
     if not _write(db, member, values):
         raise _signed_out()
+    end_sign_ins(db, who)
+    token = add_sign_in(db, who)
     db.commit()
     # A browser that was just signed out may ask for a code at once.
     _code_sent.pop(member.address, None)
     return TokenOut(token=token)
+
+
+@router.delete("/token", status_code=204, summary="Sign this browser out.")
+def sign_out(
+    credentials: HTTPAuthorizationCredentials = Depends(_bearer),
+    db: Session = Depends(get_db),
+):
+    end_sign_in(db, credentials.credentials)
+    db.commit()
 
 
 @router.post(

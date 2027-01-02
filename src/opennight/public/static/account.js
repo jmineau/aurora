@@ -830,6 +830,8 @@
       .then(function () { return api("DELETE", "/api/member/push/" + device); }) : Promise.resolve())
       .catch(function () {})
       .then(function () {
+        // Sent before the token is forgotten; without a connection it ends by itself, unused.
+        api("DELETE", "/api/member/token").catch(function () {});
         signOut();
         say("Signed out on this browser." + (device ? " It gets no more notifications." : ""));
       });

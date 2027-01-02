@@ -272,8 +272,8 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   - [ ] The sign-in page tells whether an address gets alerts here, up to 50
     times a day for the whole server and 10 for one visitor. The count is in
     memory.
-  - [ ] A member's browsers share one sign-in token: there is no list of
-    devices, and no sign-in ends by itself.
+  - [ ] There is no list of the browsers a member is signed in on. A lost one
+    that is still in use stays signed in until "Sign out everywhere else".
   - [ ] The cap on member mails is one for the whole server, so a signed-in
     member who fills it can tell from what is still mailed whether an address
     gets alerts here.
@@ -460,3 +460,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The private JSON API is off until the host sets a password, and the Docker image holds nothing of a host's `data/` (#197).
 - "Change address" is with the account on My sky, and the Email channel says where it is (#196).
 - My sky is three cards: places, observations with "Report a night", and the account with its channels (#198).
+- Each browser has a sign-in of its own, which ends after 90 days without a visit; the database keeps only its hash (#201).

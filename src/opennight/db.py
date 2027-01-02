@@ -41,6 +41,7 @@ change to an existing table (``create_all`` only creates missing tables).
 
 import asyncio
 import datetime as dt
+import hashlib
 import logging
 import secrets
 from typing import cast
@@ -131,10 +132,11 @@ class Recipient(Base):
     """
     Who alerts go to: one address on one channel.
 
-    ``manage_token`` is that person's sign-in: the browser they signed in on
-    keeps it and sends it with each request.  It is never mailed.  The
-    ``signin_*`` columns hold the code that is: mailed on request, good for a
-    few minutes and a few tries, and traded for the token (member.py).
+    ``manage_token`` is not a sign-in (those are ``SignIn`` rows) and is never
+    handed out.  It changes whenever all of this person's sign-ins end, so that
+    a write decided before that can tell (member._write).  The ``signin_*``
+    columns hold the code that is mailed on request, good for a few minutes and
+    a few tries, and traded for a sign-in (member.py).
 
     The ``pending_*`` columns hold an email change that the new address has
     not confirmed yet (member.py); all three are NULL when there is none.
@@ -183,6 +185,79 @@ def recipient_for(db: Session, channel: str, address: str) -> Recipient:
         db.add(row)
         db.flush()
     return row
+
+
+# A browser that has not been used for this long is signed out.
+SIGN_IN_TTL = dt.timedelta(days=90)
+
+
+class SignIn(Base):
+    """
+    One browser a person is signed in on.
+
+    The browser has the token; here is only its SHA-256, so a copy of the
+    database holds no browser's sign-in.  (The token is 32 random bytes: a
+    plain hash of it cannot be guessed back.)  ``used_at`` is right to a day.
+    """
+
+    __tablename__ = "sign_ins"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    recipient_id: Mapped[int] = mapped_column(ForeignKey("recipients.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String, unique=True)
+    used_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def add_sign_in(db: Session, recipient_id: int) -> str:
+    """Sign one more browser in and return its token; the caller commits."""
+    db.query(SignIn).filter(SignIn.used_at <= utcnow() - SIGN_IN_TTL).delete()
+    token = new_token()
+    db.add(SignIn(recipient_id=recipient_id, token_hash=_token_hash(token)))
+    return token
+
+
+def end_sign_in(db: Session, token: str) -> None:
+    """Sign out the browser that has *token*; the caller commits."""
+    db.query(SignIn).filter(SignIn.token_hash == _token_hash(token)).delete()
+
+
+def end_sign_ins(db: Session, recipient_id: int) -> None:
+    """
+    Sign out every browser of a recipient; the caller commits.
+
+    The caller also gives the recipient a new ``manage_token``.
+    """
+    db.query(SignIn).filter(SignIn.recipient_id == recipient_id).delete()
+
+
+def signed_in(db: Session, token: str) -> Recipient | None:
+    """
+    Return whose browser sent *token*, or None; each use starts the 90 days again.
+
+    A closed account has no valid token.  Commits when it notes the use, once a
+    day, and reads the row after that: what it returns goes with the
+    ``manage_token`` the sign-in was checked against.
+    """
+    now = utcnow()
+    mine = (
+        db.query(Recipient, SignIn)
+        .join(SignIn, SignIn.recipient_id == Recipient.id)
+        .filter(
+            SignIn.token_hash == _token_hash(token),
+            SignIn.used_at > now - SIGN_IN_TTL,
+            Recipient.barred_at.is_(None),
+        )
+    )
+    found = mine.first()
+    if found and found[1].used_at < now - dt.timedelta(days=1):
+        db.query(SignIn).filter(SignIn.id == found[1].id).update({SignIn.used_at: now})
+        db.commit()
+        found = mine.first()
+    return found[0] if found else None
 
 
 class Subscription(Base):

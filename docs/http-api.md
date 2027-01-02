@@ -157,7 +157,8 @@ Content-Type: application/json
 {"email": "friend@example.com", "code": "K7P-4XM"}
 ```
 
-Trades the code for the member's sign-in token: `{"token": …}`. The code
+Trades the code for a sign-in token, this browser's own: `{"token": …}`. It ends
+when it is not used for 90 days. The code
 works for 15 minutes, for five tries and once; capitals, spaces and the hyphen
 do not matter. A wrong or old code, too many tries at it and an address that asked
 for none are one `403` with the same sentence. One visitor can try 20 codes a day,
@@ -246,6 +247,7 @@ else answers 422.
 | `POST /api/member/push/this` | Body `{"endpoint": …}`, the address the browser has from its push service. Returns the list as `GET` does, with `this`: the `id` of that browser's device, or null when it is not on the member's list. It adds and changes nothing, so a device that was removed stays removed |
 | `DELETE /api/member/push/{id}` | Removes a device; returns the list. 404 for one that is not the member's |
 | `POST /api/member/push/test` | Sends a test notification to the member's devices and says to how many it went. Not an alert: no snapshot, no cooldown, nothing to answer. 502 when no device took it, 409 when the server sends no notifications, 429 past 10 a minute or 200 a day for the whole server |
+| `DELETE /api/member/token` | Signs this browser out: its token stops working, the member's other ones do not. 204 |
 | `POST /api/member/token` | Replaces the token and returns the new one. Every other browser is signed out, a sign-in code that was waiting ends, and an email change that was waiting is cancelled; the undo of a confirmed one is not |
 | `POST /api/member/email` | Body `{"email": …}`. Mails a confirm link to that address, at most once an hour per member and address while the link sent before still works, and answers `202` whether or not the address already gets alerts here. The member's address does not change until `POST /api/member/email/confirm`. 429 for an eleventh try within a day, to any address. 422 for something that is not a plain address or is the member's own; 409 for a member who is not an email recipient, and for 7 days after a change, while the old address can still undo it |
 

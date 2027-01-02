@@ -48,7 +48,8 @@ subscribers can change their own alerts at `/account`. There is no password:
    If the server does not know the address you typed, the page says so.
 2. A mail arrives with a code like `K7P-4XM`. Type it into the page. It works
    for 15 minutes; capitals and the hyphen do not matter.
-3. That browser stays signed in, so the email does not need to be kept.
+3. That browser stays signed in, so the email does not need to be kept. After
+   90 days without a visit it is signed out; your alerts go on.
 
 The page lists your places, each on one line with its last score, its
 threshold, the channels its alerts come by and a switch that turns them off
@@ -200,7 +201,7 @@ were moved to an address that is not yours, use the undo link in the notice;
 after 7 days, ask the host to move them back. "Sign out everywhere else" on
 the page signs out every other browser: use it when a phone or computer that
 was signed in is lost.
-"Sign out" forgets you on that browser only; a new code signs you back in. A
+"Sign out" signs out that browser only; a new code signs you back in. A
 code is mailed at most once a minute and ten times a day (twenty from different
 internet connections), and only to an
 address that is already an email subscriber here, with its alerts on or off.

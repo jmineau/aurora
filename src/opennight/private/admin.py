@@ -54,6 +54,7 @@ from opennight.db import (
     Subscription,
     get_db,
     recipient_for,
+    signed_in,
     utcnow,
 )
 from opennight.public.common import (
@@ -115,14 +116,7 @@ def _is_admin_token(db: Session, member_token: str | None) -> bool:
     return bool(
         settings.admin_member_enabled
         and member_token
-        and is_admin_member(
-            # A closed account (opennight photos bar) opens nothing, as on the member page.
-            db.query(Recipient)
-            .filter(
-                Recipient.manage_token == member_token, Recipient.barred_at.is_(None)
-            )
-            .first()
-        )
+        and is_admin_member(signed_in(db, member_token))
     )
 
 

@@ -187,11 +187,14 @@ How it works, and why:
   correction on the member page and an answer that a later reply or report
   replaced are brought in at once, or then if the list cannot be written.
 - **Nobody has to keep the email.** The browser stays signed in until "Sign
-  out". On a new device, or after signing out, the member asks for another
+  out", or until it has not been used for 90 days: a phone in a drawer does
+  not stay a way in, and someone who looks in now and then is never asked. Alerts and
+  the answers to them need no sign-in. On a new device, or after signing out, the member asks for another
   code. Whoever can read the mailbox can get in; that is equally true of any
   password with "forgot my password". "Sign out everywhere else" on the page
-  replaces the token, which signs out every other browser and ends a code
-  that is waiting. One token is shared by all of a member's browsers: there
+  ends every sign-in, gives this browser a new one and ends a code that is
+  waiting. Each browser has a token of its own, and the database has only the
+  token's SHA-256 (`SignIn`), so a backup holds no browser's sign-in. There
   is no list of devices and no way to sign out one of them from another.
 - **Opening a link never changes anything.** Mail scanners fetch the links in a
   message. `GET /account` returns a page with no data, and every change is a
@@ -238,7 +241,7 @@ How it works, and why:
   changes nothing unless whoever reads that mailbox presses the button, and
   nobody can point alerts at a mailbox that did not agree. Confirming changes
   the address everywhere it is stored in one
-  transaction, replaces the sign-in token, so browsers signed in from the
+  transaction, ends every sign-in, so browsers signed in from the
   old mailbox are signed out, and mails a notice to the old address with the new one masked and
   an undo link. The request does not look at whether the new address already gets
   alerts here, so its answer cannot say; that change is refused when it is
@@ -259,12 +262,12 @@ How it works, and why:
   stranger who presses the button in a mail sent to a mistyped address. After
   that the old mailbox cannot sign in: its browsers are signed out and asking
   for a code mails nothing. So the notice it gets carries `/account#undo=<token>`,
-  which, again by a button, moves the alerts back, replaces the sign-in token
+  which, again by a button, moves the alerts back, ends every sign-in
   and tells the other address without a link. Nothing done from the new
   address can stop it: "Sign out everywhere else" leaves the undo alone, a second change is
   refused until the 7 days are over, and a request that passed its token
   check before the undo cannot write after it (every write to the row is
-  conditional on the token it read). The cost is that the old mailbox keeps
+  conditional on the `manage_token` it read, which changes each time all sign-ins end). The cost is that the old mailbox keeps
   that power for a week, so a person who moves away from a mailbox someone
   else reads can have the change undone by them; then, and after the 7 days,
   the way back is the host, who changes the address in the database.
@@ -441,6 +444,7 @@ address on a channel, plus `pending_address`, `pending_token` and
 `pending_expires_at` while an email change waits for its confirmation, and
 `undo_address`, `undo_token` and `undo_expires_at` while one can be undone, and
 `unsubscribe_token` once an alert was mailed;
+`SignIn(recipient_id, token_hash, used_at)`, one row per browser;
 `Subscription(channel, recipient, recipient_id, address,
 lat, lon, threshold, active, …)`, which still repeats the recipient string on
 every row, because the check cycle and the replies read it; `AlertLog`;

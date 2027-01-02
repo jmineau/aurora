@@ -10,6 +10,7 @@ import asyncio
 import pytest
 import sqlalchemy
 from sqlalchemy import event, inspect, text
+from sqlalchemy.orm import Session
 
 from opennight import db as opennight_db
 from opennight.db import Subscription, init_db
@@ -642,6 +643,21 @@ def test_recipients_gets_the_sign_in_code_and_every_token_is_replaced_once(tmp_p
     assert not {"tok", "tok2"} & set(first) and len(set(first)) == 2
     # Only once: a second start leaves the new tokens, and the browsers signed in with them.
     assert first == second
+
+
+def test_a_token_from_before_the_sign_ins_had_rows_signs_nobody_in(tmp_path):
+    """It was stored as it is, so it is in every older copy of the database."""
+    engine = _pre_reach_db(tmp_path)
+    init_db(engine)
+    token = _recipient_tokens(engine)[0]
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP TABLE sign_ins")
+    init_db(engine)
+    with Session(engine) as db:
+        assert opennight_db.signed_in(db, token) is None
+        new = opennight_db.add_sign_in(db, 1)
+        who = opennight_db.signed_in(db, new)
+        assert who is not None and who.id == 1
 
 
 def _recipient_tokens(engine) -> list[str]:

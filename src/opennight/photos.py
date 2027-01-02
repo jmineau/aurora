@@ -42,6 +42,7 @@ from opennight.db import (
     Recipient,
     SessionLocal,
     Subscription,
+    end_sign_ins,
     init_db,
     new_token,
     utcnow,
@@ -243,6 +244,7 @@ def _close(db: Session, member: Recipient) -> None:
     # email change that were waiting go with it, and member.request_code
     # mails no new code.
     member.manage_token = new_token()
+    end_sign_ins(db, member.id)
     member.signin_code = member.signin_expires_at = member.signin_tries = None
     member.pending_address = member.pending_token = member.pending_expires_at = None
     member.undo_address = member.undo_token = member.undo_expires_at = None
