@@ -394,20 +394,16 @@ td.wrap { white-space: normal; min-width: 180px; }
 /* What the buttons answer stays in view; until then it takes no room. */
 .side > .notice { min-height: 0; }
 .notice:not(:empty) { position: sticky; top: 0; z-index: 1; padding: 4px 0 10px; background: var(--surface); }
-.side {
-  position: fixed; left: 12px; top: 68px; z-index: 900; width: 420px; max-height: calc(100vh - 80px); overflow-y: auto;
-  padding: 14px 16px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow);
-}
+/* The cards on the left, with room at the sides for their shadows. */
+.side { position: fixed; left: 0; top: 68px; z-index: 900; width: 444px; max-height: calc(100vh - 68px); overflow-y: auto; padding: 0 12px 12px; }
+#account > .card, .side > .notice:not(:empty) { padding: 14px 16px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+#account > .card + .card { margin-top: 12px; }
+.side > .notice:not(:empty) { margin-bottom: 12px; }
 #seen { position: fixed; right: 12px; bottom: 34px; z-index: 900; width: 320px; padding: 14px 16px; }
 #seen h2 { margin: 0; font-size: 16px; }
 #seen .empty { margin: 0; padding: 0; }
 :root .member .leaflet-top { top: 64px; }
-.who { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; margin-top: 14px; font-size: 13px; }
-.who details[open] { flex-basis: 100%; }
-.who summary { display: inline-flex; align-items: center; list-style: none; }
-.who summary::-webkit-details-marker { display: none; }
-.who details > button { margin-right: 16px; }
-.who .fine { margin: 6px 0; }
+#pause { margin-top: 12px; font-size: 13px; }
 /* Signed out: one narrow card in the middle, with the page's message over it
    (under it, a phone's keyboard would cover what the page answers). */
 .side:has(> #signin:not([hidden]), > #confirm:not([hidden])) {
@@ -424,7 +420,7 @@ td.wrap { white-space: normal; min-width: 180px; }
 #signin .btn, #confirm .btn { min-height: 42px; }
 /* One button is the next step: "Email me a code", then "Sign in". */
 #signin:has(#signin-form:not([hidden])) #code-form .btn { background: var(--fill); color: var(--text); font-weight: 400; }
-.side:has(> #signin:not([hidden]), > #confirm:not([hidden])) > .notice { position: static; padding: 0 2px 10px; font-size: 14px; text-align: center; }
+.side:has(> #signin:not([hidden]), > #confirm:not([hidden])) > .notice { position: static; margin: 0; padding: 0 2px 10px; font-size: 14px; text-align: center; background: none; box-shadow: none; }
 /* A place: one line with its name, its channels and its switch; the rest opens under it. */
 .places { display: grid; gap: 6px; }
 .places .place { position: relative; border-radius: 12px; background: var(--surface-2); }
@@ -463,12 +459,15 @@ td.wrap { white-space: normal; min-width: 180px; }
 .pills .pill[aria-pressed="true"]::before { content: "\2713\00a0"; }
 .pills .pill.add { color: var(--accent); border-style: dashed; }
 @media (pointer: coarse) { .pills .pill { min-height: 40px; border-radius: 20px; } }
-#channels { margin-top: 10px; }
+#channels { background: none; }
+#channels > summary, #channels .inside { padding: 0; }
+#channels > summary { min-height: 44px; }
+#channels[open] > summary { padding-bottom: 8px; }
 .channel { border-top: 1px solid var(--border); font-size: 13px; }
-.channel > .linklike { min-height: 34px; justify-self: start; }
+#account-actions { margin: 0 0 6px; gap: 4px 16px; font-size: 13px; }
 .channel .actions { margin: 4px 0 6px; gap: 4px 16px; }
 .slide { display: grid; grid-template-columns: 6em minmax(0, 1fr) 4.2em 2.8em; align-items: center; gap: 10px; font-size: 13px; color: var(--text-2); }
-#place-form { margin-top: 10px; }
+#place-form { margin-bottom: 10px; }
 .devices { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13px; }
 .devices li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; }
 #confirm .actions { margin-top: 0; }
@@ -497,14 +496,17 @@ form.place { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20
 .place input[type="range"]::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: var(--accent); }
 .place input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--accent); }
 .place input[type="number"] { width: 100%; margin: 0; padding: 4px 6px; }
-.here-box { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
-.here-box .linklike { min-height: 34px; }
-.here-box .fine { margin: 0; }
+/* The list, the button beside it and, under both, what the button answered: no height until then. */
+.where { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 4px; max-width: 100%; }
+.where label { max-width: calc(100% - 48px); }
+#report-here-note { flex: 1 1 100%; margin: 0; }
+#report-here-note:not(:empty) { margin-top: 6px; }
 @media (pointer: coarse) {
   .place input[type="range"] { height: 44px; }
   .place input[type="range"]::-webkit-slider-thumb { width: 28px; height: 28px; margin-top: -11px; }
   .place input[type="range"]::-moz-range-thumb { width: 28px; height: 28px; }
-  .who .linklike, .here-box .linklike { min-height: 44px; }
+  #pause, #channels .linklike { min-height: 44px; }
+  .where .icon { width: 44px; }
 }
 .place label.grow { flex: 1 1 14em; }
 .place label.grow input { width: 100%; }
@@ -515,7 +517,12 @@ form.place { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20
 .r4 { --dot: var(--ramp-4); } .r5 { --dot: var(--ramp-5); }
 .obs-dot { stroke: var(--text); fill: var(--dot); }
 .my-place { stroke: var(--oval); fill: var(--surface); }
-.obs-key .legend-ramp { margin: 10px 0 0; font-size: 12px; }
+/* What colors the dots, or that there are none, beside "Table"; the legend under both. */
+.obs-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.obs-row .btn { grid-area: 1 / 2; }
+.obs-key { display: contents; }
+.obs-key select { justify-self: start; margin: 0; }
+.obs-key .legend-ramp { grid-area: 2 / 1 / auto / span 2; margin: 0; font-size: 12px; }
 .obs-key .legend-ramp i { background: var(--dot); }
 :root .leaflet-popup-content-wrapper, :root .leaflet-popup-tip { background: var(--surface); color: var(--text); }
 :root .leaflet-popup-content a { color: var(--accent); }
@@ -544,7 +551,10 @@ dialog dd { margin: 0; overflow-wrap: anywhere; }
   .member .top { position: relative; }
   #places-map { position: relative; flex: none; height: 38vh; }
   #seen, .side { max-height: none; overflow: visible; border-radius: 0; box-shadow: none; }
-  .side { order: 1; }
+  .side { order: 1; padding: 14px 16px; background: var(--surface); }
+  #account > .card, .side > .notice:not(:empty) { padding: 0; border-radius: 0; box-shadow: none; }
+  .side > .notice:not(:empty) { padding: 4px 0 10px; }
+  #account > .card + .card { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
   .side:has(> #signin:not([hidden]), > #confirm:not([hidden])) { width: 100%; margin-top: 24px; }
   :root .member .leaflet-top { top: 0; }
   .place input:not([type="checkbox"]), .place select { font-size: 16px; }  /* as .search input */

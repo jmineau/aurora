@@ -1,14 +1,13 @@
 # HTTP API
 
 Every server publishes its full, current schema: interactive docs at `/docs`
-and the OpenAPI document at `/openapi.json`. This page is the overview.
+and the OpenAPI document at `/openapi.json`, both private. This page is the overview.
 
 There are three kinds of endpoint:
 
-- **Private** endpoints manage subscriptions and observations. When
-  `ADMIN_PASSWORD` is set they need HTTP Basic credentials (user `admin`);
-  without it they are open to anyone who can reach the port. See
-  [Admin page and access](admin.md).
+- **Private** endpoints manage subscriptions and observations. They need HTTP
+  Basic credentials (user `admin`, password `ADMIN_PASSWORD`), and answer 403
+  while no password is set. See [Admin page and access](admin.md).
 - **Member** endpoints, under `/api/member/`, are what the
   [member page](alerts.md#changing-your-alerts) uses. They answer 404 unless
   `PUBLIC_BASE_URL` is set, and each subscriber reaches only their own

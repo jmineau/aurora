@@ -47,6 +47,7 @@ def garmin(monkeypatch, memory_db):
     return g
 
 
+@pytest.mark.usefixtures("as_host")
 class TestSubscribe:
     @pytest.mark.parametrize("place", ["-111.9,40.7", "95,200", "40.7,-190"])
     def test_coordinates_off_the_globe_are_refused(self, api, memory_db, place):
@@ -177,6 +178,7 @@ class TestSubscribe:
         assert len(api.get("/subscriptions/+15551234567").json()) == 1
 
 
+@pytest.mark.usefixtures("as_host")
 def test_pairings_lists_unsubscribed_conversations(api, garmin, memory_db):
     for token, guid, conv in (
         (TOKEN, "11111111-2222-4333-8444-000000000001", CONV),
@@ -258,6 +260,7 @@ async def test_a_large_body_does_not_cut_off_a_page():
     assert page.endswith(b"</html>\n")
 
 
+@pytest.mark.usefixtures("as_host")
 def test_a_rejected_body_is_not_sent_back(api):
     r = api.post("/subscribe", json={"phone": [{"secret": 1}] * 50})
     assert r.status_code == 422 and "secret" not in r.text

@@ -225,7 +225,7 @@ class Settings(BaseSettings):
 
     @property
     def admin_enabled(self) -> bool:
-        """True when ADMIN_PASSWORD is set: it opens /admin and locks the JSON API."""
+        """True when ADMIN_PASSWORD is set: it opens /admin and the JSON API."""
         return bool(self.admin_password)
 
     @property
