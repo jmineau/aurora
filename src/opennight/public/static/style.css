@@ -497,15 +497,15 @@ form.place { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20
 .place input[type="range"]::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: var(--accent); }
 .place input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--accent); }
 .place input[type="number"] { width: 100%; margin: 0; padding: 4px 6px; }
+.here-box { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+.here-box .linklike { min-height: 34px; }
+.here-box .fine { margin: 0; }
 @media (pointer: coarse) {
   .place input[type="range"] { height: 44px; }
   .place input[type="range"]::-webkit-slider-thumb { width: 28px; height: 28px; margin-top: -11px; }
   .place input[type="range"]::-moz-range-thumb { width: 28px; height: 28px; }
-  .who .linklike { min-height: 44px; }
+  .who .linklike, .here-box .linklike { min-height: 44px; }
 }
-.here-box { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
-.here-box .linklike { min-height: 34px; }
-.here-box .fine { margin: 0; }
 .place label.grow { flex: 1 1 14em; }
 .place label.grow input { width: 100%; }
 

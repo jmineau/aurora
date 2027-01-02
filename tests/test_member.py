@@ -2521,12 +2521,14 @@ def test_the_report_form_fills_in_where_the_device_is():
 const mine = [{ id: 3, address: "Logan, UT", nickname: "Home", lat: 41.7, lon: -111.8, threshold: 30, active: true },
   { id: 4, address: "Barn", lat: 41.703, lon: -111.8, threshold: 30, active: false }];
 const sent = [];
+let sites = [];
 globalThis.fetch = async (path, opts) => {
   if (opts.method === "POST") sent.push(JSON.parse(opts.body));
   return { status: 200, ok: true, headers: { get: () => null },
-    json: async () => path === "/api/member/me" ? { subscriptions: mine, alerted_sites: [] } : [] };
+    json: async () => path === "/api/member/me" ? { subscriptions: mine, alerted_sites: sites } : [] };
 };
 let asks = [];
+window.isSecureContext = true;
 const device = geolocation => Object.defineProperty(globalThis, "navigator",
   { configurable: true, value: { userAgent: "x", geolocation } });
 device({ getCurrentPosition: (ok, no) => asks.push({ ok, no }) });
@@ -2539,6 +2541,7 @@ const ask = answer => { $("report-here").fire("click"); answer(asks.pop()); retu
   await open();
   out.opened = [asks.length, $("report-here-box").hidden];
   out.home = ask(a => a.ok(at(41.7011, -111.8004, 12)));
+  $("report-place").value = "";
   out.rough_at_home = ask(a => a.ok(at(41.7, -111.8, 900)));
   out.town_only = ask(a => a.ok(at(41.7, -111.8, 25000)));
   $("report-place").value = "";
@@ -2550,12 +2553,40 @@ const ask = answer => { $("report-here").fire("click"); answer(asks.pop()); retu
   $("report-place").fire("change");
   asks.pop().ok(at(46.78, -92.1, 12));
   out.late = now();
+  // So does one after a place was typed or picked, after a send and after "Cancel".
+  const late = async act => {
+    $("report-here").fire("click");
+    await act();
+    asks.pop().ok(at(46.78, -92.1, 12));
+    return now();
+  };
+  const other = $("report-other");
+  $("report-place").value = "other";
+  out.typed = await late(() => { other.value = "Snowville"; other.fire("input"); });
+  out.picked = await late(() => { other.value = "Snowville, UT"; other.fire("place"); });
+  other.value = "";
+  $("report-place").value = "";
+  $("report-when").value = "2026-12-24T22:30";
+  $("report-saw").value = "y2";
+  $("report-open").fire("click");
+  out.cancelled = await late(async () => { $("report-cancel").fire("click"); await tick(); });
+  out.was_sent = await late(() => { $("report-place").value = "s4"; $("report-form").fire("submit"); });
+  await tick();
   out.away = ask(a => a.ok(at(46.781234, -92.105678, 12)));
+  out.rough_away = ask(a => a.ok(at(46.781234, -92.105678, 2000)));
   $("report-when").value = "2026-12-24T22:30";
   $("report-saw").value = "y2";
   $("report-form").fire("submit");
   await tick();
   out.sent = sent.pop();
+  // With an alert's site in the list, the note says to choose that.
+  sites = [{ id: 9, place: "Snowville", sent_at: "2026-12-24T05:00:00Z", timezone: "UTC" }];
+  await open();
+  out.with_a_site = ask(a => a.ok(at(46.78, -92.1, 12)));
+  window.isSecureContext = false;
+  await open();
+  out.on_http = $("report-here-box").hidden;
+  window.isSecureContext = true;
   device(undefined);
   await open();
   out.without = $("report-here-box").hidden;
@@ -2571,17 +2602,25 @@ const ask = answer => { $("report-here").fire("click"); answer(asks.pop()); retu
         "s3",
         "You are at Home." + change,
     )
-    # Not sure enough to say which place it is.
+    # Not sure enough to say which place it is: nothing is filled in.
     assert seen["rough_at_home"] == {
-        "place": "other",
-        "typed": "41.7, -111.8",
-        "note": "Your location, to about 900 m." + change,
+        "place": "",
+        "typed": "",
+        "note": "Your device knows its location only to about 900 m. If you are at "
+        "Home or Barn, choose it in the list. Else type the place.",
     }
+    assert seen["rough_away"]["note"] == "Your location, to about 2 km." + change
     assert "only to about 25 km" in seen["town_only"]["note"]
     assert seen["refused"]["place"] == ""
     assert seen["refused"]["note"].startswith("Your location was not shared.")
     assert seen["not_found"]["note"].startswith("Your device did not find")
     assert (seen["late"]["place"], seen["late"]["note"]) == ("s4", "")
+    assert seen["typed"] == {"place": "other", "typed": "Snowville", "note": ""}
+    assert seen["picked"] == {"place": "other", "typed": "Snowville, UT", "note": ""}
+    assert seen["cancelled"]["place"] != "other" and seen["cancelled"]["note"] == ""
+    assert (seen["was_sent"]["place"], seen["was_sent"]["note"]) == ("s4", "")
+    assert "If an alert sent you here" in seen["with_a_site"]["note"]
+    assert seen["on_http"] is True
     assert seen["away"]["typed"] == "46.781, -92.106"
     assert seen["sent"]["location"] == "46.781, -92.106"
     assert seen["sent"]["spot"] == {"lat": 46.781, "lon": -92.106}
