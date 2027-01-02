@@ -418,6 +418,7 @@
       items.forEach(function (i) { g.appendChild(el("option", "", i[1])).value = i[0]; });
     }
     group("My places", me.subscriptions.map(function (s) { return ["s" + s.id, nameOf(s)]; }));
+    sites = me.alerted_sites.length;
     group("Where an alert sent me", me.alerted_sites.map(function (a) {
       var sent = local(a.sent_at, a.timezone, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
       return ["a" + a.id, a.place + " (alert " + sent + ")"];
@@ -431,7 +432,53 @@
     $("report-other").parentNode.hidden = !on;
     $("report-other").required = on;
   }
-  $("report-place").addEventListener("change", elsewhere);
+  $("report-place").addEventListener("change", function () { elsewhere(); here(""); });
+
+  // "Use my location" fills in where the device is now: one of my places when it
+  // is there, or its coordinates under "Somewhere else".  The list and the box
+  // show what was filled in, since a night is often reported from another place.
+  var sites = 0;  // how many alert sites the list has
+  var asked = 0;  // an answer that comes after another choice, or a closed form, is dropped
+  function here(text) { asked++; $("report-here-note").textContent = text; }
+  function metres(a, b) {
+    var degree = 111195;
+    return Math.hypot((a.lat - b.lat) * degree, (a.lon - b.lon) * degree * Math.cos(a.lat * Math.PI / 180));
+  }
+  ["input", "place"].forEach(function (typed) { $("report-other").addEventListener(typed, function () { here(""); }); });
+  // Browsers give a page on plain http no location.
+  $("report-here-box").hidden = !navigator.geolocation || !window.isSecureContext;
+  $("report-here").addEventListener("click", function () {
+    here("Asking your device for its location…");
+    var mine = asked;
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      if (mine !== asked) return;
+      var off = pos.coords.accuracy, far = off < 1000 ? Math.max(10, Math.round(off / 10) * 10) + " m" : Math.round(off / 1000) + " km";
+      // A computer without GPS may know no more than its town: the sky glow and the
+      // clouds there can be others.
+      if (off > 5000) { here("Your device knows its location only to about " + far + ". Choose or type the place instead."); return; }
+      // Three decimals, about 100 m: reports from one place are then mostly one spot on the map.
+      var at = { lat: Number(pos.coords.latitude.toFixed(3)), lon: Number(pos.coords.longitude.toFixed(3)) };
+      // What the server logged for a place holds this near to it as well.
+      var near = places.filter(function (s) { return metres(at, s) <= Math.max(off, 500); })
+        .sort(function (a, b) { return metres(at, a) - metres(at, b); });
+      // Too rough to say: a point up to that far off would miss what was logged for the place.
+      if (near.length && off > 500) {
+        here("Your device knows its location only to about " + far + ". If you are at " + near.map(nameOf).join(" or ") + ", choose it in the list. Else type the place.");
+        return;
+      }
+      $("report-place").value = near.length ? "s" + near[0].id : "other";
+      elsewhere();
+      if (!near.length) {
+        $("report-other").value = at.lat + ", " + at.lon;
+        $("report-other").picked = at;
+      }
+      here((near.length ? "You are at " + nameOf(near[0]) + "." : "Your location, to about " + far + "." + (sites ? " If an alert sent you here, choose that in the list." : "")) +
+        " If you looked from somewhere else, change it.");
+    }, function (e) {
+      if (mine !== asked) return;
+      here((e.code === 1 ? "Your location was not shared." : "Your device did not find its location.") + " Choose or type the place instead.");
+    }, { enableHighAccuracy: true, timeout: 15000 });
+  });
 
   function render(me) {
     show(true);
@@ -688,6 +735,7 @@
     problem("");
     $("report-form").reset();
     elsewhere();
+    here("");
     named();
   });
   // While a report is sent the form stays: its answer closes it or shows in it.
@@ -697,6 +745,7 @@
   $("report-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
     problem("");
+    here("");
     var saw = $("report-saw").value;  // "y" or "n", then the strength
     var sky = $("report-clouds").value;
     // Sent as typed, without an offset: the server reads it as local time at the place.

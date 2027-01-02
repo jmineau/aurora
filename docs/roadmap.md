@@ -456,4 +456,5 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - An email reply counts only when the mail provider confirmed its sender (#191).
 - A place can have a nickname, a spot on the member's map can be named as a place without alerts, and a report can be made at a place with its alerts off (#193).
 - New places on the comets page are worked out one at a time, so the server keeps answering others (#194).
+- The report form can fill in where the device is now (#195).
 - "Change address" is under "Account" on My sky, and the Email channel says where it is (#196).
