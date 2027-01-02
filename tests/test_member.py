@@ -4527,10 +4527,11 @@ const tap = (action, key) => run("notificationclick", { action, notification: { 
   await tap("", "k/1");
   await tap("", null);
   await tap("yes", "k/1");
+  const kept = closed.length;  // the worker stays awake until the thanks is closed
   await tap("no", "k/1");
   online = false;
   await tap("no", "k/1");
-  console.log(JSON.stringify({ pushed, shown, fetched, opened, closed, waits }));
+  console.log(JSON.stringify({ pushed, shown, fetched, opened, closed, waits, kept }));
 })();
 """
     )
@@ -4574,6 +4575,8 @@ const tap = (action, key) => run("notificationclick", { action, notification: { 
     # would stay for it.  The one that did not get through waits for its tap.
     assert seen["waits"] == [4000, 4000]
     assert seen["closed"] == [saved["body"], saved["body"]]
+    # Within the event: a browser may stop the worker once the event is over.
+    assert seen["kept"] == 1
 
 
 def test_the_page_turns_notifications_on_only_after_a_tap_and_lists_the_devices():

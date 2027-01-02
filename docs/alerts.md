@@ -278,7 +278,8 @@ works: an SMS reply, an email reply, or a message from the inReach. A
 notification has the two answers as buttons, "Saw it" and "Looked, didn't see
 it", where the phone shows buttons; a tap on it opens a page with both and
 "Didn't look", which stores nothing, because someone who did not look says
-nothing about the sky. Each reply
+nothing about the sky. Opening the site clears its notifications, and the
+buttons with them; a report on your page answers the same. Each reply
 is stored as an observation and linked to the conditions of the alert it
 answers; this is the data the model is fitted on, and "N" replies matter as
 much as "Y". A quick Y can also

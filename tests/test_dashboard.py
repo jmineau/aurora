@@ -2841,10 +2841,13 @@ browser(worker);
   on.visibilitychange();
   await settle();
   const back = closed.splice(0);
-  // A browser without workers, and one that has none for this site.
+  // A browser without workers, one that has none for this site, and one
+  // that refuses: the page is the same with the notifications left.
   browser(null);
   on.visibilitychange();
   browser({ getRegistration: async () => undefined });
+  on.visibilitychange();
+  browser({ getRegistration: async () => { throw new Error("refused"); } });
   on.visibilitychange();
   await settle();
   console.log(JSON.stringify({ atLoad, hidden, back, after: closed }));
