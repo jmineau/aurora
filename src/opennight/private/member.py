@@ -467,6 +467,11 @@ class MemberOut(BaseModel):
     """True for the member ADMIN_EMAIL names: the page then links to /admin."""
 
 
+# At 0 every check in the dark is an alert, and a fraction of 1 on most nights.
+# Lower is left to the host's own sign-in, for a drill.
+MIN_THRESHOLD = 1.0
+
+
 class SubscriptionPatch(BaseModel):
     """Only the fields that are sent change.  The defaults are never applied."""
 
@@ -1187,7 +1192,13 @@ def update_subscription(
     db: Session = Depends(get_db),
 ):
     sub = _own_subscription(db, member, subscription_id)
-    for name, value in patch.model_dump(exclude_unset=True).items():
+    changes = patch.model_dump(exclude_unset=True)
+    low = changes.get("threshold", MIN_THRESHOLD) < MIN_THRESHOLD
+    if low and not admin.is_admin_member(member):
+        raise HTTPException(
+            status_code=422, detail=f'The lowest "Alert at" is {MIN_THRESHOLD:g}.'
+        )
+    for name, value in changes.items():
         setattr(sub, name, value)
     db.commit()
     return _subscription_out(db, sub)

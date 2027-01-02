@@ -84,8 +84,8 @@
   }
   // A slider and a box to type the same value in.  The box counts in `unit`s of
   // `per`.  `value()` is undefined until one of them is changed: a stored value
-  // between two steps stays, and is what shows.
-  function slider(label, value, max, step, unit, per) {
+  // between two steps stays, and is what shows.  Both start at `min`, or at 0.
+  function slider(label, value, max, step, unit, per, min) {
     var row = el("div", "slide"), i = el("input"), box = el("input"), after = el("span"), moved = false;
     function said() {
       i.style.setProperty("--at", 100 * i.value / max + "%");  // where the track's color ends
@@ -94,12 +94,13 @@
     }
     function show(v) { box.value = String(Math.round(v / per * 100) / 100); said(); }
     box.type = "number";
-    box.min = "0";
+    box.min = String((min || 0) / per);
     box.max = String(max / per);
     box.step = "any";
     box.required = true;
     i.type = "range";
-    i.max = String(max);  // before the value, which is cut to it
+    i.min = String(min || 0);
+    i.max = String(max);  // both before the value, which is cut to them
     i.step = String(step);
     i.value = String(value || 0);
     [i, box].forEach(function (n) { n.setAttribute("aria-label", label + (unit && ", in " + unit)); });
@@ -111,14 +112,15 @@
   }
 
   // A place is one line, and its settings open under it: one at a time, by the shared name.
-  function place(sub) {
+  function place(sub, host) {
     var item = el("details", "place"), head = item.appendChild(el("summary")), form = item.appendChild(el("form"));
     item.name = "place";
     item.id = "place-" + sub.id;  // for its ring on the map
     form.setAttribute("aria-label", sub.address);  // tells one place's "Save" from the next
     head.appendChild(el("h3", "", sub.address));
     var now = head.appendChild(el("span", "now"));
-    var threshold = slider("Alert at", sub.threshold, 100, 1, "", 1);
+    // At 0 every check in the dark is an alert: only the host's sign-in may, for a drill.
+    var threshold = slider("Alert at", sub.threshold, 100, 1, "", 1, host ? 0 : 1);
     var drive = slider("Drive up to", sub.max_drive_minutes, 240, 15, "hours", 60);
     var seen = slider("Seen within", sub.sighting_km, 500, 50, "km", 1);
     seen.row.title = "Also alert me when someone reports seeing the aurora this near";
@@ -345,7 +347,7 @@
     var list = $("places");
     list.textContent = "";
     if (!me.subscriptions.length) list.appendChild(el("p", "empty", "You have no places yet. Add one to get alerts for it."));
-    me.subscriptions.forEach(function (s) { list.appendChild(place(s)).open = me.subscriptions.length === 1; });
+    me.subscriptions.forEach(function (s) { list.appendChild(place(s, me.is_admin)).open = me.subscriptions.length === 1; });
     places = me.subscriptions;
     ring();
     choices(me);

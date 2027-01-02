@@ -467,6 +467,43 @@ def test_patch_refuses_values_the_check_cycle_cannot_use(
     assert (sub.threshold, sub.active, sub.max_drive_minutes) == (30, True, None)
 
 
+def test_only_the_host_can_set_a_threshold_below_one(
+    api, on, people, memory_db, monkeypatch
+):
+    who, sub = people[ME]
+    url = f"/api/member/subscriptions/{sub.id}"
+    for low in (0, 0.99):
+        # At 0 every check in the dark is an alert.
+        r = api.patch(
+            url, headers=bearer(who), json={"threshold": low, "active": False}
+        )
+        assert r.status_code == 422
+        assert r.json() == {"detail": 'The lowest "Alert at" is 1.'}
+    memory_db.refresh(sub)
+    # Nothing of a refused change is kept.
+    assert (sub.threshold, sub.active) == (30, True)
+    r = api.patch(url, headers=bearer(who), json={"threshold": 1})
+    assert r.status_code == 200 and r.json()["threshold"] == 1
+
+    # A place that is lower already keeps its value while something else changes.
+    sub.threshold = 0.5
+    memory_db.commit()
+    r = api.patch(url, headers=bearer(who), json={"max_drive_minutes": 60})
+    assert r.status_code == 200 and r.json()["threshold"] == 0.5
+
+    # The host's own sign-in may go to 0, for a drill.
+    monkeypatch.setattr(settings, "admin_email", ME)
+    r = api.patch(url, headers=bearer(who), json={"threshold": 0})
+    assert r.status_code == 200 and r.json()["threshold"] == 0
+    other, theirs = people[OTHER]
+    r = api.patch(
+        f"/api/member/subscriptions/{theirs.id}",
+        headers=bearer(other),
+        json={"threshold": 0},
+    )
+    assert r.status_code == 422
+
+
 # ── My observations ───────────────────────────────────────────────────────────
 
 
@@ -2347,10 +2384,13 @@ const place = (id, lat) => ({ id, lat, lon: -90.45, address: "Place " + id, thre
   max_drive_minutes: null, sighting_km: null, active: true, score: 0 });
 const report = lat => ({ lat, lon: -90.45, place: "Report", timezone: "UTC",
   observed_at: "2026-12-24T05:00:00Z", saw_aurora: true, intensity: 3 });
+let host = false;
 globalThis.fetch = async path => ({ status: 200, ok: true, headers: { get: () => null },
   json: async () => path === "/api/member/me"
-    ? { subscriptions: [place(1, 45.93), place(2, 46.5)], alerted_sites: [] }
+    ? { subscriptions: [place(1, 45.93), place(2, 46.5)], alerted_sites: [], is_admin: host }
     : [report(45.93), report(45.97)] });
+// Of each slider and its box, in the order of a place's settings.
+const lowest = () => made.filter(e => e.type === "range" || e.type === "number").map(e => e.min);
 (async () => {
   $("dot-color").value = "saw";
   new Function(ACCOUNT_JS)();
@@ -2365,6 +2405,12 @@ globalThis.fetch = async path => ({ status: 200, ok: true, headers: { get: () =>
   out.boxes = rings.map(m => [m.box.textContent].concat((m.box.children || []).map(c => c.textContent)));
   rings[1].click();
   out.open = [1, 2].map(id => [item(id).open, !!item(id).shown]);
+  out.lowest = lowest();
+  made.length = 0;
+  host = true;
+  new Function(ACCOUNT_JS)();
+  await tick();
+  out.lowest_for_the_host = lowest();
   console.log(JSON.stringify(out));
 })();
 """
@@ -2380,6 +2426,9 @@ globalThis.fetch = async path => ({ status: 200, ok: true, headers: { get: () =>
     assert here[1:3] == ["Place 1", "1 report, 1 with aurora"]
     assert here[-1] == "See it"
     assert elsewhere == ["Place 2"]
+    # "Alert at" starts at 1, its slider and its box; only the host's goes to 0.
+    assert seen["lowest"] == ["1", "1", "0", "0", "0", "0"] * 2
+    assert seen["lowest_for_the_host"] == ["0"] * 12
 
 
 def test_the_page_stops_the_emails_only_when_the_button_is_pressed():

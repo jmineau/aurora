@@ -53,7 +53,10 @@ subscribers can change their own alerts at `/account`. There is no password:
 The page lists your places, each on one line with its last score. Click one, or its ring on the map, to change the threshold, set or
 clear the [drive limit](#worth-the-drive) in hours of driving, choose how near a
 [sighting](#when-someone-nearby-sees-it) must be for an alert, and turn its
-alerts off or on. Each number has a slider and a box to type in.
+alerts off or on. Each number has a slider and a box to type in. The lowest
+threshold is 1: at 0 every check in the dark would be an alert. Only the
+host's own sign-in ([`ADMIN_EMAIL`](configuration.md)) can set less, to try
+an alert out.
 "Pause all alerts" at the bottom turns every place off.
 
 If the host has set up
