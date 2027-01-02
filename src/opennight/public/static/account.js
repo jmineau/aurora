@@ -585,7 +585,7 @@
   }
 
   // The pop-up that adds App: for a place, from its "+ App", for all of them, from
-  // "Channels and account", or for one more device.  With `help` it only tells how to
+  // "Account and channels", or for one more device.  With `help` it only tells how to
   // install the site as an app, on each kind of device.
   var addTo = null;      // the place it was opened from
   var installer = null;  // what Chrome and Edge offer a page that can be installed
@@ -641,7 +641,7 @@
           render(me);
           devices(d);
           $("app-dialog").close();
-          say("App is on for this device" + (others ? ", for " + nameOf(sub) + " only. Your other places use email: open one to add App there too." : ". \"Send me a test\", under \"Channels and account\", \"App\", shows one."));
+          say("App is on for this device" + (others ? ", for " + nameOf(sub) + " only. Your other places use email: open one to add App there too." : ". \"Send me a test\", under \"Account and channels\", \"App\", shows one."));
         });
       }).catch(function (e) {
         if (token && $("app-dialog").open) { $("app-problem").textContent = e.message; return; }

@@ -69,12 +69,17 @@
     </div>
     <div class="card places">
       <details class="place" id="channels">
-        <summary><div><h2>Channels and account</h2><p class="fine" id="who"></p></div></summary>
+        <summary><div><h2>Account and channels</h2><p class="fine" id="who"></p></div></summary>
         <div class="inside">
+          <div class="actions" id="account-actions">
+            <button type="button" class="linklike" id="change-email">Change address</button>
+            <button type="button" class="linklike" id="sign-out">Sign out</button>
+            <button type="button" class="linklike" id="new-link">Sign out everywhere else</button>
+          </div>
           <details class="channel" name="channel">
             <summary><div><h3>Email</h3><p class="fine" id="email-address"></p></div></summary>
             <p class="fine" id="email-used"></p>
-            <p class="fine">Set by your account. Change it under "Account", below.</p>
+            <p class="fine">Set by your account. To change it, press "Change address", above.</p>
           </details>
           <!-- Shown when this server sends notifications (its key is in /api/member/me). -->
           <details class="channel" name="channel" id="app-channel" hidden>
@@ -87,14 +92,6 @@
               <button type="button" class="linklike" id="app-help">How to add the app</button>
             </div>
           </details>
-          <div class="channel">
-            <h3>Account</h3>
-            <div class="actions">
-              <button type="button" class="linklike" id="change-email">Change address</button>
-              <button type="button" class="linklike" id="sign-out">Sign out</button>
-              <button type="button" class="linklike" id="new-link">Sign out everywhere else</button>
-            </div>
-          </div>
         </div>
       </details>
     </div>

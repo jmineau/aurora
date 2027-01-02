@@ -68,19 +68,19 @@ notification on your phone or computer.
 - "+ App" on a place opens a pop-up. "Turn on for this device" there asks the
   phone or browser you are on to allow notifications. On an iPhone or iPad,
   add OpenNight to the Home Screen first and open it from there; the pop-up
-  has the steps. App is then on for that place. Added from "Channels and account"
+  has the steps. App is then on for that place. Added from "Account and channels"
   instead, it is on for all your places.
 - From then on each place has both buttons, and you choose which it uses. One
   of the two stays on: to get no alerts for a place, switch the place off.
 - With Email off, an alert is still mailed when none of your devices could
   take it, or when you removed them all.
-- "Channels and account" lists what you have set up, and which places use it. Under
+- "Account and channels" lists what you have set up, and which places use it. Under
   "App" are your devices, each with "Remove", "Turn on for this device" for
   one more, "Send me a test", which shows one on all of them, and "How to add
-  the app". Under "Email" is your address, which you change under "Account"
-  in the same card.
+  the app". Under "Email" is your address; "Change address", above it in
+  the same card, changes it.
 
-"Sign out", under "Account", ends the notifications of the browser you sign
+"Sign out", in the same card, ends the notifications of the browser you sign
 out of. If you undo a change of your address, they end on all your devices:
 add App again on each.
 
@@ -184,7 +184,7 @@ them, newest first, up to 500. "Show on map" under a photo opens the map at its
 patch, which is only as exact as the blurred place.
 
 Your alerts and your sign-in use the same address. To change it, open
-"Channels and account", press "Change address" under "Account" and enter the
+"Account and channels", press "Change address" and enter the
 new one. A
 link is mailed to the new address and works for 24 hours; open it and press
 the button on the page. Until then your alerts keep going to the old address.

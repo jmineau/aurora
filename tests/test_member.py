@@ -4985,13 +4985,13 @@ def test_a_device_is_named_after_its_browser(agent, label):
 def test_the_address_is_changed_under_account_not_under_email():
     page = (common.STATIC_DIR / "account.html").read_text()
     email = page[page.index("<h3>Email</h3>") : page.index('id="app-channel"')]
-    account = page[page.index("<h3>Account</h3>") :]
-    account = account[: account.index("</details>")]
+    account = page[page.index('id="account-actions"') :]
+    account = account[: account.index("</div>")]
     # One address is the account's and where the mail goes: it is changed where
     # the sign-in is, and the channel says where that is.
     assert 'id="change-email"' in account and 'id="sign-out"' in account
     assert "<button" not in email
-    assert 'Set by your account. Change it under "Account", below.' in email
+    assert 'Set by your account. To change it, press "Change address", above.' in email
     assert page.count('id="change-email"') == 1
 
 

@@ -464,7 +464,7 @@ td.wrap { white-space: normal; min-width: 180px; }
 #channels > summary { min-height: 44px; }
 #channels[open] > summary { padding-bottom: 8px; }
 .channel { border-top: 1px solid var(--border); font-size: 13px; }
-.channel > h3 { padding-top: 10px; }
+#account-actions { margin: 0 0 6px; gap: 4px 16px; font-size: 13px; }
 .channel .actions { margin: 4px 0 6px; gap: 4px 16px; }
 .slide { display: grid; grid-template-columns: 6em minmax(0, 1fr) 4.2em 2.8em; align-items: center; gap: 10px; font-size: 13px; color: var(--text-2); }
 #place-form { margin-bottom: 10px; }
@@ -505,7 +505,7 @@ form.place { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20
   .place input[type="range"] { height: 44px; }
   .place input[type="range"]::-webkit-slider-thumb { width: 28px; height: 28px; margin-top: -11px; }
   .place input[type="range"]::-moz-range-thumb { width: 28px; height: 28px; }
-  #pause, .channel .linklike { min-height: 44px; }
+  #pause, #channels .linklike { min-height: 44px; }
   .where .icon { width: 44px; }
 }
 .place label.grow { flex: 1 1 14em; }
