@@ -437,3 +437,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - The meteor page and "best spots" let other requests in while they calculate (#183).
 - The browser tab shows the main logo on all of the site's pages (#184).
 - One visitor gets only a part of each day's search budgets, and of a member's sign-in codes and tries (#185).
+- The event loop test measures three places, so one pause of the machine does not fail it (#186).
