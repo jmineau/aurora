@@ -7,6 +7,7 @@ The public pages import this, so it never imports the database.
 from __future__ import annotations
 
 import collections
+import ipaddress
 import logging
 import time
 from pathlib import Path
@@ -62,34 +63,63 @@ def calibration_out(request: Request) -> CalibrationOut:
     )
 
 
+def visitor(request: Request) -> str | None:
+    """
+    Who a request counts for in a Budget: its address on the internet.
+
+    An IPv6 line has a whole /64 to itself, so that counts as one.  None for an
+    address that is not on the internet: behind a proxy the server does not trust
+    it is the proxy's, and everyone would share one visitor's part.
+    """
+    try:
+        ip = ipaddress.ip_address(request.client.host if request.client else "")
+    except ValueError:
+        return None
+    if isinstance(ip, ipaddress.IPv6Address):
+        ip = ip.ipv4_mapped or ip
+    if not ip.is_global:
+        return None
+    if ip.version == 6:
+        return str(ipaddress.ip_network((ip, 64), strict=False))
+    return str(ip)
+
+
 class Budget:
     """
     A whole-server cap on upstream work: at most N a minute and M a day.
 
     Shared by every visitor on purpose: it protects this server's allowance with
     the upstream APIs, which a per-visitor limit would not (visitors are cheap
-    to fake).  Per-visitor limits belong at the edge proxy.
+    to fake).  *per_visitor* is how much of the day one of them can take, so
+    that a single script does not use it up for everyone.
     shortcut: in memory, so it resets on restart and assumes one process; fine for one uvicorn worker.
     """
 
-    def __init__(self, per_minute: int, per_day: int) -> None:
+    def __init__(
+        self, per_minute: int, per_day: int, per_visitor: int | None = None
+    ) -> None:
         self.per_minute, self.per_day = per_minute, per_day
-        self._calls: collections.deque[float] = collections.deque()
+        self.per_visitor = per_visitor
+        self._calls: collections.deque[tuple[float, str | None]] = collections.deque()
 
-    def take(self, now: float | None = None) -> int | None:
-        """Reserve one call.  None if allowed, else the seconds to wait."""
+    def take(self, now: float | None = None, who: str | None = None) -> int | None:
+        """Reserve one call for *who* (visitor()).  None if allowed, else the seconds to wait."""
         now = time.monotonic() if now is None else now
-        while self._calls and now - self._calls[0] > 86_400:
+        while self._calls and now - self._calls[0][0] > 86_400:
             self._calls.popleft()
         if len(self._calls) >= self.per_day:
-            return int(86_400 - (now - self._calls[0])) + 1
+            return int(86_400 - (now - self._calls[0][0])) + 1
         # The calls are in order of time: a full minute shows in the newest few,
         # so a refusal does not read the whole day.
         if len(self._calls) >= self.per_minute:
-            first = self._calls[-self.per_minute]
+            first = self._calls[-self.per_minute][0]
             if now - first < 60.0:
                 return int(60.0 - (now - first)) + 1
-        self._calls.append(now)
+        if self.per_visitor is not None and who is not None:
+            own = [t for t, caller in self._calls if caller == who]
+            if len(own) >= self.per_visitor:
+                return int(86_400 - (now - own[0])) + 1
+        self._calls.append((now, who))
         return None
 
 

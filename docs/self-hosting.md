@@ -140,7 +140,10 @@ Whichever you choose:
   server must know that a proxied request came in over HTTPS. The container
   sees the proxy as the Docker gateway, which it does not trust by default: put
   `FORWARDED_ALLOW_IPS=*` in `.env`, together with `AURORA_BIND=127.0.0.1` so
-  that only the proxy can connect. Without it every SMS reply gets a 403.
+  that only the proxy can connect. Without it every SMS reply gets a 403, and the
+  daily limits per visitor are off, because all visitors have the gateway's address.
+  With `*` a visitor can make up the address they come from, so those limits stop
+  an honest crowd, not someone who knows this; the limits for the whole server hold.
 
 Cloudflare Tunnel ingress rule for the public paths:
 

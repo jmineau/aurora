@@ -245,7 +245,7 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
     places removed and never added again are not counted or cleaned up.
   - [ ] An invite never ends. The address stays a member with no place: the
     admin page does not list it and nothing removes it, anyone who types it
-    at `/account` has a code mailed to it (up to ten a day), and no other
+    at `/account` has a code mailed to it (up to twenty a day), and no other
     member can move their alerts to it.
   - [ ] A stop link from before a change of address does nothing, but its page
     still says the alerts are off: the answer must not tell whether a token is
@@ -253,14 +253,14 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
   - [ ] SMS and inReach recipients have no way to be sent a code.
   - [ ] The limits on sign-in codes and confirm links (per address, per
     member, and 100 a day for the server) are in memory and reset on restart.
-  - [ ] Someone who knows a member's address can keep them from signing in:
-    five wrong tries end a code, and ten requests use up the address's codes
-    for a day. Browsers already signed in are not affected. Limit
-    `/api/member/code` and `/api/member/signin` per visitor at the edge before
-    the member page is public.
+  - [ ] Someone who knows a member's address and has several internet addresses
+    can keep them from signing in: five wrong tries end a code, and twenty
+    requests use up the address's codes for a day. One visitor alone can send
+    for ten of them and try 20 codes a day. Browsers already signed in are not
+    affected.
   - [ ] The sign-in page tells whether an address gets alerts here, up to 50
-    times a day for the whole server. The count is in memory and is not per
-    visitor.
+    times a day for the whole server and 10 for one visitor. The count is in
+    memory.
   - [ ] A member's browsers share one sign-in token: there is no list of
     devices, and no sign-in ends by itself.
   - [ ] The cap on member mails is one for the whole server, so a signed-in

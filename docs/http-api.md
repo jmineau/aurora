@@ -143,7 +143,7 @@ Content-Type: application/json
 
 Mails a sign-in code (six letters and digits, shown as `K7P-4XM`) if the
 address is an email member here (it gets alerts, or the host invited it), at most once a minute and
-ten times a day per address, and only when SMTP is configured. It needs no
+twenty times a day per address, ten of them for one visitor, and only when SMTP is configured. It needs no
 token. The answer is `202` for a member's address, whether or not a
 mail went out. An address the server does not know, or whose account the host has
 closed (`opennight photos bar`), is mailed nothing and answers `404` with a
@@ -281,7 +281,10 @@ while a newer grid is being built: ask again in about 15 seconds. `stale` is tru
 when live data is missing and the grid may be out of date.
 `/point`, `/tonight`, `/meteors`, `/comets`, `/nearby` and `/locate` can cost upstream calls, so they
 share per-minute and per-day budgets across the whole server and answer 429
-when one runs out, with the seconds to wait in `Retry-After`. Repeating a
+when one runs out, with the seconds to wait in `Retry-After`. One visitor can take
+a fifth of a day's budget, and a third of the `/nearby` searches: a visitor is an
+internet address, or an IPv6 `/64`. An address on a private network has no limit of
+its own. Repeating a
 `/nearby` search of one of the last ten areas within 50 minutes takes no turn.
 `/sky` costs processor time for a night it has not worked out yet, so those
 are limited to 30 a minute for the whole server, and the last 100 are kept.

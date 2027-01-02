@@ -74,6 +74,7 @@ from opennight.public.common import (
     CalibrationOut,
     calibration_out,
     too_many,
+    visitor,
 )
 from opennight.score import FACTOR_NAMES, effective_cloud_cover
 
@@ -561,17 +562,18 @@ _point_cache: PointCache[PointOut] = PointCache(_POINT_TTL_S, _POINT_CACHE_MAX)
 _SEARCH_CEILING = 7000
 _SEARCH_CEILING_HOUR = 3500
 # Either day cap alone fits under the ceiling beside the map; both together do not.
-_point_budget = Budget(per_minute=10, per_day=500)
-_nearby_budget = Budget(per_minute=2, per_day=30)
+# One visitor gets a fifth of a day's budget, and a third of the nearby searches.
+_point_budget = Budget(per_minute=10, per_day=500, per_visitor=100)
+_nearby_budget = Budget(per_minute=2, per_day=30, per_visitor=10)
 # A place costs 2 coordinates and half a second of processor time.
-_meteors_budget = Budget(per_minute=10, per_day=500)
+_meteors_budget = Budget(per_minute=10, per_day=500, per_visitor=100)
 # The same 2 coordinates, and 0.1 s of processor time a comet.
-_comets_budget = Budget(per_minute=10, per_day=500)
+_comets_budget = Budget(per_minute=10, per_day=500, per_visitor=100)
 # Nominatim allows one request a second.
-_locate_budget = Budget(per_minute=10, per_day=500)
+_locate_budget = Budget(per_minute=10, per_day=500, per_visitor=100)
 # Photon asks for fair use and names no number.  A typed name takes one to three.
 # The US Census address search, which names none either, is asked out of it too.
-_places_budget = Budget(per_minute=60, per_day=3000)
+_places_budget = Budget(per_minute=60, per_day=3000, per_visitor=600)
 
 
 def _allowance_wait() -> int | None:
@@ -626,7 +628,7 @@ async def point(
         _cache(response, 300)
         return hit
 
-    wait = _allowance_wait() or _point_budget.take()
+    wait = _allowance_wait() or _point_budget.take(who=visitor(request))
     if wait is not None:
         raise too_many(wait, "point checks")
     try:
@@ -697,7 +699,7 @@ async def tonight(
 
     checked = _point_cache.get(key)
     if checked is None:
-        wait = _allowance_wait() or _point_budget.take()
+        wait = _allowance_wait() or _point_budget.take(who=visitor(request))
         if wait is not None:
             raise too_many(wait, "point checks")
     checker = request.app.state.checker
@@ -823,6 +825,7 @@ async def _cloud_at(
     summary="Meteor showers at one point (rounded to 0.1°): tonight's hours and each shower's next peak.",
 )
 async def meteors(
+    request: Request,
     response: Response,
     lat: float = Query(ge=-90, le=90),
     lon: float = Query(ge=-180, le=180),
@@ -832,7 +835,7 @@ async def meteors(
     if hit is not None:
         _cache(response, 600 if hit.cloud_forecast else _NO_FORECAST_TTL_S)
         return hit
-    wait = _meteors_budget.take()
+    wait = _meteors_budget.take(who=visitor(request))
     if wait is not None:
         raise too_many(wait, "meteor lookups")
 
@@ -901,6 +904,7 @@ _comets_clear_cache: PointCache[CometsOut] = PointCache(
     summary="The bright comets at one point (rounded to 0.1°): the coming nights and where to look.",
 )
 async def comets(
+    request: Request,
     response: Response,
     lat: float = Query(ge=-90, le=90),
     lon: float = Query(ge=-180, le=180),
@@ -918,7 +922,7 @@ async def comets(
             detail="The comets' orbits have not been read yet. Try again later.",
             headers={"Retry-After": "600"},
         )
-    wait = _comets_budget.take()
+    wait = _comets_budget.take(who=visitor(request))
     if wait is not None:
         raise too_many(wait, "comet lookups")
 
@@ -1003,7 +1007,7 @@ async def nearby(
         paid = _nearby_paid.get(key)
         wait = _allowance_wait()  # also for a paid area: its forecasts may be gone
         if not paid:
-            wait = wait or _nearby_budget.take()
+            wait = wait or _nearby_budget.take(who=visitor(request))
         if wait is not None:
             raise too_many(wait, "nearby searches")
         checker = request.app.state.checker
@@ -1370,11 +1374,15 @@ def shared_photo(file: str = Path(pattern="^[0-9a-f]{32}(_s)?\\.jpg$")):
 
 
 @api.get("/locate", response_model=LocateOut, summary="Coordinates of a place name.")
-async def locate(response: Response, q: str = Query(min_length=2, max_length=80)):
+async def locate(
+    request: Request,
+    response: Response,
+    q: str = Query(min_length=2, max_length=80),
+):
     query = " ".join(q.split()).lower()
     hit = _locate_cache.get(query)
     if hit is None:
-        wait = _locate_budget.take()
+        wait = _locate_budget.take(who=visitor(request))
         if wait is not None:
             raise too_many(wait, "place searches")
         try:
@@ -1408,6 +1416,7 @@ _PLACES_CACHE_MAX = 2000
     summary="Places whose name starts like the text typed so far, or US addresses like it.",
 )
 async def places(
+    request: Request,
     response: Response,
     q: str = Query(min_length=3, max_length=200),
     address: bool = Query(
@@ -1417,7 +1426,7 @@ async def places(
     query = " ".join(q.split()).lower()
     hit = _places_cache.get((query, address))
     if hit is None:
-        wait = _places_budget.take()
+        wait = _places_budget.take(who=visitor(request))
         if wait is not None:
             raise too_many(wait, "place searches")
         try:

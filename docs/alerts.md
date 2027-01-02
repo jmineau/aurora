@@ -181,7 +181,8 @@ after 7 days, ask the host to move them back. "Sign out everywhere else" on
 the page signs out every other browser: use it when a phone or computer that
 was signed in is lost.
 "Sign out" forgets you on that browser only; a new code signs you back in. A
-code is mailed at most once a minute and ten times a day, and only to an
+code is mailed at most once a minute and ten times a day (twenty from different
+internet connections), and only to an
 address that is already an email subscriber here, with its alerts on or off.
 Five wrong tries end a code; ask for another.
 
