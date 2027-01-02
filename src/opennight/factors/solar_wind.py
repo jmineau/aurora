@@ -132,8 +132,12 @@ def _keep_power(steps: list[WindStep], held: list[WindStep]) -> list[WindStep]:
     """Give a step without the aurora's power the one of the copy held before."""
     before = {s.time: s for s in held}
     return [
-        replace(s, power=old.power, power_south=old.power_south)
-        if s.power is None and (old := before.get(s.time))
+        replace(
+            s,
+            power=old.power if s.power is None else s.power,
+            power_south=old.power_south if s.power_south is None else s.power_south,
+        )
+        if (old := before.get(s.time))
         else s
         for s in steps
     ]
@@ -141,7 +145,7 @@ def _keep_power(steps: list[WindStep], held: list[WindStep]) -> list[WindStep]:
 
 async def refresh_job() -> None:
     """
-    Read the solar wind before NOAA's power file starts anew (the server's job, 23:58 UTC).
+    Read the solar wind before NOAA's power file starts anew (the server's job, 23:53 and 23:58 UTC).
 
     shortcut: the copy is in memory; a restart after 00 UTC shows the power since 00 UTC only.
     """

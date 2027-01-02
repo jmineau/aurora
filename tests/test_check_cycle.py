@@ -346,7 +346,7 @@ def test_check_job_runs_at_start_and_runs_late_rather_than_never(
     assert jobs["link_pending"]["hour"] == 12
     # NOAA empties its power file at 00 UTC, whatever this machine's zone is.
     wind = jobs["solar_wind"]
-    assert (wind["hour"], wind["minute"], wind["timezone"]) == (23, 58, "UTC")
+    assert (wind["hour"], wind["minute"], wind["timezone"]) == (23, "53,58", "UTC")
     # A minute late is still that day's run.
     assert jobs["link_pending"]["misfire_grace_time"] is None
 

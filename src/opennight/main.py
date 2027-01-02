@@ -97,12 +97,12 @@ async def lifespan(app: FastAPI):
         coalesce=True,
         next_run_time=dt.datetime.now(dt.UTC),
     )
-    # Before NOAA's file of the aurora's power starts anew at 00 UTC.
+    # Before NOAA's file of the aurora's power starts anew at 00 UTC; twice, in case one fails.
     scheduler.add_job(
         solar_wind.refresh_job,
         "cron",
         hour=23,
-        minute=58,
+        minute="53,58",
         timezone="UTC",
         id="solar_wind",
         replace_existing=True,

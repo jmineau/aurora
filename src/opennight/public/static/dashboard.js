@@ -620,7 +620,7 @@
         south.appendChild(el("small", null, q.unit + " south"));
         stat.appendChild(south);
       }
-      stat.appendChild(el("span", "stat-note", fresh ? q.word(end[q.key]) : "no data"));
+      stat.appendChild(el("span", "stat-note", fresh ? q.word(q.also ? Math.max(end[q.key], end[q.also]) : end[q.key]) : "no data"));
       row.appendChild(stat);
       row.appendChild(chart);
       if (q.key === "bz") {
@@ -646,7 +646,7 @@
     var steps = state.wind, t0 = new Date(steps[0].time).getTime(), span = new Date(steps[steps.length - 1].time) - t0 || 1;
     var x = function (time) { return L + (new Date(time) - t0) / span * pw; };
     var y = function (v) { return T + (hi - v) / (hi - lo) * h; };
-    var root = svg("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": q.name + ", last 6 hours" +
+    var root = svg("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": q.name + (q.also ? ", north and south" : "") + ", last 6 hours" +
       (values.length ? ": from " + signed(q, Math.min.apply(null, values)) + " to " + signed(q, Math.max.apply(null, values)) + " " + q.unit : ": no data") });
     [lo, (lo + hi) / 2, hi].forEach(function (v) {
       root.appendChild(svg("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), "class": q.key === "bz" && v === 0 ? "zero" : "grid" }));
@@ -693,12 +693,14 @@
       var s = known.reduce(function (a, b) { return Math.abs(x(b.time) - at) < Math.abs(x(a.time) - at) ? b : a; });
       tip.textContent = signed(q, s[q.key]) + (q.also && s[q.also] !== null ? " north, " + signed(q, s[q.also]) + " south" : "") + " " + q.unit + " · " +
         new Date(s.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-      // Kept inside the pop-up, which cuts off what sticks out.
-      tip.style.left = Math.min(Math.max(x(s.time), 60), W - 60) / W * 100 + "%";
       tip.style.top = T / H * 100 + "%";
       mark.setAttribute("x1", x(s.time)); mark.setAttribute("x2", x(s.time));
       mark.setAttribute("visibility", "visible");
       tip.hidden = false;
+      // Kept inside the pop-up, which cuts off what sticks out.
+      tip.style.left = "0";   // at the right edge it would wrap, and measure too narrow
+      var half = tip.offsetWidth / 2;
+      tip.style.left = Math.min(Math.max(x(s.time), half), W - half) / W * 100 + "%";
     };
     var hit = svg("rect", { x: L, y: 0, width: pw, height: T + h, "class": "hit" });
     if (known.length) {
