@@ -267,8 +267,8 @@ else.
   `push`, and the alert is sent if either went. With `Subscription.email` off
   it delivers `push` alone, then `email` only when no device took it. So
   `email` off means nothing while there is no live device: the page shows it
-  that way too (`uses` in `account.js`), and the first device turns it back on
-  (`member.add_device`). `delivery_status` is the
+  that way too (`uses` in `account.js`), and so does the admin page
+  (`admin._uses`), and the first device turns it back on (`member.add_device`). `delivery_status` is the
   better of the two and `delivery_error` names the one that failed. Cooldown,
   cap and `alerted` are as for any alert. `AlertLog.push_key` is the one-time
   key the notification carried, set when a push service took it, and

@@ -1827,9 +1827,9 @@ class TestAdminAuth:
             "sms": 1,
             "inreach": 1,
             "email": 1,
-            "push": 0,  # no subscription names it
+            "push": 0,
         }
-        # Its row counts the phones it reaches instead.
+        # No subscription names push: its row counts the phones it reaches too.
         assert {c["channel"]: c["devices"] for c in d["channels"]} == {
             "sms": None,
             "inreach": None,
@@ -1857,6 +1857,92 @@ class TestAdminAuth:
         assert (
             d["health"]["scheduler_running"] is False and d["health"]["last_check_at"]
         )
+
+    @pytest.mark.parametrize("keys", [True, False])
+    def test_overview_names_the_channels_each_place_uses(
+        self, web, seeded, monkeypatch, keys
+    ):
+        from opennight import cycle
+        from opennight.db import PushDevice, recipient_for, utcnow
+
+        monkeypatch.setattr(settings, "vapid_private_key", "private" if keys else "")
+        for name in ("live", "gone", "none"):
+            who = recipient_for(seeded, "email", f"{name}@example.com")
+            if name != "none":
+                seeded.add(
+                    PushDevice(
+                        recipient_id=who.id,
+                        endpoint=f"https://{name}",
+                        p256dh="p",
+                        auth="a",
+                        gone_at=utcnow() if name == "gone" else None,
+                    )
+                )
+            for email, notify, active in (
+                (True, True, True),
+                (False, True, True),
+                (True, False, True),
+                (False, False, True),
+                (None, None, True),  # a row may hold NULL: on, as for the cycle
+                (False, True, False),
+            ):
+                seeded.add(
+                    Subscription(
+                        channel="email",
+                        recipient=who.address,
+                        recipient_id=who.id,
+                        address=f"{name} {email} {notify} {active}",
+                        lat=45.0,
+                        lon=-111.0,
+                        email=email,
+                        notify=notify,
+                        active=active,
+                    )
+                )
+        seeded.commit()
+        # NULL as an old row has it: the ORM turns None into the default.
+        seeded.query(Subscription).filter(Subscription.address.contains("None")).update(
+            {"email": None, "notify": None}
+        )
+        seeded.commit()
+
+        d = web.get("/api/admin/overview", auth=("admin", ADMIN_PW)).json()
+        uses = {s["address"]: s["uses"] for s in d["subscriptions"]}
+        mail, app = ["email"], ["push"]
+        assert uses == {
+            "Logan, UT": ["sms"],
+            "BWCA": ["inreach"],
+            "Bozeman, MT": mail,
+            "live True True True": mail + app if keys else mail,
+            "live False True True": app if keys else mail,
+            "live True False True": mail,
+            "live False False True": mail,
+            "live None None True": mail + app if keys else mail,
+            "live False True False": app if keys else mail,
+            # Email off means nothing without a device that can be notified.
+            **{
+                f"{name} {rest}": mail
+                for name in ("gone", "none")
+                for rest in (
+                    "True True True",
+                    "False True True",
+                    "True False True",
+                    "False False True",
+                    "None None True",
+                    "False True False",
+                )
+            },
+        }
+        # The check cycle, which sends the alerts, decides App the same way.
+        for s in seeded.query(Subscription):
+            assert ("push" in uses[s.address]) == cycle._notifies(seeded, s), s.address
+        # Active places only; one that uses both counts in both rows.
+        assert {c["channel"]: c["active_subscriptions"] for c in d["channels"]} == {
+            "sms": 1,
+            "inreach": 1,
+            "email": 15 if keys else 16,
+            "push": 3 if keys else 0,
+        }
 
     def test_overview_lists_a_failed_send_with_its_reason(self, web, seeded):
         bozeman, bwca = (

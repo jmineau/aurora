@@ -35,8 +35,14 @@ phones and as an email, or to the phones alone for a place with its email off.
 It is "sent" when either went, and the reason beside it names one that was
 tried and did not go ("notification: …" or "email: …"). "notification
 sent" means a push service took it; "notification shown" means the phone said
-it showed it. The channel table's `push` row counts the devices that get
-notifications.
+it showed it.
+
+"Subscriptions" names the channels each place uses now. For a member's place
+that is "Email", "App" (notifications) or both, as on their own page: a place
+with its email off still shows "Email" while its member has no device to
+notify, because its alerts then go by email. The channel table counts the
+active places that use each channel, so a place with both counts twice, and
+its "App" row also counts the devices that get notifications.
 
 ## Calibration
 

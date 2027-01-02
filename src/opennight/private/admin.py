@@ -208,8 +208,9 @@ class ChannelOut(BaseModel):
     sending: bool
     """False = collect-only: alerts are logged, not sent."""
     active_subscriptions: int
+    """Places that use it now (``_uses``): one with Email and App counts in both."""
     devices: int | None = None
-    """For push, which no subscription names: the phones and browsers it reaches."""
+    """For push: the phones and browsers it reaches."""
 
 
 class CountsOut(BaseModel):
@@ -222,6 +223,9 @@ class CountsOut(BaseModel):
 class AdminSubscriptionOut(BaseModel):
     id: int
     channel: str
+    uses: list[str]
+    """The channels its alerts go out on now: "email", "push" ("App") or both for a
+    member's place, else its one channel."""
     recipient: str
     """The email address or phone number; masked for inReach."""
     address: str
@@ -330,13 +334,28 @@ def admin_page():
     return FileResponse(STATIC_DIR / "admin.html", headers=_PAGE_HEADERS)
 
 
+def _uses(s: Subscription, reachable: set[int]) -> list[str]:
+    """
+    Return the channels an alert for *s* goes out on, as the check cycle decides it.
+
+    *reachable*: the recipients with a device to notify.  The same rule as
+    ``cycle._notifies`` and ``cycle._send_alert``, without a query per place.
+    """
+    if s.channel != channels.EmailNotifier.channel:
+        return [s.channel]
+    app = s.notify is not False and s.recipient_id in reachable
+    email = s.email is not False or not app
+    return [s.channel] * email + [channels.PushNotifier.channel] * app
+
+
 def _subscription_out(
-    s: Subscription, conversation_id: int | None
+    s: Subscription, conversation_id: int | None, uses: list[str]
 ) -> AdminSubscriptionOut:
     """One row of the overview; *conversation_id* is its inReach conversation's, if any."""
     return AdminSubscriptionOut(
         id=s.id,
         channel=s.channel,
+        uses=uses,
         recipient=_shown_recipient(s),
         address=s.address,
         lat=s.lat,
@@ -455,6 +474,15 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
     )
     conversation_ids = {c.conversation_key: c.id for c in conversations}
     enabled = channels.enabled_channels()
+    # Whose each device is, for those a push service still knows.
+    devices = [
+        owner
+        for (owner,) in db.query(PushDevice.recipient_id).filter(
+            PushDevice.gone_at.is_(None)
+        )
+    ]
+    reachable = set(devices) if settings.push_enabled else set()
+    uses = {s.id: _uses(s, reachable) for s in subs}
 
     return AdminOverviewOut(
         generated_at=dt.datetime.now(dt.UTC),
@@ -471,13 +499,9 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
                 channel=ch,
                 sending=on,
                 active_subscriptions=sum(
-                    1 for s in subs if s.active and s.channel == ch
+                    1 for s in subs if s.active and ch in uses[s.id]
                 ),
-                devices=db.query(PushDevice)
-                .filter(PushDevice.gone_at.is_(None))
-                .count()
-                if ch == channels.PushNotifier.channel
-                else None,
+                devices=len(devices) if ch == channels.PushNotifier.channel else None,
             )
             for ch, on in enabled.items()
         ],
@@ -488,7 +512,8 @@ def overview(request: Request, response: Response, db: Session = Depends(get_db)
             alerts=live.filter(AlertLog.alerted.is_(True)).count(),
         ),
         subscriptions=[
-            _subscription_out(s, conversation_ids.get(s.recipient)) for s in subs
+            _subscription_out(s, conversation_ids.get(s.recipient), uses[s.id])
+            for s in subs
         ],
         pairings=[
             AdminPairingOut(
@@ -729,7 +754,7 @@ def pair_inreach(
         channels.mask_recipient(key),
         sub.id,
     )
-    return _subscription_out(sub, conversation_id)
+    return _subscription_out(sub, conversation_id, [channel])
 
 
 @router.post(
