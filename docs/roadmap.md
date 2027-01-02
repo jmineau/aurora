@@ -439,3 +439,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - One visitor gets only a part of each day's search budgets, and of a member's sign-in codes and tries (#185).
 - The event loop test measures three places, so one pause of the machine does not fail it (#186).
 - The server's log leaves out the places, addresses and tokens it used to hold (#188).
+- The lowest threshold a member can set is 1; only the host's own sign-in can set less (#190).
