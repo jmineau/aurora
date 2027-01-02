@@ -919,6 +919,7 @@ class TestGridEndpoint:
 class FakeResult:
     def __init__(self, lat, lon, dark=1.0):
         self.lat, self.lon, self.dark = lat, lon, dark
+        self.terrain = public_api.terrain.TerrainResult(1400.25, 2.04)
 
     def to_dict(self):
         return {
@@ -970,6 +971,21 @@ def point_checker(web, monkeypatch):
 
 
 class TestPoint:
+    def test_recheck_uses_unrounded_terrain_after_the_score_expires(
+        self, web, monkeypatch
+    ):
+        seen = []
+
+        async def check(lat, lon, *, elevation_m=None, horizon_deg=None):
+            seen.append((elevation_m, horizon_deg))
+            return FakeResult(lat, lon)
+
+        monkeypatch.setattr(web.app.state.checker, "check", check)
+        monkeypatch.setattr(public_api._point_cache, "ttl_s", 0.0)
+        for lat in (41.74, 41.71, 45):
+            assert web.get(f"/api/public/point?lat={lat}&lon=-111.8").status_code == 200
+        assert seen == [(None, None), (1400.25, 2.04), (None, None)]
+
     def test_rounds_caches_and_types(self, web, point_checker):
         r = web.get("/api/public/point", params={"lat": 41.7449, "lon": -111.8338})
         assert r.status_code == 200, r.text

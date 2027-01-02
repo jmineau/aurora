@@ -293,3 +293,7 @@ are limited to 30 a minute for the whole server, and the last 100 are kept.
 The nights under way or beginning within a day take no turn of those and are
 always kept. A chart for a place and night that is not among the last 500 asked
 for is limited as well, tonight's too, to 120 a minute for the whole server.
+
+`/point` and `/tonight` share the elevation and horizon of the last 500 locations
+rounded to 0.1°. The server keeps these until eviction or restart. Reusing terrain
+does not extend the life of a forecast or waive the request limits.
