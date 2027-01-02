@@ -433,3 +433,4 @@ Design and the owner's open decisions: [service-design.md](service-design.md).
 - Pillow 13 and Starlette 1.11, ahead of the full lock upgrade; the body limit leaves GET requests alone (#180).
 - Each alert keeps what became of its send (sent, collect-only or failed, with the reason) and the admin page lists it; `NTFY_URL` hears of three checks in a row that scored no place; a placeholder for `TWILIO_FROM_NUMBER` no longer counts as configured (#181).
 - A member can turn on notifications from the site for each phone or browser: an alert for their place shows there with "Saw it" and "Looked, didn't see it" buttons and still goes out as the email, each place has a "Notify my phone" switch, and the admin page says whether the phone showed it. Not tried on a phone yet (#182).
+- The meteor page and "best spots" let other requests in while they calculate (#183).
