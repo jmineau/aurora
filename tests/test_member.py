@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import create_engine, event
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import object_session, sessionmaker
 
 import opennight.main as main
 from opennight import channels, lattice, messages, observations, photos
@@ -36,7 +36,9 @@ from opennight.db import (
     PushDevice,
     ReachSite,
     Recipient,
+    SignIn,
     Subscription,
+    add_sign_in,
     recipient_for,
     utcnow,
 )
@@ -127,8 +129,17 @@ def people(memory_db):
     return out
 
 
+def signed(who: Recipient) -> str:
+    """The token of one more browser *who* is signed in on."""
+    db = object_session(who)
+    assert db is not None
+    token = add_sign_in(db, who.id)
+    db.commit()
+    return token
+
+
 def bearer(who: Recipient) -> dict[str, str]:
-    return {"Authorization": f"Bearer {who.manage_token}"}
+    return {"Authorization": f"Bearer {signed(who)}"}
 
 
 def sent() -> list:
@@ -145,6 +156,7 @@ def test_the_route_list_is_what_this_file_expects():
         ("DELETE", "/api/member/observations/1/photo/public"),
         ("DELETE", "/api/member/push/1"),
         ("DELETE", "/api/member/subscriptions/1"),
+        ("DELETE", "/api/member/token"),
         ("GET", "/account"),
         ("GET", "/account/observations"),
         ("GET", "/api/member/me"),
@@ -218,7 +230,7 @@ def test_a_wrong_or_missing_token_is_401(api, on, people, method, path, headers)
 
 
 def test_a_token_in_the_query_or_path_is_not_accepted(api, on, people):
-    token = people[ME][0].manage_token
+    token = signed(people[ME][0])
     assert api.get(f"/api/member/me?token={token}").status_code == 401
     assert api.get(f"/account/{token}").status_code == 404
 
@@ -1377,6 +1389,61 @@ def test_a_new_token_signs_the_old_one_out(api, on, people):
     )
 
 
+def me_status(api, token) -> int:
+    headers = {"Authorization": f"Bearer {token}"}
+    return api.get("/api/member/me", headers=headers).status_code
+
+
+def test_signing_out_ends_that_browser_only(api, on, people, memory_db):
+    phone, laptop = signed(people[ME][0]), signed(people[ME][0])
+    other = signed(people[OTHER][0])
+    r = api.delete("/api/member/token", headers={"Authorization": f"Bearer {phone}"})
+    assert r.status_code == 204
+    assert [me_status(api, t) for t in (phone, laptop, other)] == [401, 200, 200]
+
+
+def test_signing_out_everywhere_else_leaves_other_members_signed_in(api, on, people):
+    other = signed(people[OTHER][0])
+    api.post("/api/member/token", headers=bearer(people[ME][0]))
+    assert me_status(api, other) == 200
+
+
+def test_the_database_holds_no_token_that_signs_in(api, on, people, memory_db):
+    who = people[ME][0]
+    token = signed(who)
+    row = memory_db.query(SignIn).one()
+    assert token not in (row.token_hash, who.manage_token)
+    for stored_value in (row.token_hash, who.manage_token):
+        assert me_status(api, stored_value) == 401
+
+
+def test_a_browser_is_signed_out_after_90_days_without_a_visit(
+    api, on, people, memory_db
+):
+    who = people[ME][0]
+    token = signed(who)
+    row = memory_db.query(SignIn).one()
+
+    def unused_for(**ago):
+        row.used_at = utcnow() - dt.timedelta(**ago)
+        memory_db.commit()
+
+    # A visit starts the 90 days again.  It is noted once a day, not each time.
+    unused_for(days=89, hours=23)
+    assert me_status(api, token) == 200
+    assert utcnow() - row.used_at < dt.timedelta(minutes=1)
+    unused_for(hours=23)
+    before = row.used_at
+    assert me_status(api, token) == 200 and row.used_at == before
+
+    unused_for(days=90)
+    assert me_status(api, token) == 401
+    # The next sign-in, anyone's, clears it away.
+    memory_db.expunge(row)
+    signed(people[OTHER][0])
+    assert [s.recipient_id for s in memory_db.query(SignIn)] == [people[OTHER][0].id]
+
+
 # ── Signing in with a mailed code ─────────────────────────────────────────────
 
 
@@ -1442,8 +1509,9 @@ def test_the_code_signs_in_once_however_it_is_typed(api, on, smtp, people, memor
     code = code_in(sent()[0])
     typed = f" {code.lower().replace('-', ' ')} "
     r = sign_in(api, f" {ME.upper()} ", typed)
-    assert r.status_code == 200 and r.json() == {"token": who.manage_token}
-    assert api.get("/api/member/me", headers=bearer(who)).json()["address"] == ME
+    assert r.status_code == 200 and set(r.json()) == {"token"}
+    mine = {"Authorization": f"Bearer {r.json()['token']}"}
+    assert api.get("/api/member/me", headers=mine).json()["address"] == ME
     # Used up: it is gone from the row and opens nothing a second time.
     memory_db.refresh(who)
     assert (who.signin_code, who.signin_expires_at, who.signin_tries) == (None,) * 3
@@ -1814,8 +1882,10 @@ def test_the_address_changes_only_when_the_new_address_confirms(
     assert confirm(api, confirm_token(msg)).status_code == 404
     ask(api, NEW)
     assert sent()[-1]["To"] == NEW
-    signed = sign_in(api, NEW, code_in(sent()[-1]))
-    assert signed.json() == {"token": new["Authorization"][7:]}
+    r = sign_in(api, NEW, code_in(sent()[-1]))
+    again = {"Authorization": f"Bearer {r.json()['token']}"}
+    for browser in (new, again):
+        assert api.get("/api/member/me", headers=browser).json()["address"] == NEW
 
 
 def test_an_expired_or_wrong_token_changes_nothing(api, on, smtp, people, memory_db):
@@ -1980,6 +2050,12 @@ def signed_in(db, token) -> Recipient:
     )
 
 
+def a_browser(sessions) -> str:
+    """Sign ME in on one more browser; returns its token."""
+    with sessions() as db:
+        return signed(db.query(Recipient).one())
+
+
 def ask_change(db, who, email):
     return member.request_email_change(
         member.EmailIn(email=email), BackgroundTasks(), who, db
@@ -2000,7 +2076,7 @@ def status(call, *args) -> int:
 
 def test_a_new_link_checked_before_an_undo_cannot_write_after_it(sessions):
     with sessions() as db:
-        ask_change(db, signed_in(db, stored(sessions).manage_token), NEW)
+        ask_change(db, signed_in(db, a_browser(sessions)), NEW)
     at_new = press(member.confirm_email, sessions, stored(sessions).pending_token)
 
     # "Sign out everywhere else" from the new address passes its token check...
@@ -2011,13 +2087,14 @@ def test_a_new_link_checked_before_an_undo_cannot_write_after_it(sessions):
         # ...and then its handler runs.
         assert status(member.replace_token, who, in_flight) == 401
 
-    row = stored(sessions)
-    assert (row.address, row.manage_token) == (ME, back)
+    with sessions() as db:
+        assert signed_in(db, back).address == ME
+        assert db.query(SignIn).count() == 1
 
 
 def test_a_change_checked_before_the_confirm_cannot_write_after_it(sessions):
     """Or the confirm after next would point the undo at another address."""
-    token = stored(sessions).manage_token
+    token = a_browser(sessions)
     with sessions() as db:
         ask_change(db, signed_in(db, token), NEW)
 
@@ -2031,7 +2108,7 @@ def test_a_change_checked_before_the_confirm_cannot_write_after_it(sessions):
 
 
 def test_a_confirm_overtaken_by_a_new_link_changes_nothing(sessions):
-    token = stored(sessions).manage_token
+    token = a_browser(sessions)
     with sessions() as db:
         ask_change(db, signed_in(db, token), NEW)
 
@@ -2044,8 +2121,9 @@ def test_a_confirm_overtaken_by_a_new_link_changes_nothing(sessions):
         # ...and then the confirm writes.
         assert status(member._move, confirming, who, NEW, member._NO_UNDO) == 404
 
-    row = stored(sessions)
-    assert (row.address, row.manage_token) == (ME, newest)
+    with sessions() as db:
+        assert signed_in(db, newest).address == ME
+        assert db.query(SignIn).count() == 1
 
 
 def test_an_address_that_already_gets_alerts_is_refused_at_the_confirm(
@@ -3068,9 +3146,7 @@ def test_a_barred_address_loses_its_account_until_it_is_allowed(
     assert confirm(api, "waiting").status_code == 404
     assert undo(api, "way-back").status_code == 404
     # Not even with a token that some route handed out after the bar.
-    who.manage_token = "handed-out-later"
-    memory_db.commit()
-    late = {"Authorization": "Bearer handed-out-later"}
+    late = bearer(who)
     assert api.get("/api/member/me", headers=late).status_code == 401
     # A closed account answers like an address that gets no alerts.
     asked = ask(api, ME)
@@ -3093,6 +3169,8 @@ def test_a_barred_address_loses_its_account_until_it_is_allowed(
     assert len(migrated) == 5
     memory_db.refresh(who)
     assert who.barred_at is None
+    # The browsers from before stay signed out.
+    assert api.get("/api/member/me", headers=old_link).status_code == 401
     assert sign_in(api, ME, "ABC-DEF").status_code == 403
     # A code is mailed again; the alerts stay off until the member turns them on.
     assert ask(api, ME).status_code == 202 and len(sent()) == 2
@@ -3777,7 +3855,7 @@ ADMIN_PW = "correct horse battery"
 
 
 def member_token(who: Recipient) -> dict[str, str]:
-    return {"X-Member-Token": who.manage_token}
+    return {"X-Member-Token": signed(who)}
 
 
 @pytest.fixture
@@ -5241,7 +5319,11 @@ const press = async id => { $(id).fire("click"); await tick(); return look(); };
     assert (gone["add"], gone["test"]) == (True, False)
     # "Sign out" ends this browser's notifications, here and on the server.
     out = seen["signed_out"]
-    assert out["calls"] == ["unsubscribe", "DELETE /api/member/push/7"]
+    assert out["calls"] == [
+        "unsubscribe",
+        "DELETE /api/member/push/7",
+        "DELETE /api/member/token",
+    ]
     assert (
         out["message"] == "Signed out on this browser. It gets no more notifications."
     )

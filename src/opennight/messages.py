@@ -295,7 +295,7 @@ def format_sign_in(code: str, minutes: int) -> str:
     return (
         f"Your {NAME} sign-in code is\n\n    {code}\n\n"
         f"Type it into the page that asked for it.  It works for {minutes} minutes, "
-        "and the browser you type it in stays signed in.\n\n"
+        "and the browser you type it in stays signed in while you use it.\n\n"
         "Nobody from this server will ask you for the code, so do not pass it on.\n\n"
         "If you did not ask for it, ignore this message: nothing has changed."
     )

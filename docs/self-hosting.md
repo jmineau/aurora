@@ -201,7 +201,7 @@ git pull && docker compose up -d --build   # update
 
 **Updating from before 2027-01-02.** The JSON API and `/docs` used to be open
 without a password. Now they are off until you set one (step 4), and your own
-commands need `-u admin:PASSWORD`. Images built then may hold a copy of what
+commands need `-u admin:PASSWORD`. Members are asked for a sign-in code once. Images built then may hold a copy of what
 was in `data/`, the database and photos with it. If you put one in a registry or
 gave it to someone, delete it there. Here, `docker image prune` and
 `docker builder prune --all` remove what the new build replaced, and

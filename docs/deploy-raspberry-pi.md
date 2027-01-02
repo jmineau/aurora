@@ -183,7 +183,7 @@ cd /home/pi/aurora && git pull && uv sync --no-dev && sudo systemctl restart aur
   this guide says `opennight` in a `systemctl` or `journalctl` command. Don't add
   an `opennight.service` beside it, or two servers use one database.
 - `.env`, the database (still `aurora.db`) and everything in `data/` stay as they
-  are, and members stay signed in.
+  are. Members are asked for a sign-in code once.
 
 ### Backups
 

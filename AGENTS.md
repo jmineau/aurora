@@ -408,14 +408,19 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   routes by name: a new one on `member.unguarded` is added there on purpose.
   `json_api.unguarded` is for the Twilio webhook alone, which checks its signature.
 - **The member routes** (`member.py`) are 404 unless `PUBLIC_BASE_URL` is set.
-  A member is a `Recipient`, found by the bearer token their browser got for
-  a mailed code (`POST /api/member/signin`). The token is never mailed: a
+  A member is a `Recipient`, found (`db.signed_in`) by the bearer token their
+  browser got for a mailed code (`POST /api/member/signin`). Each browser has its
+  own, a `SignIn` row with only the token's hash, which ends after 90 days
+  without use (`db.SIGN_IN_TTL`). The token is never mailed: a
   mail may carry a code that lasts minutes, or a link that does one thing
   once. Every query on `member.router` filters on that
   `Recipient.id`; an id that belongs to someone else answers like one that does
   not exist. Observations have no `recipient_id`: a member's own are the rows
   under their address (`Observation.recipient`). The sign-in token goes in a header, never in a path, a query or a cookie,
-  and a GET never changes anything: mail scanners open links.
+  and a GET never changes anything but `SignIn.used_at`: mail scanners open links.
+- **Whatever ends all of a member's sign-ins does two things**: a new
+  `Recipient.manage_token` and `db.end_sign_ins`. `manage_token` signs nobody in
+  and is never handed out; it is how a write that was decided before can tell.
 - **Only the host sets a threshold below `member.MIN_THRESHOLD`**: at 0 a
   place alerts as often as the cooldown allows, by day too. The check is in
   `member.update_subscription`; a new route that takes a threshold from
@@ -454,16 +459,16 @@ The design and what is not built yet: [service-design.md](docs/service-design.md
   Nor may the host by accident: a route that makes a recipient for an email
   address calls `admin.refuse_undoable` first.
 - **Write a `Recipient` row through `member._write`**, which changes it only if
-  the sign-in token is still the one the request read. FastAPI runs the token
+  `manage_token` is still the one the request read. FastAPI runs the token
   check and the handler as separate steps, and a confirm, an undo or "Sign out
-  everywhere else" can finish in between; each replaces the token, so a write decided
+  everywhere else" can finish in between; each replaces `manage_token`, so a write decided
   before one of them must not land after it.
   A route that searches for a place before it stores something under the
   member's address (`add_place`, `report_observation`, `_move_report`) calls it
-  after the search, with the token as the only value: a search takes seconds.
-  The two writes of `sign_in` are the exception: it has no token to compare,
+  after the search, with `manage_token` as the only value: a search takes seconds.
+  The two writes of `sign_in` are the exception: it has no member yet,
   so each carries its own condition in the statement (the tries left, then
-  the code and the token it read). So is `cycle._stop_url`, which only fills an
+  the code and the `manage_token` it read). So is `cycle._stop_url`, which only fills an
   empty `unsubscribe_token`.
 - The modules in `private/` import the database, so the public modules must not
   import them (the import-linter contract names the folder).
