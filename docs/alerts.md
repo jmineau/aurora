@@ -182,7 +182,9 @@ year, or all time. "Gallery" at the top opens the gallery (`/gallery`): all of
 them, newest first, up to 500. "Show on map" under a photo opens the map at its
 patch, which is only as exact as the blurred place.
 
-To get your alerts at another address, press "Change address" under "My channels", "Email", and enter it. A
+To get your alerts at another address, open "Account" at the bottom of the
+page, press "Change address" and enter it. It is also the address you sign
+in with. A
 link is mailed to the new address and works for 24 hours; open it and press
 the button on the page. Until then your alerts keep going to the old address.
 Afterwards sign-in codes go to the new address, browsers that were signed in

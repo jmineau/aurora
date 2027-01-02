@@ -71,8 +71,7 @@
           <details class="channel" name="channel">
             <summary><div><h3>Email</h3><p class="fine" id="email-address"></p></div></summary>
             <p class="fine" id="email-used"></p>
-            <p class="fine">You also sign in with this address.</p>
-            <button type="button" class="linklike" id="change-email">Change address</button>
+            <p class="fine">Set by your account. Change it under "Account", below.</p>
           </details>
           <!-- Shown when this server sends notifications (its key is in /api/member/me). -->
           <details class="channel" name="channel" id="app-channel" hidden>
@@ -93,6 +92,7 @@
       <details>
         <summary class="linklike">Account</summary>
         <p class="fine" id="signed" hidden>Signed in as <b id="who"></b></p>
+        <button type="button" class="linklike" id="change-email">Change address</button>
         <button type="button" class="linklike" id="sign-out">Sign out</button>
         <button type="button" class="linklike" id="new-link">Sign out everywhere else</button>
       </details>
